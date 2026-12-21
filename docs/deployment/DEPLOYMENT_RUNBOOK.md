@@ -65,6 +65,32 @@ This runbook provides comprehensive procedures for deploying Atom to production 
 
 ## Deployment Steps
 
+### Docker Compose release
+
+1. Identify the running project before changing files. Record its project name,
+   project directory, ordered Compose files, explicit environment files in
+   order, active profiles and exact image IDs. Keep the previous files and
+   immutable images available for rollback. Protect environment files and keep
+   their contents out of logs.
+2. Reuse the same project options on every command, including each
+   `--env-file` and `-f`. Account for shell overrides. Run
+   `docker compose` with those options followed by `config --quiet` to validate
+   and `config --services` to list services. The
+   [production configuration](../../infra/docker-compose.prod.yml) has separate
+   `atom-backend`, `atom-frontend` and `atom-piece-engine` services.
+3. Compare the resolved baseline privately against the running containers.
+   A valid configuration can still select a different database or lose the
+   key needed to read saved workflow progress. Stop on unexplained differences
+   in settings, images, mounts or port bindings. Check the candidate against
+   that verified baseline and confirm only intended changes.
+4. Follow the [production upgrade guide](../operations/deployment.md#persistent-application-data)
+   to preserve application files and workflow definitions. Quiesce writers
+   and capture a coordinated checkpoint of the database, managed files,
+   workflow catalog and scheduler store before migration.
+5. For database changes, follow the applicable migration guidance in Step 2
+   after the checkpoint and before starting the new services. Apply the reviewed release with the recorded project options. Check service
+   health, sign-in and access to existing records before resuming traffic.
+
 ### Step 1: Prepare Release
 
 ```bash
@@ -185,7 +211,7 @@ UNION ALL
 SELECT 'episode', COUNT(*) FROM episode;
 ```
 
-### Step 3: Build Docker Image
+### Step 3: Build the Kubernetes image
 
 ```bash
 # Build image with version tag
@@ -217,31 +243,10 @@ kubectl rollout status deployment/atom
 kubectl get pods -l app=atom
 ```
 
-**For Docker Compose:**
-```bash
-# Update docker-compose.yml with new image version
-sed -i "s/image: atom:.*/image: atom:$VERSION/" docker-compose.yml
-
-# Pull new image
-docker-compose pull atom
-
-# Restart services
-docker-compose up -d atom
-```
-
-### Step 5: Rolling Restart
+### Step 5: Kubernetes rolling restart
 
 ```bash
-# For Kubernetes - rolling update is automatic
 kubectl rollout restart deployment/atom
-
-# For manual rolling restart (Docker)
-# Restart containers one at a time
-for container in $(docker ps -q -f name=atom); do
-    echo "Restarting container: $container"
-    docker restart $container
-    sleep 10  # Wait for health check
-done
 ```
 
 ### Step 6: Verify Health Checks
@@ -313,7 +318,18 @@ curl http://atom.example.com/metrics | grep -E "atom_|http_"
 - Database connection errors >10%
 - Critical bug discovered in production
 
-### Rollback Steps
+### Docker Compose rollback
+
+Pause incoming work and stop writers. Retrieve the previous release manifest,
+its exact images and the project settings recorded in the Compose release procedure. Check database
+and file compatibility before starting the previous version. If the upgrade
+changed stored data or compatibility is uncertain, follow the
+[checkpoint recovery procedure](DOCKER_DEPLOYMENT.md#inspect-restored-schedules-before-they-run)
+on an isolated target. Review any work since the checkpoint before switching
+back. Verify sign-in, saved records and pending schedules before re-enabling
+workers and traffic.
+
+### Kubernetes rollback steps
 
 #### Step 1: Identify Bad Version
 
@@ -346,19 +362,6 @@ kubectl rollout status deployment/atom
 
 # Check pods are restarting
 kubectl get pods -l app=atom
-```
-
-**Docker Rollback:**
-```bash
-# Get previous image version
-export PREV_VERSION=$(docker images --format "{{.Tag}}" | grep atom | sort -r | sed -n '2p')
-
-# Update docker-compose.yml
-sed -i "s/image: atom:.*/image: atom:$PREV_VERSION/" docker-compose.yml
-
-# Pull and restart
-docker-compose pull atom
-docker-compose up -d atom
 ```
 
 #### Step 3: Rolling Restart with Previous Version
