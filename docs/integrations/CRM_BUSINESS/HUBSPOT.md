@@ -1,5 +1,7 @@
 # HubSpot Integration Complete
 
+> This page records an earlier implementation snapshot. In Atom, open **Integrations** to check which actions your deployment supports. See [Connect and verify an integration](../README.md) for the current evaluation steps.
+
 ## 🎉 HubSpot Integration Successfully Implemented
 
 **Completion Date**: 2025-11-07  

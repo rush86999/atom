@@ -1,5 +1,7 @@
 # 🚀 Gmail Integration - COMPLETION SUMMARY
 
+> This page records an earlier implementation snapshot. In Atom, open **Integrations** to check which actions your deployment supports. See [Connect and verify an integration](../README.md) for the current evaluation steps.
+
 ## 📋 **OVERVIEW**
 
 The Gmail integration has been successfully completed and is now ready for production use. This comprehensive integration provides full email management capabilities with LanceDB memory integration, enabling users to manage their Gmail inbox, send emails, organize messages, and leverage intelligent email memory through the ATOM platform.

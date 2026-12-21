@@ -1,4 +1,6 @@
-# Mailchimp Integration - Complete Implementation
+# Mailchimp integration implementation notes
+
+These historical implementation notes describe source and setup examples from an earlier release. For the current connector status and supported paths, start with the [integration guide](../README.md). Verify live provider behavior on the release you deploy.
 
 ## Overview
 

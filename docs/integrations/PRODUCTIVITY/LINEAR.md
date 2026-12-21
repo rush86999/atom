@@ -1,5 +1,7 @@
 # Linear Integration Completion Report
 
+> This page records an earlier implementation snapshot. In Atom, open **Integrations** to check which actions your deployment supports. See [Connect and verify an integration](../README.md) for the current evaluation steps.
+
 ## 🎉 Integration Status: COMPLETE
 
 Linear has been successfully integrated into the ATOM platform with all required components.
