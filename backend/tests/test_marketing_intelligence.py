@@ -19,7 +19,7 @@ from sqlalchemy.orm import configure_mappers, sessionmaker
 
 import core.models
 from core.database import Base
-from core.models import Workspace
+from core.models import Tenant, Workspace
 
 
 class TestMarketingIntelligence(unittest.TestCase):
@@ -30,21 +30,22 @@ class TestMarketingIntelligence(unittest.TestCase):
         self.SessionLocal = sessionmaker(bind=self.engine)
         self.db = self.SessionLocal()
         
-        # Setup Workspace
-        self.ws = Workspace(id="w1", name="Growth Corp")
-        self.db.add(self.ws)
+        # Setup Tenant and Workspace
+        self.tenant = Tenant(id="t1", name="Growth Tenant", subdomain="growth")
+        self.ws = Workspace(id="w1", name="Growth Corp", tenant_id="t1")
+        self.db.add_all([self.tenant, self.ws])
         
         # Setup Channels
-        self.google = MarketingChannel(id="ch_google", workspace_id="w1", name="Google Ads", type="paid_search")
-        self.linkedin = MarketingChannel(id="ch_linkedin", workspace_id="w1", name="LinkedIn Ads", type="paid_social")
+        self.google = MarketingChannel(id="ch_google", workspace_id="w1", tenant_id="t1", name="Google Ads", type="paid_search")
+        self.linkedin = MarketingChannel(id="ch_linkedin", workspace_id="w1", tenant_id="t1", name="LinkedIn Ads", type="paid_social")
         self.db.add_all([self.google, self.linkedin])
         
         # Setup Ad Spend
         self.db.add(AdSpendEntry(
-            workspace_id="w1", channel_id="ch_google", amount=1000.0, date=datetime.now(timezone.utc) - timedelta(days=5)
+            workspace_id="w1", tenant_id="t1", channel_id="ch_google", amount=1000.0, date=datetime.now(timezone.utc) - timedelta(days=5)
         ))
         self.db.add(AdSpendEntry(
-            workspace_id="w1", channel_id="ch_linkedin", amount=2000.0, date=datetime.now(timezone.utc) - timedelta(days=5)
+            workspace_id="w1", tenant_id="t1", channel_id="ch_linkedin", amount=2000.0, date=datetime.now(timezone.utc) - timedelta(days=5)
         ))
         
         # Setup Leads
@@ -53,12 +54,12 @@ class TestMarketingIntelligence(unittest.TestCase):
         self.db.add_all([self.l1, self.l2])
         
         # Setup Attribution Events (Conversions)
-        self.db.add(AttributionEvent(workspace_id="w1", lead_id="l1", channel_id="ch_google", event_type="conversion"))
-        self.db.add(AttributionEvent(workspace_id="w1", lead_id="l2", channel_id="ch_linkedin", event_type="conversion"))
+        self.db.add(AttributionEvent(workspace_id="w1", tenant_id="t1", lead_id="l1", channel_id="ch_google", event_type="conversion"))
+        self.db.add(AttributionEvent(workspace_id="w1", tenant_id="t1", lead_id="l2", channel_id="ch_linkedin", event_type="conversion"))
         
         # Touchpoints
-        self.db.add(AttributionEvent(workspace_id="w1", lead_id="l1", channel_id="ch_google", event_type="touchpoint"))
-        self.db.add(AttributionEvent(workspace_id="w1", lead_id="l2", channel_id="ch_linkedin", event_type="touchpoint"))
+        self.db.add(AttributionEvent(workspace_id="w1", tenant_id="t1", lead_id="l1", channel_id="ch_google", event_type="touchpoint"))
+        self.db.add(AttributionEvent(workspace_id="w1", tenant_id="t1", lead_id="l2", channel_id="ch_linkedin", event_type="touchpoint"))
         
         self.db.commit()
         self.service = MarketingIntelligenceService(self.db)
@@ -102,6 +103,32 @@ class TestMarketingIntelligence(unittest.TestCase):
         self.assertIsNotNone(event)
         self.assertEqual(event.touchpoint_order, 2) # l1 already had 1 touchpoint in setUp
         self.assertEqual(event.source, "google")
+        self.assertEqual(event.workspace_id, "w1")
+        self.assertEqual(event.tenant_id, "t1")
+        channel = self.db.query(MarketingChannel).filter(
+            MarketingChannel.workspace_id == "w1",
+            MarketingChannel.name == "Organic Search"
+        ).one()
+        self.assertEqual(channel.tenant_id, "t1")
+
+    def test_record_touchpoint_fails_before_writes_without_workspace_tenant(self):
+        channel_count = self.db.query(MarketingChannel).count()
+        event_count = self.db.query(AttributionEvent).count()
+        with self.assertRaises(ValueError):
+            self.service.record_touchpoint(lead_id="l1", workspace_id="missing", channel_name="Orphan")
+        self.assertEqual(self.db.query(MarketingChannel).count(), channel_count)
+        self.assertEqual(self.db.query(AttributionEvent).count(), event_count)
+
+    def test_record_touchpoint_rejects_lead_outside_workspace(self):
+        other_ws = Workspace(id="w2", name="Other Corp", tenant_id="t1")
+        self.db.add(other_ws)
+        self.db.commit()
+        channel_count = self.db.query(MarketingChannel).count()
+        event_count = self.db.query(AttributionEvent).count()
+        with self.assertRaises(ValueError):
+            self.service.record_touchpoint(lead_id="l1", workspace_id="w2", channel_name="Out Of Scope")
+        self.assertEqual(self.db.query(MarketingChannel).count(), channel_count)
+        self.assertEqual(self.db.query(AttributionEvent).count(), event_count)
 
 if __name__ == "__main__":
     unittest.main()
