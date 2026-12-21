@@ -796,6 +796,82 @@ def test_noncompact_quote_prompt_without_lines_is_workbook_only(quote_lines):
     assert "For invoice_reconciliation" in prompt
 
 
+def test_compact_quote_prompt_maps_tax_basis_to_present_authority_key():
+    compact = _compact_single_request_context(
+        _quote_context(
+            {"currency": "USD", "freight": "9.00", "tax_basis": "none"}),
+        [], require_unresolved_requirement=True)
+    assert compact is not None
+    prompt = compact["prompt"]
+    assert "tax_basis is the basis selector" in prompt
+    assert "separate from the taught term value" in prompt
+    assert "only present authorized keys in teaching_terms" in prompt
+    assert "tax_ref='tax_basis'" in prompt
+    assert (
+        "tax_ref='tax_rate' or the actual present equivalent taught rate key"
+        in prompt)
+    assert (
+        "tax_ref='tax_amount' or the actual present equivalent taught "
+        "amount key" in prompt)
+    assert "Never set tax_ref='tax_basis' for a numeric rate or amount" in prompt
+    assert "missing or its value or role conflicts with tax_basis" in prompt
+    assert "choose clarify with work_request=null" in prompt
+    assert "freight_ref='freight' and tax_ref='tax_basis'" not in prompt
+
+
+@pytest.mark.parametrize(
+    "quote_lines", [None, [{"item_id": "QH-21"}]],
+    ids=["workbook", "catalog"])
+def test_full_quote_prompt_maps_tax_basis_to_present_authority_key(
+        quote_lines):
+    from core.employee_adaptation import (
+        WorkAdaptationProposal, _adaptation_prompt)
+
+    context = _quote_context(_structured_quote_terms())
+    if quote_lines is not None:
+        context["quote_lines"] = quote_lines
+    prompt = _adaptation_prompt(
+        context,
+        [{"observation_id": "waiting-1", "kind": "waiting_state",
+          "step_id": "await"}],
+        response_model=WorkAdaptationProposal)
+    assert "tax.basis is the basis selector" in prompt
+    assert "separate from tax.value and from" in prompt
+    assert "only present authorized keys in context.teaching.terms" in prompt
+    assert (
+        "authority_ref='tax_basis' with the explicit taught value 'none'"
+        in prompt)
+    assert (
+        "authority_ref='tax_rate' or the actual present equivalent taught "
+        "rate key" in prompt)
+    assert (
+        "authority_ref='tax_amount' or the actual present equivalent taught "
+        "amount key" in prompt)
+    assert (
+        "Never use 'tax_basis' as tax.authority_ref for a numeric rate or "
+        "amount" in prompt)
+    assert "missing or its value or role conflicts with tax.basis" in prompt
+    assert "choose clarify with work_request=null" in prompt
+    assert "for example 'freight', 'tax_basis'" not in prompt
+
+
+def test_quote_tax_mapping_is_limited_to_quote_prompts():
+    from core.employee_adaptation import AdaptationProposal, _adaptation_prompt
+
+    compact = _compact_single_request_context(
+        _context(), [{
+            "observation_id": "evidence-receiving",
+            "kind": "evidence_result", "step_id": "receiving"}])
+    assert compact is not None
+    assert "basis selector" not in compact["prompt"]
+    untyped = _adaptation_prompt(
+        _quote_context(_structured_quote_terms()),
+        [{"observation_id": "waiting-1", "kind": "waiting_state",
+          "step_id": "await"}],
+        response_model=AdaptationProposal)
+    assert "tax.basis is the basis selector" not in untyped
+
+
 def test_noncompact_quote_retry_prompt_keeps_catalog_only_rules():
     from core.employee_adaptation import _adaptation_retry_prompt
 

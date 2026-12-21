@@ -303,6 +303,34 @@ function isPlainNonNegativeAmount(value: string): boolean {
   return /^\d+(?:\.\d{1,2})?$/.test(value.trim());
 }
 
+function percentToExactDecimal(value: string): string | null {
+  const text = value.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
+  const [wholeRaw = "", fraction = ""] = text.split(".");
+  const whole = wholeRaw.replace(/^0+(?=\d)/, "");
+  if (whole.length > 3) return null;
+  const wholeNumber = Number(whole);
+  if (wholeNumber > 100) return null;
+  const hasNonZeroFraction = /[1-9]/.test(fraction);
+  if (wholeNumber === 100 && hasNonZeroFraction) return null;
+  if (wholeNumber === 0 && !hasNonZeroFraction) return null;
+  const combined = `${whole}${fraction}`;
+  const pointIndex = whole.length - 2;
+  const decimal = pointIndex > 0
+    ? `${combined.slice(0, pointIndex)}.${combined.slice(pointIndex)}`
+    : `0.${"0".repeat(-pointIndex)}${combined}`;
+  const [integerPart, fractionPart = ""] = decimal.split(".");
+  const normalizedInteger = integerPart.replace(/^0+(?=\d)/, "") || "0";
+  const normalizedFraction = fractionPart.replace(/0+$/, "");
+  return normalizedFraction
+    ? `${normalizedInteger}.${normalizedFraction}`
+    : normalizedInteger;
+}
+
+function isValidTaxRatePercent(value: string): boolean {
+  return percentToExactDecimal(value) !== null;
+}
+
 function isNonNegativeNumber(value: string): boolean {
   const text = value.trim();
   if (!text) return false;
@@ -1747,6 +1775,11 @@ export function AssignmentPanel({
   ] = useState(false);
   const [requesterQuoteBeforeTax, setRequesterQuoteBeforeTax] =
     useState(false);
+  const [requesterQuoteTaxMode, setRequesterQuoteTaxMode] = useState<
+    "" | "rate" | "amount"
+  >("");
+  const [requesterQuoteTaxRate, setRequesterQuoteTaxRate] = useState("");
+  const [requesterQuoteTaxAmount, setRequesterQuoteTaxAmount] = useState("");
   const [quoteFreight, setQuoteFreight] = useState("");
   const [quoteTax, setQuoteTax] = useState("");
   const [quoteUseSourcePrices, setQuoteUseSourcePrices] = useState(false);
@@ -2235,10 +2268,35 @@ export function AssignmentPanel({
   const catalogQuoteFreightValue = requesterQuoteFreight.trim();
   const catalogQuoteFreightReady = !catalogQuoteFreightValue
     || isPlainNonNegativeAmount(catalogQuoteFreightValue);
+  const catalogQuoteTaxRateValue = requesterQuoteTaxRate.trim();
+  const catalogQuoteTaxAmountValue = requesterQuoteTaxAmount.trim();
+  const catalogQuoteTaxHasStaleValue = requesterQuoteTaxMode === ""
+    && (catalogQuoteTaxRateValue !== "" || catalogQuoteTaxAmountValue !== "");
+  const catalogQuoteTaxReady = !catalogQuoteTaxHasStaleValue
+    && (requesterQuoteTaxMode === ""
+      || (requesterQuoteTaxMode === "rate"
+        && isValidTaxRatePercent(catalogQuoteTaxRateValue))
+      || (requesterQuoteTaxMode === "amount"
+        && isPlainNonNegativeAmount(catalogQuoteTaxAmountValue)));
+  const catalogQuoteTaxError = !catalogQuoteTaxReady
+    ? requesterQuoteTaxMode === "rate"
+      ? "Enter a mentor-approved tax rate greater than 0 and at most 100 "
+        + "as a plain percentage (for example 13 or 8.875), without % or "
+        + "exponent, or choose no guided tax terms."
+      : requesterQuoteTaxMode === "amount"
+        ? "Enter the confirmed total tax amount as a nonnegative amount with "
+          + "up to two decimal places (for example 130.00), or choose no "
+          + "guided tax terms."
+        : "Choose a guided tax treatment or clear the tax value."
+    : null;
+  const catalogQuoteTaxProvided = requesterQuoteTaxMode !== ""
+    || catalogQuoteTaxRateValue !== ""
+    || catalogQuoteTaxAmountValue !== "";
   const catalogQuoteGuidedTermsProvided =
     Boolean(catalogQuoteFreightValue)
     || requesterQuoteBeforeTax
-    || requesterQuoteFreightCurrencyAuthorized;
+    || requesterQuoteFreightCurrencyAuthorized
+    || catalogQuoteTaxProvided;
   const catalogQuoteTermsMixed = catalogQuoteActive
     && catalogQuoteGuidedTermsProvided
     && Boolean(teachingTerms.trim());
@@ -2255,6 +2313,7 @@ export function AssignmentPanel({
   const catalogQuoteReady = catalogQuoteHasOneSource
     && catalogQuoteLinesReady
     && catalogQuoteFreightReady
+    && catalogQuoteTaxReady
     && !catalogQuoteTermsMixed
     && (!catalogQuoteCurrencyConfirmationRequired
       || requesterQuoteCurrencyConfirmed);
@@ -2272,6 +2331,9 @@ export function AssignmentPanel({
     setRequesterQuoteCurrencyConfirmed(false);
     setRequesterQuoteFreight("");
     setRequesterQuoteBeforeTax(false);
+    setRequesterQuoteTaxMode("");
+    setRequesterQuoteTaxRate("");
+    setRequesterQuoteTaxAmount("");
   }, [
     catalogQuoteEnabled,
     catalogQuotePriceSourceKey,
@@ -2281,6 +2343,10 @@ export function AssignmentPanel({
     startDraft.discover,
     employeeInventoryQuantityChosen,
   ]);
+
+  useEffect(() => {
+    setRequesterQuoteTaxAmount("");
+  }, [requesterQuoteFreight, requesterQuoteLines]);
 
   useEffect(() => {
     setRequesterQuoteFreightCurrencyAuthorized(false);
@@ -2365,12 +2431,15 @@ export function AssignmentPanel({
                 : !catalogQuoteFreightReady
                   ? "Enter freight as a nonnegative amount with up to two "
                     + "decimal places, or leave it blank."
-                  : catalogQuoteTermsMixed
-                    ? "Clear either the guided freight, freight currency "
-                      + "authorization, or Quote before tax fields, or the "
-                      + "Advanced teaching terms JSON before starting."
-                    : "Confirm that the entered quote currency also applies to "
-                      + "the selected price-list prices."
+                  : !catalogQuoteTaxReady
+                    ? catalogQuoteTaxError || "Complete or clear the guided tax selection."
+                    : catalogQuoteTermsMixed
+                      ? "Clear either the guided freight, freight currency "
+                        + "authorization, Quote before tax, or guided tax "
+                        + "fields, or the Advanced teaching terms JSON before "
+                        + "starting."
+                      : "Confirm that the entered quote currency also applies to "
+                        + "the selected price-list prices."
         );
         setBusy(false);
         return;
@@ -2417,12 +2486,26 @@ export function AssignmentPanel({
         }
       }
       if (catalogQuoteActive && catalogQuoteGuidedTermsProvided) {
+        let catalogQuoteTaxTerms: Record<string, string> = {};
+        if (requesterQuoteTaxMode === "rate") {
+          const taxRate = percentToExactDecimal(requesterQuoteTaxRate);
+          if (taxRate) {
+            catalogQuoteTaxTerms = { tax_basis: "rate", tax_rate: taxRate };
+          }
+        } else if (requesterQuoteTaxMode === "amount") {
+          catalogQuoteTaxTerms = {
+            tax_basis: "amount",
+            tax_amount: requesterQuoteTaxAmount.trim(),
+          };
+        }
         parsedTeachingTerms = {
           currency: requesterQuoteCurrency.trim().toUpperCase(),
           ...(catalogQuoteFreightValue
             ? { freight: catalogQuoteFreightValue }
             : {}),
-          ...(requesterQuoteBeforeTax ? { tax_basis: "none" } : {}),
+          ...(requesterQuoteBeforeTax
+            ? { tax_basis: "none" }
+            : catalogQuoteTaxTerms),
         };
       }
       const taskContext = {
@@ -2549,6 +2632,9 @@ export function AssignmentPanel({
         setRequesterQuoteFreight("");
         setRequesterQuoteFreightCurrencyAuthorized(false);
         setRequesterQuoteBeforeTax(false);
+        setRequesterQuoteTaxMode("");
+        setRequesterQuoteTaxRate("");
+        setRequesterQuoteTaxAmount("");
         if (catalogQuoteActive) setTeachingTerms("");
         setSelected(result.run_id);
         await refreshList();
@@ -3986,11 +4072,9 @@ export function AssignmentPanel({
                 {catalogQuoteActive ? (
                   <div className="space-y-1">
                     <p>
-                      Freight is optional and uses the confirmed quote currency.
-                      Leave freight blank when it comes from the workbook or
-                      needs mentor review; blank freight does not mean zero.
-                      Leave Quote before tax unchecked unless the quote is
-                      explicitly before tax; unchecked does not mean no tax.
+                      Leave freight blank for workbook pricing or mentor review.
+                      Enter 0 only if freight is free. Leave tax unset if you
+                      need guidance.
                     </p>
                     <label className="block">
                       <span>Confirmed freight amount (optional)</span>
@@ -4017,12 +4101,119 @@ export function AssignmentPanel({
                         blank.
                       </p>
                     ) : null}
+                    <label className="block">
+                      <span>Guided tax selection (optional)</span>
+                      <select
+                        value={requesterQuoteTaxMode}
+                        onChange={(e) => {
+                          const mode = e.target.value as
+                            | ""
+                            | "rate"
+                            | "amount";
+                          setRequesterQuoteTaxMode(mode);
+                          if (mode !== "rate") setRequesterQuoteTaxRate("");
+                          if (mode !== "amount") setRequesterQuoteTaxAmount("");
+                          if (mode !== "") setRequesterQuoteBeforeTax(false);
+                        }}
+                        className="w-full min-w-0 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                        aria-label="Guided tax selection"
+                        aria-describedby={`assignment-catalog-quote-tax-help${
+                          catalogQuoteTaxError
+                            ? " assignment-catalog-quote-tax-error" : ""
+                        }`}
+                        aria-invalid={!catalogQuoteTaxReady}
+                        data-testid="assignment-catalog-quote-tax-mode"
+                      >
+                        <option value="">
+                          No guided tax terms — confirm during review
+                        </option>
+                        <option value="rate">
+                          Mentor-approved tax rate (%)
+                        </option>
+                        <option value="amount">
+                          Confirmed total tax amount
+                        </option>
+                      </select>
+                    </label>
+                    <p
+                      id="assignment-catalog-quote-tax-help"
+                      className="text-muted-foreground"
+                      data-testid="assignment-catalog-quote-tax-help"
+                    >
+                      No guided tax terms are sent by default, and Atom never
+                      infers a tax jurisdiction. A mentor-approved rate applies
+                      to items and labour but excludes freight. A confirmed
+                      total tax amount can include tax on freight.
+                    </p>
+                    {requesterQuoteTaxMode === "rate" ? (
+                      <label className="block">
+                        <span>Mentor-approved tax rate (%)</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={requesterQuoteTaxRate}
+                          onChange={(e) => {
+                            setRequesterQuoteTaxRate(e.target.value);
+                            setRequesterQuoteBeforeTax(false);
+                          }}
+                          placeholder="Tax rate % (for example 13 or 8.875)"
+                          className="w-full min-w-0 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                          aria-label="Mentor-approved tax rate (%)"
+                          aria-describedby={`assignment-catalog-quote-tax-help${
+                            catalogQuoteTaxError
+                              ? " assignment-catalog-quote-tax-error" : ""
+                          }`}
+                          aria-invalid={!catalogQuoteTaxReady}
+                          data-testid="assignment-catalog-quote-tax-rate"
+                        />
+                      </label>
+                    ) : null}
+                    {requesterQuoteTaxMode === "amount" ? (
+                      <label className="block">
+                        <span>Confirmed total tax amount</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={requesterQuoteTaxAmount}
+                          onChange={(e) => {
+                            setRequesterQuoteTaxAmount(e.target.value);
+                            setRequesterQuoteBeforeTax(false);
+                          }}
+                          placeholder="Total tax amount (for example 130.00)"
+                          className="w-full min-w-0 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                          aria-label="Confirmed total tax amount"
+                          aria-describedby={`assignment-catalog-quote-tax-help${
+                            catalogQuoteTaxError
+                              ? " assignment-catalog-quote-tax-error" : ""
+                          }`}
+                          aria-invalid={!catalogQuoteTaxReady}
+                          data-testid="assignment-catalog-quote-tax-amount"
+                        />
+                      </label>
+                    ) : null}
+                    {catalogQuoteTaxError ? (
+                      <p
+                        id="assignment-catalog-quote-tax-error"
+                        className="text-rose-700 dark:text-rose-300"
+                        role="alert"
+                        data-testid="assignment-catalog-quote-tax-error"
+                      >
+                        {catalogQuoteTaxError}
+                      </p>
+                    ) : null}
                     <label className="flex items-start gap-1">
                       <input
                         type="checkbox"
                         checked={requesterQuoteBeforeTax}
-                        onChange={(e) =>
-                          setRequesterQuoteBeforeTax(e.target.checked)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setRequesterQuoteBeforeTax(checked);
+                          if (checked) {
+                            setRequesterQuoteTaxMode("");
+                            setRequesterQuoteTaxRate("");
+                            setRequesterQuoteTaxAmount("");
+                          }
+                        }}
                         aria-label="Quote before tax"
                         data-testid="assignment-catalog-quote-before-tax"
                       />
@@ -4094,9 +4285,9 @@ export function AssignmentPanel({
             <summary>Advanced terms (optional)</summary>
             <p>
               Use custom teaching terms JSON instead of the guided freight,
-              freight currency authorization, and Quote before tax fields. Do
-              not combine both. Leave this blank to omit unconfirmed freight,
-              currency, or tax assumptions.
+              freight currency authorization, guided tax, and Quote before tax
+              fields. Do not combine both. Leave this blank to omit unconfirmed
+              freight, currency, or tax assumptions.
             </p>
             <textarea
               value={teachingTerms}
@@ -4125,9 +4316,9 @@ export function AssignmentPanel({
             role="alert"
             data-testid="assignment-guided-terms-mix-error"
           >
-            Guided freight, freight currency authorization, and Quote before
-            tax cannot be combined with Advanced teaching terms JSON. Clear one
-            of them before starting.
+            Guided freight, freight currency authorization, Quote before tax,
+            and guided tax cannot be combined with Advanced teaching terms
+            JSON. Clear one of them before starting.
           </p>
         ) : null}
         <div className="grid grid-cols-2 gap-1">
