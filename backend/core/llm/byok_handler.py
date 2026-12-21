@@ -1346,6 +1346,9 @@ class _StreamRequestState:
     * ``accounting_blocked`` — a reservation could not be admitted. Later
       frames must not dispatch or fall back; the request stops with the
       accounting refusal instead of spending unauthorized.
+    * ``accounting_exceeded`` — that refusal carried a typed hard-stop
+      budget-cap status, so terminal feedback explains the cap instead of
+      blaming unknown pricing or an unavailable ledger.
     * ``claim_busy`` — an otherwise admissible pair lost the model-attempt
       claim to another live request. When the whole request exhausts with
       zero transports, the terminal text reports this retryable busy state
@@ -1365,6 +1368,7 @@ class _StreamRequestState:
     request_id: str = ""
     attempt_seq: int = 0
     accounting_blocked: bool = False
+    accounting_exceeded: bool = False
 
     def next_attempt_id(self) -> Tuple[str, str]:
         """Server-owned ``(request_id, attempt_id)`` for one physical call."""
@@ -1394,6 +1398,37 @@ def _accounting_blocked_cause(exc: BaseException) -> Optional["_AccountingBlocke
         seen.add(id(current))
         current = current.__cause__ or current.__context__
     return None
+
+
+def _is_budget_exceeded_refusal(exc: BaseException) -> bool:
+    """Whether an accounting refusal carries a typed hard-stop cap status.
+
+    Only ``BudgetReservationRefused.status_code`` from the ledger service is
+    authoritative. Exception text, amounts and reasons are never inspected or
+    surfaced. Follow only explicit causes (``__cause__``) so unrelated
+    implicit exception context cannot turn another refusal into a cap block.
+    A missing ledger module fails safely as a non-cap refusal.
+    """
+    try:
+        from core.spend_aggregation_service import BudgetReservationRefused
+    except Exception:  # noqa: BLE001 — ledger import failure is not a cap
+        return False
+
+    seen: Set[int] = set()
+    current: Optional[BaseException] = exc
+    while current is not None and id(current) not in seen:
+        if isinstance(current, BudgetReservationRefused):
+            return current.status_code == "BUDGET_EXCEEDED"
+        seen.add(id(current))
+        current = current.__cause__
+    return False
+
+
+_BUDGET_EXCEEDED_FEEDBACK = (
+    "This request would exceed the budget. Reduce the size of the request "
+    "(for example, send less text or ask for a shorter reply), or review the "
+    "budget limit, then retry."
+)
 
 
 class _StructuredPhysicalDispatch:
@@ -6251,6 +6286,10 @@ class BYOKHandler:
                 enforce_budget=True,
             )
         except Exception as intent_err:
+            if _is_budget_exceeded_refusal(intent_err):
+                raise _AccountingBlockedError(
+                    _BUDGET_EXCEEDED_FEEDBACK
+                ) from intent_err
             raise _AccountingBlockedError(
                 f"physical attempt admission refused for "
                 f"{provider_id}/{model} ({type(intent_err).__name__})"
@@ -15066,6 +15105,9 @@ class BYOKHandler:
                         "%s/%s; no dispatch (%s)",
                         attempt_provider_id, model, type(_admit_err).__name__)
                     state.accounting_blocked = True
+                    state.accounting_exceeded = (
+                        state.accounting_exceeded
+                        or _is_budget_exceeded_refusal(_admit_err))
                     last_error = _admit_err
                     break
                 try:
@@ -15240,6 +15282,9 @@ class BYOKHandler:
                 # fallback, no unauthorized spend.
                 if isinstance(e, _AccountingBlockedError):
                     state.accounting_blocked = True
+                    state.accounting_exceeded = (
+                        state.accounting_exceeded
+                        or _is_budget_exceeded_refusal(e))
                     break
 
                 # Classify BEFORE deciding what to do next: a rejected
@@ -15678,11 +15723,14 @@ class BYOKHandler:
             logger.error(
                 "accounting refusal for %s/%s — no route/sweep replay",
                 provider_id, model)
-            yield (
-                "\n\n[Error: LLM budget authorization is unavailable for "
-                "this request (unknown or invalid model price, or the budget "
-                "ledger could not be read). Check the model pricing and "
-                "budget configuration, then retry.]")
+            if state.accounting_exceeded:
+                yield f"\n\n[Error: {_BUDGET_EXCEEDED_FEEDBACK}]"
+            else:
+                yield (
+                    "\n\n[Error: LLM budget authorization is unavailable for "
+                    "this request (unknown or invalid model price, or the budget "
+                    "ledger could not be read). Check the model pricing and "
+                    "budget configuration, then retry.]")
             return
 
         _next_routes = list(fallback_routes or [])
@@ -15957,6 +16005,7 @@ class BYOKHandler:
         if _attempt_seq is None:
             _attempt_seq = [0]
         _accounting_blocked = False
+        _accounting_exceeded = False
         _request_has_image = _has_inline_image(messages)
 
         # P4 prompt-taint gate (shadow by default; GatewayBlockedError maps to
@@ -16061,7 +16110,7 @@ class BYOKHandler:
                             if k not in ("messages", "model")
                         },
                     )
-                except _AccountingBlockedError:
+                except _AccountingBlockedError as _admit_err:
                     self._release_model_attempt(
                         attempt_provider_id, model, holder=_claim_holder,
                         token=_claim_token)
@@ -16072,6 +16121,9 @@ class BYOKHandler:
                     # Accounting/scope failure must not trigger a hidden
                     # fallback to another provider/model.
                     _accounting_blocked = True
+                    _accounting_exceeded = (
+                        _accounting_exceeded
+                        or _is_budget_exceeded_refusal(_admit_err))
                     break
                 try:
                     response = await client.chat.completions.create(**_attempt_kwargs)
@@ -16221,6 +16273,9 @@ class BYOKHandler:
             except Exception as e:
                 if isinstance(e, _AccountingBlockedError):
                     _accounting_blocked = True
+                    _accounting_exceeded = (
+                        _accounting_exceeded
+                        or _is_budget_exceeded_refusal(e))
                     break
                 if isinstance(e, _EmptyCompletionError):
                     self._bench_model(attempt_provider_id, model)
@@ -16688,10 +16743,16 @@ class BYOKHandler:
                     )
                 except _AccountingBlockedError:
                     raise
+                except GatewayBlockedError:
+                    raise
                 except Exception as _sweep_call_err:
                     last_error = _sweep_call_err
 
         if _accounting_blocked:
+            if _accounting_exceeded:
+                raise GatewayBlockedError(
+                    "budget_exceeded", _BUDGET_EXCEEDED_FEEDBACK
+                )
             raise AllProvidersFailedError(
                 "LLM budget authorization is unavailable for this request "
                 "(unknown or invalid model price, or the budget ledger could "

@@ -35,6 +35,7 @@ from core.dynamic_pricing_fetcher import DynamicPricingFetcher
 from core.llm.byok_handler import (
     AllProvidersFailedError,
     BYOKHandler,
+    GatewayBlockedError,
     _opencode_paid_fallback_model,
 )
 from core.llm.opencode_catalog import (
@@ -709,6 +710,34 @@ def test_chat_sweep_gets_unique_attempts_same_request(
     assert len({r.attempt_id for r in rows}) == 2
     assert len({r.request_id for r in rows}) == 1
     assert {r.model_name for r in rows} == {"shared-model", "deepseek-chat"}
+
+
+def test_chat_sweep_propagates_budget_guard_without_retry(
+        host, monkeypatch, tmp_path):
+    """A nested sweep frame's confirmed cap guard propagates without replay."""
+    _seed(host, spend=90.0)
+    _reservation_pricing(monkeypatch, bound_at=7.0, actual=7.0)
+    calls = []
+    handler = _make_handler(
+        monkeypatch, tmp_path,
+        {"openai": ["shared-model"], "deepseek": ["deepseek-chat"]},
+        async_={
+            "openai": _ChatClient(
+                [{"raise": RuntimeError("controlled failure")}], calls),
+            "deepseek": _ChatClient(
+                [{"response": _response("MUST NOT RUN")}], calls),
+        })
+    handler.clients = {"openai": object(), "deepseek": object()}
+    with pytest.raises(GatewayBlockedError) as excinfo:
+        asyncio.run(handler.chat_completion(
+            [{"role": "user", "content": "hello"}], "shared-model", "openai",
+            max_tokens=1000))
+    assert excinfo.value.reason == "budget_exceeded"
+    _assert_budget_cap_feedback(str(excinfo.value))
+    assert len(calls) == 1, calls
+    rows = _attempt_rows(host)
+    assert len(rows) == 1, [r.attempt_id for r in rows]
+    assert rows[0].reservation_status == "active"
 
 
 # --------------------------------------------------------------------------
@@ -1477,6 +1506,130 @@ def test_unknown_free_suffix_is_not_curated_trust(
     assert "budget authorization is unavailable" in str(excinfo.value).lower()
     assert calls == []
     assert _attempt_rows(host) == []
+
+
+def _refusal_feedback(handler, surface, model, provider_id):
+    """Return stream terminal text or chat's raised terminal message."""
+    messages = [{"role": "user", "content": "hello"}]
+    if surface == "stream":
+        return "".join(_stream(handler, model, provider_id))
+    with pytest.raises(AllProvidersFailedError) as excinfo:
+        asyncio.run(handler.chat_completion(
+            messages, model, provider_id, max_tokens=1000))
+    return str(excinfo.value)
+
+
+def _assert_budget_cap_feedback(text):
+    feedback = text.lower()
+    assert "would exceed the budget" in feedback, text
+    assert "reduce the size of the request" in feedback, text
+    assert "review the budget limit" in feedback, text
+    assert "max_tokens" not in feedback, text
+    assert "budget authorization is unavailable" not in feedback, text
+    assert "price" not in feedback, text
+    assert "ledger" not in feedback, text
+    assert "budgetreservationrefused" not in feedback, text
+    assert "atomic" not in feedback, text
+
+
+def _assert_unavailable_feedback(text):
+    feedback = text.lower()
+    assert "budget authorization is unavailable" in feedback, text
+    assert "would exceed the budget" not in feedback, text
+
+
+@pytest.mark.parametrize("surface", ["stream", "chat"])
+def test_hard_stop_cap_refusal_explains_budget(
+        host, monkeypatch, tmp_path, surface):
+    """A genuine BUDGET_EXCEEDED refusal must not blame price or the ledger."""
+    _seed(host, spend=99.0)
+    _reservation_pricing(monkeypatch, bound_at=7.0)
+    calls = []
+    if surface == "stream":
+        handler = _make_handler(
+            monkeypatch, tmp_path, {"openai": ["gpt-4o"]},
+            async_={"openai": _StreamClient(
+                "openai", [{"chunks": [_visible("NOPE")]}], calls)})
+        feedback = _refusal_feedback(handler, surface, "gpt-4o", "openai")
+        _assert_budget_cap_feedback(feedback)
+    else:
+        handler = _make_handler(
+            monkeypatch, tmp_path, {"openai": ["gpt-4o"]},
+            async_={"openai": _ChatClient(
+                [{"response": _response("NOPE")}], calls)})
+        with pytest.raises(GatewayBlockedError) as excinfo:
+            asyncio.run(handler.chat_completion(
+                [{"role": "user", "content": "hello"}],
+                "gpt-4o", "openai", max_tokens=1000))
+        blocked = excinfo.value
+        assert blocked.reason == "budget_exceeded"
+        _assert_budget_cap_feedback(str(blocked))
+
+    assert calls == []
+    assert _attempt_rows(host) == []
+
+
+@pytest.mark.parametrize("surface", ["stream", "chat"])
+def test_unknown_price_refusal_keeps_unavailable_feedback(
+        host, monkeypatch, tmp_path, scratch_pricing, surface):
+    """Typed BUDGET_UNPRICED_USAGE keeps the existing generic refusal text."""
+    _seed(host, spend=90.0)
+    calls = []
+    client = (
+        _StreamClient(
+            OTHER_PROVIDER, [{"chunks": [_visible("NOPE")]}], calls)
+        if surface == "stream"
+        else _ChatClient([{"response": _response("NOPE")}], calls))
+    handler = _handler(
+        monkeypatch, tmp_path, OTHER_PROVIDER, [FREE_MODEL], client)
+
+    feedback = _refusal_feedback(handler, surface, FREE_MODEL, OTHER_PROVIDER)
+
+    _assert_unavailable_feedback(feedback)
+    assert calls == []
+    assert _attempt_rows(host) == []
+
+
+@pytest.mark.parametrize("surface", ["stream", "chat"])
+def test_ledger_unavailable_refusal_keeps_unavailable_feedback(
+        host, monkeypatch, tmp_path, surface):
+    """Typed BUDGET_STATUS_UNAVAILABLE keeps the existing generic refusal."""
+    _seed(host, spend=0.0)
+    _reservation_pricing(monkeypatch)
+    with host.Session() as db:
+        policy = db.query(TenantSetting).filter(
+            TenantSetting.tenant_id == TENANT,
+            TenantSetting.setting_key == "billing",
+        ).one()
+        policy.setting_value = "{not-json"
+        db.commit()
+    calls = []
+    if surface == "stream":
+        handler = _make_handler(
+            monkeypatch, tmp_path, {"openai": ["gpt-4o"]},
+            async_={"openai": _StreamClient(
+                "openai", [{"chunks": [_visible("NOPE")]}], calls)})
+    else:
+        handler = _make_handler(
+            monkeypatch, tmp_path, {"openai": ["gpt-4o"]},
+            async_={"openai": _ChatClient(
+                [{"response": _response("NOPE")}], calls)})
+
+    feedback = _refusal_feedback(handler, surface, "gpt-4o", "openai")
+
+    _assert_unavailable_feedback(feedback)
+    assert calls == []
+    assert _attempt_rows(host) == []
+
+
+def test_budget_refusal_helper_ledger_import_failure_is_safe(monkeypatch):
+    """A missing ledger module must not turn another refusal into a cap."""
+    import sys
+
+    from core.llm.byok_handler import _is_budget_exceeded_refusal
+
+    monkeypatch.setitem(sys.modules, "core.spend_aggregation_service", None)
+    assert _is_budget_exceeded_refusal(RuntimeError("unavailable")) is False
 
 
 def test_paid_free_fallback_keeps_a_separate_paid_reservation(
