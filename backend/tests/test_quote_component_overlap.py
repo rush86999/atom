@@ -1,11 +1,22 @@
+import asyncio
 from io import BytesIO
 
 import pytest
 from openpyxl import Workbook
 
-from core.assignment_executor import NeedsContext
+from core.assignment_executor import (
+    NeedsContext,
+    _paired_quote_estimated_freight,
+)
 from core.assignment_formula_evidence import workbook_formula_evidence
-from core.assignment_quote import _guard_reviewed_freight_component_overlap
+from core import assignment_quote
+from core.assignment_quote import (
+    QuoteInputError,
+    _guard_reviewed_freight_component_overlap,
+    _parse_quote_component_overlap_answer,
+    _quote_calculate,
+    _quote_component_overlap_decision,
+)
 
 
 def _xlsx(cells):
@@ -339,3 +350,189 @@ def test_price_cell_same_as_freight_is_flagged():
     gap = caught.value.gap
     assert gap["evidence"]["price_cell_status"] == "same_cell"
     assert "Sheet1!B2" in gap["question"]
+
+
+def _patch_quote_terms(monkeypatch):
+    def fake_validate(
+            receipt, currency, freight, tax, validation_context=None, *,
+            gross_margin=None, freight_guidance_out=None):
+        if freight_guidance_out is not None:
+            freight_guidance_out["refs"] = [{"kind": "reviewed_formula"}]
+        return receipt
+
+    monkeypatch.setattr(
+        assignment_quote, "_validate_term_receipt", fake_validate)
+    monkeypatch.setattr(
+        assignment_quote, "_reviewed_freight_guidance",
+        lambda refs, amount, currency: {
+            "amount": amount,
+            "currency": currency,
+            "lesson_id": "freight-lesson",
+            "lesson_revision": "r1",
+            "source_step_id": "source",
+            "resource_id": "res-1",
+            "workbook_revision": "rev-1",
+            "freight_status": "estimate",
+        })
+
+
+def _overlap_fixture(monkeypatch):
+    _patch_quote_terms(monkeypatch)
+    proof = _proof_for_freight({
+        "A2": 100,
+        "B2": "=20+20",
+        "C2": "=SUM(A2,SUM(B2:B2))",
+    })
+    source_result = _source_result(
+        proof,
+        ["Item", "Freight", "Price"],
+        {
+            "__sheet_row": 2,
+            "Item": "SKU1",
+            "Freight": 40,
+            "Price": 140,
+        },
+    )
+    assignment = _mapped_assignment(source_result)
+    assignment["assignment_id"] = "asg-1"
+    step = assignment["steps"][2]
+    step["inputs"]["tax"] = {"basis": "rate", "rate": "0.1"}
+    context = {
+        "run_id": "run-1",
+        "assignment_id": "asg-1",
+        "assignment": assignment,
+        "step": step,
+        "provenance": {
+            "started_from": "employee_objective",
+            "requester_id": "alice",
+        },
+        "task_revision": {"authorization": "approved"},
+    }
+    inputs = {
+        "line_items": [_line_item()],
+        "currency": "USD",
+        "freight": "40",
+        "tax": {"basis": "rate", "rate": "0.1"},
+        "term_receipt": {"marker": "receipt"},
+    }
+    with pytest.raises(NeedsContext) as caught:
+        asyncio.run(_quote_calculate(inputs, context))
+    return context, inputs, caught.value.gap
+
+
+def test_overlap_gap_binds_exact_identity_and_lists_exact_choices(monkeypatch):
+    _context, _inputs, gap = _overlap_fixture(monkeypatch)
+    payload = gap["inputs"]
+    assert payload["answer_contract"] == (
+        "guided_quote_component_overlap_choice_v1")
+    binding = payload["quote_component_overlap"]
+    assert binding["step_id"] == "quote-total"
+    assert binding["run_id"] == "run-1"
+    assert binding["assignment_id"] == "asg-1"
+    assert binding["currency"] == "USD"
+    assert binding["source_step_id"] == "source"
+    assert binding["resource_id"] == "res-1"
+    assert binding["workbook_revision"] == "rev-1"
+    assert binding["lesson_id"] == "freight-lesson"
+    assert binding["lesson_revision"] == "r1"
+    assert binding["amount"] == "40.00"
+    assert binding["freight_cell"] == "Sheet1!B2"
+    assert binding["price_cell"] == "Sheet1!C2"
+    assert binding["formula_proof_hash"]
+    assert "'included'" in gap["question"]
+    assert "'separate'" in gap["question"]
+
+
+def test_overlap_choice_and_binding_are_exact(monkeypatch):
+    for value in (
+            "", "include", "separate please", "included 40 USD", "40 USD",
+            "INCLUDED"):
+        with pytest.raises(QuoteInputError):
+            _parse_quote_component_overlap_answer(value)
+    assert _parse_quote_component_overlap_answer(" included ") == "included"
+    assert _parse_quote_component_overlap_answer("separate") == "separate"
+    _context, _inputs, gap = _overlap_fixture(monkeypatch)
+    binding = gap["inputs"]["quote_component_overlap"]
+    resolved = {
+        "status": "resolved",
+        "concept": "quote_component_overlap",
+        "step_id": "quote-total",
+        "question_id": "q-overlap",
+        "resolution": "included [by alice]",
+        "resolution_value": "included",
+        "resolved_by": "alice",
+        "inputs": gap["inputs"],
+    }
+    context = {
+        "resolved_gaps": [resolved],
+        "provenance": {"requester_id": "alice"},
+        "task_revision": {"authorization": "approved"},
+    }
+    decision = _quote_component_overlap_decision(binding, context)
+    assert decision["decision"] == "included"
+    assert decision["actor"] == "alice"
+    assert decision["question_id"] == "q-overlap"
+    for key in (
+            "step_id", "run_id", "assignment_id", "currency",
+            "inputs_hash", "source_step_id", "resource_id",
+            "workbook_revision", "lesson_id", "lesson_revision", "amount",
+            "price_cell", "freight_cell", "price_status",
+            "formula_proof_hash"):
+        stale = dict(binding)
+        stale[key] = "stale"
+        assert _quote_component_overlap_decision(
+            stale, {"resolved_gaps": [resolved]}) is None
+    assert _quote_component_overlap_decision(binding, {
+        "resolved_gaps": [resolved],
+        "provenance": {"requester_id": "bob"},
+    }) is None
+    assert _quote_component_overlap_decision(binding, {
+        "resolved_gaps": [resolved],
+        "task_revision": {"authorization": "cancelled"},
+    }) is None
+    assert _quote_component_overlap_decision(binding, {
+        "resolved_gaps": [dict(resolved, resolution_value="40 USD")],
+    }) is None
+
+
+def test_overlap_included_and_separate_recalculate_once(monkeypatch):
+    context, inputs, gap = _overlap_fixture(monkeypatch)
+    for choice, freight, total, added in (
+            ("included", "0.00", "154.00", "0.00"),
+            ("separate", "40.00", "194.00", "40.00")):
+        resolved_context = dict(context)
+        resolved_context["resolved_gaps"] = [{
+            "status": "resolved",
+            "concept": "quote_component_overlap",
+            "step_id": "quote-total",
+            "question_id": "q-overlap",
+            "resolution": f"{choice} [by alice]",
+            "resolution_value": choice,
+            "resolved_by": "alice",
+            "inputs": gap["inputs"],
+        }]
+        result = asyncio.run(_quote_calculate(inputs, resolved_context))
+        receipt = result["calculation_receipt"]
+        assert receipt["freight"] == freight
+        assert receipt["subtotal"] == "140.00"
+        assert receipt["tax"]["amount"] == "14.00"
+        assert receipt["total"] == total
+        assert result["value"] == total
+        assert result["term_receipt"] == {"marker": "receipt"}
+        guidance = result["freight_guidance_receipt"]
+        assert guidance["decision"] == choice
+        assert guidance["actor"] == "alice"
+        assert guidance["question_id"] == "q-overlap"
+        assert guidance["price_cell"] == "Sheet1!C2"
+        assert guidance["freight_cell"] == "Sheet1!B2"
+        assert guidance["workbook_revision"] == "rev-1"
+        assert guidance["amount"] == "40.00"
+        assert guidance["original_amount"] == "40.00"
+        assert guidance["amount_added"] == added
+        if choice == "included":
+            assert _paired_quote_estimated_freight(result) is None
+        else:
+            assert _paired_quote_estimated_freight(result) == (
+                "40.00", "USD")
+        again = asyncio.run(_quote_calculate(inputs, resolved_context))
+        assert again["value"] == total

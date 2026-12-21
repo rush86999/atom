@@ -5486,6 +5486,36 @@ class AssignmentExecutor:
                         resolution, run_id=run_id)
                 except QuoteInputError as exc:
                     raise AssignmentError(str(exc)) from exc
+            if (str(fresh_question.get("concept") or "")
+                    == "quote_component_overlap"
+                    or (fresh_question.get("inputs") or {}).get(
+                        "answer_contract") == (
+                        "guided_quote_component_overlap_choice_v1")):
+                provenance = assignment.get("provenance") or {}
+                if (provenance.get("started_from") != "employee_objective"
+                        or not resolved_by
+                        or provenance.get("requester_id") != resolved_by):
+                    raise AssignmentError(
+                        "Only the original requester may resolve the quote "
+                        "freight overlap.")
+                if (str((record.get("task_revision") or {}).get(
+                        "authorization") or "").lower() == "cancelled"
+                        or str(assignment.get("status") or "").lower()
+                        == "cancelled"):
+                    raise AssignmentError(
+                        "A cancelled assignment cannot resolve the quote "
+                        "freight overlap.")
+                from core.assignment_quote import (
+                    QuoteInputError,
+                    validate_quote_component_overlap_answer)
+                try:
+                    validate_quote_component_overlap_answer(
+                        record, fresh_question,
+                        _step_for_gap_question(
+                            assignment, fresh_question),
+                        resolution, run_id=run_id)
+                except QuoteInputError as exc:
+                    raise AssignmentError(str(exc)) from exc
             new_plan = copy.deepcopy(assignment)
             if freight_answer is not None:
                 provenance = assignment.get("provenance") or {}
@@ -6119,6 +6149,14 @@ class AssignmentExecutor:
                     "sheet; start a new quote with corrected terms or a "
                     "verified source. The response was not used to resume "
                     "work."),
+            })
+        if str(question.get("concept") or "") == "quote_component_overlap":
+            raise _ExternalReplyStop({
+                "status": "unmatched",
+                "message": (
+                    "The quote freight overlap requires the original "
+                    "requester's exact choice; the response was not used "
+                    "to resume work."),
             })
         plan = self._build_gap_resolution_plan(
             record, question, resolution=resolution_text)

@@ -1831,6 +1831,125 @@ def _catalog_price_columns(
     return (price_column, item_column)
 
 
+GUIDED_QUOTE_COMPONENT_OVERLAP_ANSWER = (
+    "guided_quote_component_overlap_choice_v1")
+_QUOTE_COMPONENT_OVERLAP_CHOICES = ("included", "separate")
+
+
+def _quote_component_overlap_binding(
+    *,
+    step: Any,
+    guidance: Dict[str, Any],
+    run_id: Any,
+    assignment_id: Any,
+    price_cell: str,
+    freight_cell: str,
+    price_status: str,
+    item_id: str,
+    proof: Any,
+) -> Dict[str, Any]:
+    step = step if isinstance(step, dict) else {}
+    guidance = guidance if isinstance(guidance, dict) else {}
+    return {
+        "decision": "quote_component_overlap",
+        "step_id": _text(step.get("step_id")),
+        "run_id": _text(run_id),
+        "assignment_id": _text(assignment_id),
+        "currency": _text(guidance.get("currency")).upper(),
+        "inputs_hash": canonical_sha256(step.get("inputs") or {}),
+        "source_step_id": _text(guidance.get("source_step_id")),
+        "resource_id": _text(guidance.get("resource_id")),
+        "workbook_revision": _text(guidance.get("workbook_revision")),
+        "lesson_id": _text(guidance.get("lesson_id")),
+        "lesson_revision": _text(guidance.get("lesson_revision")),
+        "amount": _text(guidance.get("amount")),
+        "freight_status": _text(guidance.get("freight_status")),
+        "price_cell": _text(price_cell),
+        "freight_cell": _text(freight_cell),
+        "price_status": _text(price_status),
+        "item_id": _text(item_id),
+        "formula_proof_hash": (
+            canonical_sha256(proof) if isinstance(proof, dict) else ""),
+    }
+
+
+def _parse_quote_component_overlap_answer(resolution: Any) -> str:
+    answer = _text(resolution)
+    if answer not in _QUOTE_COMPONENT_OVERLAP_CHOICES:
+        raise QuoteInputError(
+            "Reply with exactly 'included' or 'separate' for the reviewed "
+            "freight overlap.")
+    return answer
+
+
+def _quote_component_overlap_decision(
+    binding: Dict[str, Any], context: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    if not isinstance(binding, dict) or not binding:
+        return None
+    context = context if isinstance(context, dict) else {}
+    task_revision = context.get("task_revision")
+    if isinstance(task_revision, dict) and str(
+            task_revision.get("authorization") or "").lower() == "cancelled":
+        return None
+    provenance = context.get("provenance")
+    provenance = provenance if isinstance(provenance, dict) else {}
+    requester = _text(provenance.get("requester_id"))
+    for resolved in context.get("resolved_gaps") or []:
+        if not isinstance(resolved, dict) or resolved.get("status") != "resolved":
+            continue
+        metadata = resolved.get("inputs")
+        if not isinstance(metadata, dict):
+            continue
+        if metadata.get("answer_contract") != (
+                GUIDED_QUOTE_COMPONENT_OVERLAP_ANSWER):
+            continue
+        if metadata.get("quote_component_overlap") != binding:
+            continue
+        if _text(resolved.get("step_id")) != _text(binding.get("step_id")):
+            continue
+        try:
+            decision = _parse_quote_component_overlap_answer(
+                resolved.get("resolution_value"))
+        except QuoteInputError:
+            continue
+        actor = ""
+        for key in ("resolved_by", "actor", "actor_id"):
+            actor = _text(resolved.get(key))
+            if actor:
+                break
+        if not actor:
+            match = re.search(
+                r"\[by ([^\]]+)\]", _text(resolved.get("resolution")))
+            actor = match.group(1).strip() if match else ""
+        if requester and actor and requester != actor:
+            continue
+        return {
+            "decision": decision,
+            "actor": actor,
+            "question_id": _text(resolved.get("question_id")),
+            "binding": copy.deepcopy(binding),
+        }
+    return None
+
+
+def _quote_component_overlap_guidance_receipt(
+    guidance: Dict[str, Any], decision: Dict[str, Any], amount_added: str,
+) -> Dict[str, Any]:
+    receipt = dict(guidance)
+    binding = decision.get("binding") or {}
+    receipt.update({
+        "decision": decision.get("decision"),
+        "actor": decision.get("actor") or "",
+        "question_id": decision.get("question_id") or "",
+        "price_cell": binding.get("price_cell") or "",
+        "freight_cell": binding.get("freight_cell") or "",
+        "original_amount": guidance.get("amount"),
+        "amount_added": amount_added,
+    })
+    return receipt
+
+
 def _quote_component_overlap_gap(
     *,
     item_id: str,
@@ -1839,7 +1958,13 @@ def _quote_component_overlap_gap(
     price_status: str,
     guidance: Dict[str, Any],
     dependent_entries: Sequence[Dict[str, Any]],
+    context: Dict[str, Any],
+    proof: Any,
 ) -> Dict[str, Any]:
+    choice_text = (
+        " Reply with exactly 'included' if the selected price already "
+        "includes the reviewed freight, or 'separate' if the freight is a "
+        "separate charge.")
     if price_status == "same_cell":
         reason = (
             "the selected unit price is the same workbook cell as the "
@@ -1848,7 +1973,7 @@ def _quote_component_overlap_gap(
         question = (
             f"Does the selected unit price in {price_cell} already include "
             f"the reviewed freight in {freight_cell}, or is the freight in "
-            f"{freight_cell} a separate charge to add?")
+            f"{freight_cell} a separate charge to add?{choice_text}")
     elif price_status == "dependent":
         reason = (
             "the selected unit price formula depends on the reviewed "
@@ -1856,7 +1981,7 @@ def _quote_component_overlap_gap(
         question = (
             f"Does the selected unit price in {price_cell} already include "
             f"the reviewed freight in {freight_cell}, or should the freight "
-            f"in {freight_cell} be added separately?")
+            f"in {freight_cell} be added separately?{choice_text}")
     else:
         reason = (
             "the selected unit price cell could not be resolved against "
@@ -1865,7 +1990,8 @@ def _quote_component_overlap_gap(
             f"Does the selected unit price in {price_cell} already include "
             f"the reviewed freight in {freight_cell}, or is the freight "
             f"separate? The dependency of {price_cell} on {freight_cell} "
-            "could not be resolved from the workbook formula evidence.")
+            f"could not be resolved from the workbook formula evidence."
+            f"{choice_text}")
     dependent_evidence = [
         {
             "sheet": entry.get("sheet"),
@@ -1885,6 +2011,18 @@ def _quote_component_overlap_gap(
         "lesson_id": guidance.get("lesson_id"),
         "lesson_revision": guidance.get("lesson_revision"),
     }
+    context = context if isinstance(context, dict) else {}
+    binding = _quote_component_overlap_binding(
+        step=context.get("step"),
+        guidance=guidance,
+        run_id=context.get("run_id"),
+        assignment_id=context.get("assignment_id"),
+        price_cell=price_cell,
+        freight_cell=freight_cell,
+        price_status=price_status,
+        item_id=item_id,
+        proof=proof,
+    )
     return {
         "concept": "quote_component_overlap",
         "reason": reason,
@@ -1902,6 +2040,11 @@ def _quote_component_overlap_gap(
             "resume_on": "answer",
             "detail": reason,
         },
+        "inputs": {
+            "quote_component_overlap": binding,
+            "binding_key": canonical_sha256(binding),
+            "answer_contract": GUIDED_QUOTE_COMPONENT_OVERLAP_ANSWER,
+        },
     }
 
 
@@ -1913,19 +2056,19 @@ def _guard_reviewed_freight_component_overlap(
     inputs: Dict[str, Any],
     merged_inputs: Dict[str, Any],
     line_items: Sequence[Dict[str, Any]],
-) -> None:
+) -> Optional[Dict[str, Any]]:
     try:
         if Decimal(str(guidance.get("amount"))) == 0:
-            return
+            return None
     except (InvalidOperation, ValueError, TypeError):
         pass
     source_step_id = _text(guidance.get("source_step_id"))
     if not source_step_id:
-        return
+        return None
     source_step = _assignment_step(assignment, source_step_id)
     source_result = _step_result_payload(source_step, context)
     if not isinstance(source_result, dict):
-        return
+        return None
     proof = source_result.get("formula_proof")
     raw_lookup_present = (
         isinstance(merged_inputs.get("price_lookup"), dict)
@@ -1939,9 +2082,9 @@ def _guard_reviewed_freight_component_overlap(
             assignment, context, guidance, source_step_id,
             merged_inputs)
     if columns is None:
-        return
+        return None
     if not _source_result_matches_guidance(source_result, guidance, proof):
-        return
+        return None
     price_column, item_column = columns
     fallback_sheet = _first_source_text(
         (source_result.get("verification") or {}).get("sheet")
@@ -1978,6 +2121,22 @@ def _guard_reviewed_freight_component_overlap(
                 _DEPENDENT_STATUS_PRIORITY[normalized["status"]]
                 > _DEPENDENT_STATUS_PRIORITY[previous["status"]]):
             entries_by_cell[key] = normalized
+
+    def boundary(**kwargs: Any) -> Optional[Dict[str, Any]]:
+        gap = _quote_component_overlap_gap(
+            guidance=guidance,
+            dependent_entries=normalized_entries,
+            context=context,
+            proof=proof,
+            **kwargs,
+        )
+        decision = _quote_component_overlap_decision(
+            (gap.get("inputs") or {}).get("quote_component_overlap") or {},
+            context)
+        if decision is not None:
+            return decision
+        raise NeedsContext(gap)
+
     # When the proof cell itself is missing, still fail closed for any
     # locatable price cell from the matched compiled source.
     schema_positions = _schema_column_positions(
@@ -1987,6 +2146,7 @@ def _guard_reviewed_freight_component_overlap(
     else:
         positions_unresolved = False
     freight_sheet_key = _quote_sheet_key(freight_sheet)
+    overlap_decision = None
     for line in line_items:
         if not isinstance(line, dict):
             continue
@@ -2003,28 +2163,26 @@ def _guard_reviewed_freight_component_overlap(
             price_ref = (
                 f"{freight_sheet}!{letter}?" if freight_sheet
                 else f"{letter}?")
-            raise NeedsContext(_quote_component_overlap_gap(
+            overlap_decision = boundary(
                 item_id=item_id,
                 price_cell=price_ref,
                 freight_cell=freight_ref,
                 price_status="unresolved",
-                guidance=guidance,
-                dependent_entries=normalized_entries,
-            ))
+            )
+            continue
         for row in rows:
             if positions_unresolved:
                 letter = "?"
                 price_ref = (
                     f"{freight_sheet}!{letter}?" if freight_sheet
                     else f"{letter}?")
-                raise NeedsContext(_quote_component_overlap_gap(
+                overlap_decision = boundary(
                     item_id=item_id,
                     price_cell=price_ref,
                     freight_cell=freight_ref,
                     price_status="unresolved",
-                    guidance=guidance,
-                    dependent_entries=normalized_entries,
-                ))
+                )
+                continue
             row_number = _sheet_row_number(row)
             for position in schema_positions:
                 letter = get_column_letter(position + 1)
@@ -2032,27 +2190,25 @@ def _guard_reviewed_freight_component_overlap(
                     price_ref = (
                         f"{freight_sheet}!{letter}?" if freight_sheet
                         else f"{letter}?")
-                    raise NeedsContext(_quote_component_overlap_gap(
+                    overlap_decision = boundary(
                         item_id=item_id,
                         price_cell=price_ref,
                         freight_cell=freight_ref,
                         price_status="unresolved",
-                        guidance=guidance,
-                        dependent_entries=normalized_entries,
-                    ))
+                    )
+                    continue
                 price_local = f"{letter}{row_number}"
                 price_ref = (
                     f"{freight_sheet}!{price_local}" if freight_sheet
                     else price_local)
                 if proof_cell is None or freight_row is None:
-                    raise NeedsContext(_quote_component_overlap_gap(
+                    overlap_decision = boundary(
                         item_id=item_id,
                         price_cell=price_ref,
                         freight_cell=freight_ref,
                         price_status="unresolved",
-                        guidance=guidance,
-                        dependent_entries=normalized_entries,
-                    ))
+                    )
+                    continue
                 if _same_cell(
                         freight_sheet, price_local,
                         freight_sheet, freight_local):
@@ -2068,14 +2224,13 @@ def _guard_reviewed_freight_component_overlap(
                         entry["status"] if entry is not None
                         else "independent")
                 if status in ("same_cell", "dependent", "unresolved"):
-                    raise NeedsContext(_quote_component_overlap_gap(
+                    overlap_decision = boundary(
                         item_id=item_id,
                         price_cell=price_ref,
                         freight_cell=freight_ref,
                         price_status=status,
-                        guidance=guidance,
-                        dependent_entries=normalized_entries,
-                    ))
+                    )
+    return overlap_decision
 
 
 def _validate_term_receipt(
@@ -2517,6 +2672,210 @@ def validate_guided_quote_term_answer(record, question, step, resolution,
         resolution, expected["currency"])
 
 
+def validate_quote_component_overlap_answer(record, question, step, resolution,
+                                            run_id=""):
+    inputs = question.get("inputs") if isinstance(question, dict) else {}
+    inputs = inputs if isinstance(inputs, dict) else {}
+    binding = inputs.get("quote_component_overlap")
+    if (inputs.get("answer_contract") != GUIDED_QUOTE_COMPONENT_OVERLAP_ANSWER
+            or not isinstance(binding, dict) or not binding
+            or not isinstance(step, dict)
+            or _text(step.get("adapter")) != "quote.calculate"):
+        raise QuoteInputError(
+            "The guided quote component overlap binding is invalid.")
+    answer = _parse_quote_component_overlap_answer(resolution)
+    assignment = record.get("assignment") if isinstance(record, dict) else {}
+    assignment = assignment if isinstance(assignment, dict) else {}
+    step_inputs = step.get("inputs")
+    step_inputs = step_inputs if isinstance(step_inputs, dict) else {}
+    currency = _text(step_inputs.get("currency")).upper()
+    record_run = _text(record.get("run_id")) if isinstance(record, dict) else ""
+    if not (
+            binding.get("step_id")
+            and _text(step.get("step_id")) == binding.get("step_id")
+            and binding.get("run_id")
+            and _text(run_id) == binding.get("run_id")
+            and (not record_run or record_run == binding.get("run_id"))
+            and binding.get("assignment_id")
+            and _text(assignment.get("assignment_id"))
+            == binding.get("assignment_id")
+            and len(currency) == 3
+            and binding.get("currency") == currency
+            and binding.get("inputs_hash")
+            == canonical_sha256(step.get("inputs") or {})):
+        raise QuoteInputError(
+            "the guided quote component overlap no longer matches the "
+            "persisted quote step")
+    receipt = step_inputs.get("term_receipt")
+    if not isinstance(receipt, dict):
+        raise QuoteInputError(
+            "the reviewed freight authority is missing from the quote step")
+    freight = step_inputs.get("freight")
+    if freight in (None, "") and isinstance(receipt.get("freight"), dict):
+        freight = receipt["freight"].get("value")
+    tax = step_inputs.get("tax")
+    if not isinstance(tax, dict) and isinstance(receipt.get("tax"), dict):
+        taught_tax = _text(receipt["tax"].get("value"))
+        tax_role = (
+            canonical_role(receipt["tax"].get("role"))
+            or _text(receipt["tax"].get("role")).lower())
+        if taught_tax.lower() in (
+                "0", "0.00", "none", "zero", "exempt", "false"):
+            tax = {"basis": "none"}
+        elif tax_role == (
+                canonical_role(ROLE_TAX_RATE) or ROLE_TAX_RATE):
+            tax = {"basis": "rate", "rate": taught_tax}
+        elif tax_role == (
+                canonical_role(ROLE_TAX_AMOUNT) or ROLE_TAX_AMOUNT):
+            tax = {"basis": "amount", "amount": taught_tax}
+    gross_margin = None
+    if "gross_margin" in step_inputs:
+        gross_margin = validate_role_value(
+            ROLE_GROSS_MARGIN, step_inputs["gross_margin"])
+    elif isinstance(receipt.get("gross_margin"), dict):
+        gross_margin = validate_role_value(
+            ROLE_GROSS_MARGIN, receipt["gross_margin"].get("value"))
+    term_context = {
+        "assignment": assignment,
+        "facts": assignment.get("facts") or [],
+        "teaching": assignment.get("teaching_snapshot") or {},
+    }
+    freight_guidance: Dict[str, Any] = {}
+    _validate_term_receipt(
+        receipt, currency, freight, tax,
+        term_context, gross_margin=gross_margin,
+        freight_guidance_out=freight_guidance)
+    try:
+        scale = int(step_inputs.get("scale") or 2)
+        amount_text = _money_text(_decimal(freight, "freight"), scale)
+    except (InvalidOperation, ValueError, TypeError, QuoteInputError) as exc:
+        raise QuoteInputError(
+            "the reviewed freight amount is not a finite decimal") from exc
+    guidance = _reviewed_freight_guidance(
+        freight_guidance.get("refs") or [], amount_text, currency)
+    if not guidance:
+        raise QuoteInputError(
+            "the reviewed freight guidance is no longer current")
+    for key in (
+            "source_step_id", "resource_id", "workbook_revision",
+            "lesson_id", "lesson_revision", "currency", "amount",
+            "freight_status"):
+        expected = _text(guidance.get(key))
+        if key == "currency":
+            expected = expected.upper()
+        if key == "amount":
+            try:
+                if Decimal(_text(binding.get(key))) != Decimal(expected):
+                    raise QuoteInputError(
+                        "the guided quote component overlap amount changed")
+            except (InvalidOperation, ValueError) as exc:
+                raise QuoteInputError(
+                    "the guided quote component overlap amount is invalid"
+                ) from exc
+            continue
+        if _text(binding.get(key)) != expected:
+            raise QuoteInputError(
+                "the guided quote component overlap no longer matches the "
+                "current freight source, lesson, revision or amount")
+    source_step = _assignment_step(
+        assignment, _text(guidance.get("source_step_id")))
+    source_result = _step_result_payload(source_step, {})
+    if not isinstance(source_result, dict):
+        raise QuoteInputError(
+            "the reviewed freight source result is unavailable")
+    resource, version = _source_identity_from_result(source_result)
+    if (not resource or not version
+            or resource != _text(guidance.get("resource_id"))
+            or version != _text(guidance.get("workbook_revision"))):
+        raise QuoteInputError(
+            "the reviewed freight source identity changed")
+    proof = source_result.get("formula_proof")
+    if not isinstance(proof, dict):
+        raise QuoteInputError(
+            "the reviewed freight formula proof is unavailable")
+    if _text(proof.get("workbook_revision")) and (
+            _text(proof.get("workbook_revision"))
+            != _text(guidance.get("workbook_revision"))):
+        raise QuoteInputError(
+            "the reviewed freight workbook revision changed")
+    if binding.get("formula_proof_hash") != canonical_sha256(proof):
+        raise QuoteInputError(
+            "the reviewed freight formula evidence changed")
+    fallback_sheet = _first_source_text(
+        (source_result.get("verification") or {}).get("sheet")
+        if isinstance(source_result.get("verification"), dict) else "",
+        source_result.get("sheet"),
+        (source_result.get("source") or {}).get("sheet")
+        if isinstance(source_result.get("source"), dict) else "",
+    )
+    proof_cell = _proof_formula_cell(proof, fallback_sheet)
+    if proof_cell is None:
+        freight_sheet = fallback_sheet
+        freight_ref = (
+            f"{freight_sheet}!?" if freight_sheet else "?")
+        if (binding.get("price_status") != "unresolved"
+                or binding.get("freight_cell") != freight_ref):
+            raise QuoteInputError(
+                "the reviewed freight formula cell changed")
+        return answer
+    freight_sheet, freight_local, freight_row = proof_cell
+    freight_ref = (
+        f"{freight_sheet}!{freight_local}" if freight_sheet
+        else freight_local)
+    if binding.get("freight_cell") != freight_ref:
+        raise QuoteInputError(
+            "the reviewed freight formula cell changed")
+    price_cell = _text(binding.get("price_cell"))
+    price_status = binding.get("price_status")
+    parsed_price = _parse_quote_cell(price_cell, freight_sheet)
+    if price_status == "same_cell":
+        if parsed_price is None or not _same_cell(
+                freight_sheet, parsed_price[1],
+                freight_sheet, freight_local):
+            raise QuoteInputError(
+                "the selected price cell no longer matches the reviewed "
+                "freight cell")
+    elif price_status == "dependent":
+        if parsed_price is None or parsed_price[2] != freight_row:
+            raise QuoteInputError(
+                "the selected price cell is no longer on the reviewed "
+                "freight row")
+        entries = [
+            _normalize_dependent_entry(entry, freight_sheet)
+            for entry in proof.get("same_row_formula_dependents") or []
+        ]
+        if not any(
+                entry is not None
+                and entry["cell"] == parsed_price[1]
+                and entry["status"] == "dependent"
+                for entry in entries):
+            raise QuoteInputError(
+                "the selected price formula no longer depends on the "
+                "reviewed freight formula")
+    elif price_status == "unresolved":
+        if parsed_price is not None:
+            if _same_cell(
+                    freight_sheet, parsed_price[1],
+                    freight_sheet, freight_local):
+                raise QuoteInputError(
+                    "the selected price cell status changed")
+            entries = [
+                _normalize_dependent_entry(entry, freight_sheet)
+                for entry in proof.get("same_row_formula_dependents") or []
+            ]
+            if any(
+                    entry is not None
+                    and entry["cell"] == parsed_price[1]
+                    and entry["status"] != "unresolved"
+                    for entry in entries):
+                raise QuoteInputError(
+                    "the selected price cell status changed")
+    else:
+        raise QuoteInputError(
+            "the guided quote component overlap price status is invalid")
+    return answer
+
+
 @register_assignment_adapter(
     "quote.calculate",
     description="Calculate evidence-backed line items with exact decimals",
@@ -2568,23 +2927,19 @@ async def _quote_calculate(
             raise QuoteInputError(
                 "compiled quote term provenance is missing; recompile the "
                 "work request")
-        if supplier_replies:
-            result["calculation_receipt"]["confirmed_supplier_prices"] = [
-                term for term in supplier_replies if "unit_price" in term]
-            result["calculation_receipt"]["confirmed_supplier_lead_times"] = [
-                term for term in supplier_replies if "lead_time" in term]
         if receipt is not None:
+            original_freight = merged_inputs.get("freight")
             freight_guidance: Dict[str, Any] = {}
             result["term_receipt"] = _validate_term_receipt(
                 receipt, str(merged_inputs.get("currency") or ""),
-                merged_inputs.get("freight"), merged_inputs.get("tax"),
+                original_freight, merged_inputs.get("tax"),
                 context, gross_margin=gross_margin,
                 freight_guidance_out=freight_guidance)
             calculation = result["calculation_receipt"]
             guidance = _reviewed_freight_guidance(
                 freight_guidance.get("refs") or [], calculation["freight"], calculation["currency"])
             if guidance:
-                _guard_reviewed_freight_component_overlap(
+                overlap = _guard_reviewed_freight_component_overlap(
                     guidance=guidance,
                     assignment=assignment,
                     context=context,
@@ -2592,7 +2947,37 @@ async def _quote_calculate(
                     merged_inputs=merged_inputs,
                     line_items=line_items,
                 )
+                if overlap is not None and (
+                        overlap.get("decision") == "included"):
+                    result = calculate_line_items(
+                        line_items=line_items,
+                        currency=str(merged_inputs.get("currency") or ""),
+                        freight="0",
+                        tax=merged_inputs.get("tax"),
+                        discount_rules=merged_inputs.get("discount_rules") or [],
+                        as_of=str(merged_inputs.get("as_of") or ""),
+                        rounding=str(merged_inputs.get("rounding") or "half_up"),
+                        scale=int(merged_inputs.get("scale") or 2),
+                        rounding_authority=str(
+                            merged_inputs.get("rounding_authority")
+                            or "currency_minor_unit"),
+                        source_evidence=merged_inputs.get("source_evidence") or [],
+                        gross_margin=gross_margin,
+                    )
+                    result["term_receipt"] = _validate_term_receipt(
+                        receipt, str(merged_inputs.get("currency") or ""),
+                        original_freight, merged_inputs.get("tax"),
+                        context, gross_margin=gross_margin)
+                    calculation = result["calculation_receipt"]
+                if overlap is not None:
+                    guidance = _quote_component_overlap_guidance_receipt(
+                        guidance, overlap, calculation["freight"])
                 result["freight_guidance_receipt"] = guidance
+        if supplier_replies:
+            result["calculation_receipt"]["confirmed_supplier_prices"] = [
+                term for term in supplier_replies if "unit_price" in term]
+            result["calculation_receipt"]["confirmed_supplier_lead_times"] = [
+                term for term in supplier_replies if "lead_time" in term]
         return result
     except NeedsContext as exc:
         _bind_quote_gap(exc.gap, inputs, context)
