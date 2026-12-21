@@ -8068,6 +8068,127 @@ test("open overlap manual details keep both buttons and send included unchanged"
   expect(resolveAssignmentGap).toHaveBeenCalledTimes(1);
 });
 
+function manualOverlapProofDetail({
+  overlap = {},
+  step = {},
+  proof = {},
+}: {
+  overlap?: Record<string, unknown>;
+  step?: Record<string, unknown>;
+  proof?: Record<string, unknown>;
+} = {}) {
+  const gapped = manualOverlapGapDetail("55.00");
+  Object.assign(
+    gapped.open_gaps[0].inputs.quote_component_overlap,
+    {
+      source_step_id: "source-manual-overlap",
+      workbook_revision: "revision-overlap-1",
+    },
+    overlap,
+  );
+  gapped.assignment.steps.push({
+    step_id: "source-manual-overlap",
+    title: "Read freight formula",
+    operation_type: "read",
+    adapter: "workbook.read",
+    status: "applied",
+    ...step,
+    formula_proof: {
+      cell: "Machine Quotes!R13",
+      formula: "=SUM($AD$16*M2)",
+      computation: "40",
+      workbook_revision: "revision-overlap-1",
+      ...proof,
+    },
+  });
+  return gapped;
+}
+
+test("open manual overlap card shows matching worksheet formula and calculated value before choices", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue(manualOverlapProofDetail());
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-overlap-choice-card");
+  const proof = within(card).getByTestId("assignment-overlap-source-proof");
+  expect(proof).toHaveClass(
+    "grid",
+    "min-w-0",
+    "grid-cols-[auto,minmax(0,1fr)]",
+  );
+  expect(Array.from(proof.querySelectorAll("dt")).map((node) => node.textContent))
+    .toEqual(["Source cell", "Workbook formula", "Calculated value"]);
+  expect(Array.from(proof.querySelectorAll("dd")).map((node) => node.textContent))
+    .toEqual(["Machine Quotes!R13", "=SUM($AD$16*M2)", "40"]);
+  expect(within(proof).getByText("=SUM($AD$16*M2)")).toHaveClass(
+    "text-sm",
+    "min-w-0",
+    "break-all",
+    "[overflow-wrap:anywhere]",
+  );
+  expect(proof).not.toHaveTextContent(/CAD|55\.00/);
+  expect(card).not.toHaveTextContent("CAD 40");
+  expect(card).not.toHaveTextContent("40 CAD");
+  const facts = card.querySelector("dl") as HTMLElement;
+  const values = Array.from(facts.querySelectorAll("dd"))
+    .map((node) => node.textContent);
+  expect(values.filter((value) => value?.includes("CAD 55.00"))).toHaveLength(1);
+  const group = within(card).getByRole("group", {
+    name: /freight treatment choice/i,
+  });
+  expect(
+    proof.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(within(group).getByRole("button", { name: "Included" })).toBeEnabled();
+  expect(within(group).getByRole("button", { name: "Separate" })).toBeEnabled();
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["a stale source step id", { overlap: { source_step_id: "source-old" } }],
+  ["a missing source step id", { overlap: { source_step_id: "   " } }],
+  ["a missing workbook revision", { overlap: { workbook_revision: null } }],
+  ["a workbook revision mismatch", {
+    overlap: { workbook_revision: "revision-old" },
+  }],
+  ["a freight cell mismatch", {
+    proof: { cell: "Machine Quotes!R14" },
+  }],
+  ["a historical source step", { step: { historical_result: true } }],
+  ["a source step that is not applied", {
+    step: { status: "awaiting_approval" },
+  }],
+] as const)(
+  "open manual overlap card hides worksheet proof with %s",
+  async (_label, overrides) => {
+    (getAssignment as jest.Mock).mockResolvedValue(
+      manualOverlapProofDetail(overrides),
+    );
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const card = await screen.findByTestId("assignment-overlap-choice-card");
+    expect(within(card).getByText("CAD 55.00")).toBeVisible();
+    expect(within(card).queryByTestId("assignment-overlap-source-proof"))
+      .not.toBeInTheDocument();
+    for (const hidden of [
+      "Source cell",
+      "Workbook formula",
+      "Calculated value",
+      "=SUM($AD$16*M2)",
+      "40",
+    ]) {
+      expect(card).not.toHaveTextContent(hidden);
+    }
+    const group = within(card).getByRole("group", {
+      name: /freight treatment choice/i,
+    });
+    expect(within(group).getByRole("button", { name: "Included" }))
+      .toBeEnabled();
+    expect(within(group).getByRole("button", { name: "Separate" }))
+      .toBeEnabled();
+    expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  },
+);
+
 test.each([
   ["included", "Included"],
   ["separate", "Separate"],

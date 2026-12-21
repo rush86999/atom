@@ -932,17 +932,24 @@ function SourceFormulaEvidence({
   steps,
   sourceStepId,
   workbookRevision,
+  freightCell,
   large = false,
+  containerClassName,
 }: {
   steps: AssignmentStep[];
   sourceStepId?: unknown;
   workbookRevision?: unknown;
+  freightCell?: unknown;
   large?: boolean;
+  containerClassName?: string;
 }) {
   if (
     !isNonblankFormulaProof(sourceStepId) ||
     !isNonblankFormulaProof(workbookRevision)
   ) return null;
+  if (freightCell !== undefined && !isNonblankFormulaProof(freightCell)) {
+    return null;
+  }
   const matches = steps.filter((step) => step.step_id === sourceStepId);
   if (matches.length !== 1) return null;
   const step = matches[0];
@@ -960,12 +967,22 @@ function SourceFormulaEvidence({
     !isNonblankFormulaProof(proof.computation) ||
     !isNonblankFormulaProof(proof.workbook_revision)
   ) return null;
-  return (
+  if (freightCell !== undefined && proof.cell !== freightCell) return null;
+  const fields = (
     <>
       <EvidenceField large={large} label="Source cell" value={proof.cell} />
       <EvidenceField large={large} label="Workbook formula" value={proof.formula} />
       <EvidenceField large={large} label="Calculated value" value={proof.computation} />
     </>
+  );
+  if (!containerClassName) return fields;
+  return (
+    <dl
+      className={containerClassName}
+      data-testid="assignment-overlap-source-proof"
+    >
+      {fields}
+    </dl>
   );
 }
 
@@ -1668,6 +1685,8 @@ type QuoteComponentOverlapDetails = {
   amount: string;
   priceStatus: "dependent" | "same_cell" | "unresolved";
   manual: boolean;
+  sourceStepId: string | null;
+  workbookRevision: string | null;
 };
 
 function plainOverlapAmount(value: unknown): string | null {
@@ -1686,6 +1705,8 @@ function quoteComponentOverlapDetails(
   const currency = textValue(raw.currency);
   const amount = plainOverlapAmount(raw.amount);
   const priceStatus = textValue(raw.price_status);
+  const sourceStepId = textValue(raw.source_step_id);
+  const workbookRevision = textValue(raw.workbook_revision);
   if (
     !itemId ||
     !priceCell ||
@@ -1711,6 +1732,8 @@ function quoteComponentOverlapDetails(
     amount,
     priceStatus,
     manual: raw.manual === true,
+    sourceStepId,
+    workbookRevision,
   };
 }
 
@@ -6185,6 +6208,16 @@ export function AssignmentPanel({
                             </>
                           )}
                         </dl>
+                        {manualOverlap ? (
+                          <SourceFormulaEvidence
+                            large
+                            containerClassName="grid min-w-0 grid-cols-[auto,minmax(0,1fr)] gap-x-3 gap-y-1"
+                            steps={detail.assignment.steps}
+                            sourceStepId={overlapDetails.sourceStepId}
+                            workbookRevision={overlapDetails.workbookRevision}
+                            freightCell={overlapDetails.freightCell}
+                          />
+                        ) : null}
                         <ul className="list-disc space-y-1 pl-5">
                           <li>Included adds nothing.</li>
                           <li>{`Separate adds ${amountText}.`}</li>
