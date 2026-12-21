@@ -789,6 +789,168 @@ def _evidence_shapes(assignment: Mapping[str, Any]) -> Dict[str, List[Dict]]:
     }
 
 
+def _corroborated_receiving(assignment, role_candidates, candidate_steps):
+    from decimal import Decimal, DecimalException
+
+    if not isinstance(role_candidates, Mapping):
+        return []
+
+    fallback = role_candidates.get("receiving", [])
+
+    if not isinstance(assignment, Mapping) or not isinstance(candidate_steps, Mapping):
+        return fallback
+
+    invoice_ids = role_candidates.get("invoice")
+    purchase_order_ids = role_candidates.get("purchase_order")
+    receiving_ids = fallback
+
+    if (
+        not isinstance(invoice_ids, list)
+        or not isinstance(purchase_order_ids, list)
+        or not isinstance(receiving_ids, list)
+    ):
+        return fallback
+    if len(invoice_ids) != 1 or len(purchase_order_ids) != 1 or len(receiving_ids) != 2:
+        return fallback
+
+    all_ids = invoice_ids + purchase_order_ids + receiving_ids
+    try:
+        if any(sid is None for sid in all_ids) or len(set(all_ids)) != 4:
+            return fallback
+    except TypeError:
+        return fallback
+
+    steps = assignment.get("steps")
+    if not isinstance(steps, list):
+        return fallback
+
+    steps_by_id = {}
+    for step in steps:
+        if not isinstance(step, Mapping) or "step_id" not in step:
+            return fallback
+        sid = step["step_id"]
+        if sid is None:
+            return fallback
+        try:
+            if sid in steps_by_id:
+                return fallback
+            steps_by_id[sid] = step
+        except TypeError:
+            return fallback
+
+    step_data = {}
+    for sid in all_ids:
+        if sid not in steps_by_id:
+            return fallback
+        step = steps_by_id[sid]
+        if step.get("status") != "applied":
+            return fallback
+
+        candidate = candidate_steps.get(sid)
+        if not isinstance(candidate, Mapping):
+            return fallback
+        if candidate.get("verified") is not True:
+            return fallback
+        data = candidate.get("data")
+        if not isinstance(data, Mapping):
+            return fallback
+        step_data[sid] = (step, data)
+
+    doc_id = None
+    reply_id = None
+    for sid in receiving_ids:
+        adapter = steps_by_id[sid].get("adapter")
+        if adapter == "document.read":
+            if doc_id is not None:
+                return fallback
+            doc_id = sid
+        elif adapter == "assignment.wait":
+            if reply_id is not None:
+                return fallback
+            reply_id = sid
+        else:
+            return fallback
+    if doc_id is None or reply_id is None:
+        return fallback
+
+    po_id = None
+    for sid in all_ids:
+        data = step_data[sid][1]
+        if "po_id" not in data:
+            return fallback
+        value = data["po_id"]
+        if not isinstance(value, str) or not value.strip():
+            return fallback
+        if po_id is None:
+            po_id = value
+        elif value != po_id:
+            return fallback
+
+    doc_step, doc_data = step_data[doc_id]
+    reply_step, reply_data = step_data[reply_id]
+
+    if not set(doc_data).issubset({"po_id", "received_quantity", "version"}):
+        return fallback
+    if not set(reply_data).issubset(
+        {"po_id", "received_quantity", "version", "fact", "subject", "value"}
+    ):
+        return fallback
+
+    def positive_decimal(value):
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, Decimal):
+            parsed = value
+        elif isinstance(value, (int, float, str)):
+            try:
+                parsed = Decimal(str(value))
+            except (DecimalException, ValueError):
+                return None
+        else:
+            return None
+        if not parsed.is_finite() or parsed <= 0:
+            return None
+        return parsed
+
+    invoice_data = step_data[invoice_ids[0]][1]
+    invoice_quantity = positive_decimal(invoice_data.get("quantity"))
+    document_quantity = positive_decimal(doc_data.get("received_quantity"))
+    reply_quantity = positive_decimal(reply_data.get("received_quantity"))
+    if invoice_quantity is None or document_quantity is None or reply_quantity is None:
+        return fallback
+    if not (invoice_quantity == document_quantity == reply_quantity):
+        return fallback
+
+    doc_inputs = doc_step.get("inputs")
+    doc_result = doc_step.get("result")
+    if not isinstance(doc_inputs, Mapping) or not isinstance(doc_result, Mapping):
+        return fallback
+    resource_binding = doc_inputs.get("resource_binding")
+    if not isinstance(resource_binding, Mapping):
+        return fallback
+    source_version = resource_binding.get("source_version")
+    verification = doc_result.get("verification")
+    if not isinstance(verification, Mapping):
+        return fallback
+    if verification.get("status") != "verified":
+        return fallback
+    verification_version = verification.get("version")
+    if not isinstance(verification_version, str) or not verification_version.strip():
+        return fallback
+    if not isinstance(source_version, str) or verification_version != source_version:
+        return fallback
+
+    if "result" not in reply_step:
+        return fallback
+    try:
+        if not verified_receiving_reply_version(reply_step, reply_step["result"]):
+            return fallback
+    except Exception:
+        return fallback
+
+    return [doc_id]
+
+
 def operation_capabilities(
     assignment: Mapping[str, Any],
 ) -> List[Dict[str, Any]]:
@@ -961,6 +1123,8 @@ def operation_capabilities(
                     identity_missing.append(role)
                     filtered[role] = []
             role_candidates = filtered
+        role_candidates["receiving"] = _corroborated_receiving(
+            assignment, role_candidates, candidate_steps)
         missing = [
             role for role, candidates in role_candidates.items()
             if not candidates
