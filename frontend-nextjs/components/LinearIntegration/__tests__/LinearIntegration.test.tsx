@@ -21,8 +21,15 @@ import { rest } from 'msw';
 import { server } from '@/tests/mocks/server';
 
 const linearHandlers = [
-  rest.get('/api/integrations/linear/health', (req, res, ctx) => {
-    return res(ctx.status(200), ctx.json({ status: 'healthy' }));
+  rest.get('/api/integrations/connection-status', (req, res, ctx) => {
+    return res(
+      ctx.status(200),
+      ctx.json({
+        providers: {
+          linear: { connected: true },
+        },
+      })
+    );
   }),
 
   rest.post('/api/integrations/linear/teams', (req, res, ctx) => {
@@ -94,8 +101,15 @@ const linearHandlers = [
 
 const setDisconnected = () => {
   server.use(
-    rest.get('/api/integrations/linear/health', (req, res, ctx) => {
-      return res(ctx.status(404));
+    rest.get('/api/integrations/connection-status', (req, res, ctx) => {
+      return res(
+        ctx.status(200),
+        ctx.json({
+          providers: {
+            linear: { connected: false },
+          },
+        })
+      );
     })
   );
 };
@@ -242,7 +256,7 @@ describe('LinearIntegration', () => {
   // Test 10: handles connection error
   test('handles connection error', async () => {
     server.use(
-      rest.get('/api/integrations/linear/health', (req, res, ctx) => {
+      rest.get('/api/integrations/connection-status', (req, res, ctx) => {
         return res(ctx.status(500));
       })
     );
@@ -536,7 +550,7 @@ describe('LinearIntegration (extended coverage)', () => {
 
   test('treats a health-check network failure as disconnected', async () => {
     server.use(
-      rest.get('/api/integrations/linear/health', (req, res) =>
+      rest.get('/api/integrations/connection-status', (req, res) =>
         res.networkError('boom')
       )
     );
@@ -544,7 +558,7 @@ describe('LinearIntegration (extended coverage)', () => {
     render(<LinearIntegration />);
 
     await waitFor(() => {
-      expect(errorSpy).toHaveBeenCalledWith('Health check failed:', expect.anything());
+      expect(errorSpy).toHaveBeenCalledWith('Connection status check failed:', expect.anything());
       expect(
         screen.getByRole('button', { name: /connect linear account/i })
       ).toBeInTheDocument();

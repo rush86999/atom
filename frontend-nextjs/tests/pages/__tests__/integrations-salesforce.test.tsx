@@ -20,6 +20,12 @@ const errResponse = (status: number) => ({
   json: async () => ({}),
 });
 
+const CONNECTED_STATUS = {
+  providers: {
+    salesforce: { connected: true, source: "user_connection" },
+  },
+};
+
 const navigationErrors: string[] = [];
 const vc = (window as any)._virtualConsole;
 if (vc && vc.on) {
@@ -162,8 +168,8 @@ describe("SalesforceIntegration", () => {
 
   const setupConnectedMocks = () => {
     mockFetch.mockImplementation((url: string) => {
-      if (url.includes("/salesforce/health"))
-        return Promise.resolve(okResponse({ status: "healthy" }));
+      if (url.includes("/connection-status"))
+        return Promise.resolve(okResponse(CONNECTED_STATUS));
       if (url.includes("/salesforce/profile"))
         return Promise.resolve(okResponse({ data: { profile: PROFILE } }));
       if (url.includes("/salesforce/leads/create"))
@@ -198,7 +204,9 @@ describe("SalesforceIntegration", () => {
 
   it("shows the connect-required state when the health check fails", async () => {
     mockFetch.mockImplementation((url: string) =>
-      url.includes("/health") ? Promise.resolve(errResponse(500)) : Promise.resolve(errResponse(404)),
+      url.includes("/connection-status")
+        ? Promise.resolve(errResponse(500))
+        : Promise.resolve(errResponse(404)),
     );
     render(<SalesforceIntegration />);
     await waitFor(() => {
@@ -254,8 +262,8 @@ describe("SalesforceIntegration", () => {
 
   it("renders empty datasets without crashing", async () => {
     mockFetch.mockImplementation((url: string) =>
-      url.includes("/salesforce/health")
-        ? Promise.resolve(okResponse({ status: "healthy" }))
+      url.includes("/connection-status")
+        ? Promise.resolve(okResponse(CONNECTED_STATUS))
         : Promise.resolve(okResponse({ data: {} })),
     );
     render(<SalesforceIntegration />);
@@ -453,9 +461,11 @@ describe("SalesforceIntegration", () => {
   it("shows an error toast when creating a lead fails", async () => {
     setupConnectedMocks();
     mockFetch.mockImplementation((url: string) =>
-      url.includes("/salesforce/leads/create")
-        ? Promise.reject(new Error("boom"))
-        : Promise.resolve(okResponse({ data: {} })),
+      url.includes("/connection-status")
+        ? Promise.resolve(okResponse(CONNECTED_STATUS))
+        : url.includes("/salesforce/leads/create")
+          ? Promise.reject(new Error("boom"))
+          : Promise.resolve(okResponse({ data: {} })),
     );
     render(<SalesforceIntegration />);
     await waitFor(() => {
@@ -486,17 +496,17 @@ describe("SalesforceIntegration", () => {
       expect(screen.getByText("Connected")).toBeInTheDocument();
     });
 
-    const healthCalls = mockFetch.mock.calls.filter(([url]: [string]) =>
-      String(url).includes("/salesforce/health"),
+    const statusCalls = mockFetch.mock.calls.filter(([url]: [string]) =>
+      String(url).includes("/connection-status"),
     ).length;
     fireEvent.click(
       screen.getByRole("button", { name: /Refresh Status/i }),
     );
     await waitFor(() => {
       const after = mockFetch.mock.calls.filter(([url]: [string]) =>
-        String(url).includes("/salesforce/health"),
+        String(url).includes("/connection-status"),
       ).length;
-      expect(after).toBeGreaterThan(healthCalls);
+      expect(after).toBeGreaterThan(statusCalls);
     });
   });
 });
@@ -510,8 +520,8 @@ describe("SalesforceIntegration (extended coverage)", () => {
 
   const setupConnectedMocks = () => {
     mockFetch.mockImplementation((url: string) => {
-      if (url.includes("/salesforce/health"))
-        return Promise.resolve(okResponse({ status: "healthy" }));
+      if (url.includes("/connection-status"))
+        return Promise.resolve(okResponse(CONNECTED_STATUS));
       if (url.includes("/salesforce/profile"))
         return Promise.resolve(okResponse({ data: { profile: PROFILE } }));
       if (url.includes("/salesforce/leads/create"))
@@ -701,8 +711,8 @@ describe("SalesforceIntegration (extended coverage)", () => {
     mockFetch.mockImplementation((url: string) =>
       url.includes("/salesforce/opportunities/create")
         ? Promise.reject(new Error("boom"))
-        : url.includes("/salesforce/health")
-          ? Promise.resolve(okResponse({ status: "healthy" }))
+        : url.includes("/connection-status")
+          ? Promise.resolve(okResponse(CONNECTED_STATUS))
           : url.includes("/salesforce/accounts")
             ? Promise.resolve(okResponse({ data: { accounts: ACCOUNTS } }))
             : Promise.resolve(okResponse({ data: {} })),
@@ -799,8 +809,8 @@ describe("SalesforceIntegration (extended coverage)", () => {
     mockFetch.mockImplementation((url: string) =>
       url.includes("/salesforce/accounts/create")
         ? Promise.reject(new Error("boom"))
-        : url.includes("/salesforce/health")
-          ? Promise.resolve(okResponse({ status: "healthy" }))
+        : url.includes("/connection-status")
+          ? Promise.resolve(okResponse(CONNECTED_STATUS))
           : Promise.resolve(okResponse({ data: {} })),
     );
     render(<SalesforceIntegration />);
@@ -888,8 +898,8 @@ describe("SalesforceIntegration (extended coverage)", () => {
 
   it("logs errors and shows an error toast when loads fail", async () => {
     mockFetch.mockImplementation((url: string) => {
-      if (url.includes("/salesforce/health"))
-        return Promise.resolve(okResponse({ status: "healthy" }));
+      if (url.includes("/connection-status"))
+        return Promise.resolve(okResponse(CONNECTED_STATUS));
       return Promise.reject(new Error("boom"));
     });
     render(<SalesforceIntegration />);
@@ -1000,7 +1010,7 @@ describe("SalesforceIntegration (extended coverage)", () => {
 
   it("shows the disconnected state when the health check rejects", async () => {
     mockFetch.mockImplementation((url: string) =>
-      url.includes("/salesforce/health")
+      url.includes("/connection-status")
         ? Promise.reject(new Error("network down"))
         : Promise.resolve(errResponse(404)),
     );
