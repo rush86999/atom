@@ -1399,6 +1399,20 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   );
 }
 
+function formulaGuidanceNotice(result: Record<string, any> | null | undefined) {
+  const followThrough = result?.follow_through;
+  let notice = "Formula guidance saved.";
+  if (followThrough?.status === "refused") {
+    notice = "Formula guidance saved. Atom could not apply it to this quote. Freight still needs review. Check the lesson scope and approved currency.";
+  } else if (followThrough?.status === "resolved") {
+    notice = "Formula guidance saved and applied to freight. Check the assignment status and any remaining questions.";
+  }
+  if (result?.continuation_error || followThrough?.continuation_error) {
+    notice += " Atom could not continue. Check the assignment before continuing. No automatic retry is scheduled by this form.";
+  }
+  return notice;
+}
+
 function FormulaGuidanceControl({
   step, taskVersion, canReview, completed, onSubmit,
 }: {
@@ -5773,8 +5787,8 @@ export function AssignmentPanel({
                           onSubmit={(payload) =>
                             act(
                               async () => {
-                                await approveFormulaGuidance(detail.run_id, payload);
-                                setNotice("Formula guidance saved.");
+                                const result = await approveFormulaGuidance(detail.run_id, payload);
+                                setNotice(formulaGuidanceNotice(result));
                               },
                               detail.run_id
                             )
