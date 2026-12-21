@@ -26,10 +26,18 @@ Complete API reference and guides for the Atom platform.
 
 ## 🔧 Quick Links
 
-- **Base URL**: `http://localhost:8001/api/v1`
+- **Local backend origin**: `http://localhost:8001` when started with the default [Quick Start](../getting_started/quick-start.md). Route families have their own prefixes, including `/api/assignments` and `/api/v1/office`.
 - **Authentication**: Bearer token (JWT)
 - **Content-Type**: `application/json`
 - **Rate Limiting**: See deployment configuration
+
+## Assignment read reviews
+
+- `GET /api/assignments/{run_id}` returns the assignment and its operation history.
+- `POST /api/assignments/{run_id}/disposition/{step_id}` records a supervisor's decision and note against the expected failed operation. It makes no provider request.
+- `POST /api/assignments/{run_id}/retry/{step_id}` starts a new attempt after the source is corrected. Pass the failed operation ID as `expected_operation_id`. An optional `correction_note` can contain up to 300 characters. If the expected operation is stale, refresh the assignment before retrying again.
+
+The original failed read stays in history. A successful recheck adds a separate applied operation, so a later reader can inspect both.
 
 ## 📖 Related Documentation
 
