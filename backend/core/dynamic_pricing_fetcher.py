@@ -41,6 +41,23 @@ PRICING_CACHE_PATH = _anchor_data_path("data/ai_pricing_cache.json")
 # Cache duration (24 hours)
 CACHE_DURATION_HOURS = 24
 
+# After both primary sources (LiteLLM + OpenRouter) fail, lazy initialization
+# keeps one immediate retry available (so a brief blip recovers without a
+# forced refresh) and then opens the circuit for this many seconds so repeated
+# requests during a sustained outage do not hammer the upstream endpoints.
+PRICING_OUTAGE_RETRY_SECONDS = 60.0
+PRICING_OUTAGE_FAILURE_THRESHOLD = 2
+
+
+class PricingSourcesOutageError(RuntimeError):
+    """Both primary pricing sources (LiteLLM and OpenRouter) returned no data.
+
+    Raised by ``refresh_pricing`` so explicit refresh callers can surface a
+    failure, while lazy initialization catches it and keeps serving the
+    previous catalog (or the non-fresh OpenCode static fallback on first use).
+    """
+
+
 # Phase M staleness gate (plan v2): rolling per-refresh diff history for the
 # openrouter slice of the cache + BPC-side expired-candidate counters.
 # Measurement ONLY — decides whether a server-side query-param candidate path
@@ -106,6 +123,12 @@ class DynamicPricingFetcher:
         # Phase M staleness measurement (see module docstring near STALENESS_STATS_PATH)
         self.bpc_stale_seen: Dict[str, int] = {}
         self.staleness_history: List[Dict[str, Any]] = []
+        # Outage circuit-breaker state for lazy initialization only.
+        self._last_outage_at: Optional[datetime] = None
+        self._consecutive_outage_failures: int = 0
+        # Bumped on every committed refresh so an in-flight outage can tell
+        # whether a newer catalog landed while it was awaiting upstream.
+        self._refresh_generation: int = 0
         self._load_cache()
     
     def _load_cache(self):
@@ -458,34 +481,124 @@ class DynamicPricingFetcher:
         logger.warning("OpenCode Zen endpoint returned no priced models; using static fallback")
         return self._opencode_static_fallback()
     
+    def _record_outage(self) -> None:
+        """Record a full primary-source outage for lazy retry throttling."""
+        self._last_outage_at = datetime.now()
+        self._consecutive_outage_failures += 1
+
+    def _clear_outage_state(self) -> None:
+        self._last_outage_at = None
+        self._consecutive_outage_failures = 0
+
+    def _lazy_outage_retry_suppressed(self) -> bool:
+        """True when lazy init should skip an automatic retry for now.
+
+        One immediate retry after a failure is allowed (recovers from a
+        transient blip). Once that also fails, further automatic attempts are
+        suppressed until ``PRICING_OUTAGE_RETRY_SECONDS`` has elapsed.
+        Explicit refresh calls are never gated by this check.
+        """
+        if self._last_outage_at is None:
+            return False
+        if self._consecutive_outage_failures < PRICING_OUTAGE_FAILURE_THRESHOLD:
+            return False
+        elapsed = (datetime.now() - self._last_outage_at).total_seconds()
+        return elapsed < PRICING_OUTAGE_RETRY_SECONDS
+
     async def refresh_pricing(self, force: bool = False) -> Dict[str, Any]:
         """
         Refresh pricing data from all sources.
         Uses cache if valid unless force=True.
+
+        Raises ``PricingSourcesOutageError`` when BOTH LiteLLM and OpenRouter
+        return empty dictionaries. In that case a previously known catalog
+        and its ``last_fetch`` timestamp are left untouched (in memory and on
+        disk). If there is no previous catalog (offline first use), the
+        OpenCode static fallback is retained in memory/disk WITHOUT advancing
+        ``last_fetch`` so it is never treated as fresh data.
         """
         if not force and self._is_cache_valid():
             logger.info("Using cached pricing data")
             return self.pricing_cache
 
-        # Fetch from all sources
-        previous_cache = dict(self.pricing_cache)
-        litellm_pricing = await self.fetch_litellm_pricing()
-        openrouter_pricing = await self.fetch_openrouter_pricing()
-        opencode_pricing = await self.fetch_opencode_pricing()
+        # A concurrent successful refresh may commit while this call awaits
+        # upstream. Never snapshot the pre-await catalog for rollback: on any
+        # failure, act on the CURRENT cache, and if a newer refresh landed,
+        # leave both cache and outage state to that successful call.
+        refresh_generation = self._refresh_generation
 
+        # Fetch from all sources
+        litellm_pricing = await self.fetch_litellm_pricing() or {}
+        openrouter_pricing = await self.fetch_openrouter_pricing() or {}
+        opencode_pricing = await self.fetch_opencode_pricing() or {}
+
+        # Full primary-source outage: both LiteLLM and OpenRouter produced no
+        # rows. OpenCode may have silently fallen back to its static table;
+        # that table must NOT replace a known catalog or advance freshness.
+        if not litellm_pricing and not openrouter_pricing:
+            if self._refresh_generation != refresh_generation:
+                raise PricingSourcesOutageError(
+                    "Pricing refresh failed: LiteLLM and OpenRouter both "
+                    "returned no data"
+                )
+            self._record_outage()
+            if self.pricing_cache:
+                # Keep the current catalog + timestamp exactly as-is,
+                # including the cache file on disk: do not call _save_cache()
+                # or staleness accounting here.
+                logger.error(
+                    "LiteLLM and OpenRouter pricing refresh both returned no "
+                    "data; preserving current pricing catalog"
+                )
+                raise PricingSourcesOutageError(
+                    "Pricing refresh failed: LiteLLM and OpenRouter both "
+                    "returned no data"
+                )
+
+            # Offline first use with no current catalog: keep the OpenCode
+            # static fallback usable, but never mark it fresh. A prior
+            # timestamp without any rows cannot make this fallback valid, so
+            # it is cleared rather than carried onto the fallback catalog.
+            self.last_fetch = None
+            if opencode_pricing:
+                self.pricing_cache = {**opencode_pricing}
+                self._save_cache()
+                logger.warning(
+                    "LiteLLM and OpenRouter pricing unavailable on startup; "
+                    "serving non-fresh OpenCode static fallback"
+                )
+            else:
+                logger.error(
+                    "LiteLLM and OpenRouter pricing refresh returned no data "
+                    "and no OpenCode fallback is available"
+                )
+            raise PricingSourcesOutageError(
+                "Pricing refresh failed: LiteLLM and OpenRouter both "
+                "returned no data"
+            )
+
+        # Partial-source success is still a success: whatever the healthy
+        # source returned replaces the catalog (so legitimate delistings by
+        # that source take effect). Only a BOTH-empty result is an outage.
+        # Build on local state first; commit the catalog/timestamp together.
         # Merge pricing (LiteLLM takes precedence)
-        self.pricing_cache = {**opencode_pricing, **openrouter_pricing, **litellm_pricing}
+        new_pricing = {**opencode_pricing, **openrouter_pricing, **litellm_pricing}
 
         # Infer capabilities for all models (run once at fetch time)
         logger.info("Inferring capabilities for all models...")
-        capabilities = self._infer_capabilities(self.pricing_cache)
+        capabilities = self._infer_capabilities(new_pricing)
 
         # Merge capabilities into pricing cache
         for model_name, caps in capabilities.items():
-            if model_name in self.pricing_cache and caps:
-                self.pricing_cache[model_name].update(caps)
+            if model_name in new_pricing and caps:
+                new_pricing[model_name].update(caps)
 
+        # Staleness delta compares against the catalog current at commit time.
+        previous_cache = dict(self.pricing_cache)
+        self.pricing_cache = new_pricing
         self.last_fetch = datetime.now()
+        self._refresh_generation += 1
+        self._clear_outage_state()
 
         # Phase M: per-refresh staleness diff (openrouter slice only). The
         # first sample records the cold-boot baseline; never raises into the
@@ -1071,6 +1184,11 @@ async def get_pricing_fetcher_initialized(
     Ensures pricing cache is populated on first use by fetching from
     LiteLLM and OpenRouter APIs. Subsequent calls use cached data.
 
+    A full primary-source outage is tolerated here: the previous catalog (or
+    the non-fresh OpenCode fallback on first use) is returned, initialization
+    stays pending, and a later call retries without requiring force_refresh
+    (subject to the outage retry gate).
+
     Args:
         auto_refresh: If True, automatically refresh cache if empty
         force_refresh: If True, force refresh even if cache exists
@@ -1090,12 +1208,30 @@ async def get_pricing_fetcher_initialized(
     needs_init = (
         not _pricing_initialized or
         force_refresh or
-        (auto_refresh and not fetcher.pricing_cache)
+        (auto_refresh and not fetcher.pricing_cache) or
+        (
+            auto_refresh
+            and fetcher._last_outage_at is not None
+            and not fetcher._is_cache_valid()
+        )
     )
 
     if needs_init:
+        if not force_refresh and fetcher._lazy_outage_retry_suppressed():
+            logger.info(
+                "Pricing refresh outage retry suppressed; serving existing "
+                "pricing data"
+            )
+            return fetcher
         logger.info("Auto-populating pricing cache from LiteLLM and OpenRouter...")
-        await fetcher.refresh_pricing(force=force_refresh)
+        try:
+            await fetcher.refresh_pricing(force=force_refresh)
+        except PricingSourcesOutageError as e:
+            logger.warning(
+                f"Pricing sources unavailable during lazy initialization; "
+                f"serving existing pricing data: {e}"
+            )
+            return fetcher
         _pricing_initialized = True
         logger.info(f"Pricing cache populated with {len(fetcher.pricing_cache)} models")
 
@@ -1106,7 +1242,12 @@ def get_pricing_fetcher_initialized_sync(
     auto_refresh: bool = True,
     force_refresh: bool = False
 ) -> DynamicPricingFetcher:
-    """Get pricing fetcher with lazy synchronous initialization."""
+    """Get pricing fetcher with lazy synchronous initialization.
+
+    Mirrors the async path for outage handling: ``PricingSourcesOutageError``
+    is swallowed so callers keep serving previous/fallback data, while other
+    errors still propagate.
+    """
     global _pricing_fetcher, _pricing_initialized
 
     fetcher = get_pricing_fetcher()
@@ -1114,19 +1255,43 @@ def get_pricing_fetcher_initialized_sync(
     needs_init = (
         not _pricing_initialized or
         force_refresh or
-        (auto_refresh and not fetcher.pricing_cache)
+        (auto_refresh and not fetcher.pricing_cache) or
+        (
+            auto_refresh
+            and fetcher._last_outage_at is not None
+            and not fetcher._is_cache_valid()
+        )
     )
 
     if needs_init:
+        if not force_refresh and fetcher._lazy_outage_retry_suppressed():
+            logger.info(
+                "Pricing refresh outage retry suppressed; serving existing "
+                "pricing data"
+            )
+            return fetcher
         logger.info("Auto-populating pricing cache synchronously...")
         import asyncio
         import concurrent.futures
         try:
-            loop = asyncio.get_running_loop()
-            with concurrent.futures.ThreadPoolExecutor() as executor:
-                executor.submit(lambda: asyncio.run(fetcher.refresh_pricing(force=force_refresh))).result()
+            asyncio.get_running_loop()
+            running_loop = True
         except RuntimeError:
-            asyncio.run(fetcher.refresh_pricing(force=force_refresh))
+            running_loop = False
+        try:
+            if running_loop:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                    executor.submit(
+                        lambda: asyncio.run(fetcher.refresh_pricing(force=force_refresh))
+                    ).result()
+            else:
+                asyncio.run(fetcher.refresh_pricing(force=force_refresh))
+        except PricingSourcesOutageError as e:
+            logger.warning(
+                f"Pricing sources unavailable during lazy initialization; "
+                f"serving existing pricing data: {e}"
+            )
+            return fetcher
         _pricing_initialized = True
         logger.info(f"Pricing cache populated with {len(fetcher.pricing_cache)} models")
 

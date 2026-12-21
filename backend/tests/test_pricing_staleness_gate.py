@@ -138,13 +138,14 @@ class TestStalenessStats:
         first = list(fetcher.staleness_history)
         assert len(first) == 1 and first[0]["added"] == ["a/m1"]
 
-        # Second refresh with one model gone → removed recorded.
+        # Second refresh with one model gone and another added → both recorded.
         async def fake_or2():
-            return {}
+            return {"a/m2": fetcher._or_entry("a/m2")}
         monkeypatch.setattr(fetcher, "fetch_openrouter_pricing", fake_or2)
         asyncio.run(fetcher.refresh_pricing(force=True))
         assert len(fetcher.staleness_history) == 2
         assert fetcher.staleness_history[-1]["removed"] == ["a/m1"]
+        assert fetcher.staleness_history[-1]["added"] == ["a/m2"]
         assert stats_path.exists()
 
     def test_summary_shape(self):
