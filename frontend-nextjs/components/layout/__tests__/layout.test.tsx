@@ -108,7 +108,7 @@ describe('Layout Component', () => {
   test('should have main content with padding', () => {
     render(<Layout>Test</Layout>);
     const main = screen.getByRole('main');
-    expect(main).toHaveClass('p-6');
+    expect(main).toHaveClass('p-4', 'sm:p-6');
   });
 
   // ============================================================================
@@ -390,7 +390,7 @@ describe('Layout Component', () => {
   test('should main content have padding', () => {
     render(<Layout>Test</Layout>);
     const main = screen.getByRole('main');
-    expect(main).toHaveClass('p-6');
+    expect(main).toHaveClass('p-4', 'sm:p-6');
   });
 
   // ============================================================================
@@ -506,7 +506,7 @@ describe('Layout Component', () => {
   test('should merge custom className with default classes', () => {
     render(<Layout className="custom-class">Test</Layout>);
     const main = screen.getByRole('main');
-    expect(main).toHaveClass('p-6');
+    expect(main).toHaveClass('p-4', 'sm:p-6');
     expect(main).toHaveClass('custom-class');
   });
 

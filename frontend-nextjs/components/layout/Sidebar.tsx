@@ -48,6 +48,8 @@ import { useProductProfile } from "../../lib/product-profile";
 
 interface SidebarProps {
     className?: string;
+    /** Keep full labels visible and hide the collapse toggle (mobile drawer). */
+    forceExpanded?: boolean;
 }
 
 interface SidebarItem {
@@ -158,12 +160,13 @@ function ApprovalsPendingBadge({ active, collapsed }: { active: boolean; collaps
     );
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ className }) => {
+const Sidebar: React.FC<SidebarProps> = ({ className, forceExpanded = false }) => {
     const router = useRouter();
     const { data: session } = useSession();
     const { level: roleLevel, loading: roleLoading } = useUserRole();
     const { isCapabilityEnabled } = useProductProfile();
     const [isCollapsed, setIsCollapsed] = useState(false);
+    const collapsed = !forceExpanded && isCollapsed;
     const [isMobile, setIsMobile] = useState(false);
     const [isSigningOut, setIsSigningOut] = useState(false);
     const logoutPending = useRef(false);
@@ -335,7 +338,7 @@ const Sidebar: React.FC<SidebarProps> = ({ className }) => {
     ];
 
     const toggleSidebar = () => {
-
+        if (forceExpanded) return;
         setIsCollapsed(!isCollapsed);
     };
 
@@ -344,17 +347,17 @@ const Sidebar: React.FC<SidebarProps> = ({ className }) => {
             aria-label="Sidebar"
             className={cn(
                 "relative flex flex-col h-screen bg-background border-r border-border transition-all duration-300 ease-in-out z-40 backdrop-blur-xl bg-opacity-80",
-                isCollapsed ? "w-20" : "w-64",
+                collapsed ? "w-20" : "w-64",
                 className
             )}
         >
             {/* Logo Area */}
             <div className="flex items-center justify-center h-16 border-b border-border">
-                <div className={cn("flex items-center transition-all duration-300", isCollapsed ? "justify-center" : "px-6 w-full")}>
+                <div className={cn("flex items-center transition-all duration-300", collapsed ? "justify-center" : "px-6 w-full")}>
                     <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-primary to-blue-600 flex items-center justify-center text-primary-foreground font-bold text-xl shadow-[0_0_20px_rgba(59,130,246,0.4)]">
                         A
                     </div>
-                    {!isCollapsed && (
+                    {!collapsed && (
                         <span className="ml-3 font-bold text-xl tracking-tight text-foreground bg-clip-text text-transparent bg-gradient-to-r from-foreground to-muted-foreground">
                             ATOM
                         </span>
@@ -385,7 +388,7 @@ const Sidebar: React.FC<SidebarProps> = ({ className }) => {
                     if (visibleItems.length === 0) return null;
                     return (
                     <div key={category.name} className="space-y-1">
-                        {!isCollapsed && (
+                        {!collapsed && (
                             <h3 className="px-3 text-[10px] font-bold tracking-widest text-muted-foreground uppercase mb-2 ml-1">
                                 {category.name}
                             </h3>
@@ -403,9 +406,9 @@ const Sidebar: React.FC<SidebarProps> = ({ className }) => {
                                                 isActive
                                                     ? "bg-primary/10 text-primary border border-primary/20 shadow-[0_0_15px_rgba(59,130,246,0.05)]"
                                                     : "text-muted-foreground hover:bg-secondary/80 hover:text-foreground",
-                                                isCollapsed ? "justify-center" : ""
+                                                collapsed ? "justify-center" : ""
                                             )}
-                                            title={isCollapsed ? item.label : ""}
+                                            title={collapsed ? item.label : ""}
                                         >
                                             <item.icon
                                                 className={cn(
@@ -415,7 +418,7 @@ const Sidebar: React.FC<SidebarProps> = ({ className }) => {
                                                         : "group-hover:text-foreground group-hover:scale-105"
                                                 )}
                                             />
-                                            {!isCollapsed && (
+                                            {!collapsed && (
                                                 <span className="ml-3 font-semibold text-[13.5px] truncate transition-colors">
                                                     {item.label}
                                                 </span>
@@ -428,17 +431,17 @@ const Sidebar: React.FC<SidebarProps> = ({ className }) => {
                                             {item.path === "/approvals" && (
                                                 <ApprovalsPendingBadge
                                                     active={roleLevel >= SUPERVISOR_MIN_LEVEL}
-                                                    collapsed={isCollapsed}
+                                                    collapsed={collapsed}
                                                 />
                                             )}
 
                                             {/* Active Indicator for collapsed mode */}
-                                            {isCollapsed && isActive && (
+                                            {collapsed && isActive && (
                                                 <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-primary rounded-l-full shadow-[0_0_10px_rgba(59,130,246,1)]" />
                                             )}
 
                                             {/* Subtle Glow for active item */}
-                                            {isActive && !isCollapsed && (
+                                            {isActive && !collapsed && (
                                                 <div className="absolute left-0 w-1 h-4 bg-primary rounded-r-full shadow-[0_0_10px_rgba(59,130,246,0.8)]" />
                                             )}
                                         </div>
@@ -453,7 +456,7 @@ const Sidebar: React.FC<SidebarProps> = ({ className }) => {
 
             {/* Footer / User Profile & Toggle */}
             <div className="p-3 border-t border-border bg-secondary/20 space-y-3">
-                {!isCollapsed && (
+                {!collapsed && (
                     <div
                         data-testid="dashboard-user-profile-button"
                         className="flex items-center p-2 rounded-xl bg-background/50 border border-border/50 group cursor-pointer hover:bg-background/80 transition-all"
@@ -479,43 +482,45 @@ const Sidebar: React.FC<SidebarProps> = ({ className }) => {
                     </div>
                 )}
 
-                <div className="flex items-center justify-between">
-                    {isCollapsed && (
-                        <>
-                            <div
-                                className="mx-auto h-9 w-9 rounded-xl bg-secondary/50 flex items-center justify-center text-muted-foreground hover:text-foreground transition-all cursor-pointer"
-                                title={displayName}
-                            >
-                                <User className="h-5 w-5" />
-                            </div>
-                            <button
-                                onClick={handleSignOut}
-                                title="Sign out"
-                                className="mx-auto h-8 w-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all"
-                            >
-                                <LogOut className="h-4 w-4" />
-                            </button>
-                        </>
-                    )}
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={toggleSidebar}
-                        className={cn("text-muted-foreground hover:text-foreground hover:bg-secondary", isCollapsed ? "hidden" : "")}
-                    >
-                        {isCollapsed ? <ChevronRight className="h-5 w-5" /> : <ChevronLeft className="h-5 w-5" />}
-                    </Button>
-                    {isCollapsed && (
+                {!forceExpanded && (
+                    <div className="flex items-center justify-between">
+                        {collapsed && (
+                            <>
+                                <div
+                                    className="mx-auto h-9 w-9 rounded-xl bg-secondary/50 flex items-center justify-center text-muted-foreground hover:text-foreground transition-all cursor-pointer"
+                                    title={displayName}
+                                >
+                                    <User className="h-5 w-5" />
+                                </div>
+                                <button
+                                    onClick={handleSignOut}
+                                    title="Sign out"
+                                    className="mx-auto h-8 w-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all"
+                                >
+                                    <LogOut className="h-4 w-4" />
+                                </button>
+                            </>
+                        )}
                         <Button
                             variant="ghost"
                             size="icon"
                             onClick={toggleSidebar}
-                            className="text-muted-foreground hover:text-foreground hover:bg-secondary mx-auto"
+                            className={cn("text-muted-foreground hover:text-foreground hover:bg-secondary", collapsed ? "hidden" : "")}
                         >
-                            <ChevronRight className="h-5 w-5" />
+                            {collapsed ? <ChevronRight className="h-5 w-5" /> : <ChevronLeft className="h-5 w-5" />}
                         </Button>
-                    )}
-                </div>
+                        {collapsed && (
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={toggleSidebar}
+                                className="text-muted-foreground hover:text-foreground hover:bg-secondary mx-auto"
+                            >
+                                <ChevronRight className="h-5 w-5" />
+                            </Button>
+                        )}
+                    </div>
+                )}
             </div>
         </aside>
     );
