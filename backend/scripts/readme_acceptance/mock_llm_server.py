@@ -191,10 +191,17 @@ class Handler(BaseHTTPRequestHandler):
                 {"name": "acceptance-model", "model": "acceptance-model"}]})
             return
         if self.path.rstrip("/").endswith("/models"):
-            self._send(200, {"object": "list", "data": [
+            data = [
                 {"id": "acceptance-model", "object": "model", "owned_by": "acceptance"},
                 {"id": "gpt-4o-mini", "object": "model", "owned_by": "acceptance"},
-            ]})
+            ]
+            # Complex routing requires quality 88; gpt-4o-mini scored 85,
+            # while o3-mini scored 94. Only advertise o3-mini when enabled.
+            if getattr(self.server, "include_complex_model", False):
+                data.append(
+                    {"id": "o3-mini", "object": "model", "owned_by": "acceptance"}
+                )
+            self._send(200, {"object": "list", "data": data})
             return
         self._send(404, {"error": {"message": "not found"}})
 
@@ -254,9 +261,16 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server:
-    def __init__(self, port: int = 59997, fail_model: bool = True):
+    def __init__(
+        self,
+        port: int = 59997,
+        fail_model: bool = True,
+        *,
+        include_complex_model: bool = False,
+    ):
         self.httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         self.httpd.fail_model = fail_model
+        self.httpd.include_complex_model = include_complex_model
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
 
     def start(self) -> "Server":

@@ -81,6 +81,10 @@ class Backend:
             "SECRET_KEY": "install-acceptance-secret",
             "JWT_SECRET_KEY": "install-acceptance-jwt",
             "DATABASE_URL": f"sqlite:///{self.world / 'atom.db'}",
+            # Keep the provider model catalog inside this proof's world so a
+            # stale provider list can never shadow the mock, and both process
+            # boots in the same proof share this fresh catalog path.
+            "ATOM_PROVIDER_MODEL_CATALOG_PATH": str(self.world / "provider_model_catalog.json"),
             # A fresh documented install generates the admin password and
             # writes it to the 0600 file the README points at. Do NOT preset
             # ADMIN_PASSWORD (that suppresses the file by design).
@@ -144,7 +148,7 @@ def main() -> None:
     workflow_id = None
     execution_id = None
 
-    llm = mock_llm_server.Server(59996).start()
+    llm = mock_llm_server.Server(59996, include_complex_model=True).start()
     backend = Backend(args.world, args.port)
     try:
         backend.start()
