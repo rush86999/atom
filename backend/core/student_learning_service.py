@@ -25,13 +25,14 @@ import json
 import logging
 import re
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from core.models import AgentRegistry, AgentStatus, DatasetEntry
+from core.models import AgentRegistry, AgentStatus, AuditLog, DatasetEntry
 
 logger = logging.getLogger(__name__)
 
@@ -940,6 +941,244 @@ def resolve_teaching_point(
     return None
 
 
+_TEACHING_EVENT_TYPE = "teaching_point_history"
+_TEACHING_ACTIONS = ("corrected", "withdrawn")
+
+
+def _teaching_resource(agent_id: str) -> str:
+    return f"agent:{agent_id}/teaching-points"
+
+
+def _normalize_reason(reason: Optional[str]) -> Optional[str]:
+    if reason is None:
+        return None
+    text = str(reason).strip()
+    return text[:500] if text else None
+
+
+def _entry_source_run_id(entry: Dict[str, Any]) -> Optional[str]:
+    details = entry.get("details") if isinstance(entry.get("details"), dict) else {}
+    provenance = (
+        entry.get("provenance")
+        if isinstance(entry.get("provenance"), dict) else {}
+    )
+    learning = (
+        details.get("conversation_learning")
+        if isinstance(details.get("conversation_learning"), dict) else {}
+    )
+    for candidate in (
+        provenance.get("source_run_id"),
+        entry.get("source_run_id"),
+        details.get("source_run_id"),
+        learning.get("source_run_id"),
+    ):
+        if candidate is not None and str(candidate).strip():
+            return str(candidate).strip()[:200]
+    return None
+
+
+def _changed_teaching_fields(
+    before: Dict[str, Any], after: Dict[str, Any]
+) -> List[str]:
+    changed: List[str] = []
+    if _lesson_text(before) != _lesson_text(after):
+        changed.append("text")
+    if str(before.get("topic") or "") != str(after.get("topic") or ""):
+        changed.append("topic")
+    if list(before.get("applies_to") or []) != list(after.get("applies_to") or []):
+        changed.append("applies_to")
+    for key in ("format_spec", "conditions", "context"):
+        if dict(before.get(key) or {}) != dict(after.get(key) or {}):
+            changed.append(key)
+    return changed
+
+
+@contextmanager
+def _serialized_write(db: Session, agent_id: Optional[str] = None):
+    """Serialize the read-modify-write and roll back any rejected change."""
+    state = {"committed": False}
+    is_sqlite = (
+        getattr(getattr(db.get_bind(), "dialect", None), "name", "") == "sqlite"
+    )
+    if is_sqlite and agent_id is not None:
+        # SQLite has no row-level FOR UPDATE. A no-op UPDATE of the target row
+        # takes SQLite's write lock inside the current transaction before the
+        # fresh read; lock failures propagate rather than being swallowed.
+        table = AgentRegistry.__table__
+        db.execute(
+            table.update()
+            .where(table.c.id == agent_id)
+            .values({table.c.id: table.c.id})
+        )
+    try:
+        yield state
+    finally:
+        if not state["committed"]:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+
+
+def _fresh_locked_agent(
+    db: Session,
+    agent_id: str,
+    *,
+    tenant_id: Optional[str] = None,
+    workspace_id: Optional[str] = None,
+) -> Optional[AgentRegistry]:
+    query = db.query(AgentRegistry).filter(AgentRegistry.id == agent_id)
+    is_sqlite = (
+        getattr(getattr(db.get_bind(), "dialect", None), "name", "") == "sqlite"
+    )
+    if not is_sqlite:
+        query = query.with_for_update()
+    agent = query.populate_existing().first()
+    if agent is None:
+        return None
+    if tenant_id is not None and (agent.tenant_id or "default") != tenant_id:
+        return None
+    if workspace_id is not None and (
+        (agent.workspace_id or "default") != workspace_id
+    ):
+        return None
+    return agent
+
+
+def _append_teaching_event(
+    db: Session,
+    agent: AgentRegistry,
+    *,
+    point_id: str,
+    action: str,
+    actor_id: Optional[str],
+    reason: Optional[str],
+    from_revision: int,
+    to_revision: Optional[int],
+    before_text: str,
+    after_text: Optional[str],
+    source_run_id: Optional[str],
+    changed_fields: Sequence[str],
+) -> None:
+    if not actor_id:
+        return
+    metadata = {
+        "agent_id": str(agent.id),
+        "point_id": str(point_id),
+        "action": action,
+        "reason": reason,
+        "from_revision": int(from_revision),
+        "to_revision": to_revision,
+        "before_text": str(before_text or ""),
+        "after_text": after_text,
+        "source_run_id": source_run_id,
+        "changed_fields": [str(field) for field in changed_fields],
+    }
+    db.add(AuditLog(
+        event_type=_TEACHING_EVENT_TYPE,
+        security_level="low",
+        threat_level="low",
+        timestamp=datetime.now(timezone.utc),
+        user_id=str(actor_id),
+        tenant_id=agent.tenant_id,
+        workspace_id=agent.workspace_id,
+        resource=_teaching_resource(agent.id),
+        action=action,
+        description=(
+            "Teaching point corrected" if action == "corrected"
+            else "Teaching point withdrawn"
+        ),
+        metadata_json=json.dumps(metadata, ensure_ascii=False, default=str),
+        success=True,
+    ))
+
+
+def _iso_timestamp(value: Any) -> Optional[str]:
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def get_teaching_history(
+    db: Session,
+    agent_id: str,
+    *,
+    tenant_id: Optional[str] = None,
+    workspace_id: Optional[str] = None,
+    limit: int = 100,
+) -> List[Dict[str, Any]]:
+    """Newest-first audit history for an agent's teaching points (max 100)."""
+    if tenant_id is None or workspace_id is None:
+        agent = db.query(AgentRegistry).filter(AgentRegistry.id == agent_id).first()
+        if agent is None:
+            return []
+        if tenant_id is None:
+            tenant_id = agent.tenant_id
+        if workspace_id is None:
+            workspace_id = agent.workspace_id
+    rows = (
+        db.query(AuditLog)
+        .filter(
+            AuditLog.event_type == _TEACHING_EVENT_TYPE,
+            AuditLog.resource == _teaching_resource(agent_id),
+            AuditLog.tenant_id == tenant_id,
+            AuditLog.workspace_id == workspace_id,
+        )
+        .order_by(AuditLog.timestamp.desc())
+        .limit(min(max(int(limit), 0), 100))
+        .all()
+    )
+    events: List[Dict[str, Any]] = []
+    for row in rows:
+        try:
+            meta = json.loads(row.metadata_json or "{}")
+        except Exception:
+            continue
+        if not isinstance(meta, dict):
+            continue
+        action = str(row.action or meta.get("action") or "")
+        if action not in _TEACHING_ACTIONS:
+            continue
+        to_revision = meta.get("to_revision")
+        if to_revision is not None:
+            try:
+                to_revision = int(to_revision)
+            except (TypeError, ValueError):
+                to_revision = None
+        try:
+            from_revision = int(meta.get("from_revision") or 1)
+        except (TypeError, ValueError):
+            from_revision = 1
+        changed = meta.get("changed_fields")
+        events.append({
+            "id": str(row.id),
+            "point_id": str(meta.get("point_id") or ""),
+            "action": action,
+            "actor_id": str(row.user_id) if row.user_id is not None else None,
+            "at": _iso_timestamp(row.timestamp),
+            "reason": (
+                meta.get("reason") if isinstance(meta.get("reason"), str) else None
+            ),
+            "from_revision": from_revision,
+            "to_revision": to_revision,
+            "before_text": str(meta.get("before_text") or ""),
+            "after_text": (
+                str(meta.get("after_text"))
+                if meta.get("after_text") is not None else None
+            ),
+            "source_run_id": (
+                str(meta.get("source_run_id"))
+                if meta.get("source_run_id") is not None else None
+            ),
+            "changed_fields": (
+                [str(item) for item in changed] if isinstance(changed, list) else []
+            ),
+        })
+    return events
+
+
 def _commit_log(db: Session, agent: AgentRegistry, log: List[Any]) -> None:
     """Persist a rewritten lesson log. Fresh-dict assign + flag_modified so
     the JSON column actually flushes (same contract as journal_standing_lesson)."""
@@ -970,6 +1209,14 @@ def update_teaching_point(
     format_spec: Optional[Dict[str, Any]] = None,
     conditions: Optional[Dict[str, Any]] = None,
     context: Optional[Dict[str, Any]] = None,
+    reason: Optional[str] = None,
+    expected_revision: Optional[int] = None,
+    actor_id: Optional[str] = None,
+    source_run_id: Optional[str] = None,
+    tenant_id: Optional[str] = None,
+    workspace_id: Optional[str] = None,
+    actor_tenant_id: Optional[str] = None,
+    actor_workspace_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Rewrite one teaching point in place (its text and, for teacher
     lessons, its topic). Never raises — returns a service-shaped result.
@@ -980,123 +1227,208 @@ def update_teaching_point(
     accepted edit increments ``revision`` exactly once, based on the original
     entry revision (defaulting to 1), regardless of which fields changed.
     """
-    agent = db.query(AgentRegistry).filter(AgentRegistry.id == agent_id).first()
-    if agent is None:
-        return {"status": "error", "reason": "agent_not_found"}
-    resolved = resolve_teaching_point(agent, point_id)
-    if resolved is None:
-        return {"status": "error", "reason": "point_not_found"}
-    index, entry = resolved
-
-    new_text = text.strip() if isinstance(text, str) else None
-    new_topic = topic.strip() if isinstance(topic, str) else None
-    if new_text == "":
-        return {"status": "error", "reason": "empty_lesson"}
-    if new_topic == "":
-        new_topic = None
-    if (
-        new_text is None and new_topic is None
-        and applies_to is None and format_spec is None and conditions is None
-        and context is None
-    ):
-        return {"status": "error", "reason": "nothing_to_update"}
-    # observation_type classifies the entry (human_correction IS standing
-    # guidance, hitl_approval is not) — a topic edit must not silently change
-    # how the lesson is applied at work time.
-    if new_topic is not None and entry.get("source") == "observation":
-        return {"status": "error", "reason": "topic_not_editable"}
-
-    config = agent.configuration if isinstance(agent.configuration, dict) else {}
-    learning = config.get("learning") if isinstance(config.get("learning"), dict) else {}
-    log = list(learning.get("log") or [])
-
-    updated: Dict[str, Any] = dict(entry)
-    if new_text is not None:
-        if updated.get("source") == "observation":
-            updated["summary"] = new_text[:1000]
-        else:
-            updated["lesson"] = new_text[:2000]
-    if new_topic is not None:
-        updated["topic"] = new_topic[:200]
-    if applies_to is not None or format_spec is not None or conditions is not None:
-        merged_spec = dict(updated.get("format_spec") or {})
-        merged_spec.update(format_spec or {})
-        normalized = _artifact_lesson_fields(
-            applies_to=(applies_to if applies_to is not None
-                        else updated.get("applies_to")),
-            format_spec=merged_spec,
-            conditions=(conditions if conditions is not None
-                        else updated.get("conditions")),
-            context=(context if context is not None
-                     else updated.get("context")),
+    reason = _normalize_reason(reason)
+    scoped_tenant = (
+        actor_tenant_id if actor_tenant_id is not None else tenant_id
+    )
+    scoped_workspace = (
+        actor_workspace_id if actor_workspace_id is not None else workspace_id
+    )
+    with _serialized_write(db, agent_id) as tx:
+        agent = _fresh_locked_agent(
+            db, agent_id,
+            tenant_id=scoped_tenant,
+            workspace_id=scoped_workspace,
         )
-        if normalized.get("format_errors"):
+        if agent is None:
+            return {"status": "error", "reason": "agent_not_found"}
+        resolved = resolve_teaching_point(agent, point_id)
+        if resolved is None:
+            return {"status": "error", "reason": "point_not_found"}
+        index, entry = resolved
+        entry_revision = int(entry.get("revision") or 1)
+        if expected_revision is not None and int(expected_revision) != entry_revision:
             return {
                 "status": "error",
-                "reason": "invalid_format_spec",
-                "errors": normalized["format_errors"],
+                "reason": "stale_revision",
+                "current_revision": entry_revision,
             }
-        for key in ("applies_to", "format_spec", "conditions",
-                    "unsupported_format_keys", "format_errors"):
-            updated.pop(key, None)
-        updated.update(normalized)
-    elif context is not None:
-        from core.artifact_teaching import normalize_lesson_context
 
-        normalized_context = normalize_lesson_context(context)
-        if not normalized_context:
-            return {"status": "error", "reason": "empty_context"}
-        merged_context = dict(updated.get("context") or {})
-        new_mappings = normalized_context.get("field_mappings")
-        if isinstance(new_mappings, list):
-            existing_mappings = [
-                dict(item) for item in (merged_context.get("field_mappings") or [])
-                if isinstance(item, dict)
-            ]
-            merged_by_key = {
-                (str(item.get("concept") or "").lower(),
-                 str(item.get("sheet") or "")): dict(item)
-                for item in existing_mappings
-            }
-            for item in new_mappings:
-                if isinstance(item, dict):
-                    merged_by_key[(
-                        str(item.get("concept") or "").lower(),
-                        str(item.get("sheet") or ""),
-                    )] = dict(item)
-            normalized_context = dict(normalized_context)
-            normalized_context["field_mappings"] = list(merged_by_key.values())
-        merged_context.update(normalized_context)
-        updated["context"] = merged_context
-    updated["revision"] = int(entry.get("revision") or 1) + 1
-    updated["id"] = updated.get("id") or _new_entry_id()
-    updated["edited_at"] = datetime.now(timezone.utc).isoformat()
+        new_text = text.strip() if isinstance(text, str) else None
+        new_topic = topic.strip() if isinstance(topic, str) else None
+        if new_text == "":
+            return {"status": "error", "reason": "empty_lesson"}
+        if new_topic == "":
+            new_topic = None
+        if (
+            new_text is None and new_topic is None
+            and applies_to is None and format_spec is None and conditions is None
+            and context is None
+        ):
+            return {"status": "error", "reason": "nothing_to_update"}
+        # observation_type classifies the entry (human_correction IS standing
+        # guidance, hitl_approval is not) — a topic edit must not silently change
+        # how the lesson is applied at work time.
+        if new_topic is not None and entry.get("source") == "observation":
+            return {"status": "error", "reason": "topic_not_editable"}
 
-    log[index] = updated
-    _commit_log(db, agent, log)
-    return {"status": "ok", "point_id": updated["id"], "entry": updated}
+        config = agent.configuration if isinstance(agent.configuration, dict) else {}
+        learning = config.get("learning") if isinstance(config.get("learning"), dict) else {}
+        log = list(learning.get("log") or [])
+
+        updated: Dict[str, Any] = dict(entry)
+        if new_text is not None:
+            if updated.get("source") == "observation":
+                updated["summary"] = new_text[:1000]
+            else:
+                updated["lesson"] = new_text[:2000]
+        if new_topic is not None:
+            updated["topic"] = new_topic[:200]
+        if applies_to is not None or format_spec is not None or conditions is not None:
+            merged_spec = dict(updated.get("format_spec") or {})
+            merged_spec.update(format_spec or {})
+            normalized = _artifact_lesson_fields(
+                applies_to=(applies_to if applies_to is not None
+                            else updated.get("applies_to")),
+                format_spec=merged_spec,
+                conditions=(conditions if conditions is not None
+                            else updated.get("conditions")),
+                context=(context if context is not None
+                         else updated.get("context")),
+            )
+            if normalized.get("format_errors"):
+                return {
+                    "status": "error",
+                    "reason": "invalid_format_spec",
+                    "errors": normalized["format_errors"],
+                }
+            for key in ("applies_to", "format_spec", "conditions",
+                        "unsupported_format_keys", "format_errors"):
+                updated.pop(key, None)
+            updated.update(normalized)
+        elif context is not None:
+            from core.artifact_teaching import normalize_lesson_context
+
+            normalized_context = normalize_lesson_context(context)
+            if not normalized_context:
+                return {"status": "error", "reason": "empty_context"}
+            merged_context = dict(updated.get("context") or {})
+            new_mappings = normalized_context.get("field_mappings")
+            if isinstance(new_mappings, list):
+                existing_mappings = [
+                    dict(item) for item in (merged_context.get("field_mappings") or [])
+                    if isinstance(item, dict)
+                ]
+                merged_by_key = {
+                    (str(item.get("concept") or "").lower(),
+                     str(item.get("sheet") or "")): dict(item)
+                    for item in existing_mappings
+                }
+                for item in new_mappings:
+                    if isinstance(item, dict):
+                        merged_by_key[(
+                            str(item.get("concept") or "").lower(),
+                            str(item.get("sheet") or ""),
+                        )] = dict(item)
+                normalized_context = dict(normalized_context)
+                normalized_context["field_mappings"] = list(merged_by_key.values())
+            merged_context.update(normalized_context)
+            updated["context"] = merged_context
+        updated["revision"] = entry_revision + 1
+        updated["id"] = updated.get("id") or _new_entry_id()
+        updated["edited_at"] = datetime.now(timezone.utc).isoformat()
+        changed_fields = _changed_teaching_fields(entry, updated)
+        _append_teaching_event(
+            db, agent,
+            point_id=updated["id"],
+            action="corrected",
+            actor_id=actor_id,
+            reason=reason,
+            from_revision=entry_revision,
+            to_revision=updated["revision"],
+            before_text=_lesson_text(entry),
+            after_text=_lesson_text(updated),
+            source_run_id=(
+                str(source_run_id).strip()[:200] if source_run_id else
+                _entry_source_run_id(entry)
+            ),
+            changed_fields=changed_fields,
+        )
+
+        log[index] = updated
+        _commit_log(db, agent, log)
+        tx["committed"] = True
+        return {"status": "ok", "point_id": updated["id"], "entry": updated}
 
 
 def delete_teaching_point(
-    db: Session, agent_id: str, point_id: str
+    db: Session,
+    agent_id: str,
+    point_id: str,
+    *,
+    reason: Optional[str] = None,
+    expected_revision: Optional[int] = None,
+    actor_id: Optional[str] = None,
+    source_run_id: Optional[str] = None,
+    tenant_id: Optional[str] = None,
+    workspace_id: Optional[str] = None,
+    actor_tenant_id: Optional[str] = None,
+    actor_workspace_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Drop one teaching point from the agent's log. Used for junk/duplicate
     lessons that would otherwise be injected at work time forever. Never
     raises — returns a service-shaped result."""
-    agent = db.query(AgentRegistry).filter(AgentRegistry.id == agent_id).first()
-    if agent is None:
-        return {"status": "error", "reason": "agent_not_found"}
-    resolved = resolve_teaching_point(agent, point_id)
-    if resolved is None:
-        return {"status": "error", "reason": "point_not_found"}
-    index, entry = resolved
+    reason = _normalize_reason(reason)
+    scoped_tenant = (
+        actor_tenant_id if actor_tenant_id is not None else tenant_id
+    )
+    scoped_workspace = (
+        actor_workspace_id if actor_workspace_id is not None else workspace_id
+    )
+    with _serialized_write(db, agent_id) as tx:
+        agent = _fresh_locked_agent(
+            db, agent_id,
+            tenant_id=scoped_tenant,
+            workspace_id=scoped_workspace,
+        )
+        if agent is None:
+            return {"status": "error", "reason": "agent_not_found"}
+        resolved = resolve_teaching_point(agent, point_id)
+        if resolved is None:
+            return {"status": "error", "reason": "point_not_found"}
+        index, entry = resolved
+        entry_revision = int(entry.get("revision") or 1)
+        if expected_revision is not None and int(expected_revision) != entry_revision:
+            return {
+                "status": "error",
+                "reason": "stale_revision",
+                "current_revision": entry_revision,
+            }
 
-    config = agent.configuration if isinstance(agent.configuration, dict) else {}
-    learning = config.get("learning") if isinstance(config.get("learning"), dict) else {}
-    log = list(learning.get("log") or [])
-    del log[index]
-    _commit_log(db, agent, log)
-    return {"status": "ok", "point_id": teaching_point_id(entry, index)}
+        config = agent.configuration if isinstance(agent.configuration, dict) else {}
+        learning = config.get("learning") if isinstance(config.get("learning"), dict) else {}
+        log = list(learning.get("log") or [])
+        del log[index]
+        withdrawn_id = teaching_point_id(entry, index)
+        _append_teaching_event(
+            db, agent,
+            point_id=withdrawn_id,
+            action="withdrawn",
+            actor_id=actor_id,
+            reason=reason,
+            from_revision=entry_revision,
+            to_revision=None,
+            before_text=_lesson_text(entry),
+            after_text=None,
+            source_run_id=(
+                str(source_run_id).strip()[:200] if source_run_id else
+                _entry_source_run_id(entry)
+            ),
+            changed_fields=[],
+        )
+        _commit_log(db, agent, log)
+        tx["committed"] = True
+        return {"status": "ok", "point_id": withdrawn_id}
 
 
 def journal_standing_lesson_entry(
