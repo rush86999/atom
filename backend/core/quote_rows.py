@@ -92,6 +92,69 @@ def _source_header(
         current = base
 
 
+def _literal_category_header(column: Any) -> bool:
+    """Whether a header is literally Category, ignoring case and padding."""
+    return isinstance(column, str) and column.strip().casefold() == "category"
+
+
+_NORMALIZED_SUFFIX_PADDING = re.compile(r"\s+(?=[._]\d+\Z)")
+
+
+def _normalized_header_columns(columns: Sequence[Any]) -> set:
+    return {
+        column.strip().casefold()
+        for column in columns or []
+        if isinstance(column, str)
+    }
+
+
+def _normalized_source_header(
+    column: Any, normalized_columns: set,
+) -> str:
+    """Header identity with trimmed casefold duplicate suffixes removed."""
+    if not isinstance(column, str):
+        return ""
+    current = column.strip().casefold()
+    while True:
+        candidate = _NORMALIZED_SUFFIX_PADDING.sub("", current)
+        stripped = _source_header(candidate, normalized_columns)
+        if stripped == candidate:
+            return current
+        current = stripped
+
+
+def _unique_category_column(columns: Sequence[Any]) -> Optional[str]:
+    """Return the sole literal Category column, or None when ambiguous."""
+    source = [column for column in columns or [] if isinstance(column, str)]
+    literals = [
+        column for column in source if _literal_category_header(column)]
+    if not literals:
+        return None
+    normalized_columns = _normalized_header_columns(source)
+    grouped: List[str] = []
+    for column in source:
+        if _normalized_source_header(column, normalized_columns) != "category":
+            continue
+        if column not in grouped:
+            grouped.append(column)
+    if len(grouped) != 1:
+        return None
+    return grouped[0]
+
+
+def _multiple_header_groups(
+    headers: Sequence[Any], columns: Sequence[Any],
+) -> bool:
+    """Whether mapped headers span more than one normalized source group."""
+    normalized_columns = _normalized_header_columns(columns)
+    groups = {
+        _normalized_source_header(header, normalized_columns)
+        for header in headers
+        if isinstance(header, str)
+    }
+    return len(groups) > 1
+
+
 def repeated_columns(
     column: Any, columns: Optional[Sequence[Any]] = None,
 ) -> List[str]:
@@ -971,6 +1034,12 @@ def resolve_price_lookup_lines(
     price_headers = mapped_headers("price", price_column)
     currency_headers = (
         [] if confirmed_mode else mapped_headers("currency", currency_column))
+    category_column = _unique_category_column(real_columns)
+    if category_column is not None and (
+        _multiple_header_groups(item_headers, real_columns)
+        or _multiple_header_groups(price_headers, real_columns)
+    ):
+        category_column = None
 
     requested_item_ids = {
         _text(raw.get("item_id"))
@@ -1037,6 +1106,9 @@ def resolve_price_lookup_lines(
                 "a price lookup line item is not an object",
                 "Which explicit quote line should be priced?")
         line = dict(raw)
+        # Caller supplied categories are untrusted and are replaced below
+        # only when the selected verified row has unambiguous evidence.
+        line.pop("category", None)
         for field in _PRICE_LOOKUP_FORBIDDEN_LINE_FIELDS:
             if field in line:
                 raise _price_lookup_gap(
@@ -1258,6 +1330,14 @@ def resolve_price_lookup_lines(
             "row": sheet_row,
             "price_column": price_column,
         }
+        if category_column is not None and category_column in row:
+            category_value = row.get(category_column)
+            if (
+                isinstance(category_value, str)
+                and category_value.strip()
+            ):
+                line["category"] = category_value
+                binding["category_column"] = category_column
         if confirmed_mode:
             binding["confirmed_price_currency"] = confirmed_currency
         if date_provenance:
