@@ -134,6 +134,206 @@ def formula_category_conflict(rows: Any, proposed_category: Any) -> str | None:
     return None
 
 
+def _run_field(run: Any, field: str) -> Any:
+    if isinstance(run, Mapping):
+        return run.get(field)
+    return getattr(run, field, None)
+
+
+def _cell_reference(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip().rsplit("!", 1)[-1].replace("$", "").upper()
+
+
+def _sheet_reference(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    sheet = value.strip()
+    if len(sheet) >= 2 and sheet[0] == sheet[-1] == "'":
+        sheet = sheet[1:-1].replace("''", "'")
+    return sheet
+
+
+def _verified_step_evidence(step: Any) -> dict[str, Any] | None:
+    """Return receipt evidence only when verification pins the bound source."""
+    if not isinstance(step, Mapping):
+        return None
+    inputs = step.get("inputs")
+    binding = (inputs.get("resource_binding")
+               if isinstance(inputs, Mapping) else None)
+    result = step.get("result")
+    if not isinstance(binding, Mapping) or not isinstance(result, Mapping):
+        return None
+    proof = result.get("formula_proof")
+    verification = result.get("verification")
+    rows = result.get("rows")
+    if (not isinstance(proof, Mapping)
+            or not isinstance(verification, Mapping)
+            or verification.get("status") != "verified"
+            or not isinstance(rows, (list, tuple))
+            or len(rows) != 1 or not isinstance(rows[0], Mapping)):
+        return None
+    resource_id = binding.get("resource_id")
+    version = binding.get("source_version")
+    if (not resource_id or not version
+            or proof.get("workbook_revision") != version
+            or verification.get("resource_id") != resource_id
+            or verification.get("version") != version):
+        return None
+    reviewed_row = rows[0].get("__sheet_row")
+    if reviewed_row is None:
+        row_numbers = result.get("row_numbers")
+        if (isinstance(row_numbers, (list, tuple))
+                and len(row_numbers) == 1):
+            reviewed_row = row_numbers[0]
+    if (type(reviewed_row) is not int or reviewed_row < 1
+            or not re.fullmatch(r"[A-Z]{1,3}" + str(reviewed_row),
+                                _cell_reference(proof.get("cell")))):
+        return None
+    return {
+        "step": step,
+        "proof": proof,
+        "binding": binding,
+        "rows": rows,
+        "resource_id": resource_id,
+        "version": version,
+    }
+
+
+def _source_step(
+    source_assignment: Mapping[str, Any], step_id: Any,
+) -> Mapping[str, Any] | None:
+    steps = source_assignment.get("steps")
+    if not isinstance(steps, (list, tuple)):
+        return None
+    for step in steps:
+        if isinstance(step, Mapping) and step.get("step_id") == step_id:
+            return step
+    return None
+
+
+def _valid_source_evidence(
+    run: Any, assignment: Mapping[str, Any], approval: Mapping[str, Any],
+) -> bool:
+    """Validate the original approval run, step, and matching proof evidence."""
+    if run is None:
+        return False
+    workspace_id = assignment.get("workspace_id")
+    tenant_id = assignment.get("tenant_id")
+    if not workspace_id or not tenant_id:
+        return False
+    if (_run_field(run, "workspace_id") != workspace_id
+            or _run_field(run, "tenant_id") != tenant_id):
+        return False
+    source_run_id = approval.get("source_run_id")
+    source_step_id = approval.get("source_step_id")
+    resource_id = approval.get("resource_id")
+    version = approval.get("source_version")
+    guidance = approval.get("guidance")
+    if (not isinstance(source_run_id, str) or not source_run_id.strip()
+            or not source_step_id or not resource_id or not version
+            or not isinstance(guidance, Mapping)):
+        return False
+    if _run_field(run, "id") != source_run_id:
+        return False
+    parameters = _run_field(run, "parameters")
+    lifecycle = (parameters.get("task_lifecycle")
+                 if isinstance(parameters, Mapping) else None)
+    source_assignment = (lifecycle.get("assignment")
+                         if isinstance(lifecycle, Mapping) else None)
+    if not isinstance(source_assignment, Mapping):
+        return False
+    current_provenance = assignment.get("provenance") or {}
+    source_provenance = source_assignment.get("provenance") or {}
+    if not isinstance(current_provenance, Mapping) or not isinstance(
+            source_provenance, Mapping):
+        return False
+    agent_id = current_provenance.get("agent_id")
+    if (not agent_id or approval.get("agent_id") != agent_id
+            or source_provenance.get("agent_id") != agent_id):
+        return False
+    evidence = _verified_step_evidence(
+        _source_step(source_assignment, source_step_id))
+    if evidence is None:
+        return False
+    binding = evidence["binding"]
+    if (binding.get("resource_id") != resource_id
+            or binding.get("source_version") != version):
+        return False
+    proof = evidence["proof"]
+    formula = proof.get("formula")
+    proof_cell = proof.get("cell")
+    sheet = guidance.get("sheet")
+    cell = guidance.get("cell")
+    if (not isinstance(formula, str) or not formula.strip()
+            or not isinstance(proof_cell, str) or "!" not in proof_cell
+            or not isinstance(sheet, str) or not sheet.strip()
+            or not isinstance(cell, str) or not cell.strip()
+            or guidance.get("revision") != version
+            or guidance.get("resource_id") != resource_id
+            or guidance.get("formula") != formula):
+        return False
+    proof_sheet, proof_ref = proof_cell.rsplit("!", 1)
+    if (_sheet_reference(proof_sheet) != _sheet_reference(sheet)
+            or _cell_reference(proof_ref) != _cell_reference(cell)):
+        return False
+    return formula_category_conflict(
+        evidence["rows"], guidance.get("category")) is None
+
+
+def _lesson_approval_candidate(
+    lesson: Any, *, role: str, scope_identity: Mapping[str, Any],
+) -> Mapping[str, Any] | None:
+    approval = _current_approval(
+        lesson, role=role, scope_identity=scope_identity)
+    source_run_id = approval.get("source_run_id") if approval else None
+    if not isinstance(source_run_id, str) or not source_run_id.strip():
+        return None
+    return approval
+
+
+def _source_checked_lessons(
+    db: Any, assignment: dict, lessons: Any, *, role: str,
+) -> list[dict[str, Any]]:
+    """Keep only reviewed lessons whose original source evidence still agrees."""
+    scope, scope_identity = _scope_identity(assignment)
+    if not scope:
+        return []
+    try:
+        ordered = list(lessons or [])
+    except TypeError:
+        return []
+    candidates = []
+    run_ids: list[str] = []
+    for lesson in ordered:
+        approval = _lesson_approval_candidate(
+            lesson, role=role, scope_identity=scope_identity)
+        if approval is None:
+            continue
+        candidates.append((lesson, approval))
+        source_run_id = approval["source_run_id"]
+        if source_run_id not in run_ids:
+            run_ids.append(source_run_id)
+    runs: dict[Any, Any] = {}
+    if run_ids:
+        from core.models import GoalRun
+        found = db.query(GoalRun).filter(
+            GoalRun.id.in_(run_ids),
+            GoalRun.workspace_id == assignment.get("workspace_id"),
+            GoalRun.tenant_id == assignment.get("tenant_id"),
+        ).all()
+        for run in found:
+            run_id = _run_field(run, "id")
+            if run_id is not None:
+                runs[run_id] = run
+    return [
+        lesson for lesson, approval in candidates
+        if _valid_source_evidence(
+            runs.get(approval.get("source_run_id")), assignment, approval)
+    ]
+
+
 def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
     """Match precisely one current approval and exact applied workbook result."""
     provenance = assignment.get("provenance") or {}
@@ -156,41 +356,22 @@ def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
     for visible in assignment_projection(assignment)["steps"]:
         if not visible.get("formula_proof") or visible.get("historical_result"):
             continue
-        step = step_by_id(assignment, visible["step_id"])
-        binding = (step.get("inputs") or {}).get("resource_binding") or {}
-        result = step.get("result") or {}
-        proof = result["formula_proof"]
-        verification = result.get("verification") or {}
-        rows = result.get("rows") or []
-        if len(rows) != 1:
+        evidence = _verified_step_evidence(
+            step_by_id(assignment, visible["step_id"]))
+        if evidence is None:
             continue
-        reviewed_row = rows[0].get("__sheet_row")
-        if reviewed_row is None:
-            row_numbers = result.get("row_numbers") or []
-            reviewed_row = row_numbers[0] if len(row_numbers) == 1 else None
-        if type(reviewed_row) is not int:
-            continue
-        if not re.fullmatch(r"[A-Z]{1,3}" + str(reviewed_row), proof["cell"].rsplit("!", 1)[-1]):
-            continue
-        resource_id = binding.get("resource_id")
-        version = binding.get("source_version")
-        if (not resource_id or not version or version != proof.get("workbook_revision")
-                or verification.get("status") != "verified"
-                or verification.get("resource_id") != resource_id
-                or verification.get("version") != version):
-            continue
+        proof = evidence["proof"]
+        rows = evidence["rows"]
+        resource_id = evidence["resource_id"]
+        version = evidence["version"]
         if formula_category_conflict(rows, scope.get("category")):
             continue
         for lesson in lessons:
-            approval = lesson.get("provenance") or {}
-            if (lesson.get("source") != "teacher" or lesson.get("edited_at")
-                    or lesson.get("teacher_agent_id") != "human_supervisor"
-                    or approval.get("kind") != REVIEWED_FORMULA
-                    or approval.get("output_role") != ROLE_FREIGHT_AMOUNT
-                    or approval.get("output_currency") != output_currency
-                    or not lesson.get("id") or not lesson.get("revision")
-                    or any(not value or approval.get(key) != value
-                           for key, value in scope_identity.items())):
+            approval = _current_approval(
+                lesson, role=ROLE_FREIGHT_AMOUNT,
+                scope_identity=scope_identity,
+                output_currency=output_currency)
+            if approval is None:
                 continue
             guidance = approval.get("guidance") or {}
             value = evaluate_guidance(guidance, proof, resource_id, **scope)
@@ -200,21 +381,9 @@ def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
                 value = str(validate_role_value(ROLE_FREIGHT_AMOUNT, value))
             except TermContractError:
                 continue
-            lesson_provenance = lesson.get("provenance")
-            freight_status = (
-                lesson_provenance.get("freight_status")
-                if isinstance(lesson_provenance, dict) else None
-            )
-            source_ref = {
-                "kind": REVIEWED_FORMULA,
-                "id": str(lesson["id"]),
-                "lesson_revision": str(lesson["revision"]),
-                "resource_id": resource_id,
-                "source_version": version,
-                "step_id": step["step_id"],
-                "sha256": canonical_sha256(proof),
-            }
-            if freight_status == "estimate":
+            source_ref = _source_ref(
+                lesson, evidence["step"], proof, resource_id, version)
+            if approval.get("freight_status") == "estimate":
                 source_ref["freight_status"] = "estimate"
             candidates.append({
                 "fact_id": "freight",
@@ -250,6 +419,8 @@ def current_reviewed_freight(assignment: dict) -> dict | None:
             return None
         lessons = get_agent_lessons(
             db, agent_id, include_workspace=False, include_context_bound=True)
+        lessons = _source_checked_lessons(
+            db, assignment, lessons, role=ROLE_FREIGHT_AMOUNT)
     return reviewed_freight_fact(assignment, lessons)
 
 
@@ -269,40 +440,10 @@ def _verified_receipts(assignment: dict) -> list[dict[str, Any]]:
     for visible in assignment_projection(assignment)["steps"]:
         if not visible.get("formula_proof") or visible.get("historical_result"):
             continue
-        step = step_by_id(assignment, visible["step_id"])
-        if not step:
-            continue
-        binding = (step.get("inputs") or {}).get("resource_binding") or {}
-        result = step.get("result") or {}
-        proof = result.get("formula_proof") or {}
-        verification = result.get("verification") or {}
-        rows = result.get("rows") or []
-        if len(rows) != 1:
-            continue
-        reviewed_row = rows[0].get("__sheet_row")
-        if reviewed_row is None:
-            row_numbers = result.get("row_numbers") or []
-            reviewed_row = row_numbers[0] if len(row_numbers) == 1 else None
-        if type(reviewed_row) is not int:
-            continue
-        cell = proof.get("cell") or ""
-        if not re.fullmatch(
-            r"[A-Z]{1,3}" + str(reviewed_row), cell.rsplit("!", 1)[-1]
-        ):
-            continue
-        resource_id = binding.get("resource_id")
-        version = binding.get("source_version")
-        if (not resource_id or not version or version != proof.get("workbook_revision")
-                or verification.get("status") != "verified"
-                or verification.get("resource_id") != resource_id
-                or verification.get("version") != version):
-            continue
-        receipts.append({
-            "step": step,
-            "proof": proof,
-            "resource_id": resource_id,
-            "version": version,
-        })
+        evidence = _verified_step_evidence(
+            step_by_id(assignment, visible["step_id"]))
+        if evidence is not None:
+            receipts.append(evidence)
     return receipts
 
 
@@ -311,7 +452,11 @@ def _current_approval(
     **approval_fields: Any,
 ) -> dict[str, Any] | None:
     """Return the approval only when it is the current unedited journal entry."""
-    approval = lesson.get("provenance") or {}
+    if not isinstance(lesson, Mapping):
+        return None
+    approval = lesson.get("provenance")
+    if not isinstance(approval, Mapping):
+        return None
     if (lesson.get("source") != "teacher" or lesson.get("edited_at")
             or lesson.get("teacher_agent_id") != "human_supervisor"
             or approval.get("kind") != REVIEWED_FORMULA
@@ -435,6 +580,8 @@ def current_reviewed_quantity(
             return None
         lessons = get_agent_lessons(
             db, agent_id, include_workspace=False, include_context_bound=True)
+        lessons = _source_checked_lessons(
+            db, assignment, lessons, role=ROLE_REPLENISHMENT_QUANTITY)
     return reviewed_quantity_fact(
         assignment, lessons,
         source_step_id=source_step_id,
