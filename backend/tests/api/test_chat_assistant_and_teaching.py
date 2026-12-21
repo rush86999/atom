@@ -1,5 +1,5 @@
 """
-Tests for the system Chat Assistant birth state / heal and the mentor
+Tests for the system Chat Assistant birth state / legacy preservation and the mentor
 teach endpoint (POST /api/agents/{id}/teach).
 """
 
@@ -91,7 +91,7 @@ class TestChatAssistantBirthState:
         # ...but state-changing actions still wait for graduation
         assert gov.can_perform_action(agent_id=agent.id, action_type="send_email")["allowed"] is False
 
-    def test_existing_student_chat_assistant_healed_to_intern(self, db_session, monkeypatch):
+    def test_existing_student_chat_assistant_remains_student(self, db_session, monkeypatch):
         legacy = AgentRegistry(
             id="legacy-chat", name="Chat Assistant", category="system",
             module_path="system", class_name="ChatAssistant",
@@ -108,7 +108,8 @@ class TestChatAssistantBirthState:
         agent = resolver._get_or_create_system_default()
 
         assert agent.id == "legacy-chat"
-        assert agent.status == AgentStatus.INTERN.value
+        assert agent.status == AgentStatus.STUDENT.value
+        assert agent.confidence_score == 0.5
 
     def test_graduated_chat_assistant_not_demoted(self, db_session, monkeypatch):
         senior = AgentRegistry(
