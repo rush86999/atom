@@ -4553,7 +4553,7 @@ test("verified price gap keeps its reason, hides answer controls, and leaves an 
 });
 
 
-test("authorized tax hold gap hides free-text and recipient controls while an unrelated gap stays answerable", async () => {
+test("authorized tax hold gap shows one readable status card with dark styling while an unrelated gap stays answerable", async () => {
   (getAssignment as jest.Mock).mockResolvedValue({
     ...detail,
     task_version: 9,
@@ -4587,15 +4587,47 @@ test("authorized tax hold gap hides free-text and recipient controls while an un
   const hold = document.getElementById(
     "assignment-question-q-tax") as HTMLElement;
   expect(hold).not.toBeNull();
-  expect(hold).toHaveTextContent(
-    "Which authorized tax terms apply to this catalog quote?");
+  expect(hold).toHaveAttribute("data-testid", "assignment-quote-tax-hold-gap");
+  expect(hold).toHaveAttribute("tabindex", "-1");
+  expect(within(hold).getAllByRole("status")).toHaveLength(1);
+  expect(within(hold).getAllByTestId("assignment-quote-tax-hold-note"))
+    .toHaveLength(1);
   const notice = within(hold).getByTestId("assignment-quote-tax-hold-note");
-  expect(notice.textContent).toContain("Quote on hold");
-  expect(notice.textContent).toContain("cannot be resolved with a typed reply");
-  expect(notice.textContent).toContain("start a new Catalog quote");
-  expect(notice.textContent).toContain("Quote before tax");
-  expect(notice.textContent).toContain("only when explicitly requested");
-  expect(notice.textContent).toContain("Otherwise, obtain approved teaching terms");
+  expect(notice).toHaveAttribute("role", "status");
+  expect(notice).toHaveTextContent("Quote on hold");
+  expect(notice).toHaveTextContent(
+    "This quote needs approved tax instructions. A typed reply cannot change the calculation.",
+  );
+  expect(notice).toHaveTextContent(
+    "For a before-tax estimate, start a new Catalog quote and select “Quote before tax”. If tax must be included, ask your mentor for approved teaching terms.",
+  );
+  expect(notice).not.toHaveTextContent(
+    "Which authorized tax terms apply to this catalog quote?");
+  expect(notice).not.toHaveTextContent(
+    "this catalog quote is blocked without authorized tax terms");
+  expect(notice).not.toHaveTextContent("cannot be resolved with a typed reply");
+  expect(notice).not.toHaveTextContent("only when explicitly requested");
+  expect(notice).not.toHaveTextContent("Otherwise, obtain approved teaching terms");
+  expect(hold).not.toHaveTextContent(
+    "Which authorized tax terms apply to this catalog quote?");
+  expect(hold).not.toHaveTextContent(
+    "this catalog quote is blocked without authorized tax terms");
+  expect(hold).not.toHaveTextContent(
+    "This quote requires authorized tax terms");
+  expect(notice).toHaveClass(
+    "rounded",
+    "border",
+    "border-amber-300",
+    "bg-amber-50",
+    "p-3",
+    "text-sm",
+    "leading-5",
+    "text-amber-900",
+    "dark:border-amber-700",
+    "dark:bg-amber-950/40",
+    "dark:text-amber-100",
+  );
+  expect(notice.className).not.toContain("text-[10px]");
   expect(hold.querySelectorAll("input, select, textarea, button"))
     .toHaveLength(0);
   expect(within(hold).queryByText("Workspace member email"))

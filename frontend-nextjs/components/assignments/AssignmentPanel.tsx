@@ -5970,27 +5970,22 @@ export function AssignmentPanel({
                       key={gap.question_id}
                       id={`assignment-question-${gap.question_id}`}
                       tabIndex={-1}
-                      className="rounded border p-2"
                       data-testid="assignment-quote-tax-hold-gap"
                     >
-                      <p>{gap.question}</p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {gap.reason || gap.concept || ""}
-                      </p>
                       <div
                         role="status"
-                        className="mt-1 space-y-0.5 rounded border border-amber-300 bg-amber-50 p-2 text-[10px] text-amber-800"
+                        className="rounded border border-amber-300 bg-amber-50 p-3 text-sm leading-5 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
                         data-testid="assignment-quote-tax-hold-note"
                       >
-                        <p className="font-medium">
-                          Quote on hold. This quote requires
-                          authorized tax terms and cannot be resolved with a
-                          typed reply.
+                        <p className="font-medium">Quote on hold</p>
+                        <p className="mt-1">
+                          This quote needs approved tax instructions. A typed
+                          reply cannot change the calculation.
                         </p>
-                        <p>
-                          To continue, start a new Catalog quote and select “Quote
-                          before tax” only when explicitly requested. Otherwise,
-                          obtain approved teaching terms.
+                        <p className="mt-1">
+                          For a before-tax estimate, start a new Catalog quote
+                          and select “Quote before tax”. If tax must be
+                          included, ask your mentor for approved teaching terms.
                         </p>
                       </div>
                     </div>
