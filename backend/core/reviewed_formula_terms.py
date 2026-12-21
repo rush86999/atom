@@ -1,7 +1,7 @@
 """Use an employee's approved workbook guidance as a quote term."""
 import re
 from decimal import Decimal
-from typing import Any
+from typing import Any, Mapping
 
 from core.assignment_plan import assignment_projection, canonical_sha256, step_by_id
 from core.employee_money_terms import (
@@ -19,6 +19,9 @@ from core.formula_output_contract import (
 from core.mentor_formula_guidance import evaluate_guidance
 
 REVIEWED_FORMULA = "reviewed_workbook_formula_v1"
+_CATEGORY_DUPLICATE_KEY = re.compile(r"category_(?:[2-9]|[1-9][0-9]*)\Z")
+_CATEGORY_PREVIEW_CHARS = 48
+_MAX_CATEGORY_PREVIEWS = 3
 
 
 def formula_scope(value: Any) -> dict[str, str]:
@@ -30,6 +33,105 @@ def formula_scope(value: Any) -> dict[str, str]:
                for field in fields):
         return {}
     return {field: value[field].strip() for field in fields}
+
+
+def _normalized_category(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split()).casefold()
+
+
+def _normalized_header(key: Any) -> str:
+    if not isinstance(key, str):
+        return ""
+    return " ".join(key.split()).casefold()
+
+
+def _category_preview(value: Any) -> str:
+    text = repr(value)
+    if len(text) <= _CATEGORY_PREVIEW_CHARS:
+        return text
+    return text[: _CATEGORY_PREVIEW_CHARS - 3] + "..."
+
+
+def _category_previews(values: list[Any]) -> str:
+    shown: list[str] = []
+    truncated = False
+    for value in values:
+        preview = _category_preview(value)
+        if preview in shown:
+            continue
+        if len(shown) >= _MAX_CATEGORY_PREVIEWS:
+            truncated = True
+            break
+        shown.append(preview)
+    return ", ".join(shown) + (", ..." if truncated else "")
+
+
+def formula_category_conflict(rows: Any, proposed_category: Any) -> str | None:
+    """Return why a verified workbook row's Category evidence conflicts.
+
+    A row without an explicit Category column (or rows with no Category
+    column at all) keeps the existing behavior and returns ``None``.  When
+    Category is present on a row, its value and any numbered duplicate
+    columns from the sheet normalizer (Category_2, Category_3, ...) on that
+    same row are evidence.  Similar-looking headers without an explicit
+    Category on that row (Product Category, Category_1, standalone
+    Category_2) are unrelated.  Evidence must be one unambiguous nonblank
+    text value matching ``proposed_category`` after case-folding and
+    whitespace normalization.  Inconsistent duplicate columns or ambiguous
+    rows are refused instead of picking one.
+    """
+    if isinstance(rows, Mapping):
+        candidates = [rows]
+    elif isinstance(rows, (list, tuple)):
+        candidates = [row for row in rows if isinstance(row, Mapping)]
+    else:
+        return None
+    evidence = []
+    for row in candidates:
+        base = []
+        duplicates = []
+        for key, value in row.items():
+            header = _normalized_header(key)
+            if header == "category":
+                base.append((key, value))
+            elif _CATEGORY_DUPLICATE_KEY.fullmatch(header):
+                duplicates.append((key, value))
+        if base:
+            evidence.extend(base)
+            evidence.extend(duplicates)
+    if not evidence:
+        return None
+    for key, value in evidence:
+        if not isinstance(value, str) or not _normalized_category(value):
+            return (
+                "The verified workbook row's Category column "
+                f"({_category_preview(key)}) is blank or not text; ask the "
+                "mentor to confirm the row category before applying the "
+                f"proposed category {_category_preview(proposed_category)}."
+            )
+    normalized = [_normalized_category(value) for _, value in evidence]
+    distinct = list(dict.fromkeys(normalized))
+    if len(distinct) > 1:
+        shown = _category_previews([value for _, value in evidence])
+        return (
+            "The verified workbook rows contain inconsistent duplicate "
+            f"Category evidence ({shown}); ask the mentor to confirm which "
+            "category applies before applying the proposed category "
+            f"{_category_preview(proposed_category)}."
+        )
+    expected = _normalized_category(proposed_category)
+    if not expected or distinct[0] != expected:
+        workbook_value = evidence[0][1]
+        return (
+            "The verified workbook row's Category column says "
+            f"{_category_preview(workbook_value)}, but the proposed category "
+            f"is {_category_preview(proposed_category)}. Correct the proposed "
+            "category or ask the mentor to confirm the workbook row before "
+            "approving or reusing this formula."
+        )
+    return None
 
 
 def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
@@ -76,6 +178,8 @@ def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
                 or verification.get("status") != "verified"
                 or verification.get("resource_id") != resource_id
                 or verification.get("version") != version):
+            continue
+        if formula_category_conflict(rows, scope.get("category")):
             continue
         for lesson in lessons:
             approval = lesson.get("provenance") or {}
@@ -262,6 +366,10 @@ def reviewed_quantity_fact(
             rechecked_binding.get("resource_id") != resource_id
             or rechecked_binding.get("source_version") != version
         ):
+            continue
+        if formula_category_conflict(
+                (step.get("result") or {}).get("rows") or [],
+                scope.get("category")):
             continue
         for lesson in lessons:
             approval = _current_approval(
