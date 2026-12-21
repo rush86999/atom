@@ -5137,6 +5137,16 @@ test("detail lists recent direct linked corrections without title inference or s
     "Open linked correction correction-two");
   expect(links[1]).toHaveAttribute(
     "href", "/assignments?run=correction-two");
+  for (const link of links) {
+    expect(link).toHaveClass(
+      "order-1", "inline-flex", "min-h-[44px]", "items-center",
+      "justify-center", "text-sm", "font-medium", "underline", "break-words");
+    expect(link.className).toMatch(/focus-visible:/);
+    expect(link.className).toMatch(/dark:text-/);
+  }
+  const correctionRunId = within(section).getByText("correction/a 1");
+  expect(correctionRunId).toHaveClass("order-2", "text-xs", "break-all");
+  expect(correctionRunId.className).not.toMatch(/truncate|line-clamp/);
 
   expect(getAssignment).not.toHaveBeenCalledWith("correction/a 1");
   expect(getAssignment).not.toHaveBeenCalledWith("correction-two");
@@ -5442,6 +5452,14 @@ test("detail shows an explicit original assignment link with the encoded run id"
   const link = await screen.findByTestId("assignment-original-link");
   expect(link).toHaveTextContent("Open original assignment");
   expect(link).toHaveAttribute("href", "/assignments?run=run%2Foriginal%201");
+  expect(link).toHaveClass(
+    "order-1", "inline-flex", "min-h-[44px]", "items-center",
+    "justify-center", "text-sm", "font-medium", "underline", "break-words");
+  expect(link.className).toMatch(/focus-visible:/);
+  expect(link.className).toMatch(/dark:text-/);
+  const originalRunId = screen.getByText("run/original 1");
+  expect(originalRunId).toHaveClass("order-2", "text-xs", "break-all");
+  expect(originalRunId.className).not.toMatch(/truncate|line-clamp/);
   expect(screen.getByTestId("assignment-detail").textContent)
     .toContain("run/original 1");
 });
