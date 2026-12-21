@@ -21,6 +21,8 @@ import { apiClient } from '../api-client';
 import {
   clearGoalUtility,
   createGoal,
+  listGoalRuns,
+  listGoals,
   setGoalUtility,
   type UtilityTarget,
 } from '../goal-run-api';
@@ -30,6 +32,12 @@ const mockFetch = apiClient.fetch as jest.Mock;
 const errorResponse = (status: number, body: unknown) => ({
   ok: false,
   status,
+  json: jest.fn().mockResolvedValue(body),
+});
+
+const okResponse = (body: unknown) => ({
+  ok: true,
+  status: 200,
   json: jest.fn().mockResolvedValue(body),
 });
 
@@ -126,6 +134,40 @@ describe('goal-run-api shared error reader', () => {
     await expect(createGoal({ title: 'Test goal' })).rejects.toThrow(
       'Failed to create goal (500)',
     );
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('goal-run-api list response envelopes', () => {
+  it('rejects a missing runs array in a successful goal-runs response', async () => {
+    mockFetch.mockResolvedValue(okResponse({ unexpected: [] }));
+
+    const error = await listGoalRuns().catch((err) => err);
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(error.message).toBe('Failed to load goal runs: unexpected response format');
+  });
+
+  it('returns an empty list for a valid empty runs envelope', async () => {
+    mockFetch.mockResolvedValue(okResponse({ runs: [] }));
+
+    await expect(listGoalRuns()).resolves.toEqual([]);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a missing goals array in a successful goals response', async () => {
+    mockFetch.mockResolvedValue(okResponse({ unexpected: [] }));
+
+    const error = await listGoals().catch((err) => err);
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(error.message).toBe('Failed to load goals: unexpected response format');
+  });
+
+  it('returns an empty list for a valid empty goals envelope', async () => {
+    mockFetch.mockResolvedValue(okResponse({ goals: [] }));
+
+    await expect(listGoals()).resolves.toEqual([]);
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });
