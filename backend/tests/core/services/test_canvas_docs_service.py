@@ -19,17 +19,26 @@ from core.canvas_docs_service import (
     DocumentVersion,
     DocumentComment,
 )
-from core.models import CanvasAudit
+from core.models import CanvasAudit, User
 
 
 @pytest.fixture
-def db_session():
-    """Create a test database session."""
+def db_session(test_user_id):
+    """Create a test database session with a persisted user."""
     engine = create_engine("sqlite:///:memory:")
     from core.models import Base
     Base.metadata.create_all(engine)
     SessionLocal = sessionmaker(bind=engine)
     session = SessionLocal()
+    session.add(User(
+        id=test_user_id,
+        email="canvas-tester@example.invalid",
+        first_name="Canvas",
+        last_name="Tester",
+        role="member",
+        status="active",
+    ))
+    session.commit()
     yield session
     session.close()
 
