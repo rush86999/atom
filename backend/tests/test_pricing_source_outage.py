@@ -8,6 +8,7 @@ import asyncio
 import copy
 import json
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -97,6 +98,44 @@ PREVIOUS_CATALOG = {
         "supports_cache": False,
     },
 }
+
+
+RESERVATION_CATALOG = {
+    "gpt-4o": {
+        "input_cost_per_token": 0.000002,
+        "output_cost_per_token": 0.000004,
+        "max_tokens": 128000,
+        "litellm_provider": "openai",
+        "mode": "chat",
+        "source": "litellm",
+        "supports_cache": True,
+    },
+    "whisper-stale": {
+        "input_cost_per_second": 0.0003,
+        "litellm_provider": "openai",
+        "mode": "audio_transcription",
+        "source": "litellm",
+        "supports_cache": False,
+    },
+    "embedding-stale": {
+        "input_cost_per_token": 0.0000001,
+        "litellm_provider": "openai",
+        "mode": "embedding",
+        "source": "litellm",
+        "supports_cache": False,
+    },
+}
+
+
+def _handler_for_fetcher(monkeypatch, fetcher):
+    from core.llm import byok_handler as bh
+
+    monkeypatch.setattr(bh, "get_pricing_fetcher", lambda: fetcher)
+    monkeypatch.setenv("ATOM_LLM_RESERVATION_MARGIN", "1.25")
+    handler = object.__new__(bh.BYOKHandler)
+    handler.workspace_id = "ws-pricing-outage"
+    handler.tenant_id = "tenant-pricing-outage"
+    return bh, handler
 
 
 class FakeSources:
@@ -543,3 +582,195 @@ def test_initialized_stale_lazy_path_recovers_after_explicit_outage_cooldown(
         "opencode-live",
     }
     assert sources.calls == {"litellm": 4, "openrouter": 4, "opencode": 4}
+
+
+def test_stale_dynamic_price_withheld_from_new_text_reservations_after_reload(
+    isolated_pricing, monkeypatch
+):
+    from core.cost_config import get_llm_cost
+
+    cache_path, _ = isolated_pricing
+    stale_time = datetime.now() - timedelta(days=30)
+    _write_disk_cache(cache_path, RESERVATION_CATALOG, stale_time)
+    FakeSources(
+        litellm={}, openrouter={}, opencode=OPENCODE_FALLBACK
+    ).install(monkeypatch)
+
+    fetcher = dpf.DynamicPricingFetcher()
+    with pytest.raises(dpf.PricingSourcesOutageError):
+        asyncio.run(fetcher.refresh_pricing(force=True))
+
+    assert fetcher.pricing_cache == RESERVATION_CATALOG
+    assert fetcher.last_fetch == stale_time
+    assert fetcher._is_cache_valid() is False
+    # The retained catalog still serves display/settlement estimates.
+    assert fetcher.estimate_cost("gpt-4o", 100, 100) == pytest.approx(
+        100 * 0.000002 + 100 * 0.000004)
+
+    reloaded = dpf.DynamicPricingFetcher()
+    assert reloaded.pricing_cache == RESERVATION_CATALOG
+    assert reloaded.last_fetch == stale_time
+    assert reloaded._is_cache_valid() is False
+    assert get_llm_cost("gpt-4o", 100, 100) is not None
+
+    _bh, handler = _handler_for_fetcher(monkeypatch, reloaded)
+    assert handler._estimate_reservation_bound(
+        "openai", "gpt-4o", ["hello"], 100
+    ) is None
+
+
+def test_fresh_dynamic_prices_remain_reservation_authority(
+    isolated_pricing, monkeypatch
+):
+    cache_path, _ = isolated_pricing
+    fresh_time = datetime.now() - timedelta(hours=1)
+    _write_disk_cache(cache_path, RESERVATION_CATALOG, fresh_time)
+
+    fetcher = dpf.DynamicPricingFetcher()
+    assert fetcher._is_cache_valid() is True
+    bh, handler = _handler_for_fetcher(monkeypatch, fetcher)
+
+    text_bound = handler._estimate_reservation_bound(
+        "openai", "gpt-4o", ["hello"], 100
+    )
+    assert text_bound is not None and text_bound > 0
+    embed_bound = handler._estimate_reservation_bound(
+        "openai", "embedding-stale", ["hello"], 0, output_token_quantity=0
+    )
+    assert embed_bound is not None and embed_bound > 0
+    assert bh._configured_audio_cost(
+        fetcher, "whisper-stale", 10, require_fresh_dynamic=True
+    ) == pytest.approx(0.0003 * 10)
+
+
+def test_recovered_pricing_restores_reservation_authority_after_outage(
+    isolated_pricing, monkeypatch
+):
+    cache_path, _ = isolated_pricing
+    stale_time = datetime.now() - timedelta(days=30)
+    _write_disk_cache(cache_path, PREVIOUS_CATALOG, stale_time)
+    sources = FakeSources(
+        litellm={}, openrouter={}, opencode=OPENCODE_FALLBACK
+    ).install(monkeypatch)
+
+    fetcher = asyncio.run(dpf.get_pricing_fetcher_initialized())
+    assert fetcher.pricing_cache == PREVIOUS_CATALOG
+    assert fetcher.last_fetch == stale_time
+    assert fetcher._is_cache_valid() is False
+    bh, handler = _handler_for_fetcher(monkeypatch, fetcher)
+    assert handler._estimate_reservation_bound(
+        "openai", "gpt-previous", ["hello"], 100
+    ) is None
+
+    sources.responses.update(
+        litellm=RECOVERED_LITELLM,
+        openrouter=RECOVERED_OPENROUTER,
+        opencode=OPENCODE_RECOVERED,
+    )
+    recovered = asyncio.run(dpf.get_pricing_fetcher_initialized())
+    assert recovered is fetcher
+    assert recovered._is_cache_valid() is True
+    assert recovered.last_fetch > stale_time
+    bound = handler._estimate_reservation_bound(
+        "openai", "gpt-recovered", ["hello"], 100
+    )
+    assert bound is not None and bound > 0
+
+    reloaded = dpf.DynamicPricingFetcher()
+    assert reloaded._is_cache_valid() is True
+    monkeypatch.setattr(bh, "get_pricing_fetcher", lambda: reloaded)
+    assert handler._estimate_reservation_bound(
+        "openai", "gpt-recovered", ["hello"], 100
+    ) is not None
+
+
+def test_stale_cache_absent_row_keeps_static_catalog_and_test_double(
+    isolated_pricing, monkeypatch
+):
+    cache_path, _ = isolated_pricing
+    stale_time = datetime.now() - timedelta(days=30)
+    _write_disk_cache(cache_path, PREVIOUS_CATALOG, stale_time)
+
+    fetcher = dpf.DynamicPricingFetcher()
+    assert fetcher._is_cache_valid() is False
+    bh, handler = _handler_for_fetcher(monkeypatch, fetcher)
+
+    # Absent from the stale catalog: the static catalog still fills the gap.
+    assert fetcher.get_model_price("gpt-4o") is None
+    assert handler._estimate_reservation_bound(
+        "openai", "gpt-4o", ["hello"], 100
+    ) is not None
+
+    class _DoublePricing:
+        def estimate_cost(self, model, input_tokens, output_tokens):
+            return 2.0
+
+    monkeypatch.setattr(bh, "get_pricing_fetcher", lambda: _DoublePricing())
+    assert handler._estimate_reservation_bound(
+        "openai", "any-model", ["hello"], 100
+    ) == pytest.approx(2.5)
+
+    # Genuine local loopback ollama stays unmetered under a stale cache.
+    handler._local_routes = {"isolated-local-model": {
+        "workspace_id": "ws-pricing-outage",
+        "provider_key": "ollama",
+        "runtime_declared": True,
+    }}
+    handler.clients = {"ollama": SimpleNamespace(
+        base_url=SimpleNamespace(host="127.0.0.1"))}
+    monkeypatch.setattr(bh, "get_pricing_fetcher", lambda: fetcher)
+    assert handler._estimate_reservation_bound(
+        "ollama", "isolated-local-model", ["test"], 10
+    ) == 0.0
+
+
+def test_stale_dynamic_audio_and_embedding_paths_withhold_but_keep_local_rate(
+    isolated_pricing, monkeypatch
+):
+    cache_path, _ = isolated_pricing
+    stale_time = datetime.now() - timedelta(days=30)
+    _write_disk_cache(cache_path, RESERVATION_CATALOG, stale_time)
+
+    fetcher = dpf.DynamicPricingFetcher()
+    assert fetcher._is_cache_valid() is False
+    bh, handler = _handler_for_fetcher(monkeypatch, fetcher)
+
+    assert handler._estimate_reservation_bound(
+        "openai", "embedding-stale", ["hello"], 0, output_token_quantity=0
+    ) is None
+    # Settlement/display cost for the retained row is unchanged.
+    assert fetcher.estimate_cost("embedding-stale", 100, 0) == pytest.approx(
+        100 * 0.0000001)
+    assert bh._configured_audio_cost(
+        fetcher, "whisper-stale", 10, require_fresh_dynamic=True
+    ) is None
+    assert bh._configured_audio_cost(
+        fetcher, "whisper-stale", 10
+    ) == pytest.approx(0.0003 * 10)
+
+    captured = {}
+
+    def _capture_intent(**kwargs):
+        captured.clear()
+        captured.update(kwargs)
+        return "intent-id"
+
+    import core.spend_aggregation_service as spend_module
+
+    monkeypatch.setattr(spend_module, "begin_llm_usage", _capture_intent)
+
+    _req, _attempt, bound = handler._admit_transcription_attempt(
+        provider_id="openai", model="whisper-stale", audio_seconds=10)
+    assert bound is None
+    assert captured["reserved_cost_usd"] is None
+
+    _req, _attempt, bound = handler._admit_transcription_attempt(
+        provider_id="local_deadbeef", model="whisper-stale",
+        audio_seconds=10, audio_rate_per_second=0.02)
+    assert bound == pytest.approx(0.02 * 10 * 1.25)
+    assert captured["reserved_cost_usd"] == pytest.approx(bound)
+
+    _req, _attempt, bound = handler._admit_embedding_attempt(
+        provider="openai", model="embedding-stale", texts=["hello"])
+    assert bound is None
+    assert captured["reserved_cost_usd"] is None
