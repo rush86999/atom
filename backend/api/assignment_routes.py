@@ -2513,6 +2513,36 @@ def _quote_freight_question(assignment: Optional[Dict[str, Any]] = None) -> Dict
     }
 
 
+def _quote_tax_question(assignment: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    next_action = (
+        "Start a new Catalog quote and select the existing \"Quote before "
+        "tax\" checkbox only if you want pricing before tax. That checkbox "
+        "does not by itself establish the tax treatment. If tax must be "
+        "included, ask for the authorized teaching terms for the tax that "
+        "applies before retrying. A free-text reply does not become tax "
+        "authority.")
+    return {
+        "kind": "business_decision",
+        "concept": "quote_tax",
+        "question": (
+            "Which tax treatment applies to this quote? The existing "
+            "\"Quote before tax\" option is a checkbox when starting a new "
+            "Catalog quote. If tax must be included, authorized teaching "
+            "terms are required."),
+        "reason": (
+            "The quote has no authorized tax term or fact, and a missing "
+            "tax treatment is not assumed."),
+        "next_action": next_action,
+        "next_retrieval": next_action,
+        "missing_roles": ["tax_basis"],
+        "inputs": {
+            "operation": "quote_calculation",
+            "missing": ["tax_basis"],
+            "requires_authorized_tax_terms": True,
+        },
+    }
+
+
 class _FormulaFollowThroughRefused(Exception):
     """A reviewed formula fact cannot settle this run's open freight question."""
 
@@ -2567,6 +2597,27 @@ def _quote_freight_already_accepted(assignment: Mapping[str, Any]) -> bool:
             if str(key).strip().lower() in ("freight", "freight_amount"):
                 return True
     return False
+
+
+def _quote_has_explicit_requester_lines(
+    assignment: Mapping[str, Any],
+) -> bool:
+    """Whether the sealed requester demand lines govern this quote."""
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return False
+    requested = provenance.get("requested_quote_lines")
+    if isinstance(requested, Mapping):
+        lines = requested.get("lines")
+    elif isinstance(requested, list):
+        lines = requested
+    else:
+        lines = provenance.get("quote_lines")
+    return (
+        isinstance(lines, list)
+        and bool(lines)
+        and all(isinstance(line, Mapping) for line in lines)
+    )
 
 
 def _formula_fact_matches_lesson(
@@ -2764,6 +2815,7 @@ async def _advance_employee_work(
         action_views, compile_evidence_read_patch,
         deterministic_unread_evidence_proposal, evidence_observations,
         missing_prerequisite_question, quote_lacks_freight_authority,
+        quote_lacks_tax_authority,
         receiving_wait_covers_prerequisites,
         scoped_missing_roles,
         unread_authorized_sources,
@@ -3155,14 +3207,25 @@ async def _advance_employee_work(
                 })
         if not proposal or proposal.get("decision") in ("retain",):
             question = missing_prerequisite_question(assignment)
+            started_from = str(
+                (assignment.get("provenance") or {}).get("started_from") or "")
             if (question is None
-                    and (assignment.get("provenance") or {}).get("started_from")
-                    == "employee_objective"
-                    and (proposal_result.get("missing_quote_freight") is True
-                         or (proposal_result.get("technical_fallback") is True
-                             and not unread and not waiting_open
-                             and quote_lacks_freight_authority(assignment, context)))):
-                question = _quote_freight_question()
+                    and started_from == "employee_objective"):
+                freight_missing = (
+                    proposal_result.get("missing_quote_freight") is True
+                    or (proposal_result.get("technical_fallback") is True
+                        and not unread and not waiting_open
+                        and quote_lacks_freight_authority(assignment, context)))
+                tax_missing = (
+                    proposal_result.get("technical_fallback") is True
+                    and not unread and not waiting_open
+                    and _quote_has_explicit_requester_lines(assignment)
+                    and _quote_freight_already_accepted(assignment)
+                    and quote_lacks_tax_authority(assignment, context))
+                if freight_missing:
+                    question = _quote_freight_question()
+                elif tax_missing:
+                    question = _quote_tax_question(assignment)
             if question and not open_unresolved_questions(
                     executor.lifecycle.get_task(run_id) or {}):
                 await _record_information_wait(

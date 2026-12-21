@@ -67,6 +67,48 @@ TERM_ROLE_ALIASES = {
 _EXEMPTION_VALUES = {"none", "zero", "exempt", "false", "0", "0.00"}
 _EXPLICIT_ROLE_KEYS = ("role", "term_role", "semantic_role")
 _STABLE_REF_KEYS = ("resource_id", "source_id", "id", "uri", "sha256")
+TAX_AUTHORITY_ROLES = frozenset({
+    ROLE_TAX_EXEMPTION, ROLE_TAX_RATE, ROLE_TAX_AMOUNT})
+
+
+def has_declared_tax_authority(assignment: Optional[Mapping[str, Any]]) -> bool:
+    """Whether any tax authority role is declared on the assignment.
+
+    This is a structural presence check, not a validity check. A declared but
+    malformed, expired or conflicting term stays in the normal validation path
+    instead of being reported as missing. An unknown key such as ``tax`` is
+    not an accepted role and does not count.
+    """
+    assignment = assignment if isinstance(assignment, Mapping) else {}
+    teaching = assignment.get("teaching_snapshot") or {}
+    terms = teaching.get("terms") if isinstance(teaching, Mapping) else {}
+    if isinstance(terms, Mapping):
+        for key, raw in terms.items():
+            record = dict(raw) if isinstance(raw, Mapping) else {}
+            try:
+                role = role_for_record(record, key)
+            except TermContractError:
+                if canonical_role(key) in TAX_AUTHORITY_ROLES:
+                    return True
+                continue
+            if role in TAX_AUTHORITY_ROLES:
+                return True
+    for fact in assignment.get("facts") or []:
+        if not isinstance(fact, Mapping):
+            continue
+        try:
+            role = role_for_record(
+                fact, fact.get("field_id"), fact.get("fact_id"),
+                fact.get("authority_ref"))
+        except TermContractError:
+            if canonical_role(
+                    fact.get("field_id") or fact.get("fact_id")
+                    or fact.get("authority_ref")) in TAX_AUTHORITY_ROLES:
+                return True
+            continue
+        if role in TAX_AUTHORITY_ROLES:
+            return True
+    return False
 
 
 class TermContractError(ValueError):

@@ -308,6 +308,21 @@ def quote_lacks_freight_authority(
         return False
 
 
+def quote_lacks_tax_authority(
+    assignment: Mapping[str, Any], context: Mapping[str, Any],
+) -> bool:
+    """Recognize an explicit, ready quote with no declared tax authority."""
+    objective = str(context.get("objective") or "").lower().split()
+    if ("quote" not in objective
+            or context.get("ready_operations") != ["quote_calculation"]
+            or context.get("missing_prerequisites")):
+        return False
+
+    from core.employee_money_terms import has_declared_tax_authority
+
+    return not has_declared_tax_authority(assignment)
+
+
 def missing_prerequisite_question(
     target: Mapping[str, Any],
 ) -> Optional[Dict[str, Any]]:
