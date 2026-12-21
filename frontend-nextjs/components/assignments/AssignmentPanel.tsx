@@ -264,6 +264,30 @@ function currentStep(detail: AssignmentDetail): AssignmentStep | undefined {
   );
 }
 
+function isBudgetStoppedAssignment(detail: AssignmentDetail): boolean {
+  if (detail.assignment.status !== "running") return false;
+  if (detail.assignment.steps.length !== 1) return false;
+  const step = detail.assignment.steps[0];
+  return step.status === "failed"
+    && step.effect === "read_only"
+    && step.adapter === "action.registry"
+    && step.operation_type === "retrieve"
+    && step.failure?.reason === "assignment_budget_exhausted"
+    && !textValue(step.operation_id);
+}
+
+function matchingRetrieveOperations(
+  detail: AssignmentDetail,
+  step: AssignmentDetail["assignment"]["steps"][number],
+) {
+  return (detail.operations || []).filter((operation) => (
+    operation.step_id === step.step_id
+    && operation.type === 'retrieve'
+    && typeof operation.operation_id === 'string'
+    && operation.operation_id.length > 0
+  ));
+}
+
 function testIdPart(value: unknown): string {
   return String(value || "")
     .toLowerCase()
@@ -2899,6 +2923,15 @@ export function AssignmentPanel({
   };
 
   const step = detail ? currentStep(detail) : undefined;
+  const budgetStopped = detail ? isBudgetStoppedAssignment(detail) : false;
+  const stoppedHasMatchingFailedReceipt = budgetStopped && detail
+    ? detail.assignment.steps.some((step) => (
+        step.adapter === 'action.registry'
+        && step.effect === 'read_only'
+        && step.operation_type === 'retrieve'
+        && matchingRetrieveOperations(detail, step).some((operation) => operation.status === 'failed')
+      ))
+    : false;
   const openGaps = detail?.open_gaps ?? [];
   const primaryOpenObligation =
     detail?.employee_job?.open_obligations?.[0] ?? null;
@@ -4461,12 +4494,28 @@ export function AssignmentPanel({
               </p>
               <span
                 className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                  STATE_STYLES[detail.assignment.status] || STATE_STYLES.planned
+                  STATE_STYLES[budgetStopped ? "cancelled" : detail.assignment.status]
+                    || STATE_STYLES.planned
                 }`}
+                data-testid="assignment-detail-status"
               >
-                {detail.assignment.status}
+                {budgetStopped ? "Stopped" : detail.assignment.status}
               </span>
             </div>
+            {budgetStopped ? (
+              <p
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className="mt-1 rounded border border-slate-300 bg-slate-50 p-2 text-sm text-slate-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                data-testid="assignment-stopped-notice"
+              >
+                The work limit was reached before this read could start.
+                {stoppedHasMatchingFailedReceipt
+                  ? " Read history shows earlier attempts only."
+                  : ""} Start a new assignment to check the records again.
+              </p>
+            ) : null}
             <p className="text-[10px] text-muted-foreground">
               Plan revision {detail.assignment.plan_revision}
               {detail.assignment.teaching_revision
@@ -5321,12 +5370,7 @@ export function AssignmentPanel({
               return null;
             }
 
-            const matchingOperations = (detail.operations || []).filter((operation) => (
-              operation.step_id === step.step_id
-              && operation.type === 'retrieve'
-              && typeof operation.operation_id === 'string'
-              && operation.operation_id.length > 0
-            ));
+            const matchingOperations = matchingRetrieveOperations(detail, step);
 
             const hasFailure = matchingOperations.some((operation) => operation.status === 'failed');
             const hasDisposition = matchingOperations.some((operation) =>
@@ -5337,8 +5381,11 @@ export function AssignmentPanel({
               && matchingOperations[0].status === 'failed'
               && matchingOperations[0].review_code === 'bill_item_unlinked'
               && validatedReviewArithmetic(matchingOperations[0]) !== null;
+            const singleStoppedFailure = budgetStopped
+              && matchingOperations.length === 1
+              && matchingOperations[0].status === 'failed';
 
-            if (!hasFailure || (matchingOperations.length < 2 && !hasDisposition && !singleUnlinkedAttempt)) {
+            if (!hasFailure || (matchingOperations.length < 2 && !hasDisposition && !singleUnlinkedAttempt && !singleStoppedFailure)) {
               return null;
             }
 
@@ -6765,7 +6812,7 @@ export function AssignmentPanel({
             </div>
           ) : null}
 
-          {detail.assignment.status !== "completed" ? (
+          {detail.assignment.status !== "completed" && !budgetStopped ? (
             <div className="flex flex-wrap gap-1">
               <Button
                 size="sm"

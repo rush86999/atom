@@ -22,6 +22,7 @@ jest.mock("@/lib/assignment-api", () => ({
   approveAssignmentStep: jest.fn(),
   approveFormulaGuidance: jest.fn(),
   reconcileAssignmentStep: jest.fn(),
+  reassessAssignment: jest.fn(),
   uploadAssignmentSource: jest.fn(),
 }));
 
@@ -38,6 +39,7 @@ import {
   listAssignmentAgents,
   listAssignmentSources,
   reconcileAssignmentStep,
+  reassessAssignment,
   recordAssignmentDisposition,
   recordAssignmentResponse,
   resolveAssignmentGap,
@@ -6162,6 +6164,185 @@ test("waiting assignment still offers cancellation", async () => {
   await waitFor(() => expect(cancelAssignment).toHaveBeenCalledWith(
     "run-1", "cancelled from panel",
   ));
+});
+
+test("legacy running assignment stopped by the work limit shows Stopped, keeps history, and hides run controls", async () => {
+  const stopped = JSON.parse(JSON.stringify(detail));
+  stopped.assignment.status = "running";
+  stopped.assignment.steps = [{
+    ...stopped.assignment.steps[0],
+    step_id: "review",
+    title: "Read supplier records",
+    status: "failed",
+    effect: "read_only",
+    adapter: "action.registry",
+    operation_type: "retrieve",
+    failure: { reason: "assignment_budget_exhausted" },
+  }];
+  delete stopped.assignment.steps[0].operation_id;
+  stopped.operations = [
+    { step_id: "review", type: "retrieve", operation_id: "attempt-one", status: "applied" },
+    { step_id: "review", type: "retrieve", operation_id: "attempt-zero", status: "failed" },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(stopped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+  const status = within(panel).getByTestId("assignment-detail-status");
+  expect(status).toHaveTextContent(/^Stopped$/);
+  expect(status).not.toHaveTextContent(/running/i);
+  expect(within(panel).queryByText(/\brunning\b/i)).not.toBeInTheDocument();
+
+  const notice = within(panel).getByTestId("assignment-stopped-notice");
+  expect(notice).toHaveAttribute("role", "status");
+  expect(notice).toHaveTextContent(
+    "The work limit was reached before this read could start. Read history shows earlier attempts only. Start a new assignment to check the records again.",
+  );
+  expect(notice).toHaveClass("text-sm");
+  expect(notice).toHaveClass("dark:border-slate-600", "dark:bg-slate-900", "dark:text-slate-100");
+
+  expect(within(panel).queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("button", { name: "Reassess teaching" })).not.toBeInTheDocument();
+  expect(within(panel).queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+
+  const summary = within(panel).getByText(/Read history \(2\)/);
+  const history = summary.closest("details")!;
+  await userEvent.setup().click(summary);
+  expect(within(history).getByText("attempt-one")).toBeVisible();
+  expect(within(history).getByText("attempt-zero")).toBeVisible();
+  expect(within(history).getByText("Read succeeded")).toBeVisible();
+  expect(within(history).getByText("Failed")).toBeVisible();
+  expect(cancelAssignment).not.toHaveBeenCalled();
+  expect(reassessAssignment).not.toHaveBeenCalled();
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+});
+
+test("legacy stopped assignment with a single generic failed retrieve receipt shows read history without arithmetic", async () => {
+  const stopped = JSON.parse(JSON.stringify(detail));
+  stopped.assignment.status = "running";
+  stopped.assignment.steps = [{
+    ...stopped.assignment.steps[0],
+    step_id: "review",
+    title: "Read supplier records",
+    status: "failed",
+    effect: "read_only",
+    adapter: "action.registry",
+    operation_type: "retrieve",
+    failure: { reason: "assignment_budget_exhausted" },
+  }];
+  delete stopped.assignment.steps[0].operation_id;
+  stopped.operations = [
+    { step_id: "review", type: "retrieve", operation_id: "attempt-generic", status: "failed" },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(stopped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+  expect(within(panel).getByTestId("assignment-detail-status")).toHaveTextContent(/^Stopped$/);
+  expect(within(panel).getByTestId("assignment-stopped-notice")).toHaveTextContent(
+    "The work limit was reached before this read could start. Read history shows earlier attempts only. Start a new assignment to check the records again.",
+  );
+
+  const summary = within(panel).getByText(/Read history \(1\)/);
+  const history = summary.closest("details")!;
+  expect(history).not.toHaveAttribute("open");
+  await userEvent.setup().click(summary);
+  expect(within(history).getByText("attempt-generic")).toBeVisible();
+  expect(within(history).getByText("Failed")).toBeVisible();
+  expect(within(history).queryByText(/Source arithmetic/)).toBeNull();
+});
+
+test("legacy stopped assignment without a matching failed retrieve receipt omits the read history promise", async () => {
+  const stopped = JSON.parse(JSON.stringify(detail));
+  stopped.assignment.status = "running";
+  stopped.assignment.steps = [{
+    ...stopped.assignment.steps[0],
+    step_id: "review",
+    title: "Read supplier records",
+    status: "failed",
+    effect: "read_only",
+    adapter: "action.registry",
+    operation_type: "retrieve",
+    failure: { reason: "assignment_budget_exhausted" },
+  }];
+  delete stopped.assignment.steps[0].operation_id;
+  stopped.operations = [
+    { step_id: "review", type: "retrieve", operation_id: "attempt-applied", status: "applied" },
+    { step_id: "other", type: "retrieve", operation_id: "attempt-unrelated", status: "failed" },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(stopped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+  expect(within(panel).getByTestId("assignment-detail-status")).toHaveTextContent(/^Stopped$/);
+  const notice = within(panel).getByTestId("assignment-stopped-notice");
+  expect(notice).toHaveTextContent(
+    "The work limit was reached before this read could start. Start a new assignment to check the records again.",
+  );
+  expect(notice).not.toHaveTextContent(/Read history shows earlier attempts only/);
+  expect(within(panel).queryByText(/Read history/)).not.toBeInTheDocument();
+});
+
+test("running assignment with a failed budget-exhausted read plus another running step keeps running status and controls", async () => {
+  const running = JSON.parse(JSON.stringify(detail));
+  running.assignment.status = "running";
+  running.assignment.steps = [
+    {
+      ...running.assignment.steps[0],
+      step_id: "review",
+      title: "Read supplier records",
+      status: "failed",
+      effect: "read_only",
+      adapter: "action.registry",
+      operation_type: "retrieve",
+      failure: { reason: "assignment_budget_exhausted" },
+    },
+    {
+      ...running.assignment.steps[0],
+      step_id: "follow-up",
+      title: "Read remaining records",
+      status: "running",
+      effect: "read_only",
+      adapter: "action.registry",
+      operation_type: "retrieve",
+      operation_id: "attempt-current",
+    },
+  ];
+  delete running.assignment.steps[0].operation_id;
+  (getAssignment as jest.Mock).mockResolvedValue(running);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+  expect(within(panel).getByTestId("assignment-detail-status")).toHaveTextContent(/^running$/);
+  expect(within(panel).queryByTestId("assignment-stopped-notice")).not.toBeInTheDocument();
+  expect(within(panel).getByRole("button", { name: "Resume" })).toBeEnabled();
+  expect(within(panel).getByRole("button", { name: "Reassess teaching" })).toBeEnabled();
+  expect(within(panel).getByRole("button", { name: "Cancel" })).toBeEnabled();
+});
+
+test("genuine running assignment keeps running status and run controls", async () => {
+  const running = JSON.parse(JSON.stringify(detail));
+  running.assignment.status = "running";
+  running.assignment.steps = [{
+    ...running.assignment.steps[0],
+    step_id: "review",
+    title: "Read supplier records",
+    status: "running",
+    effect: "read_only",
+    adapter: "action.registry",
+    operation_type: "retrieve",
+    operation_id: "attempt-current",
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(running);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const panel = await screen.findByTestId("assignment-detail");
+  expect(within(panel).getByTestId("assignment-detail-status")).toHaveTextContent(/^running$/);
+  expect(within(panel).queryByTestId("assignment-stopped-notice")).not.toBeInTheDocument();
+  expect(within(panel).getByRole("button", { name: "Resume" })).toBeEnabled();
+  expect(within(panel).getByRole("button", { name: "Reassess teaching" })).toBeEnabled();
+  expect(within(panel).getByRole("button", { name: "Cancel" })).toBeEnabled();
 });
 
 function completedSavedPriceDetail(
