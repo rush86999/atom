@@ -87,6 +87,16 @@ function userFacingError(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function launchRecoveryError(err: unknown): string {
+  const base = userFacingError(
+    err,
+    "Original task submission could not be inspected.",
+  ).trim();
+  const sentence = /[.!?]$/.test(base) ? base : `${base}.`;
+  return `${sentence} Check your connection, then click Refresh assignments `
+    + "to try again. Your draft is kept.";
+}
+
 function isConnectedReadPlanningUnavailable(err: unknown): boolean {
   const anyErr = err as any;
   const response = anyErr?.response || anyErr?.technical?.response;
@@ -1772,16 +1782,30 @@ export function AssignmentPanel({
   const [formulaOutputUnit, setFormulaOutputUnit] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
   const [launchReady, setLaunchReady] = useState(false);
+  const launchRequest = useRef(0);
+  const launchFailed = useRef(false);
+  const launchError = useRef<string | null>(null);
   const refreshLaunch = useCallback(async () => {
+    const request = ++launchRequest.current;
+    launchFailed.current = false;
     setLaunchReady(false);
-    setPendingLaunch(null);
     try {
       const scope = await currentLaunchScope();
-      setPendingLaunch(readLaunchIntent(scope));
-      setCorrectsRunId("");
+      if (request !== launchRequest.current) return;
+      const retained = readLaunchIntent(scope);
+      setPendingLaunch(retained);
       setLaunchReady(true);
+      const recoveryError = launchError.current;
+      if (recoveryError !== null) {
+        setError((current) => current === recoveryError ? null : current);
+        launchError.current = null;
+      }
     } catch (err) {
-      setError(userFacingError(err, "Original task submission could not be inspected."));
+      if (request !== launchRequest.current) return;
+      launchFailed.current = true;
+      const message = launchRecoveryError(err);
+      launchError.current = message;
+      setError(message);
     }
   }, []);
   const [busy, setBusy] = useState(false);
@@ -2976,8 +3000,10 @@ export function AssignmentPanel({
           onClick={() => {
             refreshList();
             if (selected) refreshDetail(selected);
+            if (launchFailed.current) refreshLaunch();
           }}
           aria-label="Refresh assignments"
+          title="Refresh assignments. If task access could not be checked, this retries it and keeps your draft."
         >
           <RefreshCw className="h-3.5 w-3.5" />
         </Button>
