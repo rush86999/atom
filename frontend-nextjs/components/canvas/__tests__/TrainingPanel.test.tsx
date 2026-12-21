@@ -162,6 +162,68 @@ describe('TrainingPanel', () => {
     expect(mockApi.getCanvasTrainingContext).toHaveBeenCalledWith('cv-1', undefined);
   });
 
+  test.each(['ok', 'skipped'])(
+    'payment policy changes wait for review and send the format spec (%s)',
+    async (status) => {
+      const lesson = 'Approve parts invoices under the payment policy';
+      mockApi.teachAgent.mockImplementation(
+        async (_agentId, _lesson, _opts, _canvasId, opts) => ({
+          status,
+          format_spec: opts?.formatSpec,
+        })
+      );
+      render(<TrainingPanel canvasId="cv-1" />);
+      await waitFor(() => screen.getByTestId('teach-lesson-input'));
+
+      fireEvent.click(screen.getByTestId('teach-applies-document'));
+      fireEvent.click(screen.getByTestId('teach-payment-opt-in'));
+      fireEvent.change(screen.getByTestId('payment-policy-method'), {
+        target: { value: 'credit_card' },
+      });
+      fireEvent.change(screen.getByTestId('payment-policy-currency'), {
+        target: { value: 'CAD' },
+      });
+      fireEvent.change(screen.getByTestId('payment-policy-categories'), {
+        target: { value: 'parts' },
+      });
+      fireEvent.change(screen.getByTestId('payment-policy-max-total'), {
+        target: { value: '3000' },
+      });
+      fireEvent.change(screen.getByTestId('payment-policy-fee-threshold'), {
+        target: { value: '1000' },
+      });
+      fireEvent.change(screen.getByTestId('payment-policy-fee-rate'), {
+        target: { value: '2.4' },
+      });
+      fireEvent.change(screen.getByTestId('teach-lesson-input'), {
+        target: { value: lesson },
+      });
+      fireEvent.click(screen.getByTestId('teach-submit'));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('payment-policy-confirm')).toBeInTheDocument()
+      );
+      expect(mockApi.teachAgent).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId('payment-policy-confirm'));
+
+      await waitFor(() => expect(mockApi.teachAgent).toHaveBeenCalledTimes(1));
+      const opts = mockApi.teachAgent.mock.calls[0][4];
+      expect(opts?.formatSpec?.payment_policies?.credit_card).toEqual(
+        expect.objectContaining({ fee_rate: '0.024', fee_from: '1000' })
+      );
+      if (status === 'ok') {
+        await waitFor(() =>
+          expect(screen.getByTestId('teach-lesson-input')).toHaveValue('')
+        );
+      } else {
+        await waitFor(() =>
+          expect(screen.getByTestId('teach-lesson-input')).toHaveValue(lesson)
+        );
+      }
+    }
+  );
+
   test('teach sends the lesson through the learning channel', async () => {
     mockApi.teachAgent.mockResolvedValue({ status: 'ok' });
     render(<TrainingPanel canvasId="cv-1" />);

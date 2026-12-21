@@ -3822,13 +3822,13 @@ async def _quote_calculate(
                 term for term in supplier_replies if "unit_price" in term]
             result["calculation_receipt"]["confirmed_supplier_lead_times"] = [
                 term for term in supplier_replies if "lead_time" in term]
-        if "payment_method" in merged_inputs:
-            import copy
+        import copy
 
+        explicit_payment = "payment_method" in merged_inputs
+        if explicit_payment:
             if merged_inputs.get("fees"):
                 raise QuoteInputError(
                     "payment_method cannot be combined with explicit fees")
-
             method = merged_inputs.get("payment_method")
             try:
                 policy = (
@@ -3836,7 +3836,38 @@ async def _quote_calculate(
                     ["payment_policies"].get(method))
             except (KeyError, TypeError, AttributeError):
                 policy = None
+            apply_payment = True
+        else:
+            method = None
+            policy = None
+            apply_payment = False
+            if not merged_inputs.get("fees"):
+                try:
+                    payment_policies = (
+                        assignment["teaching_snapshot"]["output_requirements"]
+                        ["payment_policies"])
+                except (KeyError, TypeError, AttributeError):
+                    payment_policies = None
+                if isinstance(payment_policies, dict):
+                    policies = [
+                        (candidate_method, candidate_policy)
+                        for candidate_method, candidate_policy
+                        in payment_policies.items()
+                        if isinstance(candidate_policy, dict)
+                    ]
+                    if len(policies) == 1:
+                        receipt = result.get("calculation_receipt")
+                        receipt_currency = (
+                            receipt.get("currency")
+                            if isinstance(receipt, dict) else None)
+                        candidate_method, candidate_policy = policies[0]
+                        if (receipt_currency is not None
+                                and candidate_policy.get("currency")
+                                == receipt_currency):
+                            method, policy = candidate_method, candidate_policy
+                            apply_payment = True
 
+        if apply_payment:
             receipt = result["calculation_receipt"]
             try:
                 receipt_total = receipt["total"]

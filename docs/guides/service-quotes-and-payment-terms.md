@@ -1,6 +1,16 @@
 # Service quotes and optional payment terms
 
-Use the structured assignment planner to prepare a quote for review. The examples here use fictional prices and taxes. No payment is collected. This guide describes the backend contract. A business owner still needs to approve the terms and supply them through the assignment’s teaching snapshot.
+Use the structured assignment planner to prepare a quote for review. The examples here use fictional prices and taxes. No payment is collected. Confirm the terms with the business owner first. The training form uses the existing mentor permissions. It does not enforce a separate owner sign-off.
+
+## Teach a payment option
+
+1. Open the employee’s Training panel and enter a lesson explaining when the rule applies.
+2. Expand **Applies to and output format** and select **Document** only. Enable the payment option.
+3. Enter the method key (for example `credit_card`), currency, exact eligible categories, maximum and threshold. Select whether the fee starts at or above the threshold, or strictly above it. Enter a percentage such as 1 for 1%.
+4. Check the example including tax and freight. Review the terms and confirm the lesson. Check the saved summary in the teaching journal.
+5. Request a new document quote with known line categories. A single applicable policy in the quote currency can appear automatically as an option. Missing categories never qualify. With multiple policies the structured caller must specify a method.
+
+To correct a rule, edit the original teaching point and review the change. If someone else edited the lesson, reopen the current revision before retrying. Earlier quotes retain the terms they used. A fee example is an illustration and never authorizes a payment.
 
 ## Quote a repair
 

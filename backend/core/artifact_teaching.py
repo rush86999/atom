@@ -36,6 +36,7 @@ _FORMAT_SCHEMA: Dict[str, Dict[str, Any]] = {
         "table_columns": "list",
         "prohibited_terms": "list",
         "line_discount_rules": "rules",
+        "payment_policies": "payment_policies",
     },
     "email": {
         "greeting": "str",
@@ -82,6 +83,98 @@ def _clean_conditions(raw: Any) -> Dict[str, str]:
         if value:
             out[key] = value[:200]
     return out
+
+
+_PAYMENT_POLICY_FIELDS = {
+    "id",
+    "revision",
+    "method",
+    "currency",
+    "allowed_categories",
+    "max_total",
+    "fee_rate",
+    "fee_above",
+    "fee_from",
+}
+
+
+def _valid_positive_revision(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return value > 0
+    if isinstance(value, str):
+        return bool(re.fullmatch(r"[1-9][0-9]*", value))
+    return False
+
+
+def _normalize_payment_policies(
+    raw: Any,
+) -> Tuple[Optional[Dict[str, Any]], List[str]]:
+    if not isinstance(raw, dict) or not raw:
+        return None, [
+            "payment_policies must be a non-empty mapping keyed by payment "
+            "method",
+        ]
+    from decimal import ROUND_HALF_UP
+
+    from core import quote_payment_terms
+
+    clean_map: Dict[str, Any] = {}
+    errors: List[str] = []
+    for method_key, policy in raw.items():
+        if (not isinstance(method_key, str) or not method_key.strip()
+                or method_key != method_key.strip()):
+            errors.append(
+                "payment_policies method keys must be exact non-empty strings")
+            continue
+        if not isinstance(policy, dict):
+            errors.append(
+                f"payment_policies[{method_key!r}] must be a mapping")
+            continue
+        policy_errors: List[str] = []
+        unknown = sorted(
+            str(key) for key in policy if key not in _PAYMENT_POLICY_FIELDS)
+        if unknown:
+            policy_errors.append(
+                f"payment_policies[{method_key!r}] has unknown field(s): "
+                + ", ".join(unknown))
+        if policy.get("method") != method_key:
+            policy_errors.append(
+                f"payment_policies[{method_key!r}].method must match the "
+                "exact map key")
+        currency = policy.get("currency")
+        if (not isinstance(currency, str) or not currency
+                or currency != currency.strip().upper()):
+            policy_errors.append(
+                f"payment_policies[{method_key!r}].currency must be an "
+                "uppercase currency code")
+        if not _valid_positive_revision(policy.get("revision")):
+            policy_errors.append(
+                f"payment_policies[{method_key!r}].revision must be positive")
+        raw_categories = policy.get("allowed_categories")
+        if isinstance(raw_categories, (list, tuple)) and raw_categories:
+            lines = [{"category": category} for category in raw_categories]
+        else:
+            lines = [{"category": ""}]
+        try:
+            quote_payment_terms.evaluate_payment_terms(
+                policy, method_key, lines, 0, currency, 2, ROUND_HALF_UP,
+            )
+        except ValueError as exc:
+            policy_errors.append(
+                f"payment_policies[{method_key!r}] is invalid: {exc}")
+        if policy_errors:
+            errors.extend(policy_errors)
+            continue
+        clean_policy = dict(policy)
+        if isinstance(clean_policy.get("allowed_categories"), list):
+            clean_policy["allowed_categories"] = list(
+                clean_policy["allowed_categories"])
+        clean_map[method_key] = clean_policy
+    if errors:
+        return None, errors
+    return clean_map, []
 
 
 def normalize_artifact_teaching(
@@ -137,6 +230,12 @@ def normalize_artifact_teaching(
                     errors.append(f"{key} must be a list of rule objects")
                 else:
                     clean[key] = [dict(item) for item in rows][:40]
+            elif spec == "payment_policies":
+                policies, policy_errors = _normalize_payment_policies(value)
+                if policy_errors:
+                    errors.extend(policy_errors)
+                elif policies is not None:
+                    clean[key] = policies
             elif spec.startswith("int:") or spec.startswith("float:"):
                 kind, low, high = spec.split(":")
                 number = int(value) if kind == "int" else float(value)
@@ -915,11 +1014,53 @@ def apply_presentation_teaching(
     return (preamble + "\n\n" + body).strip() if preamble else body, findings
 
 
+def _summary_value(value: Any) -> str:
+    if isinstance(value, list):
+        return ", ".join(_summary_value(item) for item in value)
+    if isinstance(value, dict):
+        return "(" + ", ".join(
+            f"{key}={_summary_value(item)}"
+            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
+        ) + ")"
+    return str(value)
+
+
+def _format_payment_policy(policy: Any) -> str:
+    if not isinstance(policy, dict):
+        return _summary_value(policy)
+    ordered = [
+        "id", "revision", "currency", "allowed_categories",
+        "max_total", "fee_above", "fee_from", "fee_rate",
+    ]
+    fields = []
+    for key in ordered + sorted(
+            (key for key in policy if key not in ordered),
+            key=lambda item: str(item)):
+        if key not in policy:
+            continue
+        value = policy[key]
+        if isinstance(value, list):
+            value = "[" + ", ".join(str(item) for item in value) + "]"
+        fields.append(f"{key}={value}")
+    return ", ".join(fields)
+
+
 def format_spec_summary(spec: Dict[str, Any]) -> str:
     parts = []
     for key in sorted(spec):
         value = spec[key]
-        if isinstance(value, list):
+        if key == "payment_policies" and isinstance(value, dict):
+            policies = " | ".join(
+                f"{method}: {_format_payment_policy(policy)}"
+                for method, policy in sorted(
+                    value.items(), key=lambda pair: str(pair[0]))
+            )
+            parts.append(f"payment_policies=[{policies}]")
+        elif isinstance(value, list):
             value = ", ".join(str(item) for item in value)
-        parts.append(f"{key}={value}")
+            parts.append(f"{key}={value}")
+        elif isinstance(value, dict):
+            parts.append(f"{key}={_summary_value(value)}")
+        else:
+            parts.append(f"{key}={value}")
     return "; ".join(parts)

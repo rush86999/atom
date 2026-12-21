@@ -590,6 +590,19 @@ async def teach_agent(
                 status_code=403,
             )
 
+    if req.format_spec is not None and "payment_policies" in req.format_spec:
+        from core.artifact_teaching import normalize_artifact_teaching
+        _normalized = normalize_artifact_teaching(
+            req.applies_to, req.format_spec, req.conditions or {})
+        _errors, _unsupported = _normalized["errors"], _normalized["unsupported"]
+        _policies = (_normalized["format_spec"] or {}).get("payment_policies")
+        if _errors or _unsupported or not _policies:
+            _issues = ([f"errors: {_errors}"] if _errors else []) + (
+                [f"unsupported: {_unsupported}"] if _unsupported else []) + (
+                [] if _policies else ["payment_policies missing after normalization"])
+            raise router.error_response(error_code="INVALID_PAYMENT_POLICIES", status_code=422,
+                message="Invalid payment_policies format specification — " + "; ".join(_issues))
+
     from core.student_learning_service import deliver_teacher_lesson
 
     # Best-effort capture of the canvas the lesson was taught on (right
@@ -674,6 +687,7 @@ async def teach_agent(
             data={**delivery["data"],
                   **({"playbook_id": playbook_id} if playbook_id else {}),
                   **({"teaching_point_id": _point_id} if _point_id else {}),
+                  **(_format_payload if req.format_spec is not None else {}),
                   **_scope_payload},
             message=(f"Lesson recorded as standing guidance for {delivery['agent_name']} "
                      f"({(delivery.get('agent_status') or '').upper()}) — it applies to all their work")
@@ -686,6 +700,7 @@ async def teach_agent(
             data={**delivery["data"],
                   **({"playbook_id": playbook_id} if playbook_id else {}),
                   **({"teaching_point_id": _point_id} if _point_id else {}),
+                  **(_format_payload if req.format_spec is not None else {}),
                   **_scope_payload},
             message="Lesson recorded — the student's confidence grew"
                     + (" (playbook draft created — approve it in Playbooks)" if playbook_id else ""),
