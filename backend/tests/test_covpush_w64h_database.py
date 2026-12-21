@@ -112,17 +112,20 @@ class TestCleanPostgresqlUrl:
 class TestGetDatabaseUrl:
     def test_testing_mode_forces_sqlite(self, monkeypatch):
         monkeypatch.setenv("TESTING", "1")
+        monkeypatch.delenv("DATABASE_URL", raising=False)
         result = db_mod.get_database_url()
         assert result.startswith("sqlite:///")
         assert result.endswith("test_integration.db")
 
     def test_production_without_url_raises(self, monkeypatch):
+        monkeypatch.setenv("TESTING", "0")
         monkeypatch.setenv("ENVIRONMENT", "production")
         monkeypatch.delenv("DATABASE_URL", raising=False)
         with pytest.raises(ValueError, match="DATABASE_URL"):
             db_mod.get_database_url()
 
     def test_development_without_url_falls_back_to_dev_db(self, monkeypatch):
+        monkeypatch.setenv("TESTING", "0")
         monkeypatch.setenv("ENVIRONMENT", "development")
         monkeypatch.delenv("DATABASE_URL", raising=False)
         result = db_mod.get_database_url()
@@ -130,16 +133,19 @@ class TestGetDatabaseUrl:
         assert result.endswith("dev.db")
 
     def test_mock_database_in_memory(self, monkeypatch):
+        monkeypatch.setenv("TESTING", "0")
         monkeypatch.setenv("DATABASE_URL", "sqlite:///whatever.db")
         monkeypatch.setenv("ATOM_MOCK_DATABASE", "true")
         assert db_mod.get_database_url() == "sqlite:///:memory:"
 
     def test_mock_database_uppercase_value(self, monkeypatch):
+        monkeypatch.setenv("TESTING", "0")
         monkeypatch.setenv("DATABASE_URL", "sqlite:///whatever.db")
         monkeypatch.setenv("ATOM_MOCK_DATABASE", "TRUE")
         assert db_mod.get_database_url() == "sqlite:///:memory:"
 
     def test_production_postgres_adds_sslmode(self, monkeypatch):
+        monkeypatch.setenv("TESTING", "0")
         monkeypatch.setenv("ENVIRONMENT", "production")
         monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h:5432/db")
         result = db_mod.get_database_url()
@@ -148,6 +154,7 @@ class TestGetDatabaseUrl:
     def test_production_postgres_with_sslmode_not_duplicated(self, monkeypatch):
         """When the URL cleaner FAILS (parse error) the original URL keeps its
         sslmode parameter, so the SSL-append guard must not duplicate it."""
+        monkeypatch.setenv("TESTING", "0")
         monkeypatch.setenv("ENVIRONMENT", "production")
         monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h:5432/db?sslmode=verify-ca")
 
@@ -160,12 +167,14 @@ class TestGetDatabaseUrl:
         assert "sslmode=require" not in result
 
     def test_production_sqlite_no_ssl_append(self, monkeypatch):
+        monkeypatch.setenv("TESTING", "0")
         monkeypatch.setenv("ENVIRONMENT", "production")
         monkeypatch.setenv("DATABASE_URL", "sqlite:///./prod.db")
         result = db_mod.get_database_url()
         assert "sslmode" not in result
 
     def test_syncs_back_to_environment(self, monkeypatch):
+        monkeypatch.setenv("TESTING", "0")
         monkeypatch.setenv("ENVIRONMENT", "development")
         monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h:5432/db")
         result = db_mod.get_database_url()
