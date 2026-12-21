@@ -6,6 +6,7 @@
 import { signIn } from 'next-auth/react';
 import {
   establishWebSession,
+  getNetworkErrorMessage,
   loginWithBackend,
   persistBackendToken,
 } from '../backendAuth';
@@ -177,5 +178,47 @@ describe('lib/backendAuth persistBackendToken', () => {
     expect(document.cookie).toContain('auth_token=tok-1');
     // The SDK owns every session-token name and encryption format.
     expect(document.cookie).not.toContain('next-auth.session-token');
+  });
+});
+
+describe('lib/backendAuth network error guidance', () => {
+  const genericMessage =
+    'Unable to connect to the server. Please check your internet connection and try again.';
+
+  it.each([
+    [
+      '127.0.0.1 page with credentials, query and hash',
+      new URL(
+        'http://alice:hunter2@127.0.0.1:4321/login?redirect=https://evil.example&token=secret#frag',
+      ),
+      'http://localhost:8000',
+      'This app is open at 127.0.0.1 but the API uses localhost. Open http://localhost:4321 instead.',
+    ],
+    [
+      '127.0.0.1 page over https without a port',
+      new URL('https://127.0.0.1/login'),
+      'http://localhost:8000/',
+      'This app is open at 127.0.0.1 but the API uses localhost. Open https://localhost instead.',
+    ],
+    [
+      'localhost page with a localhost API',
+      new URL('http://localhost:3000/login'),
+      'http://localhost:8000',
+      'Check your private connection and make sure the local app is running.',
+    ],
+  ])('gives actionable local guidance for a %s', (_label, pageUrl, apiBase, expected) => {
+    const message = getNetworkErrorMessage(pageUrl, apiBase);
+    expect(message).toBe(expected);
+    expect(message).not.toContain('Unable to connect to the server.');
+  });
+
+  it.each([
+    ['127.0.0.1 page with a 127.0.0.1 API', new URL('http://127.0.0.1:3000/login'), 'http://127.0.0.1:8000'],
+    ['localhost page with a remote API', new URL('http://localhost:3000/login'), 'https://api.example.com'],
+    ['remote page with a localhost API', new URL('http://app.example.com:3000/login'), 'http://localhost:8000'],
+    ['127.0.0.1 page without a configured API', new URL('http://127.0.0.1:3000/login'), ''],
+    ['localhost page without a configured API', new URL('http://localhost:3000/login'), ''],
+  ])('keeps the generic fallback for a %s', (_label, pageUrl, apiBase) => {
+    expect(getNetworkErrorMessage(pageUrl, apiBase)).toBe(genericMessage);
   });
 });
