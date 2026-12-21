@@ -8,9 +8,11 @@ The Episodic Memory system automatically stores and retrieves agent interaction 
 
 ### 1. Run Database Migration
 
+For a fresh PostgreSQL database, follow the [deployment runbook](../deployment/DEPLOYMENT_RUNBOOK.md#step-2-run-database-migrations) to initialize the schema. For an existing deployment, follow the runbook's upgrade procedure.
+
 ```bash
 cd backend
-alembic upgrade head
+alembic upgrade heads
 ```
 
 This creates the following tables:

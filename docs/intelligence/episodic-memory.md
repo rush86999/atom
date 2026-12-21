@@ -954,19 +954,7 @@ All episode access is logged via `EpisodeAccessLog`:
 
 ## Running Database Migrations
 
-```bash
-# Create migration
-alembic revision -m "add episodic memory tables"
-
-# Apply migration
-alembic upgrade head
-
-# Verify migration
-alembic current
-
-# Rollback if needed
-alembic downgrade -1
-```
+Follow the [deployment runbook](../deployment/DEPLOYMENT_RUNBOOK.md#step-2-run-database-migrations) to initialize a fresh PostgreSQL installation or upgrade an existing deployment. The repository's migration history already includes the episodic memory schema.
 
 ---
 

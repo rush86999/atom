@@ -16,9 +16,11 @@ Get started with the AI Debug System in 5 minutes.
 
 ### 1. Run Database Migration
 
+For a fresh PostgreSQL database, follow the [deployment runbook](../deployment/DEPLOYMENT_RUNBOOK.md#step-2-run-database-migrations) to initialize the schema. For an existing deployment, follow the runbook's upgrade procedure.
+
 ```bash
 cd backend
-alembic upgrade head
+alembic upgrade heads
 ```
 
 This creates the following tables:
@@ -55,11 +57,7 @@ DEBUG_STREAMING_ENABLED=true
 
 ```bash
 # Run tests
-pytest backend/tests/test_debug_models.py -v
-
-# Check database tables
-sqlite3 data/atom.db ".tables" | grep debug
-# Should see: debug_events debug_insights debug_state_snapshots debug_metrics debug_sessions
+TESTING=1 python -m pytest tests/test_debug_models.py -v
 ```
 
 ---
