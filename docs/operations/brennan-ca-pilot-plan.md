@@ -1,5 +1,7 @@
 # Brennan.ca Local Pilot — AI Teammates for a Small Business
 
+> **Historical proposal from August 2026.** The rollout targets, paths and integrations below are planning assumptions. For a recording with fictional data, use the [current video guide](../guides/brennan-video-setup.md).
+
 For the first owner-reviewed trial, use the [quote rehearsal and private pilot checklist](../demo/REVIEWED_QUOTE.md). Measure time to a reviewed draft separately from delivery. The four-week targets below remain proposals.
 
 **Status:** Proposed (2026-08-17) · **Duration:** 4 weeks + demo day · **Deployment:** single-org, one self-hosted box (Personal Edition stack), remote employees over HTTPS/Telegram · **Business:** brennan.ca (metal fabrication distributor, owner-operated, remote team)

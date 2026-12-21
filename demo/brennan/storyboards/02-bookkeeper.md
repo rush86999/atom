@@ -1,31 +1,18 @@
-# Video 2 — Bookkeeper
+# Bookkeeper — explain a bill difference
 
-**Length:** ~2:30 · **Role:** "Your AI Bookkeeper" · **Apps:** Shopify, Zoho Books, Outlook, OneDrive/WorkDrive
+**Proposed rehearsal.** Use fictional records in a disposable workspace.
+Confirm that the selected build can display the three records and their
+links before filming.
 
-## Hook (0:00–0:10)
-> "When a website order closes, this shop's bookkeeping is already done — automatically."
+Show a purchase order for three units at USD 40.00, a receipt for two,
+and a bill for three plus USD 12.00 freight. Ask what needs review.
 
-## Setup shot (0:10–0:20)
-Show the Shopify admin: order **#1001** just came in for a HyperCut Plasma Cutter, paid.
+- Match the item and order reference across all three records.
+- Check the bill total of USD 132.00. The received quantity supports
+  USD 80.00 of goods. The difference consists of one USD 40.00 unit
+  plus a separate USD 12.00 freight line.
+- Open the evidence and show the reviewer where to check for another
+  receipt and the agreed freight terms.
 
-## The command (0:20–0:30)
-> "Shopify order #1001 just closed. Invoice it in Zoho Books and email the PDF."
-
-## Live execution (0:30–2:00)
-Atom on Canvas:
-1. **Fetch** — pulls order #1001 from Shopify (customer, line item, total).
-2. **Create invoice** — creates the invoice in Zoho Books with matching line items.
-3. **Generate PDF** — fills `Invoice.docx` template:
-   - `<<CLIENT_NAME>>`, `<<INVOICE_NUMBER>>` → INV-2024-0301
-   - `<<ORDER_ID>>` → #1001
-   - `<<AMOUNT_DUE>>` → $18,900.00
-4. **Email** — sends the invoice PDF to the customer via Outlook.
-5. **Archive** — saves a copy to OneDrive/WorkDrive (Invoices/2024/).
-
-**Memory beat:** Atom recalls ACME's payment terms and shipping data parsed from
-earlier emails (the Outlook lifecycle learner ingested order #, tracking #, amounts).
-
-## Result (2:00–2:30)
-- Zoho Books shows the new invoice.
-- Sent email with PDF attachment visible.
-- End card: "Order to invoice to archive — the AI bookkeeper handled it all."
+End with the discrepancy open. Leave the bill, receipt and payment unchanged.
+If the records were supplied manually, identify them as sample inputs.
