@@ -713,17 +713,70 @@ class WordManager:
                     for item in payload:
                         document.add_paragraph(item, style="List Bullet")
                 elif kind == "table":
+                    from docx.oxml import OxmlElement
+                    from docx.oxml.ns import qn
+                    from docx.shared import Emu, Pt
+
                     rows = payload
-                    cols = max(len(row) for row in rows)
+                    cols = max((len(row) for row in rows), default=0)
+                    if not cols:
+                        continue
                     table = document.add_table(rows=len(rows), cols=cols)
                     table.style = "Table Grid"
+                    table.autofit = False
+                    section = document.sections[-1]
+                    available = int(
+                        section.page_width - section.left_margin - section.right_margin)
+                    spec_size = format_spec.get("font_size") if format_spec else None
+                    table_pt = float(spec_size) if spec_size else (9.0 if cols >= 6 else None)
+                    cap = 32
+                    weights = []
+                    for c_idx in range(cols):
+                        longest = max(
+                            len(str((row[c_idx] if c_idx < len(row) else "") or "").strip())
+                            for row in rows)
+                        weights.append(float(min(max(longest, 6), cap)))
+                    total_twips = max(1, available // 635)
+                    raw = [total_twips * weight / sum(weights) for weight in weights]
+                    widths_tw = [int(value) for value in raw]
+                    widths_tw[-1] += total_twips - sum(widths_tw)
+                    tblPr = table._tbl.tblPr
+                    tblW = tblPr.find(qn("w:tblW"))
+                    if tblW is None:
+                        tblW = OxmlElement("w:tblW")
+                        tblStyle = tblPr.find(qn("w:tblStyle"))
+                        if tblStyle is not None:
+                            tblStyle.addnext(tblW)
+                        else:
+                            tblPr.insert(0, tblW)
+                    tblW.set(qn("w:w"), str(sum(widths_tw)))
+                    tblW.set(qn("w:type"), "dxa")
+                    for c_idx, width_tw in enumerate(widths_tw):
+                        table.columns[c_idx].width = Emu(width_tw * 635)
                     for r_idx, row in enumerate(rows):
                         for c_idx in range(cols):
                             cell = table.cell(r_idx, c_idx)
-                            cell.text = row[c_idx] if c_idx < len(row) else ""
+                            value = row[c_idx] if c_idx < len(row) else ""
+                            cell.text = "" if value is None else str(value)
+                            cell.width = Emu(widths_tw[c_idx] * 635)
+                            for paragraph in cell.paragraphs:
+                                paragraph.paragraph_format.space_before = Pt(0)
+                                paragraph.paragraph_format.space_after = Pt(0)
+                                if table_pt is not None:
+                                    for run in paragraph.runs:
+                                        run.font.size = Pt(table_pt)
                             if r_idx == 0:
-                                for run in cell.paragraphs[0].runs:
-                                    run.bold = True
+                                for paragraph in cell.paragraphs:
+                                    for run in paragraph.runs:
+                                        run.bold = True
+                                shd = OxmlElement("w:shd")
+                                shd.set(qn("w:val"), "clear")
+                                shd.set(qn("w:color"), "auto")
+                                shd.set(qn("w:fill"), "D9EAF7")
+                                cell._tc.get_or_add_tcPr().append(shd)
+                    repeat = OxmlElement("w:tblHeader")
+                    repeat.set(qn("w:val"), "true")
+                    table.rows[0]._tr.get_or_add_trPr().append(repeat)
                 else:
                     text = str(payload or "").strip()
                     if text:
