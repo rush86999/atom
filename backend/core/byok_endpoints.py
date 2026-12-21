@@ -440,13 +440,13 @@ class BYOKManager:
         defaults = [
             AIProviderConfig(
                 id="deepseek",
-                name="DeepSeek V3",
-                description="Commoditized Intelligence (Reasoning Engine)",
+                name="DeepSeek",
+                description="DeepSeek Flash (deepseek-flash) and DeepSeek V4 Pro (deepseek-v4-pro) models",
                 api_key_env_var="DEEPSEEK_API_KEY",
                 base_url="https://api.deepseek.com/v1",
                 supported_tasks=["general", "chat", "code", "analysis", "reasoning", "vision"],
                 cost_per_token=0.00000014, # ~$0.14 per million tokens
-                model="deepseek-chat",
+                model="deepseek-flash",
                 reasoning_level=4, # High reasoning capability
                 supports_structured_output=True # Via OpenAI compat + instructor
             ),

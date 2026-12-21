@@ -473,12 +473,12 @@ class BYOKManager:
             AIProviderConfig(
                 id="deepseek",
                 name="DeepSeek",
-                description="DeepSeek-V3 and DeepSeek-R1",
+                description="DeepSeek Flash (deepseek-flash) and DeepSeek V4 Pro (deepseek-v4-pro) models",
                 api_key_env_var="DEEPSEEK_API_KEY",
                 base_url="https://api.deepseek.com/v1",
                 supported_tasks=["general", "chat", "code", "analysis", "reasoning"],
                 cost_per_token=0.000002,
-                model="deepseek-chat",
+                model="deepseek-flash",
                 reasoning_level=3
             ),
             AIProviderConfig(
