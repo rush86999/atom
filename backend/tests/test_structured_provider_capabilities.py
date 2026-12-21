@@ -1591,3 +1591,59 @@ def test_instructor_retry_admits_and_settles_each_physical_request(
         assert float(row.cost_usd or 0.0) > 0.0, (
             row.attempt_id, row.cost_usd)
     _clear_pair_memos(provider, model)
+
+
+@pytest.mark.parametrize("user_id", ["member-1", None])
+@pytest.mark.parametrize("status", [400, 401])
+def test_unsupported_model_rejection_benches_only_that_model_and_uses_sibling(
+    monkeypatch, user_id, status
+):
+    provider = "opencode-go"
+    rejected = "deepseek-v4-flash"
+    sibling = "deepseek-v4.1-flash"
+    _clear_pair_memos(provider, rejected)
+    _clear_pair_memos(provider, sibling)
+    monkeypatch.setenv("ATOM_SC_SOFT", "false")
+    seen = []
+
+    def respond(request):
+        body = json.loads(request.content)
+        model = body["model"]
+        seen.append(model)
+        if model == rejected:
+            return _error(status, "not a valid model ID")
+        assert model == sibling
+        return httpx.Response(200, json=_completion_body(body, {"value": "ok"}, model))
+
+    handler = _handler_for(provider, rejected, respond)
+    handler.user_id = user_id
+    monkeypatch.setattr(
+        handler,
+        "truncate_to_context",
+        BYOKHandler.truncate_to_context.__get__(handler),
+    )
+    provider_bench = MagicMock()
+    model_bench = MagicMock()
+    monkeypatch.setattr(handler, "_bench_provider", provider_bench)
+    monkeypatch.setattr(handler, "_bench_model", model_bench)
+    handler.get_ranked_providers.return_value = AwaitableResult([
+        (provider, rejected),
+        (provider, sibling),
+    ])
+    monkeypatch.setattr(handler, "get_context_window", lambda _model: 16000)
+
+    result = asyncio.run(handler.generate_structured_response(
+        prompt="Return a structured value.",
+        system_instruction="Return a structured value.",
+        response_model=_WireProbe,
+        task_type="planning",
+        disable_reasoning=True,
+        allow_moa=False,
+        max_tokens=1000,
+    ))
+
+    assert seen == [rejected, sibling]
+    assert isinstance(result, _WireProbe)
+    assert result.value == "ok"
+    model_bench.assert_called_once_with(provider, rejected)
+    provider_bench.assert_not_called()
