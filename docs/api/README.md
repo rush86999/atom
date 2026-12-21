@@ -1,13 +1,13 @@
 # API Documentation
 
-Complete API reference and guides for the Atom platform.
+Start with the running backend, then use the guides below for individual tasks.
 
 ## 📚 Quick Navigation
 
-**Start Here**: [API Overview](OVERVIEW.md) - Complete API documentation
+**Start Here**: [API Overview](OVERVIEW.md) - Check readiness and find the routes in your build
 
 ### Core API Documentation
-- **[API Overview](OVERVIEW.md)** - REST API reference and getting started
+- **[API Overview](OVERVIEW.md)** - Read-only first request and live OpenAPI schema
 - **[API Standards](API_STANDARDS.md)** - API conventions and response formats
 - **[API Documentation](API_DOCUMENTATION.md)** - Comprehensive API documentation
 - **[API Response Standardization](API_RESPONSE_STANDARDIZATION.md)** - Response format standards
@@ -44,7 +44,3 @@ The original failed read stays in history. A successful recheck adds a separate 
 - **Development Overview** - Development setup
 - **Security Overview** - Security best practices
 - **Integration Overview** - Integration guides
-
----
-
-*Last Updated: April 12, 2026*
