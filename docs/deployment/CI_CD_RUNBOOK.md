@@ -1,5 +1,7 @@
 # Atom CI/CD Runbook
 
+> This February 2026 runbook records an earlier deployment design. For current repository CI use [the CI workflow](../../.github/workflows/ci.yml). For supported self-hosted installation use the [Docker Compose guide](DOCKER_DEPLOYMENT.md). The historical `deploy.yml` and Kubernetes examples describe infrastructure an operator would need to supply.
+
 **Purpose**: Operational procedures for Atom CI/CD pipelines
 **Last Updated**: 2026-02-20
 **Maintainer**: DevOps Team

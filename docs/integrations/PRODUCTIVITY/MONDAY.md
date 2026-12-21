@@ -1,4 +1,6 @@
-# Monday.com Integration Complete
+# Monday.com integration implementation notes
+
+> This page records an earlier implementation snapshot. In Atom, open **Integrations** to see available actions. Follow [Connect and verify an integration](../README.md#connect-and-verify-an-integration) to check the release and account you use.
 
 ## 🎉 Integration Status: COMPLETE
 
