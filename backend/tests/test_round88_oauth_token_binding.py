@@ -82,7 +82,7 @@ class _FakeOAuthHandler:
     def __init__(self, config):
         self.config = config
 
-    def get_authorization_url(self, state=None):
+    def get_authorization_url(self, state=None, prompt=None):
         return f"https://provider.example/consent?state={state}"
 
     async def exchange_code_for_tokens(self, code):
@@ -118,10 +118,11 @@ def client(db, users, monkeypatch):
     yield c
 
 
-def _bearer(uid):
+def _bearer(uid, client):
     import core.auth as ca
 
-    return {"Authorization": f"Bearer {ca.create_access_token({'sub': uid})}"}
+    user = client.atom_db.query(User).filter_by(id=uid).one()
+    return {"Authorization": f"Bearer {ca.create_access_token({'sub': uid}, user=user)}"}
 
 
 def _state_from(location):
@@ -131,7 +132,7 @@ def _state_from(location):
 def _connect(client, provider, uid=None):
     """Drive initiate -> callback for `uid` (or unauthenticated when None).
     Returns (initiate_resp, callback_resp)."""
-    headers = _bearer(uid) if uid else {}
+    headers = _bearer(uid, client) if uid else {}
     init = client.get(
         f"/api/v1/auth/oauth/{provider}/initiate",
         params={k: v for k, v in ({"token": headers["Authorization"][7:]} .items() if uid else {})},
@@ -178,7 +179,7 @@ def test_initiate_with_token_binds_state_to_real_user(client):
     state bound to the signed-in user (Round 86 contract)."""
     init = client.get(
         "/api/v1/auth/oauth/google/initiate",
-        params={"token": _bearer("admin-user-1")["Authorization"][7:]},
+        params={"token": _bearer("admin-user-1", client)["Authorization"][7:]},
         follow_redirects=False,
     )
     assert init.status_code in (301, 302, 307), init.text

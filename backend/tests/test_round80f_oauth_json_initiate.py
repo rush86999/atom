@@ -48,7 +48,7 @@ class TestJsonInitiate:
         from fastapi import FastAPI
         import core.auth as ca
 
-        async def fake_get_current_user(request=None):
+        async def fake_get_current_user(request=None, token=None, db=None):
             u = MagicMock()
             u.id = "mobile-user"
             return u
@@ -65,7 +65,7 @@ class TestJsonInitiate:
     def test_unknown_provider_400(self, monkeypatch):
         import core.auth as ca
 
-        async def fake(request=None):
+        async def fake(request=None, token=None, db=None):
             u = MagicMock(); u.id = "u"; return u
         monkeypatch.setattr(ca, "get_current_user", fake)
 
