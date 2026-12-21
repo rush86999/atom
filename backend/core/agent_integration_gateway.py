@@ -464,15 +464,15 @@ class AgentIntegrationGateway:
     async def _handle_fetch_logic(self, platform: str, params: Dict[str, Any]) -> Dict[str, Any]:
         """
         Retrieves business rules from Docs/Excel memory.
+
+        No logic resolver is wired up yet, so report the action as unavailable
+        and return no guidance rather than fabricated rules.
         """
-        query = params.get("query")
-        workspace_id = params.get("workspace_id")
-        
-        # Use LanceDB search via ingestion pipeline or memory manager
-        # For now, simulated rule lookup
         return {
-            "status": "success", 
-            "logic": [f"Rule found for '{query}': Standard operating procedure allows for 10% discount on bulk orders."]
+            "status": "error",
+            "message": "Logic source unavailable",
+            "reason": "logic_source_unavailable",
+            "logic": [],
         }
 
     async def _handle_fetch_formulas(self, params: Dict[str, Any]) -> Dict[str, Any]:
