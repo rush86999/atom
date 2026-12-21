@@ -6217,6 +6217,8 @@ def _formula_quote_world(
     def fake_build_guidance(
             proof, resource_id, task, category, unit, maximum,
             measurement_cell):
+        cell = str(proof.get("cell") or "")
+        sheet = cell.rsplit("!", 1)[0] if "!" in cell else cell
         return {
             "task": task,
             "category": category,
@@ -6224,7 +6226,10 @@ def _formula_quote_world(
             "maximum": str(maximum),
             "measurement_cell": measurement_cell,
             "resource_id": resource_id,
+            "sheet": sheet,
             "cell": proof.get("cell"),
+            "revision": proof.get("workbook_revision"),
+            "formula": proof.get("formula"),
             "value": "20.00",
         }
 

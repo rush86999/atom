@@ -5669,6 +5669,7 @@ async def approve_formula_guidance(
         ROLE_REPLENISHMENT_QUANTITY,
     )
     from core.mentor_formula_guidance import build_guidance
+    from core.reviewed_formula_terms import formula_category_conflict
     from core.student_learning_service import deliver_teacher_lesson, get_agent_lessons
 
     try:
@@ -5694,6 +5695,10 @@ async def approve_formula_guidance(
     version = binding.get("source_version")
     if not resource_id or not version or version != proof.get("workbook_revision"):
         raise HTTPException(status_code=409, detail="The workbook proof is no longer bound to the source.")
+    rows = (step.get("result") or {}).get("rows") or []
+    category_conflict = formula_category_conflict(rows, body.category)
+    if category_conflict:
+        raise HTTPException(status_code=409, detail=category_conflict)
     context = {
         "workspace_id": actor.workspace_id,
         "tenant_id": actor.tenant_id,
