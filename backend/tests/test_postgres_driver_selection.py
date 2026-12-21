@@ -274,6 +274,54 @@ class TestEngineUsesDeclaredDriver:
         assert get_database_url() == explicit
 
 
+class TestCleanPostgresqlUrlHostless:
+    @pytest.mark.parametrize("scheme", [
+        "postgresql",
+        "postgresql+psycopg2",
+        "postgresql+asyncpg",
+    ])
+    def test_hostless_triple_slash_is_preserved_and_parseable(self, scheme):
+        from core.database import _clean_postgresql_url
+
+        cleaned = _clean_postgresql_url(
+            f"{scheme}:///fixture?host=/tmp&sslmode=require")
+        assert cleaned == f"{scheme}:///fixture?host=%2Ftmp"
+        parsed = make_url(cleaned)
+        assert parsed.drivername == scheme
+        assert parsed.database == "fixture"
+        assert parsed.query["host"] == "/tmp"
+        assert "sslmode" not in parsed.query
+
+    def test_repeated_query_parameters_are_preserved(self):
+        from core.database import _clean_postgresql_url
+
+        url = ("postgresql:///fixture?host=/tmp&host=/var/run"
+               "&sslmode=require&sslmode=verify-full")
+        cleaned = _clean_postgresql_url(url)
+        assert cleaned == (
+            "postgresql:///fixture?host=%2Ftmp&host=%2Fvar%2Frun")
+        parsed = make_url(cleaned)
+        assert parsed.drivername == "postgresql"
+        assert parsed.database == "fixture"
+        assert "sslmode" not in parsed.query
+
+    @pytest.mark.parametrize("scheme", [
+        "postgresql",
+        "postgresql+psycopg2",
+        "postgresql+asyncpg",
+    ])
+    def test_no_retained_parameters_keeps_triple_slash(self, scheme):
+        from core.database import _clean_postgresql_url
+
+        cleaned = _clean_postgresql_url(
+            f"{scheme}:///fixture?sslmode=require&channel_binding=require")
+        assert cleaned == f"{scheme}:///fixture"
+        parsed = make_url(cleaned)
+        assert parsed.drivername == scheme
+        assert parsed.database == "fixture"
+        assert parsed.query == {}
+
+
 # ---------------------------------------------------------------------------
 # Existing SQLite / live-DB / force-SQLite policies
 # ---------------------------------------------------------------------------

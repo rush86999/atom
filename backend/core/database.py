@@ -43,6 +43,17 @@ def _clean_postgresql_url(url: str) -> str:
             
         new_query = urlencode(params, doseq=True) if params else ''
         clean_url = urlunparse(parsed._replace(query=new_query))
+
+        # urlunparse drops the third slash from a hostless URL such as
+        # ``postgresql:///fixture`` (turning it into ``postgresql:/fixture``),
+        # which SQLAlchemy rejects with ArgumentError. Restore the explicit
+        # ``scheme:///`` prefix for both implicit and explicit drivers.
+        if (not parsed.netloc and parsed.path.startswith("/")
+                and url.partition(":")[2].startswith("///")):
+            clean_url = (
+                f"{parsed.scheme}://"
+                + clean_url[len(parsed.scheme) + 1:]
+            )
         
         if removed:
             logger.debug(f"✓ Cleaned URL params: {removed}")
