@@ -8294,6 +8294,508 @@ test("legacy freight receipt keeps its compact summary without overlap fields", 
   expect(within(audit).getByText(/mentor-lesson-1/)).toBeVisible();
 });
 
+test("manual freight decision history shows zero added amount, actor, cells, and source evidence without lessons", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const step = reviewed.assignment.steps[0];
+  step.status = "applied";
+  step.result_value = "159.00";
+  step.result_unit = "CAD";
+  step.manual_freight = {
+    manual: true,
+    amount: "15.60",
+    currency: "CAD",
+    source_step_id: "source-manual-1",
+    resource_id: "workbook-manual-1",
+    workbook_revision: "revision-manual-1",
+    actor: "reviewer-manual-1",
+    question_id: "q-manual-1",
+    price_cell: "Prices!B7",
+    freight_cell: "Shipping!C2",
+    original_amount: "15.60",
+    amount_added: "0.00",
+    decision: "included",
+  };
+  reviewed.assignment.steps.push({
+    step_id: "source-manual-1",
+    title: "Read freight formula",
+    operation_type: "read",
+    adapter: "workbook.read",
+    status: "applied",
+    formula_proof: {
+      cell: "Rates!R4",
+      formula: "=B2*0.15",
+      computation: "15.6",
+      workbook_revision: "revision-manual-1",
+      cached_value: "15.6",
+      dependencies: [],
+    },
+  });
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  expect(within(result).queryByTestId("assignment-freight-guidance-doc"))
+    .not.toBeInTheDocument();
+  const audit = within(result).getByTestId("assignment-manual-freight-doc");
+  expect(audit).toHaveClass("block", "min-w-0", "max-w-full", "text-sm");
+  expect(audit).toHaveClass("text-muted-foreground");
+  expect(audit).not.toHaveClass("text-[10px]");
+  expect(audit).not.toHaveTextContent(/lesson/i);
+  expect(audit).not.toHaveTextContent(/approved|approval/i);
+  const summary = within(audit).getByText(/manual freight decision/i);
+  expect(summary).toHaveTextContent("15.60 CAD");
+  expect(summary).toHaveTextContent("Added 0.00 CAD");
+  expect(summary).toHaveClass(
+    "text-sm",
+    "break-words",
+    "[overflow-wrap:anywhere]",
+  );
+  fireEvent.click(summary);
+  const decision = within(audit).getByText("Decision");
+  expect(decision).toBeVisible();
+  expect(decision).toHaveClass("text-sm", "text-muted-foreground");
+  expect(within(audit).getByText("included")).toBeVisible();
+  expect(within(audit).getByText("Entered amount")).toBeVisible();
+  const entered = within(audit).getByText("15.60");
+  expect(entered).toBeVisible();
+  expect(entered).toHaveClass(
+    "text-sm",
+    "font-mono",
+    "min-w-0",
+    "break-all",
+    "[overflow-wrap:anywhere]",
+  );
+  expect(within(audit).getByText("Amount added")).toBeVisible();
+  expect(within(audit).getByText("0.00")).toBeVisible();
+  expect(within(audit).getByText("reviewer-manual-1")).toBeVisible();
+  const actor = within(audit).getByText("reviewer-manual-1");
+  expect(actor).toHaveClass("text-sm", "break-all", "[overflow-wrap:anywhere]");
+  expect(within(audit).getByText("q-manual-1")).toBeVisible();
+  expect(within(audit).getByText("Prices!B7")).toBeVisible();
+  expect(within(audit).getByText("Shipping!C2")).toBeVisible();
+  expect(within(audit).getByText("source-manual-1")).toBeVisible();
+  expect(within(audit).getByText("workbook-manual-1")).toBeVisible();
+  expect(within(audit).getByText("revision-manual-1")).toBeVisible();
+  const sourceCell = within(audit).getByText("Source cell");
+  expect(sourceCell).toBeVisible();
+  expect(sourceCell).toHaveClass("text-sm");
+  expect(within(audit).getByText("Rates!R4")).toBeVisible();
+  expect(within(audit).getByText("=B2*0.15")).toBeVisible();
+  const facts = audit.querySelector("dl") as HTMLElement;
+  expect(facts).not.toBeNull();
+  expect(facts).toHaveClass(
+    "grid",
+    "min-w-0",
+    "grid-cols-1",
+    "sm:grid-cols-[auto,minmax(0,1fr)]",
+    "text-sm",
+  );
+});
+
+test("manual freight decision history keeps long references contained at 14px across themes", async () => {
+  const longRef = `'Very Long Workbook Name With Spaces'!${"A".repeat(120)}`;
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const step = reviewed.assignment.steps[0];
+  step.status = "applied";
+  step.result_value = "159.00";
+  step.result_unit = "CAD";
+  step.manual_freight = {
+    manual: true,
+    amount: "15.60",
+    currency: "CAD",
+    source_step_id: `source-${"1".repeat(120)}`,
+    resource_id: `workbook-${"2".repeat(120)}`,
+    workbook_revision: `revision-${"3".repeat(120)}`,
+    actor: `reviewer-${"4".repeat(120)}`,
+    question_id: `question-${"5".repeat(120)}`,
+    price_cell: longRef,
+    freight_cell: `${longRef}B`,
+    original_amount: "15.60",
+    amount_added: "15.60",
+    decision: "separate",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const audit = within(result).getByTestId("assignment-manual-freight-doc");
+  expect(audit).toHaveClass(
+    "block",
+    "min-w-0",
+    "max-w-full",
+    "text-sm",
+    "text-muted-foreground",
+  );
+  expect(audit).not.toHaveClass("text-[10px]");
+  const summary = within(audit).getByText(/manual freight decision/i);
+  expect(summary).toHaveClass(
+    "text-sm",
+    "break-words",
+    "[overflow-wrap:anywhere]",
+  );
+  fireEvent.click(summary);
+  for (const longValue of [
+    longRef,
+    `${longRef}B`,
+    step.manual_freight.actor,
+    step.manual_freight.question_id,
+    step.manual_freight.source_step_id,
+    step.manual_freight.resource_id,
+    step.manual_freight.workbook_revision,
+  ]) {
+    const field = within(audit).getByText(longValue);
+    expect(field).toBeVisible();
+    expect(field).toHaveClass(
+      "text-sm",
+      "min-w-0",
+      "break-all",
+      "[overflow-wrap:anywhere]",
+    );
+  }
+  const facts = audit.querySelector("dl") as HTMLElement;
+  expect(facts).toHaveClass(
+    "mt-0.5",
+    "grid",
+    "min-w-0",
+    "max-w-full",
+    "grid-cols-1",
+    "sm:grid-cols-[auto,minmax(0,1fr)]",
+    "text-sm",
+  );
+});
+
+test("reviewed and manual freight histories stay separate on the same step", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  const step = reviewed.assignment.steps[0];
+  step.status = "applied";
+  step.result_value = "159.00";
+  step.result_unit = "USD";
+  step.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-1",
+  };
+  step.manual_freight = {
+    manual: true,
+    amount: "15.60",
+    currency: "USD",
+    source_step_id: "source-manual-1",
+    resource_id: "workbook-manual-1",
+    workbook_revision: "revision-manual-1",
+    actor: "reviewer-manual-1",
+    question_id: "q-manual-1",
+    price_cell: "Prices!B7",
+    freight_cell: "Shipping!C2",
+    original_amount: "15.60",
+    amount_added: "15.60",
+    decision: "separate",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const result = await screen.findByTestId("assignment-result-doc");
+  const reviewedAudit = within(result).getByTestId(
+    "assignment-freight-guidance-doc");
+  const manualAudit = within(result).getByTestId(
+    "assignment-manual-freight-doc");
+  expect(reviewedAudit).toHaveTextContent("99.00 USD");
+  expect(manualAudit).toHaveTextContent("15.60 USD");
+  expect(manualAudit).not.toHaveTextContent(/lesson|mentor-lesson-1/i);
+  fireEvent.click(within(reviewedAudit).getByText(/freight guidance/i));
+  expect(within(reviewedAudit).getByText(/mentor-lesson-1/)).toBeVisible();
+  fireEvent.click(within(manualAudit).getByText(/manual freight decision/i));
+  expect(within(manualAudit).getByText("separate")).toBeVisible();
+});
+
+test.each([
+  ["manual is not true", { manual: false }],
+  ["a required actor is blank", { actor: "   " }],
+  ["decision is not included or separate", { decision: "approved" }],
+] as const)(
+  "manual freight history is not invented when %s",
+  async (_label, override) => {
+    const malformed = JSON.parse(JSON.stringify(detail));
+    const step = malformed.assignment.steps[0];
+    step.status = "applied";
+    step.result_value = "159.00";
+    step.result_unit = "CAD";
+    step.manual_freight = {
+      manual: true,
+      amount: "15.60",
+      currency: "CAD",
+      source_step_id: "source-manual-1",
+      resource_id: "workbook-manual-1",
+      workbook_revision: "revision-manual-1",
+      actor: "reviewer-manual-1",
+      question_id: "q-manual-1",
+      price_cell: "Prices!B7",
+      freight_cell: "Shipping!C2",
+      original_amount: "15.60",
+      amount_added: "0.00",
+      decision: "included",
+      ...override,
+    };
+    (getAssignment as jest.Mock).mockResolvedValue(malformed);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+    const result = await screen.findByTestId("assignment-result-doc");
+    expect(within(result).queryByTestId("assignment-manual-freight-doc"))
+      .not.toBeInTheDocument();
+    expect(within(result).queryByTestId("assignment-freight-guidance-doc"))
+      .not.toBeInTheDocument();
+    expect(result).not.toHaveTextContent(/manual freight decision/i);
+    expect(result).not.toHaveTextContent(/lesson/i);
+  },
+);
+
+const manualOverlapGapDetail = (manualAmount = "15.60") => {
+  const gapped = JSON.parse(JSON.stringify(detail));
+  gapped.open_gaps = [{
+    question_id: "q-manual-overlap",
+    question: OVERLAP_RAW_QUESTION,
+    reason: "quote_component_overlap technical reason",
+    inputs: {
+      answer_contract: "guided_quote_component_overlap_choice_v1",
+      quote_component_overlap: {
+        manual: true,
+        item_id: overlapRealExample.item_id,
+        price_cell: overlapRealExample.price_cell,
+        freight_cell: overlapRealExample.freight_cell,
+        currency: overlapRealExample.currency,
+        amount: manualAmount,
+        price_status: overlapRealExample.price_status,
+      },
+    },
+  }];
+  return gapped;
+};
+
+test("open overlap manual details show the selected cell and manually entered amount without duplicating it as a worksheet value", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue(manualOverlapGapDetail());
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-overlap-choice-card");
+  const gap = document.getElementById(
+    "assignment-question-q-manual-overlap") as HTMLElement;
+  expect(gap).not.toBeNull();
+  expect(gap).toContainElement(card);
+  expect(card).toHaveClass("text-sm");
+  const heading = within(card).getByRole("heading", {
+    level: 3,
+    name: "Is the manually entered amount an additional charge?",
+  });
+  expect(heading).toBeVisible();
+  expect(card).toHaveTextContent(OVERLAP_REASONS.dependent);
+  const facts = card.querySelector("dl") as HTMLElement;
+  expect(Array.from(facts.querySelectorAll("dt")).map((node) => node.textContent))
+    .toEqual([
+      "Item",
+      "Price cell",
+      "Freight cell",
+      "Manually entered amount",
+    ]);
+  const values = Array.from(facts.querySelectorAll("dd"))
+    .map((node) => node.textContent);
+  expect(values).toEqual([
+    "HL-M145",
+    "Machine Quotes!O13",
+    "Machine Quotes!R13",
+    "CAD 15.60",
+  ]);
+  expect(values.filter((value) => value?.includes("CAD 15.60"))).toHaveLength(1);
+  expect(card).not.toHaveTextContent("CAD 104.40");
+  expect(within(facts).queryByText("Selected worksheet component"))
+    .not.toBeInTheDocument();
+  expect(within(facts).queryByText("worksheet_amount"))
+    .not.toBeInTheDocument();
+  expect(within(card).getByText(
+    "The selected worksheet component may already be included in the price. " +
+    "Confirm whether the manual amount is an additional charge.",
+  )).toBeVisible();
+  expect(within(card).getByText("Included adds nothing.")).toBeVisible();
+  expect(within(card).getByText("Separate adds CAD 15.60.")).toBeVisible();
+  expect(card).not.toHaveTextContent("Separate adds CAD 104.40.");
+  expect(card).toHaveTextContent(
+    "Separate uses the manually entered amount, not the selected worksheet component.",
+  );
+  for (const forbidden of [
+    "manual_amount",
+    "worksheet_amount",
+    "quote_component_overlap",
+    OVERLAP_RAW_QUESTION,
+  ]) {
+    expect(card).not.toHaveTextContent(forbidden);
+  }
+  expect(within(gap).queryByLabelText("Gap answer")).not.toBeInTheDocument();
+
+  const group = within(card).getByRole("group", {
+    name: /freight treatment choice/i,
+  });
+  const included = within(group).getByRole("button", { name: "Included" });
+  const separate = within(group).getByRole("button", { name: "Separate" });
+  expect(included).toHaveAttribute(
+    "data-testid",
+    "assignment-overlap-choice-included",
+  );
+  expect(separate).toHaveAttribute(
+    "data-testid",
+    "assignment-overlap-choice-separate",
+  );
+  expect(included).toHaveClass("min-h-[44px]");
+  expect(separate).toHaveClass("min-h-[44px]");
+  expect(included).not.toHaveAttribute("aria-pressed");
+  expect(separate).not.toHaveAttribute("aria-pressed");
+  expect(included).toBeEnabled();
+  expect(separate).toBeEnabled();
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+
+  fireEvent.click(separate);
+  await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledWith(
+    "run-1", "q-manual-overlap", "separate",
+  ));
+  expect(resolveAssignmentGap).toHaveBeenCalledTimes(1);
+});
+
+test("open overlap manual details keep both buttons and send included unchanged", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue(
+    manualOverlapGapDetail("25.00"),
+  );
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const card = await screen.findByTestId("assignment-overlap-choice-card");
+  expect(within(card).getByText("CAD 25.00")).toBeVisible();
+  expect(card).not.toHaveTextContent("CAD 104.40");
+  expect(card).not.toHaveTextContent("CAD 15.60");
+  expect(within(card).getByText("Separate adds CAD 25.00.")).toBeVisible();
+  const included = within(card).getByRole("button", { name: "Included" });
+  expect(included).not.toHaveAttribute("aria-pressed");
+  fireEvent.click(included);
+  await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledWith(
+    "run-1", "q-manual-overlap", "included",
+  ));
+  expect(resolveAssignmentGap).toHaveBeenCalledTimes(1);
+});
+
+function manualOverlapProofDetail({
+  overlap = {},
+  step = {},
+  proof = {},
+}: {
+  overlap?: Record<string, unknown>;
+  step?: Record<string, unknown>;
+  proof?: Record<string, unknown>;
+} = {}) {
+  const gapped = manualOverlapGapDetail("55.00");
+  Object.assign(
+    gapped.open_gaps[0].inputs.quote_component_overlap,
+    {
+      source_step_id: "source-manual-overlap",
+      workbook_revision: "revision-overlap-1",
+    },
+    overlap,
+  );
+  gapped.assignment.steps.push({
+    step_id: "source-manual-overlap",
+    title: "Read freight formula",
+    operation_type: "read",
+    adapter: "workbook.read",
+    status: "applied",
+    ...step,
+    formula_proof: {
+      cell: "Machine Quotes!R13",
+      formula: "=SUM($AD$16*M2)",
+      computation: "40",
+      workbook_revision: "revision-overlap-1",
+      ...proof,
+    },
+  });
+  return gapped;
+}
+
+test("open manual overlap card shows matching worksheet formula and calculated value before choices", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue(manualOverlapProofDetail());
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-overlap-choice-card");
+  const proof = within(card).getByTestId("assignment-overlap-source-proof");
+  expect(proof).toHaveClass(
+    "grid",
+    "min-w-0",
+    "grid-cols-[auto,minmax(0,1fr)]",
+  );
+  expect(Array.from(proof.querySelectorAll("dt")).map((node) => node.textContent))
+    .toEqual(["Source cell", "Workbook formula", "Calculated value"]);
+  expect(Array.from(proof.querySelectorAll("dd")).map((node) => node.textContent))
+    .toEqual(["Machine Quotes!R13", "=SUM($AD$16*M2)", "40"]);
+  expect(within(proof).getByText("=SUM($AD$16*M2)")).toHaveClass(
+    "text-sm",
+    "min-w-0",
+    "break-all",
+    "[overflow-wrap:anywhere]",
+  );
+  expect(proof).not.toHaveTextContent(/CAD|55\.00/);
+  expect(card).not.toHaveTextContent("CAD 40");
+  expect(card).not.toHaveTextContent("40 CAD");
+  const facts = card.querySelector("dl") as HTMLElement;
+  const values = Array.from(facts.querySelectorAll("dd"))
+    .map((node) => node.textContent);
+  expect(values.filter((value) => value?.includes("CAD 55.00"))).toHaveLength(1);
+  const group = within(card).getByRole("group", {
+    name: /freight treatment choice/i,
+  });
+  expect(
+    proof.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(within(group).getByRole("button", { name: "Included" })).toBeEnabled();
+  expect(within(group).getByRole("button", { name: "Separate" })).toBeEnabled();
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["a stale source step id", { overlap: { source_step_id: "source-old" } }],
+  ["a missing source step id", { overlap: { source_step_id: "   " } }],
+  ["a missing workbook revision", { overlap: { workbook_revision: null } }],
+  ["a workbook revision mismatch", {
+    overlap: { workbook_revision: "revision-old" },
+  }],
+  ["a freight cell mismatch", {
+    proof: { cell: "Machine Quotes!R14" },
+  }],
+  ["a historical source step", { step: { historical_result: true } }],
+  ["a source step that is not applied", {
+    step: { status: "awaiting_approval" },
+  }],
+] as const)(
+  "open manual overlap card hides worksheet proof with %s",
+  async (_label, overrides) => {
+    (getAssignment as jest.Mock).mockResolvedValue(
+      manualOverlapProofDetail(overrides),
+    );
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const card = await screen.findByTestId("assignment-overlap-choice-card");
+    expect(within(card).getByText("CAD 55.00")).toBeVisible();
+    expect(within(card).queryByTestId("assignment-overlap-source-proof"))
+      .not.toBeInTheDocument();
+    for (const hidden of [
+      "Source cell",
+      "Workbook formula",
+      "Calculated value",
+      "=SUM($AD$16*M2)",
+      "40",
+    ]) {
+      expect(card).not.toHaveTextContent(hidden);
+    }
+    const group = within(card).getByRole("group", {
+      name: /freight treatment choice/i,
+    });
+    expect(within(group).getByRole("button", { name: "Included" }))
+      .toBeEnabled();
+    expect(within(group).getByRole("button", { name: "Separate" }))
+      .toBeEnabled();
+    expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  },
+);
+
 test.each([
   ["included", "Included"],
   ["separate", "Separate"],

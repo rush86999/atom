@@ -1831,6 +1831,126 @@ def _catalog_price_columns(
     return (price_column, item_column)
 
 
+def _lookup_source_identity(
+    inputs: Dict[str, Any], merged_inputs: Dict[str, Any],
+) -> Optional[Tuple[str, str]]:
+    """Return the resource/version identity of a selected price lookup."""
+    lookups = [
+        raw for raw in (
+            merged_inputs.get("price_lookup"), inputs.get("price_lookup"))
+        if isinstance(raw, dict)
+    ]
+    if not lookups:
+        return None
+    bindings = [
+        raw for raw in (
+            merged_inputs.get("source_binding"),
+            inputs.get("source_binding"))
+        if isinstance(raw, dict)
+    ]
+    resource = _first_source_text(
+        *[raw.get("resource_id") for raw in lookups],
+        *[raw.get("resource_id") for raw in bindings],
+    )
+    version = _first_source_text(
+        *[raw.get("source_version") for raw in lookups],
+        *[raw.get("version") for raw in lookups],
+        *[raw.get("source_version") for raw in bindings],
+        *[raw.get("version") for raw in bindings],
+    )
+    if not resource or not version:
+        return None
+    return resource, version
+
+
+def _matching_selected_formula_source(
+    assignment: Dict[str, Any],
+    context: Dict[str, Any],
+    inputs: Dict[str, Any],
+    merged_inputs: Dict[str, Any],
+) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """Find the unique lookup source carrying an explicit selected formula.
+
+    The proof is accepted only from a dataset result whose source identity
+    matches the verified price lookup and that actually carries formula proof
+    for an explicitly selected cell. No schema column is guessed and no row
+    value is compared with the freight amount.
+    """
+    identity = _lookup_source_identity(inputs, merged_inputs)
+    if identity is None:
+        return None
+    lookup_resource, lookup_version = identity
+    candidates: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+    for step in assignment.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        if _text(step.get("adapter")) != "dataset.read":
+            continue
+        status = _text(step.get("status"))
+        if status and status != "applied":
+            continue
+        result = _step_result_payload(step, context)
+        if not isinstance(result, dict):
+            continue
+        resource, version = _source_identity_from_result(result)
+        if resource != lookup_resource or version != lookup_version:
+            continue
+        proof = result.get("formula_proof")
+        if not isinstance(proof, dict) or not proof:
+            continue
+        fallback_sheet = _first_source_text(
+            (result.get("verification") or {}).get("sheet")
+            if isinstance(result.get("verification"), dict) else "",
+            result.get("sheet"),
+            (result.get("source") or {}).get("sheet")
+            if isinstance(result.get("source"), dict) else "",
+        )
+        if _proof_formula_cell(proof, fallback_sheet) is None:
+            continue
+        candidates.append((step, result))
+    if len(candidates) != 1:
+        return None
+    return candidates[0]
+
+
+def _selected_freight_formula_guidance(
+    *,
+    assignment: Dict[str, Any],
+    context: Dict[str, Any],
+    inputs: Dict[str, Any],
+    merged_inputs: Dict[str, Any],
+    amount: str,
+    currency: str,
+) -> Optional[Dict[str, Any]]:
+    """Evidence for a manually entered freight charge with no reviewed refs.
+
+    This does not manufacture reviewed-formula authority, lesson identity or
+    source_refs entry. It only lets the existing component-overlap guard
+    inspect the explicit formula proof already present in the matching lookup
+    source.
+    """
+    match = _matching_selected_formula_source(
+        assignment, context, inputs, merged_inputs)
+    if match is None:
+        return None
+    step, result = match
+    source_step_id = _text(step.get("step_id"))
+    resource, version = _source_identity_from_result(result)
+    if not source_step_id or not resource or not version:
+        return None
+    return {
+        "amount": amount,
+        "currency": currency,
+        "lesson_id": "",
+        "lesson_revision": "",
+        "freight_status": "",
+        "source_step_id": source_step_id,
+        "resource_id": resource,
+        "workbook_revision": version,
+        "manual": True,
+    }
+
+
 GUIDED_QUOTE_COMPONENT_OVERLAP_ANSWER = (
     "guided_quote_component_overlap_choice_v1")
 _QUOTE_COMPONENT_OVERLAP_CHOICES = ("included", "separate")
@@ -1850,7 +1970,7 @@ def _quote_component_overlap_binding(
 ) -> Dict[str, Any]:
     step = step if isinstance(step, dict) else {}
     guidance = guidance if isinstance(guidance, dict) else {}
-    return {
+    binding = {
         "decision": "quote_component_overlap",
         "step_id": _text(step.get("step_id")),
         "run_id": _text(run_id),
@@ -1871,11 +1991,20 @@ def _quote_component_overlap_binding(
         "formula_proof_hash": (
             canonical_sha256(proof) if isinstance(proof, dict) else ""),
     }
+    if guidance.get("manual") is True:
+        binding["manual"] = True
+    return binding
 
 
-def _parse_quote_component_overlap_answer(resolution: Any) -> str:
+def _parse_quote_component_overlap_answer(
+        resolution: Any, *, manual: bool = False) -> str:
     answer = _text(resolution)
     if answer not in _QUOTE_COMPONENT_OVERLAP_CHOICES:
+        if manual:
+            raise QuoteInputError(
+                "Reply with exactly 'included' or 'separate' for the "
+                "selected worksheet component and manually entered charge "
+                "overlap.")
         raise QuoteInputError(
             "Reply with exactly 'included' or 'separate' for the reviewed "
             "freight overlap.")
@@ -1910,7 +2039,8 @@ def _quote_component_overlap_decision(
             continue
         try:
             decision = _parse_quote_component_overlap_answer(
-                resolved.get("resolution_value"))
+                resolved.get("resolution_value"),
+                manual=binding.get("manual") is True)
         except QuoteInputError:
             continue
         actor = ""
@@ -1961,37 +2091,77 @@ def _quote_component_overlap_gap(
     context: Dict[str, Any],
     proof: Any,
 ) -> Dict[str, Any]:
-    choice_text = (
-        " Reply with exactly 'included' if the selected price already "
-        "includes the reviewed freight, or 'separate' if the freight is a "
-        "separate charge.")
-    if price_status == "same_cell":
-        reason = (
-            "the selected unit price is the same workbook cell as the "
-            "reviewed freight formula; adding the freight again would "
-            "count it twice")
-        question = (
-            f"Does the selected unit price in {price_cell} already include "
-            f"the reviewed freight in {freight_cell}, or is the freight in "
-            f"{freight_cell} a separate charge to add?{choice_text}")
-    elif price_status == "dependent":
-        reason = (
-            "the selected unit price formula depends on the reviewed "
-            "freight formula on the same worksheet row")
-        question = (
-            f"Does the selected unit price in {price_cell} already include "
-            f"the reviewed freight in {freight_cell}, or should the freight "
-            f"in {freight_cell} be added separately?{choice_text}")
+    manual = guidance.get("manual") is True
+    if manual:
+        choice_text = (
+            " Reply with exactly 'included' if the selected price already "
+            "includes the selected worksheet component, or 'separate' if the "
+            "manually entered charge is a separate amount to add.")
+        charge_note = (
+            f" The manually entered charge is separate from the formula in "
+            f"{freight_cell} and can be a different amount.")
+        if price_status == "same_cell":
+            reason = (
+                "the selected unit price is the same workbook cell as the "
+                "selected worksheet component formula; adding the manually "
+                "entered charge again would count it twice")
+            question = (
+                f"Does the selected unit price in {price_cell} already include "
+                f"the selected worksheet component in {freight_cell}, or is "
+                f"the manually entered charge a separate charge to add?"
+                f"{charge_note}{choice_text}")
+        elif price_status == "dependent":
+            reason = (
+                "the selected unit price formula depends on the selected "
+                "worksheet component formula on the same worksheet row")
+            question = (
+                f"Does the selected unit price in {price_cell} already include "
+                f"the selected worksheet component in {freight_cell}, or "
+                f"should the manually entered charge be added separately?"
+                f"{charge_note}{choice_text}")
+        else:
+            reason = (
+                "the selected unit price cell could not be resolved against "
+                "the selected worksheet component formula on the same "
+                "worksheet row")
+            question = (
+                f"Does the selected unit price in {price_cell} already include "
+                f"the selected worksheet component in {freight_cell}, or is "
+                f"the manually entered charge separate? The dependency of "
+                f"{price_cell} on {freight_cell} could not be resolved from "
+                f"the workbook formula evidence.{charge_note}{choice_text}")
     else:
-        reason = (
-            "the selected unit price cell could not be resolved against "
-            "the reviewed freight formula on the same worksheet row")
-        question = (
-            f"Does the selected unit price in {price_cell} already include "
-            f"the reviewed freight in {freight_cell}, or is the freight "
-            f"separate? The dependency of {price_cell} on {freight_cell} "
-            f"could not be resolved from the workbook formula evidence."
-            f"{choice_text}")
+        choice_text = (
+            " Reply with exactly 'included' if the selected price already "
+            "includes the reviewed freight, or 'separate' if the freight is a "
+            "separate charge.")
+        if price_status == "same_cell":
+            reason = (
+                "the selected unit price is the same workbook cell as the "
+                "reviewed freight formula; adding the freight again would "
+                "count it twice")
+            question = (
+                f"Does the selected unit price in {price_cell} already include "
+                f"the reviewed freight in {freight_cell}, or is the freight in "
+                f"{freight_cell} a separate charge to add?{choice_text}")
+        elif price_status == "dependent":
+            reason = (
+                "the selected unit price formula depends on the reviewed "
+                "freight formula on the same worksheet row")
+            question = (
+                f"Does the selected unit price in {price_cell} already include "
+                f"the reviewed freight in {freight_cell}, or should the freight "
+                f"in {freight_cell} be added separately?{choice_text}")
+        else:
+            reason = (
+                "the selected unit price cell could not be resolved against "
+                "the reviewed freight formula on the same worksheet row")
+            question = (
+                f"Does the selected unit price in {price_cell} already include "
+                f"the reviewed freight in {freight_cell}, or is the freight "
+                f"separate? The dependency of {price_cell} on {freight_cell} "
+                f"could not be resolved from the workbook formula evidence."
+                f"{choice_text}")
     dependent_evidence = [
         {
             "sheet": entry.get("sheet"),
@@ -2683,7 +2853,8 @@ def validate_quote_component_overlap_answer(record, question, step, resolution,
             or _text(step.get("adapter")) != "quote.calculate"):
         raise QuoteInputError(
             "The guided quote component overlap binding is invalid.")
-    answer = _parse_quote_component_overlap_answer(resolution)
+    answer = _parse_quote_component_overlap_answer(
+        resolution, manual=binding.get("manual") is True)
     assignment = record.get("assignment") if isinstance(record, dict) else {}
     assignment = assignment if isinstance(assignment, dict) else {}
     step_inputs = step.get("inputs")
@@ -2753,7 +2924,48 @@ def validate_quote_component_overlap_answer(record, question, step, resolution,
             "the reviewed freight amount is not a finite decimal") from exc
     guidance = _reviewed_freight_guidance(
         freight_guidance.get("refs") or [], amount_text, currency)
+    validation_inputs = dict(step_inputs)
+    record_inputs = record.get("inputs") if isinstance(record, dict) else None
+    for container in (record_inputs, assignment):
+        if not isinstance(container, dict):
+            continue
+        for key in ("price_lookup", "source_binding"):
+            if key not in validation_inputs and key in container:
+                validation_inputs[key] = container[key]
     if not guidance:
+        guidance = _selected_freight_formula_guidance(
+            assignment=assignment,
+            context={},
+            inputs=validation_inputs,
+            merged_inputs=validation_inputs,
+            amount=amount_text,
+            currency=currency,
+        )
+    if not guidance and _lookup_source_identity(
+            validation_inputs, validation_inputs) is None:
+        binding_lookup = {
+            "price_lookup": {
+                "resource_id": binding.get("resource_id"),
+                "source_version": binding.get("workbook_revision"),
+            },
+        }
+        guidance = _selected_freight_formula_guidance(
+            assignment=assignment,
+            context={},
+            inputs=binding_lookup,
+            merged_inputs=binding_lookup,
+            amount=amount_text,
+            currency=currency,
+        )
+    if not guidance:
+        raise QuoteInputError(
+            "the reviewed freight guidance is no longer current")
+    if guidance.get("manual") is True:
+        if binding.get("manual") is not True:
+            raise QuoteInputError(
+                "the selected worksheet component binding no longer matches "
+                "the manually entered charge")
+    elif binding.get("manual") is True:
         raise QuoteInputError(
             "the reviewed freight guidance is no longer current")
     for key in (
@@ -2938,6 +3150,17 @@ async def _quote_calculate(
             calculation = result["calculation_receipt"]
             guidance = _reviewed_freight_guidance(
                 freight_guidance.get("refs") or [], calculation["freight"], calculation["currency"])
+            manual_guidance = False
+            if not guidance:
+                guidance = _selected_freight_formula_guidance(
+                    assignment=assignment,
+                    context=context,
+                    inputs=inputs,
+                    merged_inputs=merged_inputs,
+                    amount=calculation["freight"],
+                    currency=calculation["currency"],
+                )
+                manual_guidance = guidance is not None
             if guidance:
                 overlap = _guard_reviewed_freight_component_overlap(
                     guidance=guidance,
@@ -2972,7 +3195,8 @@ async def _quote_calculate(
                 if overlap is not None:
                     guidance = _quote_component_overlap_guidance_receipt(
                         guidance, overlap, calculation["freight"])
-                result["freight_guidance_receipt"] = guidance
+                if not manual_guidance or overlap is not None:
+                    result["freight_guidance_receipt"] = guidance
         if supplier_replies:
             result["calculation_receipt"]["confirmed_supplier_prices"] = [
                 term for term in supplier_replies if "unit_price" in term]
