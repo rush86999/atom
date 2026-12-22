@@ -32,6 +32,7 @@ import {
   updateTrainingGuidance,
 } from "@/lib/maturity-api";
 import { PlaybookSection } from "./PlaybookSection";
+import { WhatAtomLearned } from "./WhatAtomLearned";
 import { SelfDirectedPathwayCard } from "@/components/Agents/SelfDirectedPathwayCard";
 import {
   EMPTY_PAYMENT_POLICY_DRAFT,
@@ -1837,6 +1838,17 @@ export function TrainingPanel({
             )}
           </div>
 
+          {/* What Atom learned — read-only view over the training journal,
+              authoritative proposal records, and links to existing review and
+              audit surfaces. No decisions or policy changes live here. */}
+          <WhatAtomLearned
+            key={agent.id}
+            agent={{ id: agent.id, name: agent.name }}
+            teachingPoints={ctx?.teaching_points ?? []}
+            pendingProposal={ctx?.pending_proposal ?? null}
+            refreshKey={contextReloadCount}
+          />
+
           {/* Pending training proposal (supervisor, no active session) */}
           {isSupervisor && ctx?.pending_proposal && !sessionActive && (
             <div className="border border-amber-300 dark:border-amber-700 rounded-lg p-2.5 space-y-2" data-testid="pending-proposal-card">
@@ -2255,7 +2267,7 @@ export function TrainingPanel({
           {/* Teaching points — the journal of everything the hire was given:
               mentor lessons (the Teach form above) and absorbed observations. */}
           {agent && ((ctx?.teaching_points?.length ?? 0) > 0 || isSupervisor || editingPointId !== null || withdrawPointId !== null) && (
-            <div className="border rounded-lg p-2.5 space-y-2 min-w-0" data-testid="teaching-points-section">
+            <div id="teaching-points" className="border rounded-lg p-2.5 space-y-2 min-w-0" data-testid="teaching-points-section">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <p className="text-xs font-medium">Teaching points</p>
                 <div className="flex items-center gap-1.5">

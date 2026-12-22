@@ -103,6 +103,12 @@ export interface TrainingProposal {
   created_at: string | null;
   approved_by: string | null;
   approved_at: string | null;
+  expires_at?: string | null;
+  expired?: boolean;
+  active_session_id?: string | null;
+  session_status?: string | null;
+  canvas_id?: string | null;
+  canvas_url?: string | null;
 }
 
 export interface TrainingProposalDetail extends TrainingProposal {
@@ -347,9 +353,14 @@ export interface TeachingPoint {
   edited_at?: string | null;
   /** Indicates formula origin only. */
   reviewed_formula?: boolean;
+  /** Source assignment run for this reviewed formula, when provenance matches
+   * this agent and workspace. Never any other provenance fields. */
+  reviewed_formula_source_run_id?: string | null;
   teacher_agent_id?: string | null;
   /** The canvas the lesson was taught on (right-panel teaches), when captured. */
   canvas?: { canvas_id: string; name: string; canvas_type: string; label: string } | null;
+  scope?: string;
+  goal_id?: string | null;
   applies_to?: string[];
   format_spec?: Record<string, unknown>;
   conditions?: Record<string, unknown>;

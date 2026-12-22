@@ -183,7 +183,7 @@ export function PlaybookSection({
   };
 
   return (
-    <div className="border rounded-lg p-2.5 space-y-2" data-testid="playbook-section">
+    <div id="playbook-section" className="border rounded-lg p-2.5 space-y-2" data-testid="playbook-section">
       <div className="flex items-center justify-between">
         <p className="text-xs font-medium">Playbooks</p>
         {isSupervisor && (
