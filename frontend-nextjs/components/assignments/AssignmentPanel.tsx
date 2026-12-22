@@ -1288,6 +1288,7 @@ const REVIEW_DECISION_LABELS = new Map([
   ["accept", "Accepted"],
   ["reject", "Rejected"],
   ["accept_failure", "Failure accepted"],
+  ["charge_outside_po", "Separate charge outside purchase order"],
 ]);
 
 function RecordedReview({
@@ -1964,6 +1965,7 @@ export function AssignmentPanel({
   const [notice, setNotice] = useState<string | { uploadedFile: string } | null>(null);
   const correctionNoteRef = useRef<HTMLTextAreaElement>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [chargeOutsidePoReviews, setChargeOutsidePoReviews] = useState<Record<string, boolean>>({});
 
   const refreshList = useCallback(async () => {
     try {
@@ -5436,6 +5438,7 @@ export function AssignmentPanel({
             });
             const currentBillOperation = matchingBillOperations.length === 1 ? matchingBillOperations[0] : null;
             const isCurrentBill = currentBillOperation !== null;
+            const chargeOutsidePoChecked = isCurrentBill && Boolean(chargeOutsidePoReviews[reviewKey]);
             const billArithmetic = currentBillOperation ? reviewArithmeticDetails(currentBillOperation) : null;
             const billSources = currentBillOperation ? validatedReviewSources(currentBillOperation) : null;
             const billReviewState = existingReview ? "reviewed" : "needs review";
@@ -5616,6 +5619,42 @@ export function AssignmentPanel({
                     >
                       {reviewNote.length}/300 characters
                     </p>
+                    {isCurrentBill ? (
+                      <div className="min-w-0 space-y-1 rounded border border-amber-200 bg-amber-50/70 p-2 dark:border-amber-800 dark:bg-slate-950/40">
+                        <div className="flex min-w-0 items-start gap-2">
+                          <input
+                            id={`review-charge-outside-po-${s.step_id}`}
+                            type="checkbox"
+                            checked={chargeOutsidePoChecked}
+                            onChange={(event) => {
+                              const checked = event.target.checked;
+                              setChargeOutsidePoReviews((current) => {
+                                const next = { ...current };
+                                if (checked) next[reviewKey] = true;
+                                else delete next[reviewKey];
+                                return next;
+                              });
+                            }}
+                            aria-describedby={`review-charge-outside-po-help-${s.step_id}`}
+                            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-amber-700 dark:accent-amber-400"
+                            data-testid={`assignment-review-charge-outside-po-${s.step_id}`}
+                          />
+                          <label
+                            htmlFor={`review-charge-outside-po-${s.step_id}`}
+                            className="min-w-0 cursor-pointer break-words text-sm font-medium text-amber-900 dark:text-amber-100"
+                          >
+                            Document as a separate charge outside the purchase order (for example, freight)
+                          </label>
+                        </div>
+                        <p
+                          id={`review-charge-outside-po-help-${s.step_id}`}
+                          className="break-words text-sm text-amber-800 dark:text-amber-200"
+                          data-testid={`assignment-review-charge-outside-po-help-${s.step_id}`}
+                        >
+                          The mismatch stays open. This note does not approve or post the charge and creates no future rule.
+                        </p>
+                      </div>
+                    ) : null}
                     <Button
                       size="sm"
                       type="button"
@@ -5630,12 +5669,20 @@ export function AssignmentPanel({
                         setNotice(null);
                         void (async () => {
                           try {
-                            const result = await recordAssignmentDisposition(
-                              detail.run_id,
-                              s.step_id,
-                              operationId,
-                              note,
-                            );
+                            const result = chargeOutsidePoChecked
+                              ? await recordAssignmentDisposition(
+                                  detail.run_id,
+                                  s.step_id,
+                                  operationId,
+                                  note,
+                                  "charge_outside_po",
+                                )
+                              : await recordAssignmentDisposition(
+                                  detail.run_id,
+                                  s.step_id,
+                                  operationId,
+                                  note,
+                                );
                             const projection = result as Partial<AssignmentDetail> | null;
                             if (
                               projection
@@ -5649,6 +5696,11 @@ export function AssignmentPanel({
                             }
                             await refreshList();
                             setReviewNotes((current) => {
+                              const next = { ...current };
+                              delete next[reviewKey];
+                              return next;
+                            });
+                            setChargeOutsidePoReviews((current) => {
                               const next = { ...current };
                               delete next[reviewKey];
                               return next;

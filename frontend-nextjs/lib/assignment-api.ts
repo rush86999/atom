@@ -490,11 +490,14 @@ export interface AssignmentDispositionResult extends AssignmentDetail {
   status: "recorded" | "already_recorded";
 }
 
+export type AssignmentReviewDecision = "accept_failure" | "charge_outside_po";
+
 export async function recordAssignmentDisposition(
   runId: string,
   stepId: string,
   operationId: string,
-  note: string
+  note: string,
+  disposition: AssignmentReviewDecision = "accept_failure"
 ): Promise<AssignmentDispositionResult> {
   const plainNote = typeof note === "string" ? note.trim() : "";
   if (!plainNote) {
@@ -507,7 +510,7 @@ export async function recordAssignmentDisposition(
     `/api/assignments/${encodeURIComponent(runId)}/disposition/${encodeURIComponent(stepId)}`,
     {
       expected_operation_id: operationId,
-      disposition: "accept_failure",
+      disposition,
       note: plainNote,
     },
     { retry: false }
