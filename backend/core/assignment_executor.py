@@ -8419,16 +8419,30 @@ class AssignmentExecutor:
         self, step: Dict[str, Any], adapter: Any,
     ) -> Optional[float]:
         """Conservative upper bound the adapter declares for one operation."""
+        import math
+
+        supplied = []
         raw = step.get("max_cost_usd")
-        if raw is None:
-            raw = (getattr(adapter, "metadata", None) or {}).get(
-                "max_cost_usd")
-        if raw is None:
+        if raw is not None:
+            supplied.append(raw)
+        adapter_raw = (getattr(adapter, "metadata", None) or {}).get(
+            "max_cost_usd")
+        if adapter_raw is not None:
+            supplied.append(adapter_raw)
+        if not supplied:
             return None
-        try:
-            return max(0.0, float(raw))
-        except (TypeError, ValueError):
-            return None
+        bounds = []
+        for raw in supplied:
+            if isinstance(raw, bool):
+                return None
+            try:
+                value = float(raw)
+            except (TypeError, ValueError, OverflowError):
+                return None
+            if not math.isfinite(value) or value < 0:
+                return None
+            bounds.append(value)
+        return max(bounds)
 
     def _cost_bearing(self, adapter: Any) -> bool:
         return bool((getattr(adapter, "metadata", None) or {}).get(
