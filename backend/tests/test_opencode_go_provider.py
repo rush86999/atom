@@ -44,6 +44,22 @@ def byok_handler(mock_byok_manager):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_rate_tracker_and_model_limits(monkeypatch):
+    """Isolate process-wide rate-limit state between tests.
+
+    Simulated paid usage from another suite can leave counters in the
+    module-level tracker, colliding with set_model_limits(rpm=2) here and
+    later routing assertions. Reset both singletons to None so getters
+    lazily build fresh objects; monkeypatch restores prior state on teardown.
+    """
+    from core.llm import opencode_model_limits, provider_rate_limits
+
+    monkeypatch.setattr(provider_rate_limits, "_rate_tracker", None)
+    monkeypatch.setattr(opencode_model_limits, "_opencode_model_limits", None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _clean_provider_cooldowns():
     """The provider bench is process-wide BY DESIGN (several handlers are
     built per chat message, so a just-rejected credential must pause all of
