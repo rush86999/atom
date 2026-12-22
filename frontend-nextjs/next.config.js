@@ -89,6 +89,14 @@ const nextConfig = {
   productionBrowserSourceMaps: false,
 
   experimental: {
+    // Next's default shared rewrite proxy timeout is 30000ms. The signed
+    // synthetic /api/assignments/from-objective request through the fallback
+    // rewrite failed with "socket hang up" at 30s even though the backend
+    // returned 200 after 37s. The browser already waits 300000ms with retry
+    // disabled, so use a finite 310000ms timeout that lets that work finish
+    // with margin. This applies to ALL shared rewrites (afterFiles and
+    // fallback), not just employee/assignment endpoints.
+    proxyTimeout: 310000,
     externalDir: true,
   },
 
