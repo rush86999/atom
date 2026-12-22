@@ -256,6 +256,31 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     question, = open_unresolved_questions(original)
     assert question["concept"] == "quote_freight"
     assert "workbook formula" in question["question"]
+    assert question["kind"] == "business_decision"
+    assert question["decision_owner"] == "owner"
+    assert question["inputs"] == {
+        "answer_contract": "quote_freight_amount_v1"}
+    assert "approved amount and currency" in question["next_action"]
+    assert "no authorized freight term" in question["reason"]
+    assert original["assignment"]["status"] == "blocked"
+    assert not any(item.get("fact_id") == "freight"
+                   for item in original["assignment"].get("facts") or [])
+    assert not any(step.get("adapter") == "quote.calculate"
+                   for step in original["assignment"]["steps"])
+    original_detail = client.get(f"/api/assignments/{original['run_id']}")
+    assert original_detail.status_code == 200, original_detail.text
+    original_body = original_detail.json()
+    assert original_body["assignment"]["status"] == "blocked"
+    assert not any(
+        step.get("reviewed_freight")
+        for step in original_body["assignment"]["steps"])
+    assert not any(
+        step.get("adapter") == "quote.calculate"
+        for step in original_body["assignment"]["steps"])
+    assert any(
+        gap.get("concept") == "quote_freight"
+        and gap.get("decision_owner") == "owner"
+        for gap in original_body.get("open_gaps") or [])
     source = original["assignment"]["steps"][0]
     approval_url = f"/api/assignments/{original['run_id']}/formula-guidance"
     approval_request = {
@@ -382,6 +407,494 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     assert public_reviewed(next_quote["run_id"]) == reviewed
     if paired:
         assert deliverable_bytes() == before_deliverables
+    assert route_env["calls"]["send"] == 0
+
+
+def _dake_quote_world(route_env, tmp_path, monkeypatch):
+    """Synthetic Dake machinery catalog, workbook rate, and reviewed agent."""
+    import hashlib
+    from io import BytesIO
+    from unittest.mock import AsyncMock
+
+    import pandas as pd
+    from openpyxl import Workbook
+
+    from core.models import IntegrationToken
+    from tests.test_assignment_routes import (
+        _commercial_terms_agent, _journal_commercial_terms, _scotch_catalog,
+    )
+
+    async def ignore_learning(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(
+        "core.goals.goal_run_learning.record_run_outcome", ignore_learning)
+    entry = _scotch_catalog(route_env, tmp_path, monkeypatch)
+    frame = pd.DataFrame({
+        "Item Number": ["DAKE-75H", "DAKE-50H", "DAKE-PART-9"],
+        "Description": [
+            "Dake 75H hydraulic press",
+            "Dake 50H hydraulic press",
+            "Dake replacement die",
+        ],
+        "Quantity": [2, 1, 1],
+        "Unit Price": [1250.0, 980.0, 45.0],
+        "Total": [2500.0, 980.0, 45.0],
+        "Currency": ["CAD", "CAD", "CAD"],
+        "__sheet_row": [2, 3, 4],
+    })
+    frame.to_parquet(entry.parquet_path, index=False)
+    entry.entity_name = "Dake Machinery Rates"
+    entry.dataset_name = "dake_machinery_rates"
+    entry.file_name = "dake-machinery-rates.xlsx"
+    entry.columns_json = {
+        "columns": [
+            {
+                "name": column,
+                "samples": [
+                    value.item() if hasattr(value, "item") else value
+                    for value in frame[column].head(2).tolist()
+                ],
+            }
+            for column in frame.columns
+        ],
+        "coverage": {
+            "known": True, "source_row_count": len(frame),
+            "materialized_row_count": len(frame), "truncated": False,
+        },
+    }
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = entry.entity_name
+    sheet["H1"] = 0.60
+    for row, weight in ((2, 350), (3, 175), (4, 150)):
+        sheet[f"G{row}"] = weight
+        sheet[f"E{row}"] = f"=$H$1*G{row}"
+    with BytesIO() as stream:
+        workbook.save(stream)
+        content = stream.getvalue()
+    workbook.close()
+    entry.source = "zoho_workdrive"
+    entry.content_hash = hashlib.sha1(content).hexdigest()
+    db = route_env["db"]
+    db.query(IntegrationToken).one().provider = "zoho_workdrive"
+    db.commit()
+    monkeypatch.setattr(
+        "core.pricing_calculation._download_workbook_bytes",
+        AsyncMock(return_value=content))
+    agent_id = _commercial_terms_agent(route_env)
+    _journal_commercial_terms(route_env, agent_id, {
+        "currency": {"value": "CAD"},
+        "tax_basis": {"value": "none"},
+    }, context={"customer": "Dake"})
+
+    async def discovery(context, **kwargs):
+        return {"proposal": {
+            "proposal_kind": "evidence_read",
+            "reason": "Read the selected Dake quote row.",
+            "evidence_reads": [{
+                "step_id": "source-1",
+                "title": "Read quote data",
+                "source_id": context["sources"][0]["source_id"],
+            }],
+        }, "source": "model", "errors": []}
+
+    async def compact(_llm, *, response_model, **kwargs):
+        return response_model.model_validate({
+            "decision": "replan",
+            "work_request": {
+                "operation": "quote_calculation",
+                "source_step_id": "source-1",
+                "item_id": "Item Number",
+                "quantity": "Quantity",
+                "unit_price": "Unit Price",
+                "currency": "CAD",
+                "freight_ref": "freight",
+                "tax_basis": "none",
+            },
+        })
+
+    monkeypatch.setenv("ATOM_EMPLOYEE_PROVIDER_MODEL", "ollama:fixture")
+    monkeypatch.setattr(
+        "api.assignment_routes.propose_employee_work", discovery)
+    monkeypatch.setattr(
+        "api.assignment_routes._employee_llm", lambda *_: object())
+    monkeypatch.setattr(
+        "core.llm.pinned_planning.pinned_structured_call", compact)
+    return {
+        "entry": entry,
+        "agent_id": agent_id,
+        "content_hash": entry.content_hash,
+    }
+
+
+def test_dake_machinery_estimate_requires_guidance_then_reuses_on_repeat(
+        route_env, tmp_path, monkeypatch):
+    from decimal import Decimal
+
+    from core.student_learning_service import get_agent_lessons
+    from core.task_lifecycle import open_unresolved_questions
+
+    setup = _dake_quote_world(route_env, tmp_path, monkeypatch)
+    entry = setup["entry"]
+    agent_id = setup["agent_id"]
+    content_hash = setup["content_hash"]
+    client = route_env["client"]
+    lifecycle = route_env["lifecycle"]
+
+    def start(row, category):
+        payload = {
+            "objective": "Quote the selected Dake machinery item",
+            "agent_id": agent_id,
+            "sources": [{
+                "kind": "workbook",
+                "dataset_name": entry.dataset_name,
+                "sheet": entry.entity_name,
+                "formula_column": "Total",
+                "formula_row": row,
+            }],
+            "task_context": {
+                "customer": "Dake",
+                "formula_scope": {
+                    "task": "quote", "category": category, "unit": "lb"},
+            },
+            "authorized_actions": ["retrieve", "calculate"],
+            "use_model": True,
+        }
+        response = client.post("/api/assignments/from-objective", json=payload)
+        assert response.status_code == 200, response.text
+        result = response.json()
+        record = lifecycle.get_task(result["run_id"])
+        return {**record, "test_rounds": result["adaptive_rounds"]}
+
+    def reviewed_formula_lessons():
+        with route_env["factory"]() as fresh:
+            return [
+                item for item in get_agent_lessons(
+                    fresh, agent_id, include_workspace=False,
+                    include_context_bound=True)
+                if (item.get("provenance") or {}).get("kind")
+                == "reviewed_workbook_formula_v1"
+            ]
+
+    original = start(2, "machinery")
+    source = original["assignment"]["steps"][0]
+    proof = source["result"]["formula_proof"]
+    assert source["status"] == "applied"
+    assert proof["cell"] == f"{entry.entity_name}!E2"
+    assert proof["formula"] == "=$H$1*G2"
+    assert Decimal(proof["computation"]) == Decimal("210")
+    assert proof["workbook_revision"] == content_hash
+    original_row, = source["result"]["rows"]
+    assert original_row["Item Number"] == "DAKE-75H"
+    assert original_row["Currency"] == "CAD"
+    assert original_row["Unit Price"] == 1250.0
+    assert original_row["Quantity"] == 2
+
+    question, = open_unresolved_questions(original)
+    assert question["kind"] == "business_decision"
+    assert question["concept"] == "quote_freight"
+    assert question["decision_owner"] == "owner"
+    assert question["inputs"] == {
+        "answer_contract": "quote_freight_amount_v1"}
+    assert "workbook formula" in question["question"]
+    assert "approved amount and currency" in question["next_action"]
+    assert "no authorized freight term" in question["reason"]
+    assert original["assignment"]["status"] == "blocked"
+    assert not any(
+        item.get("fact_id") == "freight"
+        for item in original["assignment"].get("facts") or [])
+    assert not any(
+        step.get("adapter") == "quote.calculate"
+        for step in original["assignment"]["steps"])
+    assert reviewed_formula_lessons() == []
+    before = client.get(f"/api/assignments/{original['run_id']}")
+    assert before.status_code == 200, before.text
+    before_body = before.json()
+    assert before_body["assignment"]["status"] == "blocked"
+    assert not any(
+        step.get("reviewed_freight")
+        for step in before_body["assignment"]["steps"])
+    assert not any(
+        step.get("adapter") == "quote.calculate"
+        for step in before_body["assignment"]["steps"])
+    assert any(
+        gap.get("concept") == "quote_freight"
+        and gap.get("decision_owner") == "owner"
+        for gap in before_body.get("open_gaps") or [])
+
+    approval_request = {
+        "source_step_id": source["step_id"],
+        "task": "quote",
+        "category": "machinery",
+        "measurement_cell": "G2",
+        "unit": "lb",
+        "maximum": "500",
+        "output_currency": "CAD",
+        "output_role": "freight_amount",
+        "freight_status": "estimate",
+        "expected_task_version": original["task_version"],
+    }
+    response = client.post(
+        f"/api/assignments/{original['run_id']}/formula-guidance",
+        json=approval_request)
+    assert response.status_code == 200, response.text
+    approved = response.json()
+    assert approved["status"] == "ok"
+    lesson_id = approved["lesson_id"]
+    assert lesson_id
+
+    expected_ref = {
+        "kind": "reviewed_workbook_formula_v1",
+        "id": lesson_id,
+        "lesson_revision": "1",
+        "resource_id": entry.id,
+        "source_version": content_hash,
+        "step_id": source["step_id"],
+        "freight_status": "estimate",
+    }
+    follow = approved["follow_through"]
+    assert follow["status"] == "resolved"
+    assert follow["question_id"] == question["question_id"]
+    fact = follow["fact"]
+    assert Decimal(fact["value"]) == Decimal("210.00")
+    assert fact["validity"] == {"currency": "CAD"}
+    assert fact["subject"] == {
+        "workspace_id": "ws-1",
+        "tenant_id": "tenant-1",
+        "agent_id": agent_id,
+    }
+    source_ref, = fact["source_refs"]
+    assert {key: source_ref.get(key) for key in expected_ref} == expected_ref
+    assert source_ref["sha256"]
+    assert follow["source_refs"] == [source_ref]
+    receipt = approved["receipt"]
+    assert receipt["kind"] == "formula_guidance_followthrough"
+    assert receipt["lesson_id"] == lesson_id
+    assert receipt["lesson_revision"] == "1"
+    assert Decimal(receipt["value"]) == Decimal("210.00")
+    assert receipt["currency"] == "CAD"
+    assert receipt["source_run_id"] == original["run_id"]
+    assert receipt["source_step_id"] == source["step_id"]
+    assert receipt["resource_id"] == entry.id
+    assert receipt["source_version"] == content_hash
+    assert receipt["approved_by"] == "lead-1"
+    assert receipt["source_refs"] == [source_ref]
+
+    expected_reviewed = {
+        "amount": "210.00",
+        "currency": "CAD",
+        "lesson_id": lesson_id,
+        "lesson_revision": "1",
+        "source_step_id": source["step_id"],
+        "resource_id": str(entry.id),
+        "workbook_revision": content_hash,
+        "freight_status": "estimate",
+    }
+    original_after = lifecycle.get_task(original["run_id"])
+    assert not open_unresolved_questions(original_after)
+    assert original_after["assignment"]["status"] == "completed"
+    assert original_after["assignment"]["provenance"]["formula_scope"] == {
+        "task": "quote", "category": "machinery", "unit": "lb"}
+    original_fact, = [
+        item for item in original_after["assignment"].get("facts") or []
+        if item.get("fact_id") == "freight"
+    ]
+    assert Decimal(original_fact["value"]) == Decimal("210.00")
+    assert original_fact["validity"] == {"currency": "CAD"}
+    assert original_fact["source_refs"] == [source_ref]
+    original_quote, = [
+        step for step in original_after["assignment"]["steps"]
+        if step.get("adapter") == "quote.calculate"
+    ]
+    assert original_quote["status"] == "applied"
+    assert original_quote["result"]["value"] == "2710.00"
+    original_term = original_quote["inputs"]["term_receipt"]["freight"]
+    assert Decimal(original_term["value"]) == Decimal("210.00")
+    assert original_term["currency"] == "CAD"
+    assert original_term["source"] == "fact"
+    assert original_term["source_refs"] == [source_ref]
+    assert original_quote["result"]["freight_guidance_receipt"] == {
+        "amount": "210.00",
+        "currency": "CAD",
+        "lesson_id": lesson_id,
+        "lesson_revision": "1",
+        "source_step_id": source["step_id"],
+        "resource_id": entry.id,
+        "workbook_revision": content_hash,
+        "freight_status": "estimate",
+    }
+    original_display = client.get(f"/api/assignments/{original['run_id']}")
+    assert original_display.status_code == 200, original_display.text
+    original_view = original_display.json()["assignment"]
+    reviewed, = [
+        item["reviewed_freight"] for item in original_view["steps"]
+        if item.get("reviewed_freight")
+    ]
+    assert reviewed == expected_reviewed
+    approved_reviewed, = [
+        item["reviewed_freight"]
+        for item in approved["assignment"]["assignment"]["steps"]
+        if item.get("reviewed_freight")
+    ]
+    assert approved_reviewed == expected_reviewed
+    original_source_view = next(
+        step for step in original_view["steps"]
+        if step.get("formula_proof"))
+    assert original_source_view["formula_proof"]["cell"] == (
+        f"{entry.entity_name}!E2")
+    assert original_source_view["formula_proof"]["formula"] == "=$H$1*G2"
+    assert original_source_view["formula_proof"]["workbook_revision"] == (
+        content_hash)
+
+    lessons = reviewed_formula_lessons()
+    assert len(lessons) == 1
+    lesson = lessons[0]
+    assert lesson["id"] == lesson_id
+    assert lesson["source"] == "teacher"
+    assert lesson["teacher_agent_id"] == "human_supervisor"
+    assert str(lesson["revision"]) == "1"
+    assert lesson["context"] == {"task": "quote", "category": "machinery"}
+    provenance = lesson["provenance"]
+    assert provenance["kind"] == "reviewed_workbook_formula_v1"
+    assert provenance["output_currency"] == "CAD"
+    assert provenance["output_role"] == "freight_amount"
+    assert provenance["freight_status"] == "estimate"
+    assert provenance["actor_id"] == "lead-1"
+    assert provenance["agent_id"] == agent_id
+    assert provenance["workspace_id"] == "ws-1"
+    assert provenance["tenant_id"] == "tenant-1"
+    assert provenance["source_run_id"] == original["run_id"]
+    assert provenance["source_step_id"] == source["step_id"]
+    assert provenance["resource_id"] == entry.id
+    assert provenance["source_version"] == content_hash
+    guidance = provenance["guidance"]
+    assert guidance["resource_id"] == entry.id
+    assert guidance["revision"] == content_hash
+    assert guidance["task"] == "quote"
+    assert guidance["category"] == "machinery"
+    assert guidance["unit"] == "lb"
+    assert guidance["sheet"] == entry.entity_name
+    assert guidance["maximum"] == "500"
+    assert guidance["measurement_column"] == "G"
+    assert guidance["cell"] == "E2"
+    assert guidance["formula"] == "=$H$1*G2"
+    assert set(guidance["fixed_reference_values"]) == {"H1"}
+    assert Decimal(guidance["fixed_reference_values"]["H1"]) == Decimal("0.60")
+
+    from api.agent_maturity_routes import router as maturity_router
+
+    client.app.include_router(maturity_router)
+    route_lessons = client.get(f"/api/maturity/agents/{agent_id}/lessons")
+    assert route_lessons.status_code == 200, route_lessons.text
+    route_lesson = next(
+        item for item in route_lessons.json()["lessons"]
+        if item["id"] == lesson_id)
+    assert route_lesson["context"] == {
+        "task": "quote", "category": "machinery"}
+    assert route_lesson["source"] == "teacher"
+    assert route_lesson["topic"] == "formula_guidance"
+    assert str(route_lesson["revision"]) == "1"
+    assert route_lesson["workspace_id"] == "ws-1"
+
+    repeat = start(3, "machinery")
+    assert not open_unresolved_questions(repeat)
+    assert repeat["assignment"]["status"] == "completed"
+    assert repeat["assignment"]["provenance"]["formula_scope"] == {
+        "task": "quote", "category": "machinery", "unit": "lb"}
+    repeat_source = repeat["assignment"]["steps"][0]
+    repeat_proof = repeat_source["result"]["formula_proof"]
+    assert repeat_proof["cell"] == f"{entry.entity_name}!E3"
+    assert repeat_proof["formula"] == "=$H$1*G3"
+    assert Decimal(repeat_proof["computation"]) == Decimal("105")
+    assert repeat_proof["workbook_revision"] == content_hash
+    repeat_row, = repeat_source["result"]["rows"]
+    assert repeat_row["Item Number"] == "DAKE-50H"
+    assert repeat_row["Currency"] == "CAD"
+    assert repeat_row["Unit Price"] == 980.0
+    assert repeat_row["Quantity"] == 1
+    repeat_quotes = [
+        step for step in repeat["assignment"]["steps"]
+        if step.get("adapter") == "quote.calculate"
+    ]
+    assert len(repeat_quotes) == 1, repeat["test_rounds"]
+    repeat_quote = repeat_quotes[0]
+    assert repeat_quote["status"] == "applied"
+    assert repeat_quote["result"]["value"] == "1085.00"
+    repeat_fact, = [
+        item for item in repeat["assignment"].get("facts") or []
+        if item.get("fact_id") == "freight"
+    ]
+    assert Decimal(repeat_fact["value"]) == Decimal("105.00")
+    assert repeat_fact["validity"] == {"currency": "CAD"}
+    assert repeat_fact["subject"] == {
+        "workspace_id": "ws-1",
+        "tenant_id": "tenant-1",
+        "agent_id": agent_id,
+    }
+    repeat_ref, = repeat_fact["source_refs"]
+    assert {
+        key: repeat_ref.get(key) for key in expected_ref} == expected_ref
+    assert repeat_ref["sha256"]
+    assert repeat_ref["sha256"] != source_ref["sha256"]
+    repeat_freight = repeat_quote["inputs"]["term_receipt"]["freight"]
+    assert Decimal(repeat_freight["value"]) == Decimal("105.00")
+    assert repeat_freight["currency"] == "CAD"
+    assert repeat_freight["source"] == "fact"
+    assert repeat_freight["source_refs"] == [repeat_ref]
+    repeat_receipt = repeat_quote["result"]["freight_guidance_receipt"]
+    assert repeat_receipt == {
+        "amount": "105.00",
+        "currency": "CAD",
+        "lesson_id": lesson_id,
+        "lesson_revision": "1",
+        "source_step_id": source["step_id"],
+        "resource_id": entry.id,
+        "workbook_revision": content_hash,
+        "freight_status": "estimate",
+    }
+    repeat_display = client.get(f"/api/assignments/{repeat['run_id']}")
+    assert repeat_display.status_code == 200, repeat_display.text
+    repeat_view = repeat_display.json()["assignment"]
+    repeat_reviewed, = [
+        item["reviewed_freight"] for item in repeat_view["steps"]
+        if item.get("reviewed_freight")
+    ]
+    assert repeat_reviewed == {
+        **expected_reviewed,
+        "amount": "105.00",
+    }
+    repeat_source_view = next(
+        step for step in repeat_view["steps"]
+        if step.get("formula_proof"))
+    assert repeat_source_view["formula_proof"]["cell"] == (
+        f"{entry.entity_name}!E3")
+    assert repeat_source_view["formula_proof"]["formula"] == "=$H$1*G3"
+    assert repeat_source_view["formula_proof"]["workbook_revision"] == (
+        content_hash)
+
+    parts = start(4, "parts")
+    parts_question, = open_unresolved_questions(parts)
+    assert parts_question["concept"] == "quote_freight"
+    assert parts_question["decision_owner"] == "owner"
+    assert "workbook formula" in parts_question["question"]
+    assert parts["assignment"]["status"] == "blocked"
+    assert not any(
+        item.get("fact_id") == "freight"
+        for item in parts["assignment"].get("facts") or [])
+    assert not any(
+        step.get("adapter") == "quote.calculate"
+        for step in parts["assignment"]["steps"])
+    parts_display = client.get(f"/api/assignments/{parts['run_id']}")
+    assert parts_display.status_code == 200, parts_display.text
+    parts_view = parts_display.json()
+    assert not any(
+        step.get("reviewed_freight")
+        for step in parts_view["assignment"]["steps"])
+    assert any(
+        gap.get("concept") == "quote_freight"
+        and gap.get("decision_owner") == "owner"
+        for gap in parts_view.get("open_gaps") or [])
     assert route_env["calls"]["send"] == 0
 
 

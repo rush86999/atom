@@ -875,6 +875,16 @@ async def get_canvas_training_context(
                     and provenance.get("kind") == REVIEWED_FORMULA
                 ):
                     point["reviewed_formula"] = True
+                    source_run_id = provenance.get("source_run_id")
+                    entry_workspace = entry.get("workspace_id")
+                    if (
+                        isinstance(source_run_id, str)
+                        and source_run_id.strip()
+                        and provenance.get("agent_id") == a.id
+                        and provenance.get("workspace_id") == a.workspace_id
+                        and (entry_workspace in (None, "") or entry_workspace == a.workspace_id)
+                    ):
+                        point["reviewed_formula_source_run_id"] = source_run_id.strip()
             points.append(point)
         points.sort(key=lambda p: p.get("learned_at") or "", reverse=True)
         return points[:50]

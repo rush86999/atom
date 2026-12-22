@@ -17,6 +17,7 @@ const mockApi = {
   getAgentGraduationProgress: jest.fn(),
   getGraduationReadiness: jest.fn(),
   getTeachingHistory: jest.fn(),
+  listTrainingProposals: jest.fn(),
   requestQualificationReview: jest.fn(),
   fetchSelfDirectedProgress: jest.fn(),
   teachAgent: jest.fn(),
@@ -126,6 +127,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockPlaybookApi.listPlaybooks.mockResolvedValue([]);
   mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext());
+  mockApi.listTrainingProposals.mockResolvedValue([]);
   mockApi.getAgentGraduationProgress.mockResolvedValue({
     current_tier: 'student',
     next_tier: 'intern',
@@ -745,7 +747,7 @@ describe('TrainingPanel teaching point editing', () => {
     render(<TrainingPanel canvasId="cv-1" />);
     await waitFor(() => expect(screen.getByTestId('teaching-point')).toBeInTheDocument());
 
-    expect(screen.getByText('Revision 1')).toBeInTheDocument();
+    expect(within(screen.getByTestId('teaching-points-section')).getByText('Revision 1')).toBeInTheDocument();
     const initialDetails = screen.getByTestId('teaching-point-details');
     expect(within(initialDetails).getByText(/tp-formula-1/)).toBeInTheDocument();
     expect(screen.queryByText('This formula revision needs approval.')).not.toBeInTheDocument();
@@ -770,7 +772,7 @@ describe('TrainingPanel teaching point editing', () => {
         )
       ).toBeInTheDocument()
     );
-    await waitFor(() => expect(screen.getByText('Revision 2')).toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByTestId('teaching-points-section')).getByText('Revision 2')).toBeInTheDocument());
     expect(screen.getByText('This formula revision needs approval.')).toBeInTheDocument();
     const reloadedDetails = screen.getByTestId('teaching-point-details');
     expect(within(reloadedDetails).getByText(/tp-formula-1/)).toBeInTheDocument();
@@ -2609,5 +2611,309 @@ describe('Qualification assessment UI', () => {
       }));
     });
     await waitFor(() => expect(screen.getByTestId('qualification-state')).toHaveTextContent('Qualified'));
+  });
+});
+
+
+describe('TrainingPanel What Atom learned view', () => {
+  const proposal = (overrides: Record<string, unknown> = {}) => ({
+    id: 'prop-1',
+    agent_id: 'agent-1',
+    agent_name: 'Hire One',
+    title: 'Dake freight formula proposal',
+    description: 'Teach the reviewed workbook freight formula.',
+    status: 'pending_approval',
+    capability_gaps: ['freight'],
+    learning_objectives: ['Read the Dake freight formula'],
+    estimated_duration_hours: 2,
+    created_at: '2026-10-01T10:00:00+00:00',
+    approved_by: null,
+    approved_at: null,
+    ...overrides,
+  });
+
+  it('renders recorded journal guidance read-only with scope evidence and cross-links', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [
+        {
+          id: 'tp-dake-1',
+          source: 'teacher',
+          topic: 'freight',
+          text: 'Use the Dake freight formula only for machinery quotes.',
+          learned_at: '2026-10-01T10:00:00+00:00',
+          revision: 2,
+          scope: 'global',
+          applies_to: ['document'],
+          context: { task: 'quote' },
+          canvas: { canvas_id: 'cv-1', name: 'Q4 quotes', canvas_type: 'document', label: 'Document' },
+          reviewed_formula: true,
+        },
+        {
+          id: 'tp-dake-2',
+          source: 'observation',
+          topic: 'human_correction',
+          text: 'Supervisor fixed the freight cell citation.',
+          learned_at: '2026-10-02T10:00:00+00:00',
+        },
+      ],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    const section = await screen.findByTestId('what-atom-learned');
+    expect(within(section).getByText('What Atom learned')).toBeInTheDocument();
+    expect(within(section).getByTestId('what-atom-learned-readonly')).toHaveTextContent('Read-only');
+    expect(within(section).getByTestId('learned-journal-count')).toHaveTextContent(
+      '2 in training journal'
+    );
+
+    const points = within(section).getAllByTestId('learned-journal-point');
+    expect(points).toHaveLength(2);
+    expect(points[0]).toHaveTextContent('Taught lesson');
+    expect(points[0]).toHaveTextContent('Journal version 2');
+    expect(points[0]).toHaveTextContent('Use the Dake freight formula only for machinery quotes.');
+    expect(points[0]).not.toHaveTextContent('Scope: all work');
+    expect(points[0]).toHaveTextContent('Applies to: document');
+    expect(points[0]).not.toHaveTextContent('Context: task=quote');
+    expect(within(points[0]).getAllByText('Task: quote')).toHaveLength(1);
+    expect(points[0]).toHaveTextContent('Canvas "Q4 quotes" (Document)');
+    expect(within(points[0]).getByTestId('learned-journal-formula-note')).toHaveTextContent(
+      /approval is not inferred from this entry\. eligibility and approval live on the source assignment/i
+    );
+    expect(points[1]).toHaveTextContent('Observed correction');
+    // The journal entry itself is never painted with an approved status.
+    expect(within(points[0]).queryByText('Approved')).not.toBeInTheDocument();
+
+    expect(within(section).getByTestId('learned-link-learning')).toHaveAttribute('href', '/learning');
+    expect(within(section).getByTestId('learned-link-approvals')).toHaveAttribute('href', '/approvals');
+    expect(within(section).getByTestId('learned-link-assignments')).toHaveAttribute(
+      'href',
+      '/assignments?agent=agent-1'
+    );
+    expect(within(section).getByTestId('learned-link-audit')).toHaveAttribute('href', '/audit-trail');
+    expect(within(section).getByTestId('learned-link-journal')).toHaveAttribute('href', '#teaching-points');
+    expect(within(section).getByTestId('learned-link-playbooks')).toHaveAttribute('href', '#playbook-section');
+
+    expect(within(section).getByTestId('learned-freight-unavailable')).toHaveTextContent(
+      /not treated as approved freight guidance/i
+    );
+    expect(within(section).getByTestId('learned-freight-assignments-link')).toHaveAttribute(
+      'href',
+      '/assignments?agent=agent-1'
+    );
+    expect(section.className).toContain('bg-card');
+    expect(section.className).toContain('text-card-foreground');
+    expect(section.className).toContain('border-border');
+    expect(within(section).queryByRole('button', { name: /approve|reject|promote/i })).not.toBeInTheDocument();
+
+    // Rendering the read-only view never drives any training/approval mutation.
+    expect(mockApi.approveTrainingProposal).not.toHaveBeenCalled();
+    expect(mockApi.rejectTrainingProposal).not.toHaveBeenCalled();
+    expect(mockApi.promoteAgent).not.toHaveBeenCalled();
+    expect(mockApi.teachAgent).not.toHaveBeenCalled();
+    expect(mockApi.updateTeachingPoint).not.toHaveBeenCalled();
+    expect(mockApi.deleteTeachingPoint).not.toHaveBeenCalled();
+  });
+
+  it('separates pending, approved/executed, and other proposal records from the server', async () => {
+    const pending = proposal({ id: 'prop-pending', title: 'Dake freight proposal pending' });
+    mockApi.getCanvasTrainingContext.mockResolvedValue(
+      makeContext({ pending_proposal: pending })
+    );
+    mockApi.listTrainingProposals.mockResolvedValue([
+      pending,
+      proposal({
+        id: 'prop-approved',
+        title: 'Dake freight guidance approved',
+        description: 'Scope: machinery quotes only.',
+        status: 'approved',
+        approved_by: 'ctx-lead',
+        approved_at: '2026-10-02T10:00:00+00:00',
+        canvas_url: '/canvas/cv-dake',
+      }),
+      proposal({
+        id: 'prop-executed',
+        title: 'Dake follow-up executed',
+        status: 'executed',
+        approved_by: 'ctx-lead',
+        approved_at: '2026-10-03T10:00:00+00:00',
+      }),
+      proposal({
+        id: 'prop-rejected',
+        title: 'Dake rejected rule',
+        status: 'rejected',
+      }),
+    ]);
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    const section = await screen.findByTestId('what-atom-learned');
+    await waitFor(() =>
+      expect(mockApi.listTrainingProposals).toHaveBeenCalledWith({
+        agentId: 'agent-1',
+        limit: 50,
+      })
+    );
+
+    const pendingGroup = within(section).getByTestId('learned-pending-proposals');
+    await waitFor(() =>
+      expect(within(pendingGroup).getByText('Dake freight proposal pending')).toBeInTheDocument()
+    );
+    // Context pending proposal and the server list entry are the same record.
+    expect(within(pendingGroup).getAllByTestId('learned-proposal')).toHaveLength(1);
+    expect(within(pendingGroup).getByTestId('learned-proposal-status')).toHaveTextContent(
+      'Pending approval'
+    );
+
+    const approvedGroup = within(section).getByTestId('learned-approved-proposals');
+    const approvedRows = within(approvedGroup).getAllByTestId('learned-approved-proposal');
+    expect(approvedRows).toHaveLength(2);
+    expect(approvedRows[0]).toHaveTextContent('Dake freight guidance approved');
+    expect(approvedRows[0]).toHaveTextContent('Approved by ctx-lead');
+    expect(within(approvedRows[0]).getByTestId('learned-proposal-status')).toHaveTextContent(
+      'Approved'
+    );
+    expect(within(approvedRows[0]).getByTestId('learned-proposal-canvas-link')).toHaveAttribute(
+      'href',
+      '/canvas/cv-dake'
+    );
+    expect(approvedRows[1]).toHaveTextContent('Dake follow-up executed');
+    expect(within(approvedRows[1]).getByTestId('learned-proposal-status')).toHaveTextContent(
+      'Executed'
+    );
+    expect(within(approvedGroup).queryByText('Dake freight proposal pending')).not.toBeInTheDocument();
+
+    const other = within(section).getByTestId('learned-other-proposals');
+    expect(within(other).getByText('Other recorded proposal outcomes (1)')).toBeInTheDocument();
+    expect(within(other).getByText('Dake rejected rule')).toBeInTheDocument();
+    expect(within(other).getByTestId('learned-proposal-status')).toHaveTextContent('Rejected');
+  });
+
+  it('falls back to the context pending proposal when proposal records fail to load', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      pending_proposal: proposal({ id: 'prop-context', title: 'Dake pending from context' }),
+      teaching_points: [{
+        id: 'tp-unapproved-formula',
+        source: 'teacher',
+        topic: 'formula_guidance',
+        text: 'Reviewed workbook formula guidance [dake]',
+        learned_at: '2026-10-01T10:00:00+00:00',
+        reviewed_formula: true,
+      }],
+    }));
+    mockApi.listTrainingProposals.mockRejectedValue(new Error('proposal read failed'));
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    const section = await screen.findByTestId('what-atom-learned');
+    await waitFor(() =>
+      expect(within(section).getByTestId('learned-proposals-error')).toHaveTextContent(
+        'proposal read failed'
+      )
+    );
+    expect(within(section).getByTestId('learned-pending-proposals')).toHaveTextContent(
+      'Dake pending from context'
+    );
+    const approved = within(section).getByTestId('learned-approved-proposals');
+    expect(within(approved).getByTestId('learned-approved-empty')).toHaveTextContent(
+      'No approved training proposal is recorded for this agent.'
+    );
+    // A reviewed_formula journal entry / learned summary is not promoted into
+    // approved evidence by this read-only view.
+    expect(within(approved).queryByText(/Reviewed workbook formula guidance/)).not.toBeInTheDocument();
+    expect(within(section).getByTestId('learned-freight-unavailable')).toBeInTheDocument();
+  });
+
+  it('renders the Dake reviewed workbook guidance state with no approve shortcut', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      teaching_points: [{
+        id: 'tp-dake-reviewed',
+        source: 'teacher',
+        topic: 'formula_guidance',
+        text: 'Reviewed workbook formula guidance [dake]',
+        learned_at: '2026-10-01T10:00:00+00:00',
+        edited_at: '2026-10-02T10:00:00+00:00',
+        revision: 2,
+        context: { task: 'quote', category: 'machinery' },
+        reviewed_formula: true,
+        reviewed_formula_source_run_id: 'run-dake/1',
+        guidance: { task: 'quote', category: 'machinery', maximum: '500' },
+      }],
+    }));
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    const section = await screen.findByTestId('what-atom-learned');
+    const point = within(section).getByTestId('learned-journal-point');
+    expect(point).toHaveTextContent('Historical Mentor-reviewed workbook guidance');
+    expect(point).toHaveTextContent('Task: quote');
+    expect(point).toHaveTextContent('Category: machinery');
+    expect(within(point).getAllByText('Task: quote')).toHaveLength(1);
+    expect(within(point).getAllByText('Category: machinery')).toHaveLength(1);
+    expect(point).not.toHaveTextContent('Context: task=quote');
+    expect(point).toHaveTextContent('Revision 2');
+    expect(point).toHaveTextContent('Eligibility and approval live on the source assignment');
+    expect(within(point).getByTestId('learned-journal-formula-run-link')).toHaveAttribute(
+      'href',
+      '/assignments?run=run-dake%2F1'
+    );
+    expect(within(section).queryByTestId('learned-freight-guidance')).not.toBeInTheDocument();
+    expect(point.textContent).not.toContain('maximum');
+    expect(section.className).toContain('text-card-foreground');
+    expect(within(section).queryByRole('button', { name: /approve|reject|promote/i })).not.toBeInTheDocument();
+    expect(mockApi.approveTrainingProposal).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late proposal response after the selected agent changes', async () => {
+    let resolveOld: (value: unknown) => void = () => {};
+    mockApi.getCanvasTrainingContext.mockImplementation((_canvasId: string, hint?: string) =>
+      Promise.resolve(
+        hint === 'agent-2'
+          ? makeContext({
+            agent: { id: 'agent-2', name: 'Hire Two', tier: 'student', confidence: 0.4, domain: 'email' },
+            pending_proposal: null,
+          })
+          : makeContext()
+      )
+    );
+    mockApi.listTrainingProposals.mockImplementation((opts: { agentId?: string }) => {
+      if (opts?.agentId === 'agent-1') {
+        return new Promise((resolve) => {
+          resolveOld = resolve;
+        });
+      }
+      return Promise.resolve([proposal({
+        id: 'prop-agent-2',
+        agent_id: 'agent-2',
+        agent_name: 'Hire Two',
+        title: 'Agent two approved',
+        status: 'approved',
+        approved_by: 'ctx-lead',
+        approved_at: '2026-10-04T10:00:00+00:00',
+      })]);
+    });
+    const { rerender } = render(<TrainingPanel canvasId="cv-1" />);
+    await waitFor(() => expect(mockApi.listTrainingProposals).toHaveBeenCalledWith({
+      agentId: 'agent-1',
+      limit: 50,
+    }));
+
+    rerender(<TrainingPanel canvasId="cv-1" agentIdHint="agent-2" />);
+    await waitFor(() =>
+      expect(screen.getByTestId('training-agent-name')).toHaveTextContent('Hire Two')
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('learned-approved-proposals')).toHaveTextContent(
+        'Agent two approved'
+      )
+    );
+
+    await act(async () => {
+      resolveOld([proposal({
+        id: 'prop-agent-1-late',
+        title: 'Agent one late approved',
+        status: 'approved',
+      })]);
+    });
+    expect(screen.queryByText('Agent one late approved')).not.toBeInTheDocument();
+    expect(screen.getByTestId('learned-approved-proposals')).toHaveTextContent(
+      'Agent two approved'
+    );
   });
 });
