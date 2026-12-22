@@ -540,3 +540,10 @@ def test_requested_artifact_renders_after_wait_and_reconciliation(
             text += "\n" + " | ".join(cell.text for cell in row.cells)
     assert "270.00" in text
     assert "105.00" in text
+    import hashlib
+    if supply_record:
+        assert 'receiving.json' in text
+        assert text.count(hashlib.sha256(receiving.read_bytes()).hexdigest()) == 1
+    else:
+        assert 'receiving.json' not in text
+    assert str(tmp_path) not in text

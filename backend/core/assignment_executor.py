@@ -1738,6 +1738,77 @@ def _compose_evidence_content(
     return "\n".join(lines)
 
 
+def _contributing_document_lines(steps, included_step_ids) -> List[str]:
+    def valid(text, *, filename=False):
+        if (
+            not isinstance(text, str)
+            or not text.strip()
+            or re.search(r"[\x00-\x1f\x7f-\x9f]", text)
+        ):
+            return False
+        if "?" in text or "#" in text or "://" in text or text.startswith("//"):
+            return False
+        if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", text) and not (
+            filename and re.match(r"^[A-Za-z]:[\\/]", text)
+        ):
+            return False
+        if filename:
+            parts = re.split(r"[\\/]", text)
+            if any(p == ".." for p in parts):
+                return False
+            base = parts[-1]
+            return base not in ("", ".", "..") and ":" not in base
+        return (
+            text not in (".", "..")
+            and not any(c in text for c in "/\\:")
+            and ".." not in text
+        )
+
+    by_id = {}
+    for step in steps:
+        if isinstance(step, dict):
+            sid = step.get("step_id")
+            if valid(sid) and sid not in by_id:
+                by_id[sid] = step
+    stack = sorted(
+        (sid for sid in (included_step_ids or ()) if valid(sid)), reverse=True
+    )
+    seen, lines = set(), []
+    while stack:
+        sid = stack.pop()
+        if sid in seen:
+            continue
+        seen.add(sid)
+        step = by_id.get(sid)
+        if not isinstance(step, dict) or step.get("status") != "applied":
+            continue
+        if step.get("adapter") == "document.read":
+            inputs = step.get("inputs")
+            binding = (
+                inputs.get("resource_binding") if isinstance(inputs, dict) else None
+            )
+            name = (
+                binding.get("original_file_name") if isinstance(binding, dict) else None
+            )
+            if valid(name, filename=True):
+                clean = _audit_plain_text(re.split(r"[\\/]", name)[-1])
+                if clean:
+                    version = binding.get("source_version")
+                    rev = (
+                        f" (revision {version})"
+                        if isinstance(version, str)
+                        and re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", version)
+                        else ""
+                    )
+                    lines.append(f"- Document {_audit_plain_text(sid)}: {clean}{rev}")
+        deps = step.get("depends_on")
+        if isinstance(deps, list):
+            stack.extend(
+                sorted((d for d in deps if valid(d) and d not in seen), reverse=True)
+            )
+    return sorted(lines)
+
+
 def _document_audit_lines(
     facts: Sequence[Dict[str, Any]],
     row_sets: Sequence[Dict[str, Any]],
@@ -1781,6 +1852,7 @@ def _document_audit_lines(
         noun = "row" if count == 1 else "rows"
         lines.append(
             f"- Exact match on {column} · {count} matching {noun}.")
+    lines.extend(_contributing_document_lines(steps, included_step_ids))
     population_line = _population_line(population or {})
     if population_line:
         lines.append(f"- Population: {population_line}")
