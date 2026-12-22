@@ -1670,3 +1670,49 @@ def test_record_review_detection_is_general():
         "Assess the vendor record against the approval policy.")
     assert not _assessment_request(
         "Find the unit price for GSL48-16 in the price list.")
+
+
+def test_explicit_single_letter_identifier_is_preserved_with_z999():
+    from core.workbook_read_artifact import extract_targets
+
+    assert extract_targets(explicit=["A", "Z999"]) == ["A", "Z999"]
+
+
+def test_inferred_single_letter_identifier_is_not_preserved():
+    from core.workbook_read_artifact import extract_targets
+
+    assert extract_targets(query="A") == []
+
+
+def test_explicit_short_numeric_ids_remain_dropped():
+    from core.workbook_read_artifact import extract_targets
+
+    assert extract_targets(explicit=["7", "12", "A", "Z999"]) == ["A", "Z999"]
+
+
+def test_explicit_longer_targets_are_preserved():
+    from core.workbook_read_artifact import extract_targets
+
+    assert extract_targets(explicit=["AB", "Model A", "Z999"]) == [
+        "AB",
+        "Model A",
+        "Z999",
+    ]
+
+
+def test_single_letter_target_matches_only_entire_stripped_cell_case_insensitively():
+    from core.workbook_read_artifact import _matches_target
+
+    assert _matches_target("A", "A")
+    assert _matches_target("A", " a ")
+    assert not _matches_target("A", "Model A")
+    assert not _matches_target("A", "A1")
+    assert not _matches_target("A", "AB")
+
+
+def test_longer_targets_keep_normal_boundary_matching():
+    from core.workbook_read_artifact import _matches_target
+
+    assert _matches_target("Z999", "z999")
+    assert _matches_target("Model A", "Model A")
+    assert not _matches_target("Model A", "Model AB")

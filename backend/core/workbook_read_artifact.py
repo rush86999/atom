@@ -657,7 +657,7 @@ def extract_targets(
     values: List[str] = []
     seen: set[str] = set()
 
-    def add(value: Any) -> None:
+    def add(value: Any, *, explicit_single_letter: bool = False) -> None:
         text = str(value or "").strip()
         if not text or _is_year(text):
             return
@@ -669,13 +669,18 @@ def extract_targets(
         if text.isdigit() and len(text) < 3:
             return
         canonical = _canonical(text)
-        if len(canonical) < 2 or canonical in seen:
+        if (
+            len(canonical) < 2
+            and not (
+                explicit_single_letter and re.fullmatch(r"[A-Za-z]", text)
+            )
+        ) or canonical in seen:
             return
         seen.add(canonical)
         values.append(text)
 
     for value in explicit or []:
-        add(value)
+        add(value, explicit_single_letter=True)
     if values:
         return values[:64]
     # TITLE+DESIGNATOR SPANS ARE NOT ENTITIES (2026-10-01
@@ -978,6 +983,10 @@ def _target_match_patterns(target: str) -> tuple:
     target_text = str(target or "").strip()
     if not target_text:
         return ()
+    if re.fullmatch(r"[A-Za-z]", target_text):
+        return (
+            re.compile(rf"\A\s*{re.escape(target_text)}\s*\Z", re.IGNORECASE),
+        )
     candidates = [target_text]
     # COMMA-FORMATTED PART NUMBERS (2026-10-02 live): the source sheet
     # writes '56,100' — the ask's '56,100' or '56100' must match both
