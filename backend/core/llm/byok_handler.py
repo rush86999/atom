@@ -13616,6 +13616,31 @@ class BYOKHandler:
                     last_error = attempt_err
 
                     err_str = str(attempt_err)
+                    _skip_route = False
+                    # Only unsupported-model HTTP rejections skip this route.
+                    if not isinstance(
+                        attempt_err, (_PydanticValidationError, json.JSONDecodeError)
+                    ):
+                        try:
+                            from core.llm.model_route_registry import (
+                                FailureCause,
+                                _MODEL_RE,
+                                classify_failure,
+                            )
+
+                            _route_cause, _route_detail, _route_status = classify_failure(
+                                attempt_err
+                            )
+                            _skip_route = (
+                                _route_cause == FailureCause.UNSUPPORTED_MODEL
+                                and _route_status in {400, 401, 403, 404, 422}
+                                and _MODEL_RE.search(_route_detail) is not None
+                            )
+                        except Exception:  # noqa: BLE001 — classification must not break fallback
+                            _skip_route = False
+                    if _skip_route:
+                        self._bench_model(provider_id, model)
+                        continue
                     # AUTH-FAILURE MEMO: a 401 for this (provider, model)
                     # means the credential is rejected for the PROVIDER —
                     # every other model on it would fail identically. Two
