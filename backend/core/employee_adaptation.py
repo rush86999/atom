@@ -1091,6 +1091,10 @@ def _compact_single_request_context(
     operation_rule = ""
     if operation == "invoice_reconciliation":
         operation_rule = (
+            "For receiving_step_id and additional_receipt_steps, use only IDs from roles.receiving when that list is provided. "
+            "A confirming reply is not another delivery. "
+            "Use invoice freight from invoice evidence; never quote freight. "
+            "Never invent or hardcode IDs. "
             "Use the accepted invoice, purchase-order and receiving step IDs "
             "from the context. Choose the exact role step IDs whose data "
             "match the objective's named invoice and purchase order; if none "
@@ -1213,23 +1217,32 @@ def _compact_single_request_context(
 
 
 def _wait_choice_missing(context: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    from core.employee_business_outcomes import business_wait_answer_type
     supported = {"quote_calculation", "invoice_reconciliation"}
-    return [
-        {
-            "operation": str(item.get("operation") or ""),
-            "label": str(item.get("label") or item.get("operation") or ""),
+    rows = []
+    for item in context.get("missing_prerequisites") or []:
+        if not isinstance(item, Mapping):
+            continue
+        operation = str(item.get("operation") or "")
+        if operation not in supported:
+            continue
+        missing = [str(role) for role in item.get("missing") or [] if str(role).strip()]
+        row = {
+            "operation": operation,
+            "label": str(item.get("label") or operation),
             "status": str(item.get("status") or ""),
-            "missing": [
-                str(role) for role in item.get("missing") or []
-                if str(role).strip()
-            ],
+            "missing": missing,
             "question_hint": str(item.get("question_hint") or ""),
             "known_identities": dict(item.get("known_identities") or {}),
         }
-        for item in context.get("missing_prerequisites") or []
-        if isinstance(item, Mapping)
-        and str(item.get("operation") or "") in supported
-    ]
+        if row["status"] == "missing" and len(missing) == 1:
+            expected = business_wait_answer_type(operation, missing[0], "")
+            if expected:
+                row["wait_contract"] = {
+                    "fact": missing[0], "expected_answer_type": expected,
+                }
+        rows.append(row)
+    return rows
 
 
 def _compact_wait_choice_context(
@@ -1376,6 +1389,9 @@ def _compact_wait_choice_context(
         "that an authorized source can supply; decision='clarify' for an "
         "ambiguity, a user choice, or a record no authorized source can "
         "supply; decision='retain' only when no material work remains.\n"
+        "If replan applies to a missing prerequisite with wait_contract, use its exact "
+        "fact and expected_answer_type, and use that prerequisite's exact subject "
+        "identifier; do not substitute narrative wording, defaults, or another type.\n"
         "For replan, fact is the exact missing business fact, subject is the "
         "business record or subject it belongs to, expected_from is the "
         "authorized source or channel expected to answer, expected_answer_type "
