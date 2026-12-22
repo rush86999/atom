@@ -13582,6 +13582,85 @@ def _verified_quote_receipt_summary_lines(
     return summary
 
 
+def _safe_payment_method_label(method: Any) -> str:
+    import re
+    text = method if isinstance(method, str) else ""
+    label = re.sub(r"[^A-Za-z0-9]+", " ", text).strip()
+    if not label:
+        return "payment method"
+    return label.capitalize()
+
+
+def _verified_payment_option_line(result: Any) -> Optional[str]:
+    if not isinstance(result, dict):
+        return None
+    receipt = result.get("calculation_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    saved = receipt.get("payment_option")
+    if not isinstance(saved, dict):
+        return None
+    policy = saved.get("policy_snapshot")
+    category_evidence = saved.get("category_evidence")
+    if (
+        not isinstance(policy, dict)
+        or not isinstance(category_evidence, list)
+        or not all(isinstance(item, dict) for item in category_evidence)
+    ):
+        return None
+    try:
+        total = receipt["total"]
+        currency = receipt["currency"]
+        scale = receipt["scale"]
+        line_evidence = receipt["line_evidence"]
+        if (
+            not isinstance(line_evidence, list)
+            or not all(isinstance(item, dict) for item in line_evidence)
+            or [item["item_id"] for item in category_evidence]
+            != [item["item_id"] for item in line_evidence]
+        ):
+            return None
+        from decimal import ROUND_HALF_UP
+        from core.quote_payment_terms import evaluate_payment_terms
+        fresh = evaluate_payment_terms(
+            policy,
+            saved.get("method"),
+            category_evidence,
+            total,
+            currency,
+            scale,
+            ROUND_HALF_UP,
+        )
+    except (KeyError, TypeError, ValueError, ArithmeticError):
+        return None
+    if not isinstance(fresh, dict):
+        return None
+    saved_option = {
+        key: value
+        for key, value in saved.items()
+        if key not in ("category_evidence", "policy_snapshot")
+    }
+    if set(saved_option) != set(fresh):
+        return None
+    for key, fresh_value in fresh.items():
+        saved_value = saved_option[key]
+        if type(saved_value) is not type(fresh_value):
+            return None
+        if saved_value != fresh_value:
+            return None
+    label = _safe_payment_method_label(fresh.get("method"))
+    if fresh.get("eligible"):
+        return (
+            "Optional payment method %s: fee %s %s, total %s %s." % (
+                label,
+                fresh["fee_amount"],
+                fresh["currency"],
+                fresh["final_total"],
+                fresh["currency"],
+            ))
+    return "Optional payment method %s: unavailable, use another method." % label
+
+
 def _document_quote_receipt_summaries(
     inputs: Dict[str, Any], context: Dict[str, Any],
 ) -> List[List[str]]:
@@ -13601,6 +13680,9 @@ def _document_quote_receipt_summaries(
             continue
         summary = _verified_quote_receipt_summary_lines(result)
         if summary is not None:
+            payment_line = _verified_payment_option_line(result)
+            if payment_line is not None:
+                summary = [*summary, "", payment_line]
             summaries.append(summary)
     return summaries
 

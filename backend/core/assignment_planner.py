@@ -827,6 +827,21 @@ def plan_assignment(
     if line_items and calculation.get("expression"):
         raise AssignmentPlanError(
             "a calculation cannot be both an expression and line items")
+    fees_supplied = (
+        isinstance(calculation, dict) and "fees" in calculation)
+    if fees_supplied:
+        if price_lookup is not None:
+            raise AssignmentPlanError(
+                "calculation.fees is not allowed with price_lookup; the "
+                "verified price evidence cannot attest fees")
+        if not line_items:
+            raise AssignmentPlanError(
+                "calculation.fees requires a line-item calculation")
+    payment_method_supplied = (
+        isinstance(calculation, dict) and "payment_method" in calculation)
+    if payment_method_supplied and not line_items:
+        raise AssignmentPlanError(
+            "calculation.payment_method requires a line-item calculation")
     try:
         quantity_request = ReviewedQuantityRequest.from_calculation(calculation)
     except ReviewedQuantityRequestError as exc:
@@ -1035,6 +1050,10 @@ def plan_assignment(
                 "rounding_authority") or "currency_minor_unit",
             "source_evidence": source_evidence,
         }
+        if fees_supplied:
+            calculation_inputs["fees"] = calculation["fees"]
+        if payment_method_supplied:
+            calculation_inputs["payment_method"] = calculation["payment_method"]
         if price_lookup is not None:
             lookup_inputs = {
                 **price_lookup,

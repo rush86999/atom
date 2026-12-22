@@ -574,6 +574,382 @@ def resolve_discount_rule(
     return None
 
 
+_SERVICE_KIND_FIELDS = (
+    "kind", "item_kind", "line_kind", "item_type", "line_type", "type",
+    "product_type", "category",
+)
+_SERVICE_KIND_VALUES = frozenset({"service", "services", "labor", "labour"})
+_TIME_VISIT_UNITS = frozenset({
+    "hour", "hours", "hr", "hrs", "minute", "minutes", "min", "mins",
+    "day", "days", "week", "weeks", "month", "months", "year", "years",
+    "visit", "visits", "session", "sessions",
+})
+_FEE_ALLOWED_KEYS = frozenset({
+    "name", "id", "description", "label", "rate", "amount", "basis",
+    "taxable", "included", "currency", "source", "source_ref",
+})
+
+
+def _unit_token(value: Any) -> str:
+    return _text(value).casefold()
+
+
+def _explicit_service_line(line: Dict[str, Any]) -> bool:
+    for key in ("service", "is_service"):
+        if line.get(key) is True:
+            return True
+    for key in _SERVICE_KIND_FIELDS:
+        value = line.get(key)
+        if _is_missing(value):
+            continue
+        token = _text(value).casefold()
+        if token in _SERVICE_KIND_VALUES or token.endswith("_service"):
+            return True
+    for key in ("service_kind", "service_type"):
+        if not _is_missing(line.get(key)):
+            return True
+    return False
+
+
+def _is_service_line(
+    line: Dict[str, Any], unit: str, price_basis: str,
+) -> bool:
+    if _explicit_service_line(line):
+        return True
+    return (
+        price_basis == "rate"
+        and _unit_token(unit) in _TIME_VISIT_UNITS
+    )
+
+
+def _descriptor_currency(
+    raw: Dict[str, Any], label: str, currency: str,
+) -> None:
+    value = raw.get("currency")
+    if _is_missing(value):
+        return
+    actual = _text(value).upper()
+    if actual != currency:
+        raise QuoteInputError(
+            f"{label} currency {actual} does not match document currency "
+            f"{currency}")
+
+
+def _parse_tax_descriptor(
+    raw: Any, label: str, currency: str,
+) -> Dict[str, Any]:
+    if not isinstance(raw, dict):
+        if label == "tax":
+            raise QuoteInputError(
+                "tax must be an explicit descriptor, e.g. {'basis':'none'}")
+        raise QuoteInputError(f"{label} must be an explicit tax descriptor")
+    _descriptor_currency(raw, label, currency)
+    basis = _text(raw.get("basis")).lower()
+    if basis not in ("none", "zero", "exempt", "amount", "rate"):
+        raise QuoteInputError(
+            f"{label} must name its basis: none, amount or rate")
+    has_rate = not _is_missing(raw.get("rate"))
+    has_amount = not _is_missing(raw.get("amount"))
+    raw_inclusive = raw.get("inclusive", False)
+    if raw_inclusive is None:
+        raw_inclusive = False
+    if not isinstance(raw_inclusive, bool):
+        raise QuoteInputError(f"{label}.inclusive must be true or false")
+    inclusive = raw_inclusive
+    if basis == "rate":
+        if has_amount:
+            raise QuoteInputError(
+                f"{label} cannot combine a rate with an amount")
+        if not has_rate:
+            raise QuoteInputError(f"{label} rate basis requires rate")
+        rate = _decimal(raw.get("rate"), f"{label}.rate")
+        if rate < 0 or rate > 1:
+            raise QuoteInputError(
+                f"{label}.rate must be a fraction between 0 and 1")
+        return {
+            "basis": "rate", "rate": rate, "amount": None,
+            "inclusive": inclusive,
+        }
+    if basis == "amount":
+        if has_rate:
+            raise QuoteInputError(
+                f"{label} cannot combine a rate with an amount")
+        if inclusive:
+            raise QuoteInputError(
+                f"{label}.inclusive is only supported for rate tax")
+        if not has_amount:
+            raise QuoteInputError(f"{label} amount basis requires amount")
+        amount = _decimal(raw.get("amount"), f"{label}.amount")
+        if amount < 0:
+            raise QuoteInputError(f"{label}.amount must not be negative")
+        return {
+            "basis": "amount", "rate": None, "amount": amount,
+            "inclusive": False,
+        }
+    if has_rate or has_amount:
+        raise QuoteInputError(
+            f"{label} {basis} basis cannot carry a rate or amount")
+    if inclusive:
+        raise QuoteInputError(
+            f"{label}.inclusive is only supported for rate tax")
+    return {
+        "basis": basis, "rate": None, "amount": None, "inclusive": False,
+    }
+
+
+def _parse_fee_descriptors(
+    fees: Any, currency: str,
+) -> List[Dict[str, Any]]:
+    if fees is None:
+        return []
+    if not isinstance(fees, (list, tuple)):
+        raise QuoteInputError("fees must be a list of fee descriptors")
+    parsed: List[Dict[str, Any]] = []
+    seen_names = set()
+    seen_ids = set()
+    for index, raw in enumerate(fees):
+        label = f"fee {index + 1}"
+        if not isinstance(raw, dict):
+            raise QuoteInputError(f"{label} must be an object")
+        unknown = sorted(set(raw) - _FEE_ALLOWED_KEYS)
+        if unknown:
+            raise QuoteInputError(
+                f"{label} uses unsupported field(s): {', '.join(unknown)}")
+        name = _text(raw.get("name"))
+        if not name:
+            raise QuoteInputError(f"{label} requires a name")
+        name_key = name.casefold()
+        if name_key in seen_names:
+            raise QuoteInputError(f"duplicate fee charge {name!r}")
+        seen_names.add(name_key)
+        fee_id = _text(raw.get("id"))
+        if fee_id:
+            id_key = fee_id.casefold()
+            if id_key in seen_ids:
+                raise QuoteInputError(f"duplicate fee id {fee_id!r}")
+            seen_ids.add(id_key)
+        _descriptor_currency(raw, label, currency)
+        included = raw.get("included", False)
+        if included is None:
+            included = False
+        if not isinstance(included, bool):
+            raise QuoteInputError(
+                f"{label} included must be true or false")
+        has_rate = not _is_missing(raw.get("rate"))
+        has_amount = not _is_missing(raw.get("amount"))
+        basis_raw = raw.get("basis")
+        if _is_missing(basis_raw):
+            if has_rate and not included:
+                raise QuoteInputError(
+                    f"{label} requires an explicit basis: "
+                    "pre_tax or post_tax")
+            basis = "pre_tax"
+        else:
+            basis = _text(basis_raw).lower()
+        if basis not in ("pre_tax", "post_tax"):
+            raise QuoteInputError(
+                f"{label} basis must be pre_tax or post_tax")
+        taxable_value = raw.get("taxable")
+        if ("taxable" in raw and taxable_value is not None
+                and not isinstance(taxable_value, bool)):
+            raise QuoteInputError(
+                f"{label} taxable must be true or false")
+        if included:
+            if taxable_value is True:
+                raise QuoteInputError(
+                    f"{label} included fee cannot be taxable")
+            taxable = False
+        else:
+            if "taxable" not in raw or taxable_value is None:
+                raise QuoteInputError(
+                    f"{label} requires explicit taxable true or false")
+            taxable = taxable_value
+            if basis == "post_tax" and taxable:
+                raise QuoteInputError(
+                    f"{label} post_tax fee cannot be taxable")
+        if not has_rate and not has_amount and not included:
+            raise QuoteInputError(
+                f"{label} needs an explicit rate or amount")
+        rate: Optional[Decimal] = None
+        if has_rate:
+            rate = _decimal(raw.get("rate"), f"{label}.rate")
+            if rate < 0 or rate > 1:
+                raise QuoteInputError(
+                    f"{label}.rate must be a fraction between 0 and 1")
+        flat: Optional[Decimal] = None
+        if has_amount:
+            flat = _decimal(raw.get("amount"), f"{label}.amount")
+            if flat < 0:
+                raise QuoteInputError(
+                    f"{label}.amount must not be negative")
+        source_ref = raw.get("source_ref")
+        parsed.append({
+            "name": name,
+            "id": fee_id,
+            "description": _text(raw.get("description")),
+            "basis": basis,
+            "included": included,
+            "taxable": taxable,
+            "rate": rate,
+            "flat": flat,
+            "source_ref": (
+                dict(source_ref) if isinstance(source_ref, dict) else {}),
+        })
+    return parsed
+
+
+def _line_tax_override_present(line: Any) -> bool:
+    if not isinstance(line, dict) or "tax" not in line:
+        return False
+    value = line.get("tax")
+    if value is None:
+        return False
+    if isinstance(value, str) and not value.strip():
+        return False
+    return True
+
+
+def _has_tax_fee_extension(
+    line_items: Sequence[Any], tax: Any, fees: Any,
+) -> bool:
+    if fees is not None:
+        if isinstance(fees, (list, tuple)):
+            if len(fees) > 0:
+                return True
+        else:
+            return True
+    for raw in line_items or []:
+        if _line_tax_override_present(raw):
+            return True
+    if isinstance(tax, dict):
+        inclusive = tax.get("inclusive")
+        if inclusive not in (None, False, "", 0):
+            return True
+    return False
+
+
+def _tax_fee_extension_gap(reason: str) -> Dict[str, Any]:
+    return {
+        "concept": "quote_tax_fee_extension",
+        "reason": reason,
+        "question": (
+            "Tax and fee extensions cannot be applied to this quote without "
+            "recompiling its accepted terms. Recompile the quote terms and "
+            "retry?"),
+        "kind": "missing_evidence",
+        "next_retrieval": (
+            "recompile the quote work request with explicit tax and fee "
+            "terms"),
+        "next_action": "recompile the quote terms and retry",
+    }
+
+
+def _allocate_fixed_tax(
+    rows: Sequence[Dict[str, Any]],
+    line_tax_values: List[Optional[Decimal]],
+    total: Decimal,
+    scale: int,
+) -> None:
+    from decimal import ROUND_FLOOR
+    count = len(rows)
+    if count == 0:
+        return
+    nets = [Decimal(row["net"]) for row in rows]
+    scale_factor = Decimal(10) ** scale
+    total_minor = int(
+        (total * scale_factor).to_integral_value(rounding=ROUND_FLOOR))
+    net_places = max(
+        (-net.as_tuple().exponent for net in nets
+         if net.as_tuple().exponent < 0),
+        default=0,
+    )
+    net_factor = 10 ** net_places
+    net_units = [
+        int((net * net_factor).to_integral_value(rounding=ROUND_FLOOR))
+        for net in nets
+    ]
+    total_net_units = sum(net_units)
+    if count == 1 or total_net_units <= 0:
+        allocations = [0] * (count - 1) + [total_minor]
+    else:
+        remainders: List[int] = []
+        allocations = []
+        for units in net_units:
+            allocation, remainder = divmod(
+                total_minor * units, total_net_units)
+            allocations.append(allocation)
+            remainders.append(remainder)
+        residual = total_minor - sum(allocations)
+        order = sorted(
+            range(count),
+            key=lambda index: (-remainders[index], index),
+        )
+        for offset in range(residual):
+            allocations[order[offset % count]] += 1
+    for index, row in enumerate(rows):
+        amount = Decimal(allocations[index]) / scale_factor
+        amount_text = _money_text(amount, scale)
+        line_tax_values[index] = Decimal(amount_text)
+        row["tax"] = amount_text
+
+
+def _fee_detail(
+    fee: Dict[str, Any],
+    record: Optional[Dict[str, Any]],
+    currency: str,
+    scale: int,
+) -> Dict[str, Any]:
+    base = record["base"] if record else Decimal("0")
+    charge = record["charge"] if record else Decimal("0")
+    tax = record["tax"] if record else Decimal("0")
+    return {
+        "name": fee["name"],
+        "description": fee["description"] or fee["name"],
+        "basis": fee["basis"],
+        "currency": currency,
+        "included": fee["included"],
+        "taxable": fee["taxable"],
+        "rate": (
+            str(fee["rate"]) if fee.get("rate") is not None else None),
+        "flat_amount": (
+            _money_text(fee["flat"], scale)
+            if fee.get("flat") is not None else None),
+        "base": _money_text(base, scale),
+        "amount": _money_text(charge, scale),
+        "charge": _money_text(charge, scale),
+        "tax": _money_text(tax, scale),
+        "total": _money_text(charge + tax, scale),
+    }
+
+
+def _fee_row(
+    record: Dict[str, Any], currency: str, scale: int,
+) -> Dict[str, Any]:
+    fee = record["fee"]
+    charge = record["charge"]
+    charge_text = _money_text(charge, scale)
+    return {
+        "item_id": f"fee:{fee['name']}",
+        "description": fee["description"] or fee["name"],
+        "quantity": "1",
+        "unit": "fee",
+        "pack_size": "",
+        "unit_price": charge_text,
+        "price_basis": "fee",
+        "currency": currency,
+        "gross": charge_text,
+        "discount_rate": "0",
+        "discount_amount": _money_text(Decimal("0"), scale),
+        "net": charge_text,
+        "discount_rule": {"authority": "fee", "name": fee["name"]},
+        "source_ref": dict(fee.get("source_ref") or {}),
+        "evidence": [],
+        "tax": _money_text(record["tax"], scale),
+        "kind": "fee",
+        "fee_name": fee["name"],
+    }
+
+
 def calculate_line_items(
     *,
     line_items: Sequence[Dict[str, Any]],
@@ -587,6 +963,7 @@ def calculate_line_items(
     rounding_authority: str = "currency_minor_unit",
     source_evidence: Optional[Sequence[Dict[str, Any]]] = None,
     gross_margin: Optional[Decimal] = None,
+    fees: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Compute a line-item document total with an exact receipt."""
     if not isinstance(line_items, (list, tuple)) or not line_items:
@@ -605,9 +982,30 @@ def calculate_line_items(
         raise QuoteInputError("rounding scale must be an integer") from exc
     if scale < 0 or scale > 6:
         raise QuoteInputError("rounding scale must be between 0 and 6")
+    if gross_margin is not None and _has_tax_fee_extension(
+            line_items, tax, fees):
+        raise NeedsContext(_tax_fee_extension_gap(
+            "tax and fee extensions are not supported with a gross margin"))
+    global_tax = _parse_tax_descriptor(tax, "tax", currency)
+    parsed_fees = _parse_fee_descriptors(fees, currency)
+    has_line_override = any(
+        _line_tax_override_present(raw) for raw in line_items)
+    if has_line_override and global_tax["basis"] == "amount":
+        raise QuoteInputError(
+            "a fixed document tax amount cannot be combined with per-line "
+            "tax overrides")
+    for fee in parsed_fees:
+        if (not fee["included"] and fee["taxable"]
+                and global_tax["basis"] == "amount"):
+            raise QuoteInputError(
+                f"fee {fee['name']!r} is taxable but tax is a fixed amount")
 
     seen_identity: Dict[str, Dict[str, Any]] = {}
     computed: List[Dict[str, Any]] = []
+    line_tax_values: List[Optional[Decimal]] = []
+    line_tax_metas: List[Dict[str, Any]] = []
+    any_override = False
+    any_inclusive = False
     with localcontext() as ctx:
         ctx.prec = 28
         for index, raw in enumerate(line_items):
@@ -652,16 +1050,6 @@ def calculate_line_items(
                     "next_retrieval": "read the authorized product record",
                     "kind": "missing_evidence",
                 })
-            pack_size = line.get("pack_size")
-            if pack_size in (None, ""):
-                raise NeedsContext({
-                    "concept": "pack_size",
-                    "reason": "the line has no pack size",
-                    "question": f"Which pack size applies to {item_id}?",
-                    "affected_subjects": [item_id],
-                    "next_retrieval": "read the authorized product record",
-                    "kind": "missing_evidence",
-                })
             price_basis = str(line.get("price_basis") or "").strip().lower()
             if price_basis not in (
                     "list", "contract", "selling", "quoted", "rate"):
@@ -673,6 +1061,23 @@ def calculate_line_items(
                         "selling price?"),
                     "affected_subjects": [item_id],
                     "next_retrieval": "read the authorized price agreement",
+                    "kind": "missing_evidence",
+                })
+            rate_unit = line.get("rate_unit")
+            if not _is_missing(rate_unit) and (
+                    _unit_token(rate_unit) != _unit_token(unit)):
+                raise QuoteInputError(
+                    f"{item_id}.rate_unit {_text(rate_unit)!r} conflicts with "
+                    f"unit {unit!r}")
+            service_line = _is_service_line(line, unit, price_basis)
+            pack_size = line.get("pack_size")
+            if pack_size in (None, "") and not service_line:
+                raise NeedsContext({
+                    "concept": "pack_size",
+                    "reason": "the line has no pack size",
+                    "question": f"Which pack size applies to {item_id}?",
+                    "affected_subjects": [item_id],
+                    "next_retrieval": "read the authorized product record",
                     "kind": "missing_evidence",
                 })
             line_currency = str(
@@ -746,13 +1151,56 @@ def calculate_line_items(
                     f"{item_id}.discount_rate must be a fraction between 0 and 1")
             gross = quantity * unit_price
             discount = gross * rate
-            net = gross - discount
+            net_before_tax = gross - discount
+            line_override = _line_tax_override_present(line)
+            if line_override:
+                line_tax = _parse_tax_descriptor(
+                    line.get("tax"), f"{item_id}.tax", currency)
+                any_override = True
+            else:
+                line_tax = global_tax
+            rounded_net = Decimal(_money_text(net_before_tax, scale))
+            line_tax_amount: Optional[Decimal]
+            if line_tax["basis"] == "rate":
+                tax_rate = line_tax["rate"]
+                if line_tax["inclusive"]:
+                    inclusive_amount = rounded_net
+                    line_tax_amount = Decimal(_money_text(
+                        inclusive_amount * tax_rate
+                        / (Decimal("1") + tax_rate), scale))
+                    net = inclusive_amount - line_tax_amount
+                    tax_base = net
+                    any_inclusive = True
+                else:
+                    net = rounded_net
+                    line_tax_amount = Decimal(_money_text(
+                        net * tax_rate, scale))
+                    tax_base = net
+            elif line_tax["basis"] == "amount":
+                net = rounded_net
+                if line_override:
+                    line_tax_amount = Decimal(_money_text(
+                        line_tax["amount"], scale))
+                else:
+                    line_tax_amount = None
+                tax_base = net
+            else:
+                net = rounded_net
+                line_tax_amount = Decimal("0")
+                tax_base = Decimal("0")
+            line_tax_values.append(line_tax_amount)
+            line_tax_metas.append({
+                "descriptor": line_tax,
+                "override": line_override,
+                "taxable_base": tax_base,
+            })
             computed.append({
                 "item_id": item_id,
                 "description": str(line.get("description") or ""),
                 "quantity": str(quantity),
                 "unit": unit,
-                "pack_size": str(pack_size),
+                "pack_size": (
+                    "" if pack_size in (None, "") else str(pack_size)),
                 "unit_price": _money_text(
                     unit_price, scale, preserve_rate=True),
                 "price_basis": price_basis,
@@ -764,14 +1212,54 @@ def calculate_line_items(
                 "discount_rule": rule_ref,
                 "source_ref": dict(line.get("source_ref") or {}),
                 "evidence": list(line.get("evidence") or []),
+                "tax": _money_text(
+                    line_tax_amount
+                    if line_tax_amount is not None else Decimal("0"),
+                    scale),
             })
         freight_value = _decimal(freight, "freight")
         if freight_value < 0:
             raise QuoteInputError("freight must not be negative")
-        subtotal = sum((Decimal(row["net"]) for row in computed), Decimal("0"))
-        landed_cost = subtotal + freight_value
-        selling_subtotal = landed_cost
+        goods_subtotal = sum(
+            (Decimal(row["net"]) for row in computed), Decimal("0"))
+        global_rate = (
+            global_tax["rate"] if global_tax["basis"] == "rate" else None)
+        pre_fee_records: List[Dict[str, Any]] = []
+        post_fee_records: List[Dict[str, Any]] = []
+        pre_tax_charge_total = Decimal("0")
+        post_tax_charge_total = Decimal("0")
+        fee_tax_total = Decimal("0")
+        for fee in parsed_fees:
+            if fee["included"] or fee["basis"] != "pre_tax":
+                continue
+            base = goods_subtotal
+            raw_charge = Decimal("0")
+            if fee["rate"] is not None:
+                raw_charge += base * fee["rate"]
+            if fee["flat"] is not None:
+                raw_charge += fee["flat"]
+            charge = Decimal(_money_text(raw_charge, scale))
+            fee_tax = Decimal("0")
+            if fee["taxable"] and global_rate is not None:
+                fee_tax = Decimal(_money_text(
+                    charge * global_rate, scale))
+            pre_fee_records.append({
+                "fee": fee,
+                "base": base,
+                "charge": charge,
+                "tax": fee_tax,
+            })
+            pre_tax_charge_total += charge
+            fee_tax_total += fee_tax
+
+        per_line_tax_mode = any_override or any_inclusive
+        extension_active = (
+            bool(parsed_fees) or any_override or any_inclusive
+            or global_tax["inclusive"])
         if gross_margin is not None:
+            subtotal_total = goods_subtotal
+            landed_cost = subtotal_total + freight_value
+            selling_subtotal = landed_cost
             from core.pricing_calculation import (
                 Money, PolicyStep, PricingInputs, SourceRef, TaughtPolicy, run_policy,
             )
@@ -791,42 +1279,160 @@ def calculate_line_items(
                 raise QuoteInputError(
                     "accepted quote gross margin could not be applied")
             selling_subtotal = Decimal(_money_text(pricing.proposed.amount, scale))
-        if not isinstance(tax, dict):
-            raise QuoteInputError(
-                "tax must be an explicit descriptor, e.g. {'basis':'none'}")
-        tax_basis = str(tax.get("basis") or "").strip().lower()
-        if tax_basis in ("none", "zero", "exempt"):
-            tax_amount = Decimal("0")
-            tax_ref = {"basis": tax_basis, "amount": "0"}
-        elif tax_basis == "amount":
-            tax_amount = _decimal(tax.get("amount"), "tax.amount")
-            tax_ref = {"basis": "amount", "amount": _money_text(
-                tax_amount, scale)}
-        elif tax_basis == "rate":
-            rate = _decimal(tax.get("rate"), "tax.rate")
-            if rate < 0 or rate > 1:
-                raise QuoteInputError(
-                    "tax.rate must be a fraction between 0 and 1")
-            taxable_amount = selling_subtotal if gross_margin is not None else subtotal
-            tax_amount = taxable_amount * rate
+            if global_tax["basis"] == "amount":
+                tax_total = Decimal(_money_text(global_tax["amount"], scale))
+                line_tax_total = tax_total
+                _allocate_fixed_tax(
+                    computed, line_tax_values, tax_total, scale)
+            elif global_tax["basis"] == "rate":
+                tax_amount_unrounded = selling_subtotal * global_rate
+                tax_total = Decimal(_money_text(tax_amount_unrounded, scale))
+                line_tax_total = tax_total
+            else:
+                tax_total = Decimal("0")
+                line_tax_total = Decimal("0")
+        else:
+            if global_tax["basis"] == "amount":
+                tax_total = Decimal(_money_text(global_tax["amount"], scale))
+                line_tax_total = tax_total
+                _allocate_fixed_tax(
+                    computed, line_tax_values, tax_total, scale)
+            elif per_line_tax_mode:
+                line_tax_total = sum(
+                    (value for value in line_tax_values
+                     if value is not None), Decimal("0"))
+                tax_total = line_tax_total + fee_tax_total
+            elif global_tax["basis"] == "rate":
+                line_tax_total = Decimal(_money_text(
+                    goods_subtotal * global_rate, scale))
+                rounded_line_tax_total = sum(
+                    (value for value in line_tax_values
+                     if value is not None), Decimal("0"))
+                if rounded_line_tax_total != line_tax_total:
+                    _allocate_fixed_tax(
+                        computed, line_tax_values, line_tax_total, scale)
+                tax_total = line_tax_total + fee_tax_total
+            else:
+                line_tax_total = Decimal("0")
+                tax_total = fee_tax_total
+            post_base = (
+                goods_subtotal + pre_tax_charge_total
+                + freight_value + tax_total)
+            for fee in parsed_fees:
+                if fee["included"] or fee["basis"] != "post_tax":
+                    continue
+                raw_charge = Decimal("0")
+                if fee["rate"] is not None:
+                    raw_charge += post_base * fee["rate"]
+                if fee["flat"] is not None:
+                    raw_charge += fee["flat"]
+                charge = Decimal(_money_text(raw_charge, scale))
+                post_fee_records.append({
+                    "fee": fee,
+                    "base": post_base,
+                    "charge": charge,
+                    "tax": Decimal("0"),
+                })
+                post_tax_charge_total += charge
+            subtotal_total = (
+                goods_subtotal + pre_tax_charge_total + post_tax_charge_total)
+            landed_cost = subtotal_total + freight_value
+            selling_subtotal = landed_cost
+
+        for row, value in zip(computed, line_tax_values):
+            if value is not None:
+                row["tax"] = _money_text(value, scale)
+
+        if global_tax["basis"] in ("none", "zero", "exempt"):
+            tax_ref = {"basis": global_tax["basis"], "amount": "0"}
+        elif global_tax["basis"] == "amount":
             tax_ref = {
-                "basis": "rate",
-                "rate": str(rate),
-                "amount": _money_text(tax_amount, scale),
+                "basis": "amount",
+                "amount": _money_text(global_tax["amount"], scale),
             }
         else:
-            raise QuoteInputError(
-                "tax must name its basis: none, amount or rate")
-        if tax_amount < 0:
-            raise QuoteInputError("tax must not be negative")
+            tax_ref = {
+                "basis": "rate",
+                "rate": str(global_rate),
+                "amount": _money_text(tax_total, scale),
+            }
 
-        total = selling_subtotal + tax_amount
+        line_tax_details: List[Dict[str, Any]] = []
+        for row, meta in zip(computed, line_tax_metas):
+            desc = meta["descriptor"]
+            detail: Dict[str, Any] = {
+                "item_id": row["item_id"],
+                "basis": desc["basis"],
+                "amount": row["tax"],
+                "currency": currency,
+                "source": "line" if meta["override"] else "document",
+            }
+            if desc["basis"] == "rate":
+                detail["rate"] = str(desc["rate"])
+                detail["inclusive"] = bool(desc["inclusive"])
+                detail["taxable_amount"] = _money_text(
+                    meta["taxable_base"], scale)
+            elif desc["basis"] == "amount":
+                detail["taxable_amount"] = _money_text(
+                    meta["taxable_base"], scale)
+            line_tax_details.append(detail)
+
+        pre_by_name = {
+            record["fee"]["name"]: record for record in pre_fee_records}
+        post_by_name = {
+            record["fee"]["name"]: record for record in post_fee_records}
+        fee_rows: List[Dict[str, Any]] = []
+        fee_details: List[Dict[str, Any]] = []
+        for fee in parsed_fees:
+            if fee["included"]:
+                fee_details.append(_fee_detail(
+                    fee, None, currency, scale))
+                continue
+            record = pre_by_name.get(fee["name"]) or post_by_name.get(
+                fee["name"])
+            if record is None:
+                continue
+            fee_rows.append(_fee_row(record, currency, scale))
+            fee_details.append(_fee_detail(fee, record, currency, scale))
+
+        rendered_rows = list(computed) + fee_rows
+        taxes_detail = [dict(detail) for detail in line_tax_details]
+        if extension_active:
+            tax_ref = dict(tax_ref)
+            if global_tax["inclusive"] or any_inclusive:
+                tax_ref["inclusive"] = True
+            if (global_tax["basis"] in ("none", "zero", "exempt")
+                    and tax_total != 0):
+                tax_ref["amount"] = _money_text(tax_total, scale)
+            if global_tax["basis"] == "rate":
+                tax_ref["amount"] = _money_text(tax_total, scale)
+            tax_ref["line_tax"] = _money_text(line_tax_total, scale)
+            tax_ref["fee_tax"] = _money_text(fee_tax_total, scale)
+            tax_ref["lines"] = [
+                dict(detail) for detail in line_tax_details]
+            for record in pre_fee_records:
+                fee_tax = record["tax"]
+                if fee_tax == 0:
+                    continue
+                taxes_detail.append({
+                    "item_id": f"fee:{record['fee']['name']}",
+                    "basis": global_tax["basis"],
+                    "rate": (
+                        str(global_rate) if global_rate is not None else None),
+                    "amount": _money_text(fee_tax, scale),
+                    "currency": currency,
+                    "source": "fee",
+                    "taxable_amount": _money_text(
+                        record["charge"], scale),
+                })
+
+        total = selling_subtotal + tax_total
         receipt = {
             "currency": currency,
             "rounding": mode,
             "rounding_authority": rounding_authority,
             "scale": scale,
-            "subtotal": _money_text(subtotal, scale),
+            "subtotal": _money_text(subtotal_total, scale),
             "freight": _money_text(freight_value, scale),
             "tax": tax_ref,
             "total": _money_text(total, scale),
@@ -881,6 +1487,10 @@ def calculate_line_items(
                 else {}
             ),
         }
+        if fee_details:
+            receipt["fees"] = fee_details
+        if extension_active:
+            receipt["taxes"] = taxes_detail
         if gross_margin is not None:
             receipt.update({
                 "selling_subtotal": _money_text(selling_subtotal, scale),
@@ -891,24 +1501,26 @@ def calculate_line_items(
             "status": "applied",
             "summary": (
                 f"quote total {receipt['total']} {currency} "
-                f"({len(computed)} lines)"),
+                f"({len(rendered_rows)} lines)"),
             "value": receipt["total"],
             "unit": currency,
             "currency": currency,
             "expression": ("customer quote total" if gross_margin is not None
-                           else " + ".join(
-                               [f"{row['quantity']}*{row['unit_price']}" for row in computed]
-                               + ["freight"])),
-            "rows": computed if gross_margin is None else [],
+                           else (f"Subtotal {receipt['subtotal']} + freight {receipt['freight']} + tax {receipt['tax']['amount']}"
+                                 if (tax_total != 0 or parsed_fees or any_inclusive or any(Decimal(row["discount_amount"]) != 0 for row in computed))
+                                 else " + ".join(
+                                     [f"{row['quantity']}*{row['unit_price']}" for row in computed]
+                                     + ["freight"]))),
+            "rows": rendered_rows if gross_margin is None else [],
             "subtotals": {currency: {
                 "value": receipt.get("selling_subtotal", receipt["subtotal"]),
-                "rows": len(computed)}},
+                "rows": len(rendered_rows)}},
             "values": [{"currency": currency, "value": receipt["total"]}],
             "operation": "line_items",
             "measure": "quote_total",
             "group_by": "currency",
-            "selected_count": len(computed),
-            "matched_count": len(computed),
+            "selected_count": len(rendered_rows),
+            "matched_count": len(rendered_rows),
             "truncated": False,
             "substantive": True,
             "calculation_receipt": receipt,
@@ -3117,6 +3729,13 @@ async def _quote_calculate(
         line_items = _apply_verified_price_lookup(merged_inputs, context)
         merged_inputs = _apply_guided_quote_terms(
             merged_inputs, inputs, context)
+        fees = merged_inputs.get("fees")
+        receipt = merged_inputs.get("term_receipt")
+        if receipt is not None and _has_tax_fee_extension(
+                line_items, merged_inputs.get("tax"), fees):
+            raise NeedsContext(_tax_fee_extension_gap(
+                "tax and fee extensions are not supported with compiled "
+                "quote term provenance; recompile the quote terms"))
         supplier_replies = _verify_quote_supplier_replies(assignment, line_items)
         result = calculate_line_items(
             line_items=line_items,
@@ -3132,8 +3751,8 @@ async def _quote_calculate(
                 or "currency_minor_unit"),
             source_evidence=merged_inputs.get("source_evidence") or [],
             gross_margin=gross_margin,
+            fees=fees,
         )
-        receipt = merged_inputs.get("term_receipt")
         if receipt is None and (
                 merged_inputs.get("term_binding_required") or gross_margin is not None):
             raise QuoteInputError(
@@ -3186,6 +3805,7 @@ async def _quote_calculate(
                             or "currency_minor_unit"),
                         source_evidence=merged_inputs.get("source_evidence") or [],
                         gross_margin=gross_margin,
+                        fees=fees,
                     )
                     result["term_receipt"] = _validate_term_receipt(
                         receipt, str(merged_inputs.get("currency") or ""),
@@ -3202,6 +3822,55 @@ async def _quote_calculate(
                 term for term in supplier_replies if "unit_price" in term]
             result["calculation_receipt"]["confirmed_supplier_lead_times"] = [
                 term for term in supplier_replies if "lead_time" in term]
+        if "payment_method" in merged_inputs:
+            import copy
+
+            if merged_inputs.get("fees"):
+                raise QuoteInputError(
+                    "payment_method cannot be combined with explicit fees")
+
+            method = merged_inputs.get("payment_method")
+            try:
+                policy = (
+                    assignment["teaching_snapshot"]["output_requirements"]
+                    ["payment_policies"].get(method))
+            except (KeyError, TypeError, AttributeError):
+                policy = None
+
+            receipt = result["calculation_receipt"]
+            try:
+                receipt_total = receipt["total"]
+                receipt_currency = receipt["currency"]
+                receipt_scale = receipt["scale"]
+                rounding_mode = _ROUNDING_MODES[receipt["rounding"]]
+            except (KeyError, TypeError) as exc:
+                raise QuoteInputError(
+                    "calculation receipt lacks payment rounding terms") from exc
+
+            from core.quote_payment_terms import evaluate_payment_terms
+            try:
+                option = evaluate_payment_terms(
+                    policy,
+                    method,
+                    line_items,
+                    receipt_total,
+                    receipt_currency,
+                    receipt_scale,
+                    rounding_mode,
+                )
+            except ValueError as exc:
+                raise QuoteInputError(str(exc)) from exc
+            if not isinstance(option, dict):
+                raise QuoteInputError(
+                    "payment terms evaluation returned an invalid option")
+            payment_option = dict(option)
+            payment_option["category_evidence"] = [
+                {"category": item.get("category"),
+                 "item_id": item.get("item_id")}
+                for item in line_items
+            ]
+            payment_option["policy_snapshot"] = copy.deepcopy(policy)
+            receipt["payment_option"] = payment_option
         return result
     except NeedsContext as exc:
         _bind_quote_gap(exc.gap, inputs, context)
