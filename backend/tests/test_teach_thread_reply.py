@@ -14,6 +14,7 @@ Two contracts:
 Zero network: Outlook is patched at the module boundary; DB is the shared
 sqlite fixture pattern.
 """
+import hashlib
 import os
 import tempfile
 from types import SimpleNamespace
@@ -198,6 +199,20 @@ def _outlook_mock(message_id="m-latest", reply_ok=True, conversation_id="conv-9"
 
 
 class TestCanvasThreadReply:
+    @pytest.fixture()
+    def owned_email_canvas(self, db):
+        from core.models import CanvasAudit
+
+        db.add(CanvasAudit(
+            canvas_id="c1",
+            canvas_type="email",
+            user_id="u1",
+            tenant_id="default",
+            action_type="create",
+            details_json={},
+        ))
+        db.commit()
+
     async def _send(self, db, outlook=None, **kwargs):
         from core.canvas_email_service import EmailCanvasService
 
@@ -213,7 +228,7 @@ class TestCanvasThreadReply:
         return result, outlook
 
     @pytest.mark.asyncio
-    async def test_thread_id_sends_graph_reply_not_new_mail(self, db):
+    async def test_thread_id_sends_graph_reply_not_new_mail(self, db, owned_email_canvas):
         result, outlook = await self._send(db, thread_id="conv-9")
 
         assert result["success"] is True
@@ -228,7 +243,7 @@ class TestCanvasThreadReply:
         outlook.send_email.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_unknown_thread_fails_without_send(self, db):
+    async def test_unknown_thread_fails_without_send(self, db, owned_email_canvas):
         result, outlook = await self._send(
             db, outlook=_outlook_mock(message_id=None), thread_id="conv-404",
         )
@@ -238,7 +253,7 @@ class TestCanvasThreadReply:
         outlook.reply_to_email.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_attachments_with_thread_are_refused_not_dropped(self, db):
+    async def test_attachments_with_thread_are_refused_not_dropped(self, db, owned_email_canvas):
         from unittest.mock import patch as _patch
 
         from core.canvas_email_service import EmailCanvasService
@@ -248,7 +263,9 @@ class TestCanvasThreadReply:
              _patch.object(EmailCanvasService, "_resolve_send_attachments",
                            new=AsyncMock(return_value=[
                                {"filename": "q.pdf", "content_type": "application/pdf",
-                                "content_bytes": b"x", "policy_text": "quote"}])):
+                                "content_bytes": b"x", "policy_text": "quote",
+                                "attachment_id": "att-1",
+                                "sha256": hashlib.sha256(b"x").hexdigest()}])):
             result = await svc.send_email(
                 canvas_id="c1", user_id="u1", to_emails=["a@b.com"],
                 subject="Re: q", body="b", thread_id="conv-9",
@@ -259,7 +276,7 @@ class TestCanvasThreadReply:
         assert "attachment" in result["error"].lower()
 
     @pytest.mark.asyncio
-    async def test_standalone_send_still_uses_send_email(self, db):
+    async def test_standalone_send_still_uses_send_email(self, db, owned_email_canvas):
         result, outlook = await self._send(db)
 
         assert result["success"] is True
