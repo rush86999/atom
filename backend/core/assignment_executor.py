@@ -13654,6 +13654,104 @@ def _verified_quote_receipt_summary_lines(
     return summary
 
 
+def _verified_quote_tax_basis_line(result: Any) -> Optional[str]:
+    """Human-readable tax basis for a verified ordinary rate receipt.
+
+    Only an ordinary rate receipt whose tax reproduces exact decimal
+    arithmetic, half-up rounding at the receipt scale, and the displayed
+    subtotal and total gets a basis sentence. Receipts carrying gross
+    margin, fees, tax overrides, inclusive tax or malformed values stay
+    silent rather than guessing how tax was calculated.
+    """
+    if not isinstance(result, dict):
+        return None
+    receipt = result.get("calculation_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    for key in ("gross_margin", "selling_subtotal", "landed_cost"):
+        if key in receipt:
+            return None
+    for key in ("fees", "taxes"):
+        if key in receipt and receipt[key] != []:
+            return None
+    tax = receipt.get("tax")
+    if not isinstance(tax, dict):
+        return None
+    extra_tax_keys = set(tax) - {"basis", "rate", "amount"}
+    if extra_tax_keys and not (
+            extra_tax_keys == {"inclusive"}
+            and tax.get("inclusive") is False):
+        return None
+    if str(tax.get("basis") or "").strip().lower() != "rate":
+        return None
+    rounding = receipt.get("rounding")
+    if rounding is not None and (
+            not isinstance(rounding, str)
+            or rounding.strip().lower() != "half_up"):
+        return None
+    authority = receipt.get("rounding_authority")
+    if authority is not None and (
+            not isinstance(authority, str) or not authority.strip()):
+        return None
+    currency = _quote_currency_code(receipt.get("currency"))
+    raw_scale = receipt.get("scale")
+    if currency is None or isinstance(raw_scale, bool):
+        return None
+    if not isinstance(raw_scale, (int, str)):
+        return None
+    try:
+        scale = int(raw_scale)
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= scale <= 6:
+        return None
+    subtotal = _quote_receipt_amount(receipt.get("subtotal"))
+    freight = _quote_receipt_amount(receipt.get("freight"))
+    tax_amount = _quote_receipt_amount(tax.get("amount"))
+    total = _quote_receipt_amount(receipt.get("total"))
+    rate = _quote_receipt_amount(tax.get("rate"))
+    if None in (subtotal, freight, tax_amount, total, rate):
+        return None
+    if (subtotal < 0 or freight < 0 or tax_amount < 0 or total < 0
+            or not Decimal("0") <= rate <= Decimal("1")):
+        return None
+    result_currency = result.get("currency")
+    if result_currency not in (None, "") and (
+            _quote_currency_code(result_currency) != currency):
+        return None
+    result_unit = result.get("unit")
+    if result_unit not in (None, "") and (
+            _quote_currency_code(result_unit) != currency):
+        return None
+    if result.get("value") is not None and (
+            _quote_receipt_amount(result.get("value")) != total):
+        return None
+    quantum = Decimal(1).scaleb(-scale)
+    try:
+        with localcontext() as decimal_context:
+            decimal_context.prec = max(
+                28, len(str(total)) + len(str(subtotal))
+                + len(str(freight)) + len(str(tax_amount))
+                + len(str(rate)) + 20)
+            expected_tax = (subtotal * rate).quantize(
+                quantum, rounding=ROUND_HALF_UP)
+            if expected_tax != tax_amount:
+                return None
+            if subtotal + freight + tax_amount != total:
+                return None
+    except DecimalException:
+        return None
+    subtotal_text = _quote_money_text(subtotal, scale)
+    if subtotal_text is None:
+        return None
+    sentence = (
+        f"Tax calculated at {_quote_percentage_text(rate)} on "
+        f"{subtotal_text} {currency}.")
+    if freight > 0:
+        sentence += " Freight excluded from tax calculation."
+    return sentence
+
+
 def _safe_payment_method_label(method: Any) -> str:
     import re
     text = method if isinstance(method, str) else ""
@@ -13752,6 +13850,9 @@ def _document_quote_receipt_summaries(
             continue
         summary = _verified_quote_receipt_summary_lines(result)
         if summary is not None:
+            basis_line = _verified_quote_tax_basis_line(result)
+            if basis_line is not None:
+                summary = [*summary, "", basis_line]
             payment_line = _verified_payment_option_line(result)
             if payment_line is not None:
                 summary = [*summary, "", payment_line]
@@ -13927,8 +14028,14 @@ def _compose_paired_reply_quote_content(
     ]
     if included_freight:
         lines.extend(["", _PAIRED_QUOTE_INCLUDED_FREIGHT_SENTENCE])
+    basis_line = _verified_quote_tax_basis_line(result)
+    if basis_line is not None:
+        lines.extend(["", basis_line])
     if no_tax_sentence is not None:
         lines.extend(["", no_tax_sentence])
+    payment_line = _verified_payment_option_line(result)
+    if payment_line is not None:
+        lines.extend(["", payment_line])
     return "\n".join(lines)
 
 

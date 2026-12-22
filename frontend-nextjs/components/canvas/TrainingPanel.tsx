@@ -33,6 +33,18 @@ import {
 } from "@/lib/maturity-api";
 import { PlaybookSection } from "./PlaybookSection";
 import { SelfDirectedPathwayCard } from "@/components/Agents/SelfDirectedPathwayCard";
+import {
+  EMPTY_PAYMENT_POLICY_DRAFT,
+  PaymentPolicyEditor,
+  paymentPolicyDraftFromPolicy,
+  paymentPolicyDraftsDifferInPolicy,
+  paymentPolicyEntriesFromSpec,
+  paymentPolicyFromDraft,
+  paymentPolicySummariesFromSpec,
+  rawPaymentPoliciesFromSpec,
+  summarizePaymentPolicy,
+} from "./PaymentPolicyEditor";
+import type { PaymentPolicy, PaymentPolicyDraft } from "./PaymentPolicyEditor";
 
 // Session statuses the supervisor can still work (and complete). Mirrors
 // _ACTIVE_SESSION_STATUSES on the backend.
@@ -144,6 +156,15 @@ function pointFormatKeys(point: TeachingPoint): PointFormatKey[] {
   return POINT_FORMAT_KEYS.filter((key) =>
     Object.prototype.hasOwnProperty.call(spec, key)
   );
+}
+
+function pointSupportsPaymentPolicies(point: TeachingPoint): boolean {
+  const appliesTo = point.applies_to;
+  if (Array.isArray(appliesTo) && appliesTo.length > 0) {
+    return appliesTo.includes("document");
+  }
+  // Legacy/untagged points that already carry a policy remain correctable.
+  return paymentPolicyEntriesFromSpec(point.format_spec).length > 0;
 }
 
 function pointFormatValueUnchanged(
@@ -429,6 +450,14 @@ export function TrainingPanel({
   const [effectiveTo, setEffectiveTo] = useState("");
   // P2: ALSO capture the lesson as a structured playbook draft.
   const [asPlaybook, setAsPlaybook] = useState(false);
+  // Opt-in payment guidance for document lessons only. These fields are never
+  // shown or sent unless the mentor selects Document and opts in.
+  const [paymentOptIn, setPaymentOptIn] = useState(false);
+  const [paymentDraft, setPaymentDraft] = useState<PaymentPolicyDraft>({
+    ...EMPTY_PAYMENT_POLICY_DRAFT,
+  });
+  const [paymentReviewOpen, setPaymentReviewOpen] = useState(false);
+  const paymentPolicyIdRef = useRef<string | null>(null);
   // Bumped when a teach actually drafted a rule — PlaybookSection re-reads so
   // the new draft shows in the queue below (it self-fetches on mount only).
   const [playbookRefreshKey, setPlaybookRefreshKey] = useState(0);
@@ -492,6 +521,12 @@ export function TrainingPanel({
   const [withdrawConflictVersion, setWithdrawConflictVersion] = useState<number | null>(null);
   const [editCopyFeedback, setEditCopyFeedback] = useState<"idle" | "copied" | "failed">("idle");
   const [withdrawCopyFeedback, setWithdrawCopyFeedback] = useState<"idle" | "copied" | "failed">("idle");
+  // Correction state for ONE existing payment policy at a time. The method key
+  // selects the policy in the captured format_spec; all other policies and
+  // unknown keys stay in the map and are written back only when one changes.
+  const [editPaymentKey, setEditPaymentKey] = useState<string | null>(null);
+  const [editPaymentDraft, setEditPaymentDraft] = useState<PaymentPolicyDraft | null>(null);
+  const [editPaymentReview, setEditPaymentReview] = useState(false);
   const contextReloadCountRef = useRef(0);
   const [contextReloadCount, setContextReloadCount] = useState(0);
   const loadRequestRef = useRef(0);
@@ -625,8 +660,8 @@ export function TrainingPanel({
     agentEpochRef.current += 1;
   }, [canvasId, agentIdHint, agentId]);
 
-  // A different agent gets a fresh, collapsed history/editor state; any
-  // in-flight history read for the previous agent is ignored on arrival.
+  // A different agent or canvas gets fresh, collapsed history/editor state;
+  // any in-flight history read for the previous agent is ignored on arrival.
   useEffect(() => {
     historyRequestRef.current += 1;
     historyAgentRef.current = agentId;
@@ -647,7 +682,14 @@ export function TrainingPanel({
     setWithdrawCopyFeedback("idle");
     setWithdrawReason("");
     setPointBusy(false);
-  }, [agentId]);
+    setEditPaymentKey(null);
+    setEditPaymentDraft(null);
+    setEditPaymentReview(false);
+    setPaymentOptIn(false);
+    setPaymentDraft({ ...EMPTY_PAYMENT_POLICY_DRAFT });
+    setPaymentReviewOpen(false);
+    paymentPolicyIdRef.current = null;
+  }, [agentId, canvasId]);
 
   const toggleTeachingHistory = () => {
     if (!agentId) return;
@@ -700,8 +742,79 @@ export function TrainingPanel({
     };
   }, [isSupervisor, agentId, nextTier, readinessRefreshKey]);
 
+  const handlePaymentOptInChange = (checked: boolean) => {
+    setPaymentOptIn(checked);
+    setPaymentReviewOpen(false);
+    if (!checked) {
+      setPaymentDraft({ ...EMPTY_PAYMENT_POLICY_DRAFT });
+      paymentPolicyIdRef.current = null;
+    }
+  };
+
+  const handleTeachPaymentDraftChange = (next: PaymentPolicyDraft) => {
+    if (paymentPolicyDraftsDifferInPolicy(paymentDraft, next)) {
+      setPaymentReviewOpen(false);
+    }
+    setPaymentDraft(next);
+  };
+
   const handleTeach = async () => {
     if (!agent || !lesson.trim()) return;
+    const isRecord = (value: unknown): value is Record<string, unknown> =>
+      typeof value === "object" && value !== null && !Array.isArray(value);
+    const sameOrderedList = (left: unknown, right: unknown): boolean => {
+      if (!Array.isArray(left) || !Array.isArray(right)) return false;
+      return (
+        left.length === right.length &&
+        left.every((item, index) => Object.is(item, right[index]))
+      );
+    };
+    const sameOptionalFee = (left: unknown, right: unknown): boolean =>
+      left === right ||
+      ((left === null || left === undefined) &&
+        (right === null || right === undefined));
+    const matchesPaymentPolicy = (
+      echoed: unknown,
+      expected: PaymentPolicy,
+    ): boolean => {
+      if (!isRecord(echoed) || !isRecord(expected)) return false;
+      return (
+        echoed.id === expected.id &&
+        echoed.revision === expected.revision &&
+        echoed.method === expected.method &&
+        echoed.currency === expected.currency &&
+        sameOrderedList(echoed.allowed_categories, expected.allowed_categories) &&
+        echoed.max_total === expected.max_total &&
+        echoed.fee_rate === expected.fee_rate &&
+        sameOptionalFee(echoed.fee_from, expected.fee_from) &&
+        sameOptionalFee(echoed.fee_above, expected.fee_above)
+      );
+    };
+    const paymentEnabled =
+      appliesTo.length === 1 && appliesTo[0] === "document" && paymentOptIn;
+    let paymentPolicy: PaymentPolicy | null = null;
+    if (paymentEnabled) {
+      const built = paymentPolicyFromDraft(paymentDraft, {
+        id: paymentPolicyIdRef.current ?? undefined,
+      });
+      if (built.error || !built.policy) {
+        setPaymentReviewOpen(false);
+        setError(built.error ?? "Complete the payment option before teaching.");
+        return;
+      }
+      paymentPolicy = built.policy;
+      paymentPolicyIdRef.current = built.policy.id;
+      if (!paymentReviewOpen) {
+        // Never save a payment policy on the first click: show the review
+        // summary and wait for the explicit confirmation button.
+        setError(null);
+        setNotice(null);
+        setPaymentReviewOpen(true);
+        return;
+      }
+    } else if (paymentReviewOpen) {
+      setPaymentReviewOpen(false);
+    }
     setTeachBusy(true);
     setError(null);
     setNotice(null);
@@ -723,6 +836,10 @@ export function TrainingPanel({
       if (formatSignature.trim()) formatSpec.signature = formatSignature.trim();
       if (formatSubjectPrefix.trim()) {
         formatSpec.subject_prefix = formatSubjectPrefix.trim();
+      }
+      if (paymentPolicy) {
+        // One method per form; the lesson text itself stays untouched.
+        formatSpec.payment_policies = { [paymentPolicy.method]: paymentPolicy };
       }
       const conditions: Record<string, string> = {};
       if (taskScope.trim()) conditions.task_scope = taskScope.trim();
@@ -748,14 +865,42 @@ export function TrainingPanel({
       });
       const status = String((result as Record<string, unknown>).status ?? "ok");
       const draftedPlaybook = Boolean((result as Record<string, unknown>).playbook_id);
+      if (paymentPolicy) {
+        const formatSpecEcho =
+          isRecord(result) && result.status === "ok"
+            ? result.format_spec
+            : null;
+        const policiesEcho = isRecord(formatSpecEcho)
+          ? formatSpecEcho.payment_policies
+          : null;
+        const echoedPolicy = isRecord(policiesEcho)
+          ? policiesEcho[paymentPolicy.method]
+          : null;
+        if (
+          !isRecord(result) ||
+          result.status !== "ok" ||
+          !matchesPaymentPolicy(echoedPolicy, paymentPolicy)
+        ) {
+          setNotice(null);
+          setError(
+            "Could not confirm saved terms; check the journal before retry.",
+          );
+          setPaymentReviewOpen(false);
+          return;
+        }
+      }
       setNotice(
-        status === "ok"
+        paymentPolicy
           ? draftedPlaybook
-            ? `Lesson recorded — playbook draft created below for approval.`
-            : `Lesson recorded — ${agent.name}'s confidence grew.`
-          : status === "skipped"
-            ? `${agent.name} is not a STUDENT — lessons apply to students (training confers maturity, learning alone never does).`
-            : "Lesson recorded."
+            ? `Lesson recorded — playbook draft created below for approval. Payment option saved for future quotes.`
+            : `Lesson recorded — payment option saved for future quotes.`
+          : status === "ok"
+            ? draftedPlaybook
+              ? `Lesson recorded — playbook draft created below for approval.`
+              : `Lesson recorded — ${agent.name}'s confidence grew.`
+            : status === "skipped"
+              ? `${agent.name} is not a STUDENT — lessons apply to students (training confers maturity, learning alone never does).`
+              : "Lesson recorded."
       );
       setLesson("");
       setTopic("");
@@ -774,6 +919,10 @@ export function TrainingPanel({
       setEffectiveFrom("");
       setEffectiveTo("");
       setAsPlaybook(false);
+      setPaymentOptIn(false);
+      setPaymentDraft({ ...EMPTY_PAYMENT_POLICY_DRAFT });
+      setPaymentReviewOpen(false);
+      paymentPolicyIdRef.current = null;
       // The journal below should show the point just taught — refresh.
       if (status === "ok") await load();
       // …and the Playbooks queue must show the rule /teach just drafted.
@@ -807,6 +956,13 @@ export function TrainingPanel({
     // Always rebuild from THIS point so switching editors cannot leak the
     // previous draft's format values.
     setPointFormatDraft(pointFormatDraftFromSpec(point.format_spec));
+    const paymentPolicies = paymentPolicyEntriesFromSpec(point.format_spec);
+    const firstPayment = paymentPolicies[0];
+    setEditPaymentKey(firstPayment ? firstPayment[0] : null);
+    setEditPaymentDraft(
+      firstPayment ? paymentPolicyDraftFromPolicy(firstPayment[1], firstPayment[0]) : null
+    );
+    setEditPaymentReview(false);
     setPointReason("");
     setError(null);
     setNotice(null);
@@ -819,6 +975,9 @@ export function TrainingPanel({
     setEditCopyFeedback("idle");
     setPointDraft({ text: "", topic: "" });
     setPointFormatDraft({ ...EMPTY_POINT_FORMAT_DRAFT });
+    setEditPaymentKey(null);
+    setEditPaymentDraft(null);
+    setEditPaymentReview(false);
     setPointReason("");
   };
 
@@ -840,7 +999,68 @@ export function TrainingPanel({
     setWithdrawReason("");
   };
 
-  const handleSavePointEdit = async () => {
+  const selectEditPaymentPolicy = (key: string) => {
+    if (!editOrigin) return;
+    const rawPolicy = rawPaymentPoliciesFromSpec(editOrigin.point.format_spec)[key];
+    if (!rawPolicy || typeof rawPolicy !== "object" || Array.isArray(rawPolicy)) return;
+    setEditPaymentKey(key);
+    setEditPaymentDraft(
+      paymentPolicyDraftFromPolicy(rawPolicy as Record<string, unknown>, key)
+    );
+    setEditPaymentReview(false);
+  };
+
+  const handleEditPaymentDraftChange = (next: PaymentPolicyDraft) => {
+    if (editPaymentDraft && paymentPolicyDraftsDifferInPolicy(editPaymentDraft, next)) {
+      setEditPaymentReview(false);
+    }
+    setEditPaymentDraft(next);
+  };
+
+  const buildEditPaymentPatch = ():
+    | { materialChange: false; error?: string; map?: undefined }
+    | { materialChange: true; error?: undefined; map: Record<string, PaymentPolicy> } => {
+    if (!editOrigin || !editPaymentKey || !editPaymentDraft) {
+      return { materialChange: false };
+    }
+    const rawPolicies = rawPaymentPoliciesFromSpec(editOrigin.point.format_spec);
+    const rawOriginal = rawPolicies[editPaymentKey];
+    if (!rawOriginal || typeof rawOriginal !== "object" || Array.isArray(rawOriginal)) {
+      return { materialChange: false };
+    }
+    const originalPolicy = rawOriginal as PaymentPolicy;
+    const initialDraft = paymentPolicyDraftFromPolicy(originalPolicy, editPaymentKey);
+    if (!paymentPolicyDraftsDifferInPolicy(initialDraft, editPaymentDraft)) {
+      // Untouched form (or only live-example amounts changed): no material
+      // policy edit, so do not validate or rewrite valid legacy data.
+      return { materialChange: false };
+    }
+    const fallbackId = typeof originalPolicy.id === "string" && originalPolicy.id.trim()
+      ? originalPolicy.id
+      : `payment_policy_${editPaymentKey}`;
+    const built = paymentPolicyFromDraft(editPaymentDraft, {
+      existing: originalPolicy,
+      id: fallbackId,
+    });
+    if (built.error || !built.policy) {
+      return {
+        materialChange: false,
+        error: built.error ?? "Complete the payment option before saving.",
+      };
+    }
+    if (!built.materialChange) return { materialChange: false };
+    return {
+      materialChange: true,
+      // Start from the raw map so unknown entries and every other method
+      // survive a single-policy correction.
+      map: {
+        ...(rawPolicies as Record<string, PaymentPolicy>),
+        [editPaymentKey]: built.policy,
+      },
+    };
+  };
+
+  const handleSavePointEdit = async (policyConfirmed = false) => {
     if (!agent || !editingPointId || !editOrigin || editOrigin.id !== editingPointId) return;
     if (editConflict || pointBusy) return;
     const text = pointDraft.text.trim();
@@ -858,6 +1078,26 @@ export function TrainingPanel({
       setError(format.error);
       return;
     }
+    const paymentPatch: ReturnType<typeof buildEditPaymentPatch> =
+      point.source !== "observation"
+        ? buildEditPaymentPatch()
+        : { materialChange: false };
+    if (paymentPatch.error) {
+      setError(paymentPatch.error);
+      return;
+    }
+    if (paymentPatch.materialChange && !policyConfirmed) {
+      // Policy corrections also show a readable summary and wait for the
+      // explicit confirmation button before touching the endpoint.
+      setEditPaymentReview(true);
+      setError(null);
+      setNotice(null);
+      return;
+    }
+    const formatSpecPatch: Record<string, unknown> = {
+      ...(format.spec ?? {}),
+      ...(paymentPatch.materialChange ? { payment_policies: paymentPatch.map } : {}),
+    };
     const reason = pointReason.trim();
     // Always submit the revision captured when the editor opened, never the
     // one from a later refresh (which may belong to another mentor's update).
@@ -872,7 +1112,7 @@ export function TrainingPanel({
         ...(topic ? { topic } : {}),
         // Only changed keys: the backend merges this partial spec, so unknown
         // and untouched settings keep their existing values.
-        ...(format.spec ? { format_spec: format.spec } : {}),
+        ...(Object.keys(formatSpecPatch).length ? { format_spec: formatSpecPatch } : {}),
         ...(reason ? { reason } : {}),
         ...(revision !== undefined ? { expected_revision: revision } : {}),
       });
@@ -1208,6 +1448,72 @@ export function TrainingPanel({
     startWithdrawPoint(withdrawOriginState.current);
   };
 
+  const renderPointPaymentEditor = (point: TeachingPoint) => {
+    if (point.source === "observation" || !pointSupportsPaymentPolicies(point)) return null;
+    const rawPolicies = rawPaymentPoliciesFromSpec(point.format_spec);
+    const entries = paymentPolicyEntriesFromSpec(point.format_spec);
+    if (entries.length === 0) return null;
+    const activeRaw = editPaymentKey ? rawPolicies[editPaymentKey] : null;
+    const activePolicy =
+      activeRaw && typeof activeRaw === "object" && !Array.isArray(activeRaw)
+        ? (activeRaw as PaymentPolicy)
+        : null;
+    return (
+      <div
+        className="min-w-0 space-y-1.5 rounded border bg-muted/20 p-1.5"
+        data-testid="teaching-point-payment-editor"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <p className="text-[10px] font-medium">Payment options</p>
+          <p className="text-[10px] text-muted-foreground">
+            Other methods and settings stay unchanged.
+          </p>
+        </div>
+        <ul className="space-y-1">
+          {entries.map(([key, policy]) => (
+            <li
+              key={key}
+              className="min-w-0 rounded border bg-background px-1.5 py-1 text-[10px]"
+            >
+              <p className="break-words" data-testid={`teaching-point-payment-summary-${key}`}>
+                {summarizePaymentPolicy(policy, key)}
+              </p>
+              {entries.length > 1 && key !== editPaymentKey && (
+                <button
+                  type="button"
+                  onClick={() => selectEditPaymentPolicy(key)}
+                  disabled={pointBusy || Boolean(editConflict)}
+                  className="mt-0.5 rounded-sm text-[10px] font-medium underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50"
+                  aria-label={`Edit payment option ${key}`}
+                  data-testid={`teaching-point-payment-edit-${key}`}
+                >
+                  Edit {key}
+                </button>
+              )}
+              {key === editPaymentKey && (
+                <span className="ml-1 text-[10px] text-muted-foreground">editing below</span>
+              )}
+            </li>
+          ))}
+        </ul>
+        {activePolicy && editPaymentDraft && (
+          <PaymentPolicyEditor
+            draft={editPaymentDraft}
+            onChange={handleEditPaymentDraftChange}
+            existingPolicy={activePolicy}
+            reviewing={editPaymentReview}
+            lessonText={pointDraft.text.trim()}
+            onConfirm={() => void handleSavePointEdit(true)}
+            onCancelReview={() => setEditPaymentReview(false)}
+            confirmLabel="Confirm correction"
+            disabled={pointBusy || Boolean(editConflict)}
+            testIdPrefix="point-payment-policy"
+          />
+        )}
+      </div>
+    );
+  };
+
   const renderPointEditor = (point: TeachingPoint) => (
     <div className="space-y-1.5 pt-1" data-testid="teaching-point-editor">
       {editConflict && (
@@ -1328,6 +1634,7 @@ export function TrainingPanel({
           </p>
         </div>
       )}
+      {renderPointPaymentEditor(point)}
       <Input
         value={pointReason}
         onChange={(e) => setPointReason(e.target.value)}
@@ -1341,8 +1648,13 @@ export function TrainingPanel({
         <Button
           size="sm"
           className="h-6 text-[11px]"
-          onClick={handleSavePointEdit}
-          disabled={pointBusy || Boolean(editConflict) || !pointDraft.text.trim()}
+          onClick={() => void handleSavePointEdit(false)}
+          disabled={
+            pointBusy
+            || Boolean(editConflict)
+            || editPaymentReview
+            || !pointDraft.text.trim()
+          }
           data-testid="teaching-point-save"
         >
           {pointBusy ? "Saving…" : "Save"}
@@ -1705,7 +2017,10 @@ export function TrainingPanel({
             <p className="text-xs font-medium">Teach a lesson</p>
             <textarea
               value={lesson}
-              onChange={(e) => setLesson(e.target.value)}
+              onChange={(e) => {
+                setLesson(e.target.value);
+                setPaymentReviewOpen(false);
+              }}
               placeholder="A lesson, correction, or worked example…"
               rows={3}
               className="w-full border rounded-md px-2.5 py-1.5 text-sm bg-background"
@@ -1715,13 +2030,22 @@ export function TrainingPanel({
             <div className="flex gap-1.5">
               <Input
                 value={topic}
-                onChange={(e) => setTopic(e.target.value)}
+                onChange={(e) => {
+                  setTopic(e.target.value);
+                  setPaymentReviewOpen(false);
+                }}
                 placeholder="Topic (optional)"
                 className="h-8 text-sm"
                 aria-label="Topic"
                 data-testid="teach-topic-input"
               />
-              <Button size="sm" className="h-8 text-sm" onClick={handleTeach} disabled={teachBusy || lesson.trim().length < 5} data-testid="teach-submit">
+              <Button
+                size="sm"
+                className="h-8 text-sm"
+                onClick={handleTeach}
+                disabled={teachBusy || lesson.trim().length < 5 || paymentReviewOpen}
+                data-testid="teach-submit"
+              >
                 {teachBusy ? "Teaching…" : "Teach"}
               </Button>
             </div>
@@ -1741,13 +2065,19 @@ export function TrainingPanel({
                       <input
                         type="checkbox"
                         checked={appliesTo.includes(value)}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const checked = e.target.checked;
                           setAppliesTo((current) =>
-                            e.target.checked
+                            checked
                               ? [...current, value]
                               : current.filter((item) => item !== value)
-                          )
-                        }
+                          );
+                          if (value === "document" && !checked) {
+                            // Disabling document output also disables and clears
+                            // the opt-in payment policy editor state.
+                            handlePaymentOptInChange(false);
+                          }
+                        }}
                         data-testid={`teach-applies-${value}`}
                       />
                       {label}
@@ -1868,6 +2198,41 @@ export function TrainingPanel({
                 />
               </div>
             </details>
+            {appliesTo.includes("document") && (
+              <div
+                className="min-w-0 space-y-1.5 rounded-md border bg-muted/20 p-1.5"
+                data-testid="teach-payment-option"
+              >
+                <label className="flex items-start gap-1.5 text-[10px] text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={paymentOptIn}
+                    disabled={teachBusy}
+                    onChange={(e) => handlePaymentOptInChange(e.target.checked)}
+                    className="mt-0.5 h-3 w-3 shrink-0"
+                    aria-label="Add payment option to this document lesson"
+                    aria-expanded={paymentOptIn}
+                    data-testid="teach-payment-opt-in"
+                  />
+                  <span>
+                    Add a payment option (opt-in for document lessons; never charges automatically)
+                  </span>
+                </label>
+                {paymentOptIn && (
+                  <PaymentPolicyEditor
+                    draft={paymentDraft}
+                    onChange={handleTeachPaymentDraftChange}
+                    reviewing={paymentReviewOpen}
+                    lessonText={lesson.trim()}
+                    onConfirm={() => void handleTeach()}
+                    onCancelReview={() => setPaymentReviewOpen(false)}
+                    confirmLabel="Confirm and teach"
+                    disabled={teachBusy}
+                    testIdPrefix="payment-policy"
+                  />
+                )}
+              </div>
+            )}
             <label
               className="flex items-center gap-1.5 text-[10px] text-muted-foreground"
               data-testid="teach-as-playbook-toggle"
@@ -2045,7 +2410,16 @@ export function TrainingPanel({
               {(showAllTeaching
                 ? ctx?.teaching_points ?? []
                 : (ctx?.teaching_points ?? []).slice(0, TEACHING_PREVIEW_COUNT)
-              ).map((tp) => (
+              ).map((tp) => {
+                const formatRecord =
+                  tp.format_spec && typeof tp.format_spec === "object" && !Array.isArray(tp.format_spec)
+                    ? (tp.format_spec as Record<string, unknown>)
+                    : null;
+                const formatEntries = formatRecord
+                  ? Object.entries(formatRecord).filter(([key]) => key !== "payment_policies")
+                  : [];
+                const paymentSummaries = paymentPolicySummariesFromSpec(formatRecord);
+                return (
                 <div key={tp.id} className="border rounded px-2 py-1.5 space-y-0.5 min-w-0" data-testid="teaching-point">
                   <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                     <span
@@ -2148,13 +2522,22 @@ export function TrainingPanel({
                             .join(", ")}
                         </p>
                       )}
-                      {!!tp.format_spec && Object.keys(tp.format_spec).length > 0 && (
+                      {formatEntries.length > 0 && (
                         <p>
-                          Format: {Object.entries(tp.format_spec)
+                          Format: {formatEntries
                             .map(([key, value]) => `${key}=${String(value)}`)
                             .join("; ")}
                         </p>
                       )}
+                      {paymentSummaries.map(({ key, text }) => (
+                        <p
+                          key={key}
+                          className="break-words"
+                          data-testid="teaching-point-payment-policy"
+                        >
+                          Payment option: {text}
+                        </p>
+                      ))}
                     </div>
                   ) : null}
                   {editingPointId === tp.id ? (
@@ -2171,7 +2554,8 @@ export function TrainingPanel({
                     </p>
                   )}
                 </div>
-              ))}
+                );
+              })}
               {editingPointId && editOrigin && editConflict?.status === "missing"
                 && !(ctx?.teaching_points ?? []).some((point) => point.id === editOrigin.id) && (
                 <div
