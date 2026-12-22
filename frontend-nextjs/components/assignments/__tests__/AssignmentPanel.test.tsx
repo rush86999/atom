@@ -96,6 +96,24 @@ function existingEmployeeLaunch(request: any): any {
   result.data.launch_kind = "employee_objective";
   return result;
 }
+function scopeRetrySummary(
+  runId: string,
+  state: string,
+  canLinkCorrection: boolean,
+) {
+  return {
+    run_id: runId,
+    status: state,
+    can_link_correction: canLinkCorrection,
+    assignment: {
+      assignment_id: `asg-${runId}`,
+      objective: `Objective ${runId}`,
+      state,
+      plan_revision: 1,
+      current_action: null,
+    },
+  };
+}
 
 const detail = {
   run_id: "run-1",
@@ -5486,6 +5504,218 @@ test("employee-decides pending retry preserves a linked correction in the origin
   expect(calls[1][1]).toEqual(calls[0][1]);
   expect(calls[1][1].corrects_run_id).toBe("run-original-completed");
   expect(readLaunchIntent(launchScope)).toBeNull();
+});
+
+test("Refresh assignments retries a failed launch scope check and preserves the draft and correction target", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    scopeRetrySummary("run-1", "waiting", false),
+    scopeRetrySummary("correction-waiting", "waiting", true),
+  ]);
+  (apiClient.get as jest.Mock)
+    .mockRejectedValueOnce(new Error("scope temporarily unavailable"))
+    .mockResolvedValue({ data: { scope: launchScope } });
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+
+  const recovery = await screen.findByText(/scope temporarily unavailable/i);
+  expect(recovery).toHaveTextContent(/Refresh assignments/i);
+  const correction = await screen.findByTestId("assignment-correction-select");
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-source-select"),
+  ).not.toHaveValue(""));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Draft kept while task access recovers" },
+  });
+  fireEvent.change(correction, { target: { value: "correction-waiting" } });
+  const start = screen.getByTestId("assignment-start-button");
+  expect(start).toBeDisabled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh assignments" }));
+  await waitFor(() => expect(start).toBeEnabled());
+
+  expect(screen.getByTestId("assignment-objective-input")).toHaveValue(
+    "Draft kept while task access recovers");
+  expect(screen.getByTestId("assignment-correction-select")).toHaveValue(
+    "correction-waiting");
+  expect(screen.getByTestId("assignment-correction-reminder"))
+    .toHaveTextContent("correction-waiting");
+  expect(screen.queryByText(/scope temporarily unavailable/i))
+    .not.toBeInTheDocument();
+  expect(apiClient.get).toHaveBeenCalledTimes(2);
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("Refresh assignments success clears only the launch recovery error", async () => {
+  (apiClient.get as jest.Mock)
+    .mockRejectedValueOnce(new Error("scope offline"))
+    .mockResolvedValue({ data: { scope: launchScope } });
+  (listAssignments as jest.Mock)
+    .mockResolvedValueOnce([scopeRetrySummary("run-1", "waiting", false)])
+    .mockRejectedValueOnce(new Error("unrelated list failure"))
+    .mockResolvedValue([scopeRetrySummary("run-1", "waiting", false)]);
+  render(<AssignmentPanel />);
+
+  await screen.findByText(/scope offline/i);
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Draft stays after unrelated error" },
+  });
+  const start = screen.getByTestId("assignment-start-button");
+  fireEvent.click(screen.getByRole("button", { name: "Refresh assignments" }));
+
+  await waitFor(() => {
+    expect(start).toBeEnabled();
+    expect(screen.queryByText(/scope offline/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/unrelated list failure/i)).toBeInTheDocument();
+  });
+  expect(screen.getByTestId("assignment-objective-input")).toHaveValue(
+    "Draft stays after unrelated error");
+});
+
+test("Refresh assignments does not recheck launch scope after readiness", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([
+    scopeRetrySummary("run-1", "waiting", false),
+    scopeRetrySummary("correction-completed", "completed", true),
+  ]);
+  render(<AssignmentPanel />);
+  const correction = await screen.findByTestId("assignment-correction-select");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Ready draft stays ready" },
+  });
+  fireEvent.change(correction, { target: { value: "correction-completed" } });
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(apiClient.get).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh assignments" }));
+  await waitFor(() => expect(listAssignments).toHaveBeenCalledTimes(2));
+
+  expect(apiClient.get).toHaveBeenCalledTimes(1);
+  expect(start).toBeEnabled();
+  expect(screen.getByTestId("assignment-objective-input")).toHaveValue(
+    "Ready draft stays ready");
+  expect(screen.getByTestId("assignment-correction-select")).toHaveValue(
+    "correction-completed");
+});
+
+test("Refresh assignments preserves a pending launch intent without submitting or discarding it", async () => {
+  const intent = beginLaunchIntent(launchScope, {
+    objective: "Retained original task",
+    sources: [],
+    deliverables: [],
+  });
+  (listAssignments as jest.Mock).mockResolvedValue([
+    scopeRetrySummary("run-1", "waiting", false),
+    scopeRetrySummary("correction-waiting", "waiting", true),
+  ]);
+  (apiClient.get as jest.Mock)
+    .mockRejectedValueOnce(new Error("scope offline"))
+    .mockResolvedValue({ data: { scope: launchScope } });
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+
+  const recovery = await screen.findByText(/scope offline/i);
+  expect(recovery).toHaveTextContent(/Refresh assignments/i);
+  const correction = await screen.findByTestId("assignment-correction-select");
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-source-select"),
+  ).not.toHaveValue(""));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Draft kept with pending intent" },
+  });
+  fireEvent.change(correction, { target: { value: "correction-waiting" } });
+  expect(screen.queryByText("An original task submission needs confirmation"))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh assignments" }));
+  await screen.findByText("An original task submission needs confirmation");
+
+  expect(screen.getByText("Retained original task")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Check original submission" }))
+    .toBeEnabled();
+  expect(screen.getByRole("button", { name: "Retry original submission" }))
+    .toBeEnabled();
+  expect(screen.getByRole("button", { name: "Discard pending submission" }))
+    .toBeEnabled();
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  expect(screen.getByTestId("assignment-objective-input")).toHaveValue(
+    "Draft kept with pending intent");
+  expect(screen.getByTestId("assignment-correction-select")).toHaveValue(
+    "correction-waiting");
+  expect(screen.getByTestId("assignment-correction-reminder"))
+    .toHaveTextContent("correction-waiting");
+  expect(readLaunchIntent(launchScope)).toEqual(intent);
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(screen.queryByText(/scope offline/i)).not.toBeInTheDocument();
+});
+
+test("a stale failed launch scope response cannot break a newer successful check", async () => {
+  localStorage.removeItem("auth_token");
+  let rejectFirst!: (reason?: any) => void;
+  const firstScope = new Promise((_resolve, reject) => {
+    rejectFirst = reject;
+  });
+  (apiClient.get as jest.Mock).mockReturnValueOnce(firstScope);
+  render(<AssignmentPanel />);
+  localStorage.setItem("auth_token", "test-session");
+
+  await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(2));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Draft survives stale failure" },
+  });
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+
+  await act(async () => {
+    rejectFirst(new Error("stale scope failure"));
+    await Promise.resolve();
+  });
+
+  expect(screen.queryByText(/stale scope failure/i)).not.toBeInTheDocument();
+  expect(start).toBeEnabled();
+  expect(screen.getByTestId("assignment-objective-input")).toHaveValue(
+    "Draft survives stale failure");
+});
+
+test("a stale successful launch scope response cannot unlock after a newer failure", async () => {
+  localStorage.removeItem("auth_token");
+  let resolveFirst!: (value: any) => void;
+  const firstScope = new Promise<any>((resolve) => { resolveFirst = resolve; });
+  (apiClient.get as jest.Mock)
+    .mockReturnValueOnce(firstScope)
+    .mockRejectedValueOnce(new Error("newer scope failure"));
+  render(<AssignmentPanel />);
+  localStorage.setItem("auth_token", "test-session");
+
+  await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(2));
+  const recovery = await screen.findByText(/newer scope failure/i);
+  expect(recovery).toHaveTextContent(/Refresh assignments/i);
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Draft stays locked" },
+  });
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-source-select"),
+  ).not.toHaveValue(""));
+  const start = screen.getByTestId("assignment-start-button");
+  expect(start).toBeDisabled();
+
+  await act(async () => {
+    resolveFirst({ data: { scope: launchScope } });
+    await Promise.resolve();
+  });
+
+  expect(start).toBeDisabled();
+  expect(screen.getByText(/newer scope failure/i)).toBeInTheDocument();
+  expect(screen.queryByText("An original task submission needs confirmation"))
+    .not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh assignments" }));
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(screen.queryByText(/newer scope failure/i)).not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-objective-input")).toHaveValue(
+    "Draft stays locked");
 });
 
 test("employee-decides refresh clears an ineligible correction and never sends it", async () => {
