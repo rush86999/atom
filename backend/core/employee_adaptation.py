@@ -1136,9 +1136,22 @@ def _compact_single_request_context(
             )
         operation_rule = (
             mode_rule
-            + " Bind the taught terms by name with "
-            "freight_ref='freight' and tax_ref='tax_basis'; do not copy "
-            "numeric term values. If owner_freight_answered is true, the "
+            + " Bind taught terms by name using only present authorized keys "
+            "in teaching_terms: set freight_ref='freight'; do not copy numeric "
+            "term values. tax_basis is the basis selector ('none', 'rate' "
+            "or 'amount'), separate from the taught term value and from "
+            "tax_ref, the tax authority key. Map tax_basis explicitly to a "
+            "present authorized taught key: 'none' uses the explicit taught "
+            "tax_basis value 'none' with tax_ref='tax_basis'; 'rate' uses "
+            "tax_ref='tax_rate' or the actual present equivalent taught "
+            "rate key (such as vat_rate, gst_rate or sales_tax_rate); "
+            "'amount' uses tax_ref='tax_amount' or the actual present "
+            "equivalent taught amount key (such as vat_amount, gst_amount "
+            "or sales_tax_amount). Never set tax_ref='tax_basis' for a "
+            "numeric rate or amount. If the matching taught tax key is "
+            "missing or its value or role conflicts with tax_basis, choose "
+            "clarify with work_request=null rather than inventing a tax "
+            "term, key or value. If owner_freight_answered is true, the "
             "accepted freight fact is available under the freight reference. "
             "If reviewed_freight_available is true, the approved reviewed "
             "freight formula is available under the freight reference; it is "
@@ -1557,6 +1570,23 @@ def _adaptation_prompt(
             "arrives. Do not return retain while the objective is unresolved.\n"
             if context.get("missing_prerequisites") else "")
     )
+    quote_tax_rule = (
+        "- For quote_calculation tax, tax.basis is the basis selector "
+        "('none', 'rate' or 'amount'), separate from tax.value and from "
+        "tax.authority_ref, the taught TERM KEY present in this assignment. "
+        "Use only present authorized keys in context.teaching.terms: basis "
+        "'none' uses authority_ref='tax_basis' with the explicit taught value "
+        "'none'; basis 'rate' uses authority_ref='tax_rate' or the actual "
+        "present equivalent taught rate key (such as vat_rate, gst_rate or "
+        "sales_tax_rate), with that term's scalar value; basis 'amount' "
+        "uses authority_ref='tax_amount' or the actual present equivalent "
+        "taught amount key (such as vat_amount, gst_amount or "
+        "sales_tax_amount), with that term's scalar value. Never use "
+        "'tax_basis' as tax.authority_ref for a numeric rate or amount. If "
+        "the matching taught tax key is missing or its value or role "
+        "conflicts with tax.basis, choose clarify with work_request=null "
+        "rather than inventing a tax term, key or value.\n"
+    ) if typed else ""
     if typed and context.get("quote_lines"):
         quote_rule = (
             "- For quote_calculation with quote_lines present, mode is "
@@ -1588,6 +1618,7 @@ def _adaptation_prompt(
             "discount_evidence_steps to the exact accepted document step ids "
             "that govern the discount; omit it to let the compiler consider "
             "every accepted document read.\n"
+            + quote_tax_rule
         )
     elif typed:
         quote_rule = (
@@ -1609,12 +1640,13 @@ def _adaptation_prompt(
             "set discount_evidence_steps to the exact accepted document "
             "step ids that govern the discount; omit it to let the compiler "
             "consider every accepted document read.\n"
+            + quote_tax_rule
         )
     else:
         quote_rule = ""
     operation_rule = (
-        "- freight/tax/currency authority_ref is the taught TERM KEY "
-        "(for example 'freight', 'tax_basis'), never the term value or a "
+        "- freight/currency authority_ref is the taught TERM KEY "
+        "(for example 'freight'), never the term value or a "
         "free-form label; the compiler resolves and compares it.\n"
         "- For reviewed_quantity_calculation, bind source_step_id to an "
         "applied reviewed-formula evidence step; the shared durable "

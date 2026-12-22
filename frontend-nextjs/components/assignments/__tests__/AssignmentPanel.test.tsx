@@ -10292,6 +10292,424 @@ test("employee catalog quote clears guided freight and before-tax fields on sour
     .not.toBeChecked();
 });
 
+function guidedTaxSource(
+  datasetName: string,
+  externalId: string,
+) {
+  return {
+    dataset_name: datasetName,
+    sheet: "Prices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: externalId,
+    source_version: "v1",
+    columns: ["Item", "Price"],
+    numeric_columns: ["Price"],
+  };
+}
+
+async function openReadyCatalogQuote(
+  objective: string,
+  sources: any[] = [guidedTaxSource("guided-tax-prices", "guided-tax-1")],
+) {
+  (listAssignmentSources as jest.Mock).mockResolvedValue(sources);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  const firstSource = sources[0];
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        firstSource.dataset_name,
+        firstSource.sheet,
+        firstSource.source,
+        firstSource.external_id,
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: objective },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "selling" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  return start;
+}
+
+test("employee catalog quote guided tax rate sends exact decimal tax_rate without amount or jurisdiction", async () => {
+  const start = await openReadyCatalogQuote("Quote with a mentor-approved tax rate");
+  const mode = screen.getByTestId("assignment-catalog-quote-tax-mode");
+  expect(mode).toHaveValue("");
+  expect(within(mode).getAllByRole("option").map((option) => option.textContent))
+    .toEqual([
+      "No guided tax terms — confirm during review",
+      "Mentor-approved tax rate (%)",
+      "Confirmed total tax amount",
+    ]);
+  expect(screen.getByTestId("assignment-catalog-quote-tax-help"))
+    .toHaveTextContent("never infers a tax jurisdiction");
+  expect(screen.getByTestId("assignment-catalog-quote-tax-help"))
+    .toHaveTextContent("applies to items and labour but excludes freight");
+  expect(screen.getByTestId("assignment-catalog-quote-tax-help"))
+    .toHaveTextContent("can include tax on freight");
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-rate"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-error"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(mode, { target: { value: "rate" } });
+  const rate = screen.getByTestId("assignment-catalog-quote-tax-rate");
+  expect(screen.getByLabelText("Mentor-approved tax rate (%)"))
+    .toBe(rate);
+  expect(rate).toHaveClass(
+    "dark:border-slate-600",
+    "dark:bg-slate-950",
+    "dark:text-slate-100",
+  );
+  expect(start).toBeDisabled();
+  expect(screen.getByTestId("assignment-catalog-quote-tax-error"))
+    .toHaveTextContent("greater than 0 and at most 100");
+  expect(screen.getByTestId("assignment-catalog-quote-tax-error"))
+    .toHaveAttribute("role", "alert");
+  expect(rate).toHaveAttribute("aria-invalid", "true");
+
+  fireEvent.change(rate, { target: { value: "13" } });
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-error"))
+    .not.toBeInTheDocument();
+  expect(rate).toHaveAttribute("aria-invalid", "false");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.teaching_terms).toEqual({
+    currency: "USD",
+    tax_basis: "rate",
+    tax_rate: "0.13",
+  });
+  expect(body.teaching_terms).not.toHaveProperty("tax_amount");
+  expect(body.teaching_terms).not.toHaveProperty("jurisdiction");
+  expect(body.teaching_terms).not.toHaveProperty("freight");
+});
+
+test("employee catalog quote guided tax rate keeps 8.875 percent exact", async () => {
+  const start = await openReadyCatalogQuote(
+    "Quote with a fractional mentor-approved tax rate",
+  );
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-tax-mode"), {
+    target: { value: "rate" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-tax-rate"), {
+    target: { value: "8.875" },
+  });
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.teaching_terms).toEqual({
+    currency: "USD",
+    tax_basis: "rate",
+    tax_rate: "0.08875",
+  });
+});
+
+test("employee catalog quote guided tax amount sends confirmed total alongside freight", async () => {
+  const start = await openReadyCatalogQuote(
+    "Quote with confirmed total tax that includes freight tax",
+  );
+  const freight = screen.getByTestId("assignment-catalog-quote-freight");
+  fireEvent.change(freight, { target: { value: "20.00" } });
+  const mode = screen.getByTestId("assignment-catalog-quote-tax-mode");
+  fireEvent.change(mode, { target: { value: "amount" } });
+  const amount = screen.getByTestId("assignment-catalog-quote-tax-amount");
+  expect(screen.getByLabelText("Confirmed total tax amount")).toBe(amount);
+  expect(amount).toHaveClass(
+    "dark:border-slate-600",
+    "dark:bg-slate-950",
+    "dark:text-slate-100",
+  );
+  expect(start).toBeDisabled();
+  expect(screen.getByTestId("assignment-catalog-quote-tax-error"))
+    .toHaveTextContent("confirmed total tax amount");
+  fireEvent.change(amount, { target: { value: "130.00" } });
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-error"))
+    .not.toBeInTheDocument();
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.teaching_terms).toEqual({
+    currency: "USD",
+    freight: "20.00",
+    tax_basis: "amount",
+    tax_amount: "130.00",
+  });
+  expect(body.teaching_terms).not.toHaveProperty("tax_rate");
+  expect(body.teaching_terms).not.toHaveProperty("tax_basis", "none");
+});
+
+test("employee catalog quote guided tax validation blocks malformed values and incomplete selections", async () => {
+  const start = await openReadyCatalogQuote("Quote with invalid guided tax");
+  const mode = screen.getByTestId("assignment-catalog-quote-tax-mode");
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-rate"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-amount"))
+    .not.toBeInTheDocument();
+  expect(mode).toHaveAccessibleName("Guided tax selection");
+
+  fireEvent.change(mode, { target: { value: "rate" } });
+  const rate = screen.getByTestId("assignment-catalog-quote-tax-rate");
+  for (const invalid of [
+    "", "0", "0.000", "-1", "+13", "101", "100.01", "1e2", "13%",
+    ".5", "1.", "abc", "1,5",
+  ]) {
+    fireEvent.change(rate, { target: { value: invalid } });
+    expect(start).toBeDisabled();
+    expect(screen.getByTestId("assignment-catalog-quote-tax-error"))
+      .toHaveTextContent("greater than 0 and at most 100");
+  }
+  fireEvent.change(rate, { target: { value: "100" } });
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-error"))
+    .not.toBeInTheDocument();
+  expect(start).toBeEnabled();
+
+  fireEvent.change(mode, { target: { value: "amount" } });
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-rate"))
+    .not.toBeInTheDocument();
+  const amount = screen.getByTestId("assignment-catalog-quote-tax-amount");
+  expect(amount).toHaveValue("");
+  expect(start).toBeDisabled();
+  expect(screen.getByTestId("assignment-catalog-quote-tax-error"))
+    .toHaveTextContent("confirmed total tax amount");
+  for (const invalid of [
+    "-1", "1.234", "abc", "1.", ".5", "1e2", "1,000", " ",
+  ]) {
+    fireEvent.change(amount, { target: { value: invalid } });
+    expect(start).toBeDisabled();
+    expect(screen.getByTestId("assignment-catalog-quote-tax-error"))
+      .toHaveTextContent("nonnegative amount");
+  }
+  fireEvent.change(amount, { target: { value: "0" } });
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-error"))
+    .not.toBeInTheDocument();
+  expect(start).toBeEnabled();
+
+  fireEvent.change(mode, { target: { value: "" } });
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-amount"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-error"))
+    .not.toBeInTheDocument();
+  expect(start).toBeEnabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("employee catalog quote guided tax is mutually exclusive with Quote before tax and raw JSON", async () => {
+  const start = await openReadyCatalogQuote(
+    "Quote with mutually exclusive guided tax terms",
+  );
+  const mode = screen.getByTestId("assignment-catalog-quote-tax-mode");
+  const beforeTax = screen.getByTestId(
+    "assignment-catalog-quote-before-tax");
+  fireEvent.change(mode, { target: { value: "rate" } });
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-tax-rate"), {
+    target: { value: "13" },
+  });
+
+  fireEvent.click(beforeTax);
+  expect(beforeTax).toBeChecked();
+  expect(mode).toHaveValue("");
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-rate"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-error"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(mode, { target: { value: "amount" } });
+  expect(beforeTax).not.toBeChecked();
+  expect(screen.getByTestId("assignment-catalog-quote-tax-amount"))
+    .toHaveValue("");
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-tax-amount"), {
+    target: { value: "10.00" },
+  });
+  fireEvent.click(beforeTax);
+  expect(beforeTax).toBeChecked();
+  expect(mode).toHaveValue("");
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-amount"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(mode, { target: { value: "rate" } });
+  expect(beforeTax).not.toBeChecked();
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-tax-rate"), {
+    target: { value: "8.875" },
+  });
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(screen.getByText("Advanced terms (optional)"));
+  fireEvent.change(screen.getByTestId("assignment-teaching-terms-input"), {
+    target: { value: '{"currency":"EUR","tax_basis":"none"}' },
+  });
+  expect(screen.getByTestId("assignment-guided-terms-mix-error"))
+    .toHaveTextContent("cannot be combined");
+  expect(start).toBeDisabled();
+  fireEvent.click(start);
+  expect(apiClient.post).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByTestId("assignment-teaching-terms-input"), {
+    target: { value: "" },
+  });
+  expect(screen.queryByTestId("assignment-guided-terms-mix-error"))
+    .not.toBeInTheDocument();
+  await waitFor(() => expect(start).toBeEnabled());
+});
+
+test("employee catalog quote guided fixed tax amount clears after item or freight changes", async () => {
+  const start = await openReadyCatalogQuote(
+    "Quote that must clear a stale fixed tax amount",
+  );
+  const mode = screen.getByTestId("assignment-catalog-quote-tax-mode");
+  const freight = screen.getByTestId("assignment-catalog-quote-freight");
+  fireEvent.change(freight, { target: { value: "5.00" } });
+  fireEvent.change(mode, { target: { value: "amount" } });
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-tax-amount"), {
+    target: { value: "130.00" },
+  });
+  await waitFor(() => expect(start).toBeEnabled());
+
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-2" },
+  });
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-catalog-quote-tax-amount")).toHaveValue(""));
+  expect(mode).toHaveValue("amount");
+  expect(screen.getByTestId("assignment-catalog-quote-tax-error"))
+    .toHaveTextContent("confirmed total tax amount");
+  expect(start).toBeDisabled();
+
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-tax-amount"), {
+    target: { value: "130.00" },
+  });
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.change(freight, { target: { value: "6.00" } });
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-catalog-quote-tax-amount")).toHaveValue(""));
+  expect(mode).toHaveValue("amount");
+  expect(screen.getByTestId("assignment-catalog-quote-tax-error"))
+    .toHaveTextContent("confirmed total tax amount");
+  expect(start).toBeDisabled();
+
+  fireEvent.change(mode, { target: { value: "rate" } });
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-tax-rate"), {
+    target: { value: "13" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-3" },
+  });
+  expect(mode).toHaveValue("rate");
+  expect(screen.getByTestId("assignment-catalog-quote-tax-rate"))
+    .toHaveValue("13");
+  fireEvent.change(freight, { target: { value: "7.00" } });
+  expect(mode).toHaveValue("rate");
+  expect(screen.getByTestId("assignment-catalog-quote-tax-rate"))
+    .toHaveValue("13");
+  expect(start).toBeEnabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("employee catalog quote guided tax resets on source scope, currency, and successful launch", async () => {
+  const start = await openReadyCatalogQuote(
+    "Quote that must reset guided tax on scope changes",
+    [
+      guidedTaxSource("tax-reset-a", "tax-reset-a-1"),
+      guidedTaxSource("tax-reset-b", "tax-reset-b-1"),
+    ],
+  );
+  const mode = screen.getByTestId("assignment-catalog-quote-tax-mode");
+  const selectRate = (value: string) => {
+    fireEvent.change(mode, { target: { value: "rate" } });
+    fireEvent.change(screen.getByTestId("assignment-catalog-quote-tax-rate"), {
+      target: { value },
+    });
+  };
+  selectRate("13");
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "eur" },
+  });
+  await waitFor(() => expect(mode).toHaveValue(""));
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-rate"))
+    .not.toBeInTheDocument();
+
+  selectRate("8.875");
+  fireEvent.click(screen.getByTestId("assignment-source-checkbox-tax-reset-b"));
+  await waitFor(() => expect(mode).toHaveValue(""));
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-rate"))
+    .not.toBeInTheDocument();
+  fireEvent.click(screen.getByTestId("assignment-source-checkbox-tax-reset-a"));
+  await waitFor(() =>
+    expect(screen.queryByTestId("assignment-catalog-quote-source-error"))
+      .not.toBeInTheDocument());
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+
+  selectRate("13");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.teaching_terms).toEqual({
+    currency: "EUR",
+    tax_basis: "rate",
+    tax_rate: "0.13",
+  });
+
+  const employeeDecides = screen.getByTestId(
+    "assignment-employee-decides-checkbox");
+  await waitFor(() => expect(employeeDecides).not.toBeChecked());
+  fireEvent.click(employeeDecides);
+  const catalogToggle = await screen.findByTestId(
+    "assignment-employee-catalog-quote");
+  await waitFor(() => expect(catalogToggle).not.toBeChecked());
+  fireEvent.click(catalogToggle);
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-catalog-quote-tax-mode")).toHaveValue(""));
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-rate"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-catalog-quote-tax-amount"))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-catalog-quote-freight")).toHaveValue("");
+  expect(screen.getByTestId("assignment-catalog-quote-before-tax"))
+    .not.toBeChecked();
+});
+
 test("assignment summary selection and start surfaces keep dark theme contrast", async () => {
   (listAssignments as jest.Mock).mockResolvedValue([
     {
