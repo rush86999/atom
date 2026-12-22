@@ -128,7 +128,64 @@ def serialize_review_payload(payload: Any) -> str:
 #: carries no prompt/response body — only the request identity, the resolved
 #: route, the transport mode and the failure stage. Callers/logs can
 #: distinguish "not dispatched" from "empty payload" and "schema rejection".
-LAST_STRUCTURED_REVIEW: Dict[str, Any] = {}
+from collections.abc import MutableMapping  # noqa: E402
+from contextvars import ContextVar  # noqa: E402
+
+
+class _ContextLocalMapping(MutableMapping):
+    """Copy-on-write, context-local mapping for review diagnostics."""
+
+    __slots__ = ("_state",)
+
+    def __init__(self) -> None:
+        self._state = ContextVar("last_structured_review", default=None)
+
+    def _snapshot(self) -> Dict[str, Any]:
+        state = self._state.get()
+        return {} if state is None else dict(state)
+
+    def _commit(self, state: Dict[str, Any]) -> None:
+        self._state.set(state)
+
+    def __getitem__(self, key: str) -> Any:
+        return self._snapshot()[key]
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        state = self._snapshot()
+        state[key] = value
+        self._commit(state)
+
+    def __delitem__(self, key: str) -> None:
+        state = self._snapshot()
+        del state[key]
+        self._commit(state)
+
+    def __iter__(self):
+        return iter(self._snapshot())
+
+    def __len__(self) -> int:
+        state = self._state.get()
+        return 0 if state is None else len(state)
+
+    def clear(self) -> None:
+        self._commit({})
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        state = self._snapshot()
+        state.update(*args, **kwargs)
+        self._commit(state)
+
+    def copy(self) -> Dict[str, Any]:
+        return self._snapshot()
+
+    def __copy__(self) -> Dict[str, Any]:
+        return self.copy()
+
+    def __repr__(self) -> str:
+        return repr(self._snapshot())
+
+
+LAST_STRUCTURED_REVIEW = _ContextLocalMapping()
 
 
 def _review_request_sha(messages: Sequence[Dict[str, Any]]) -> str:
@@ -136,6 +193,15 @@ def _review_request_sha(messages: Sequence[Dict[str, Any]]) -> str:
         list(messages or []), sort_keys=True, separators=(",", ":"),
         default=str, ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _complete_route_pair(provider: Any, model: Any) -> tuple:
+    if (
+        isinstance(provider, str) and provider.strip()
+        and isinstance(model, str) and model.strip()
+    ):
+        return provider, model
+    return None, None
 
 
 def _structured_review_failure(
@@ -243,7 +309,13 @@ async def generate_structured_review(
             kwargs[key] = scope[key]
     if max_tokens is not None:
         kwargs["max_tokens"] = max_tokens
+    from core.llm.model_provenance import (
+        clear_route_attribution,
+        get_route_attribution,
+    )
+
     try:
+        clear_route_attribution()
         payload = await llm_service.generate_structured_response(**kwargs)
     except Exception as exc:  # noqa: BLE001 — transport capability, not judgment
         text = str(exc).lower()
@@ -263,11 +335,14 @@ async def generate_structured_review(
     served_provider = None
     served_model = None
     try:
-        handler = llm_service._get_handler(
-            workspace_id=scope.get("workspace_id"),
-            tenant_id=scope.get("tenant_id"))
-        served_provider = getattr(handler, "_last_used_provider", None)
-        served_model = getattr(handler, "_last_used_model", None)
+        attribution = get_route_attribution()
+        served_route = (
+            attribution["served_route"]
+            if isinstance(attribution, dict) else None)
+        if isinstance(served_route, dict):
+            served_provider, served_model = _complete_route_pair(
+                served_route.get("provider"),
+                served_route.get("model"))
     except Exception:  # noqa: BLE001 — provenance is best effort
         pass
     LAST_STRUCTURED_REVIEW.update(

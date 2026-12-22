@@ -1977,6 +1977,20 @@ def _derivation_reply_ignored_the_row(reply: str,
     return not _ROW_CITE_RE.search(reply)
 
 
+def _accepted_reply_route(reply):
+    if not isinstance(reply, dict):
+        return (None, None)
+    provider = reply.get("provider")
+    model = reply.get("model")
+    if not isinstance(provider, str) or not isinstance(model, str):
+        return (None, None)
+    provider = provider.strip()
+    model = model.strip()
+    if not provider or not model:
+        return (None, None)
+    return (provider, model)
+
+
 def _cross_route_retry_route(
     fallback_routes: Optional[list],
     served_route: Optional[tuple],
@@ -29384,14 +29398,27 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             max_tokens=extra_kwargs.get("max_tokens"),
                         ))
                     if _structured_review_answer:
-                        _structured_provider = (
-                            getattr(self.llm_service.handler,
-                                    "_last_used_provider", None)
-                            or "structured")
-                        _structured_model = (
-                            getattr(self.llm_service.handler,
-                                    "_last_used_model", None)
-                            or "structured")
+                        from core.review_result import (
+                            LAST_STRUCTURED_REVIEW,
+                            _complete_route_pair,
+                        )
+
+                        _structured_review_snapshot = dict(
+                            LAST_STRUCTURED_REVIEW)
+                        _structured_provider, _structured_model = (
+                            _complete_route_pair(
+                                _structured_review_snapshot.get(
+                                    "served_provider"),
+                                _structured_review_snapshot.get(
+                                    "served_model"),
+                            ))
+                        (
+                            _structured_requested_provider,
+                            _structured_requested_model,
+                        ) = _complete_route_pair(
+                            _structured_review_snapshot.get("provider"),
+                            _structured_review_snapshot.get("model"),
+                        )
                         _streamed = _structured_review_answer
                         _stream_route = (
                             _structured_provider, _structured_model)
@@ -29405,8 +29432,9 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             "content": _structured_review_answer,
                             "model": _structured_model,
                             "provider": _structured_provider,
-                            "requested_model": _structured_model,
-                            "requested_provider": _structured_provider,
+                            "requested_model": _structured_requested_model,
+                            "requested_provider": (
+                                _structured_requested_provider),
                             "structured_review": True,
                         }
                         logger.info(
@@ -29653,19 +29681,18 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         # raw protocol residue.
                         _streamed = _strip_protocol_tags(
                             _full, captured=_reasoning_parts)
-                        # ROUTE THAT PRODUCED THIS STREAM, captured BEFORE any
-                        # guard regeneration runs. The handler's last-used pair
-                        # is overwritten by every later call, so reading it
-                        # afterwards attributed a corrective call's route to the
-                        # reply it was correcting. Both halves matter: the
-                        # provider is what distinguishes two gateways serving
-                        # the same model identifier, and a verdict or a retry
-                        # aimed at the wrong route is worse than none.
+                        # ROUTE THAT ACTUALLY SERVED THIS STREAM, recorded in the
+                        # per-request reasoning sink on the first visible delta.
+                        # Never read the handler's shared last-used pair here:
+                        # another call can overwrite it and misattribute a
+                        # fallback. Without a recorded pair the route stays unknown
+                        # instead of being guessed from the ranked request pair.
+                        _sink_route = _reasoning_sink.get("served_route")
                         _stream_route = (
-                            getattr(self.llm_service.handler,
-                                    "_last_used_provider", None) or _s_prov,
-                            getattr(self.llm_service.handler,
-                                    "_last_used_model", None) or _s_model,
+                            _sink_route
+                            if (isinstance(_sink_route, tuple)
+                                and len(_sink_route) == 2)
+                            else (None, None)
                         )
                         if (_is_model_busy_stream_error(_full)
                                 or _is_model_busy_stream_error(_streamed)):
@@ -29716,6 +29743,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             _fixed = (_fix or {}).get("content") or ""
                             if _fixed and not _reply_claims_inability(_fixed):
                                 _streamed = _fixed
+                                _stream_route = _accepted_reply_route(_fix)
                                 _turn_reasoning = (_fix or {}).get("reasoning") or _turn_reasoning
                         # ABSENCE COVERAGE GUARD (RCA 2026-09-17 finding 4 +
                         # answer-quality): a universal absence claim the
@@ -29764,6 +29792,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                     and not uncovered_absence_claims(
                                         _fixed, _tool_block)):
                                 _streamed = _fixed
+                                _stream_route = _accepted_reply_route(_fix)
                                 _turn_reasoning = (_fix or {}).get(
                                     "reasoning") or _turn_reasoning
                             else:
@@ -29879,6 +29908,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             if _fixed and not _derivation_reply_ignored_the_row(
                                     _fixed, _tool_block):
                                 _streamed = _fixed
+                                _stream_route = _accepted_reply_route(_fix)
                                 _turn_reasoning = (_fix or {}).get("reasoning") or _turn_reasoning
                         elif (_is_derivation_ask and _tool_block
                               and not _chain_retry_done
@@ -29914,6 +29944,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             if _fixed and not _missing_chain_cells(
                                     _fixed, _tool_block):
                                 _streamed = _fixed
+                                _stream_route = _accepted_reply_route(_fix)
                                 _turn_reasoning = (_fix or {}).get("reasoning") or _turn_reasoning
                         elif (not _tool_block and _reply_claims_inability(_streamed)
                               and _explicit_web_research_requested(message)):
@@ -29942,6 +29973,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             _fixed = (_fix or {}).get("content") or ""
                             if _fixed and not _reply_claims_inability(_fixed):
                                 _streamed = _fixed
+                                _stream_route = _accepted_reply_route(_fix)
                                 _turn_reasoning = (_fix or {}).get("reasoning") or _turn_reasoning
                         # NON-RESPONSIVE GUARD: a reply this short that shares
                         # NO content word with the request cannot be answering
@@ -29987,6 +30019,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             if _fixed and not _reply_is_unsourced_derivation(
                                     _fixed, message):
                                 _streamed = _fixed
+                                _stream_route = _accepted_reply_route(_fix)
                                 _turn_reasoning = (_fix or {}).get("reasoning") or _turn_reasoning
                         elif (_tool_block
                               and _reply_is_generic_non_answer(_streamed, message)):
@@ -30013,6 +30046,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             _fixed = (_fix or {}).get("content") or ""
                             if _fixed and not _reply_is_generic_non_answer(_fixed, message):
                                 _streamed = _fixed
+                                _stream_route = _accepted_reply_route(_fix)
                                 _turn_reasoning = (_fix or {}).get("reasoning") or _turn_reasoning
                         # EVIDENCE GUARD: the request asked to confirm/verify
                         # something and the reply ASSERTS it as established
@@ -30050,6 +30084,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             _fixed = (_fix or {}).get("content") or ""
                             if _fixed and not asserts_unverified_confirmation(message, _fixed):
                                 _streamed = _fixed
+                                _stream_route = _accepted_reply_route(_fix)
                                 _turn_reasoning = (_fix or {}).get("reasoning") or _turn_reasoning
                         # IDENTITY GUARD (streaming): two tiers — a signer
                         # who is not on the tenant's team is the hard
@@ -30096,6 +30131,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                             _fixed = (_fix or {}).get("content") or ""
                             if _fixed and not signature_signer_status(_fixed, _primary, _team):
                                 _streamed = _fixed
+                                _stream_route = _accepted_reply_route(_fix)
                                 _turn_reasoning = (_fix or {}).get("reasoning") or _turn_reasoning
                         # Chain-of-thought → a real "thought" step: persisted
                         # (trace/history) + broadcast (live reasoningTrace in
@@ -30219,16 +30255,11 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                 f"{_time.monotonic() - _t0:.1f}s to full text "
                                 f"({_s_prov}/{_s_model}, {len(_buf)} chunks)")
                             # Report the route that ACTUALLY answered. The stream
-                            # generator can fall back to a different provider and
-                            # model internally; reporting the ranked pair made a
-                            # fallback turn look like it came from a provider that
-                            # rejects every completion (live 2026-09-16).
-                            _actual_provider = getattr(
-                                self.llm_service.handler,
-                                "_last_used_provider", None) or _s_prov
-                            _actual_model = getattr(
-                                self.llm_service.handler,
-                                "_last_used_model", None) or _s_model
+                            # generator may fall back internally, and an accepted
+                            # guard fix may have supplied the final text; both cases
+                            # update _stream_route. With no recorded route it stays
+                            # unknown instead of being guessed from the ranked pair.
+                            _actual_provider, _actual_model = _stream_route
                             response_data = {
                                 "success": True,
                                 "content": _streamed,

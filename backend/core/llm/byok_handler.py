@@ -14892,6 +14892,8 @@ class BYOKHandler:
         Yields:
             Individual tokens as they arrive from the LLM
         """
+        if _request_state is None and reasoning_sink is not None:
+            reasoning_sink.pop("served_route", None)
         # One request-owned state is shared by the initial attempt, the paid
         # retry, the self-heal retry, every ranked-route hop and the
         # catalogue sweep. A nested frame must never start a second visible
@@ -15239,6 +15241,11 @@ class BYOKHandler:
                                 _stream_content_chars += len(delta.content)
                             _tokens_yielded = True
                             state.visible_yielded = True
+                            if reasoning_sink is not None:
+                                reasoning_sink.setdefault(
+                                    "served_route",
+                                    (attempt_provider_id, model),
+                                )
                             yield delta.content
                         # Capture the real finish_reason from the final chunk
                         # (OpenAI/compatible APIs populate it on the last choice).
@@ -15552,6 +15559,11 @@ class BYOKHandler:
                                                 _stream_content_chars += len(delta.content)
                                             _tokens_yielded = True
                                             state.visible_yielded = True
+                                            if reasoning_sink is not None:
+                                                reasoning_sink.setdefault(
+                                                    "served_route",
+                                                    (attempt_provider_id, model),
+                                                )
                                             yield delta.content
                                         if getattr(choice, 'finish_reason', None):
                                             _stream_finish_reason = choice.finish_reason
@@ -15685,6 +15697,11 @@ class BYOKHandler:
                                             _stream_content_chars += len(delta.content)
                                         _tokens_yielded = True
                                         state.visible_yielded = True
+                                        if reasoning_sink is not None:
+                                            reasoning_sink.setdefault(
+                                                "served_route",
+                                                (attempt_provider_id, paid_model),
+                                            )
                                         yield delta.content
                                     if getattr(choice, 'finish_reason', None):
                                         _stream_finish_reason = choice.finish_reason
