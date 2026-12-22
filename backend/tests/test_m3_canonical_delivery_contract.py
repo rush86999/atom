@@ -205,6 +205,9 @@ class _FakeLLM:
 
     async def stream_completion(self, **kwargs):
         self.stream_calls.append(kwargs)
+        reasoning_sink = kwargs.get("reasoning_sink")
+        if isinstance(reasoning_sink, dict):
+            reasoning_sink.setdefault("served_route", ("scripted", "scripted-model"))
         if self.on_stream is not None:
             self.on_stream(kwargs.get("execution_id"))
         # Chunk on word-ish boundaries so the incremental M3 gate actually
