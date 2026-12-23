@@ -1817,7 +1817,7 @@ function FormulaGuidanceControl({
             </p>
           </div>
         )}
-        <div className="flex flex-wrap items-start gap-3">
+        <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start">
           <Button
             size="sm"
             type="button"
@@ -1830,7 +1830,7 @@ function FormulaGuidanceControl({
           </Button>
           <details className="min-w-0 flex-1 text-sm leading-6 text-indigo-950 dark:text-indigo-50">
             <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">
-              Matching conditions and exclusive maximum
+              When this rule applies
             </summary>
             <p className="mt-1 text-indigo-900 dark:text-indigo-50">
               Reuse applies only when the task, category, unit, workbook
