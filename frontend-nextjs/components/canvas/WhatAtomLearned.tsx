@@ -9,6 +9,9 @@ import {
 
 const JOURNAL_PREVIEW_COUNT = 4;
 
+const NAV_LINK_CLASS =
+  "flex min-h-11 items-center rounded-md px-3 py-2 text-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:bg-muted hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+
 const PROPOSAL_STATUS_LABELS: Record<string, string> = {
   pending_approval: "Pending approval",
   approved: "Approved",
@@ -120,14 +123,34 @@ function ProposalDetails({ proposal }: { proposal: TrainingProposal }) {
   const created = formatTimestamp(proposal.created_at);
   const approved = formatTimestamp(proposal.approved_at);
   const canvasHref = safeInternalHref(proposal.canvas_url);
+  const description = proposal.description?.trim() ?? "";
+  const gaps = proposal.capability_gaps?.length
+    ? proposal.capability_gaps.join(", ")
+    : "";
+  const objectives = proposal.learning_objectives?.length
+    ? proposal.learning_objectives.join("; ")
+    : "";
+  const duration = proposal.estimated_duration_hours;
+  const hasDuration = duration !== null && duration !== undefined;
+  const approvalEvidenceMissing =
+    !proposal.approved_by && !approved && isApprovedProposal(proposal);
+  const hasMoreDetails = Boolean(
+    gaps ||
+      objectives ||
+      hasDuration ||
+      created ||
+      proposal.approved_by ||
+      approved ||
+      proposal.active_session_id
+  );
   return (
-    <div className="min-w-0 space-y-1">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="break-words text-xs font-medium text-foreground">
+    <div className="min-w-0 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 break-words text-base font-semibold text-foreground">
           {proposal.title?.trim() || proposal.id}
         </span>
         <span
-          className={`shrink-0 rounded border px-1.5 py-0.5 text-xs font-medium ${
+          className={`shrink-0 rounded border px-2 py-1 text-sm font-medium ${
             isPendingProposal(proposal)
               ? "border-border bg-muted text-foreground"
               : isApprovedProposal(proposal)
@@ -140,60 +163,64 @@ function ProposalDetails({ proposal }: { proposal: TrainingProposal }) {
         </span>
         {proposal.expired && (
           <span
-            className="shrink-0 rounded border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-xs font-medium text-destructive"
+            className="shrink-0 rounded border border-destructive/30 bg-destructive/10 px-2 py-1 text-sm font-medium text-destructive"
             data-testid="learned-proposal-expired"
           >
             Expired
           </span>
         )}
       </div>
-      {proposal.description?.trim() && (
-        <p className="break-words whitespace-pre-line text-xs text-muted-foreground">
-          {proposal.description.trim()}
+      {description && (
+        <p className="break-words whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+          {description}
         </p>
       )}
-      {!!proposal.capability_gaps?.length && (
-        <p className="break-words text-xs text-muted-foreground">
-          Gaps: {proposal.capability_gaps.join(", ")}
+      {approvalEvidenceMissing && (
+        <p
+          className="break-words text-sm text-muted-foreground"
+          data-testid="learned-proposal-approval-evidence-missing"
+        >
+          Approval metadata not returned by the server.
         </p>
       )}
-      {!!proposal.learning_objectives?.length && (
-        <p className="break-words text-xs text-muted-foreground">
-          Objectives: {proposal.learning_objectives.join("; ")}
-        </p>
+      {hasMoreDetails && (
+        <details
+          className="min-w-0 rounded-md border border-border bg-muted/20 text-sm text-muted-foreground"
+          data-testid="learned-proposal-more"
+        >
+          <summary className="min-h-11 cursor-pointer select-none rounded-md px-3 py-3 font-medium text-foreground marker:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+            Proposal details
+          </summary>
+          <div className="space-y-1.5 border-t border-border px-3 py-3">
+            {gaps && <p className="break-words">Gaps: {gaps}</p>}
+            {objectives && <p className="break-words">Objectives: {objectives}</p>}
+            <div className="flex flex-wrap gap-x-3 gap-y-1">
+              {hasDuration && <span>~{duration}h</span>}
+              {created && <span>Created {created}</span>}
+              {proposal.approved_by && (
+                <span data-testid="learned-proposal-approved-by">
+                  Approved by {proposal.approved_by}
+                </span>
+              )}
+              {approved && (
+                <span data-testid="learned-proposal-approved-at">
+                  Approved {approved}
+                </span>
+              )}
+              {proposal.active_session_id && (
+                <span className="break-all">
+                  Training session {proposal.active_session_id}
+                </span>
+              )}
+            </div>
+          </div>
+        </details>
       )}
-      <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-        {proposal.estimated_duration_hours !== null
-          && proposal.estimated_duration_hours !== undefined && (
-          <span>~{proposal.estimated_duration_hours}h</span>
-        )}
-        {created && <span>Created {created}</span>}
-        {proposal.approved_by && (
-          <span data-testid="learned-proposal-approved-by">
-            Approved by {proposal.approved_by}
-          </span>
-        )}
-        {approved && (
-          <span data-testid="learned-proposal-approved-at">
-            Approved {approved}
-          </span>
-        )}
-        {!proposal.approved_by && !approved && isApprovedProposal(proposal) && (
-          <span data-testid="learned-proposal-approval-evidence-missing">
-            Approval metadata not returned by the server
-          </span>
-        )}
-        {proposal.active_session_id && (
-          <span className="break-all">
-            Training session {proposal.active_session_id}
-          </span>
-        )}
-      </div>
       {canvasHref && (
         <p>
           <a
             href={canvasHref}
-            className="rounded-sm text-xs font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+            className="inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             data-testid="learned-proposal-canvas-link"
           >
             Open linked training canvas
@@ -308,92 +335,206 @@ export function WhatAtomLearned({
   return (
     <section
       aria-labelledby={headingId}
-      className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-2.5 text-card-foreground"
+      className="min-w-0 space-y-4 rounded-lg border border-border bg-card p-4 text-base text-card-foreground sm:p-5"
       data-testid="what-atom-learned"
     >
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <h3 id={headingId} className="text-xs font-medium">
-          What Atom learned
-        </h3>
-        <span
-          className="rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-          data-testid="what-atom-learned-readonly"
-        >
-          Read-only
-        </span>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Existing records for {agentName}. Read-only; links open existing review
-        and audit surfaces.
-      </p>
+      <header className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3
+            id={headingId}
+            className="text-lg font-semibold tracking-tight text-foreground"
+          >
+            What Atom learned
+          </h3>
+          <span
+            className="rounded-full border border-border bg-muted px-2.5 py-1 text-sm font-medium text-foreground"
+            data-testid="what-atom-learned-readonly"
+          >
+            Read-only
+          </span>
+        </div>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          Recorded guidance and training proposals for{" "}
+          <span className="font-medium text-foreground">{agentName}</span>.
+          Journal guidance is not approval, and proposals are tracked
+          separately.
+        </p>
+      </header>
 
-      <nav
-        aria-label="Existing review and audit surfaces"
-        className="flex flex-wrap gap-x-3 gap-y-1 text-xs"
-        data-testid="learned-cross-links"
+      <details
+        className="min-w-0 rounded-md border border-border bg-background"
+        data-testid="learned-nav-disclosure"
       >
-        <a
-          href="/learning"
-          className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
-          data-testid="learned-link-learning"
+        <summary className="min-h-11 cursor-pointer select-none rounded-md px-3 py-3 text-sm font-medium text-foreground marker:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card">
+          Review and audit links
+          <span className="ml-1 font-normal text-muted-foreground">(6)</span>
+        </summary>
+        <nav
+          aria-label="Existing review and audit surfaces"
+          className="grid gap-1 border-t border-border p-2 sm:grid-cols-2 lg:grid-cols-3"
+          data-testid="learned-cross-links"
         >
-          Learning review
-        </a>
-        <a
-          href="/approvals"
-          className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
-          data-testid="learned-link-approvals"
-        >
-          Approvals
-        </a>
-        <a
-          href={assignmentsHref}
-          className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
-          data-testid="learned-link-assignments"
-        >
-          Assignments
-        </a>
-        <a
-          href="/audit-trail"
-          className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
-          data-testid="learned-link-audit"
-        >
-          Audit trail
-        </a>
-        <a
-          href="#teaching-points"
-          className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
-          data-testid="learned-link-journal"
-        >
-          Training journal
-        </a>
-        <a
-          href="#playbook-section"
-          className="rounded-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
-          data-testid="learned-link-playbooks"
-        >
-          Playbook queue
-        </a>
-      </nav>
+          <a
+            href="/learning"
+            className={NAV_LINK_CLASS}
+            data-testid="learned-link-learning"
+          >
+            Learning review
+          </a>
+          <a
+            href="/approvals"
+            className={NAV_LINK_CLASS}
+            data-testid="learned-link-approvals"
+          >
+            Approvals
+          </a>
+          <a
+            href={assignmentsHref}
+            className={NAV_LINK_CLASS}
+            data-testid="learned-link-assignments"
+          >
+            Assignments
+          </a>
+          <a
+            href="/audit-trail"
+            className={NAV_LINK_CLASS}
+            data-testid="learned-link-audit"
+          >
+            Audit trail
+          </a>
+          <a
+            href="#teaching-points"
+            className={NAV_LINK_CLASS}
+            data-testid="learned-link-journal"
+          >
+            Training journal
+          </a>
+          <a
+            href="#playbook-section"
+            className={NAV_LINK_CLASS}
+            data-testid="learned-link-playbooks"
+          >
+            Playbook queue
+          </a>
+        </nav>
+      </details>
 
-      <div className="min-w-0 space-y-1.5" data-testid="learned-journal">
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          <h4 className="text-xs font-medium">
+      <div className="min-w-0 space-y-3" data-testid="learned-proposals">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h4 className="text-base font-semibold text-foreground">
+            Training proposals
+          </h4>
+          {proposalsLoading && (
+            <span
+              role="status"
+              className="text-sm text-muted-foreground"
+              data-testid="learned-proposals-loading"
+            >
+              Loading proposal records…
+            </span>
+          )}
+        </div>
+
+        {proposalsError && (
+          <p
+            role="alert"
+            className="break-words rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm font-medium text-destructive"
+            data-testid="learned-proposals-error"
+          >
+            Proposal records unavailable: {proposalsError}. Showing only the
+            pending proposal from the training context.
+          </p>
+        )}
+
+        {pendingProposals.length > 0 && (
+          <div className="min-w-0 space-y-2" data-testid="learned-pending-proposals">
+            <h5 className="text-base font-semibold text-foreground">
+              Pending review ({pendingProposals.length})
+            </h5>
+            <ul className="space-y-2">
+              {pendingProposals.map((proposal) => (
+                <li
+                  key={proposal.id}
+                  className="min-w-0 rounded-md border border-border bg-background p-3 sm:p-4"
+                  data-testid="learned-proposal"
+                  data-proposal-id={proposal.id}
+                >
+                  <ProposalDetails proposal={proposal} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {approvedProposals.length > 0 && (
+          <div className="min-w-0 space-y-2" data-testid="learned-approved-proposals">
+            <h5 className="text-base font-semibold text-foreground">
+              Approved / executed scope ({approvedProposals.length})
+            </h5>
+            <ul className="space-y-2">
+              {approvedProposals.map((proposal) => (
+                <li
+                  key={proposal.id}
+                  className="min-w-0 rounded-md border border-border bg-background p-3 sm:p-4"
+                  data-testid="learned-approved-proposal"
+                  data-proposal-id={proposal.id}
+                >
+                  <ProposalDetails proposal={proposal} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {otherProposals.length > 0 && (
+          <details
+            className="min-w-0 rounded-md border border-border bg-background text-sm text-muted-foreground"
+            data-testid="learned-other-proposals"
+          >
+            <summary className="min-h-11 cursor-pointer select-none rounded-md px-3 py-3 font-medium text-foreground marker:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card">
+              Other recorded proposal outcomes ({otherProposals.length})
+            </summary>
+            <ul className="space-y-2 border-t border-border p-2">
+              {otherProposals.map((proposal) => (
+                <li
+                  key={proposal.id}
+                  className="min-w-0 rounded-md border border-border bg-card p-3 sm:p-4"
+                  data-testid="learned-other-proposal"
+                  data-proposal-id={proposal.id}
+                >
+                  <ProposalDetails proposal={proposal} />
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        {!proposalsLoading && !proposalsError && mergedProposals.length === 0 && (
+          <p
+            className="text-sm text-muted-foreground"
+            data-testid="learned-proposals-empty"
+          >
+            No pending reviews or approved training proposals recorded for this
+            agent.
+          </p>
+        )}
+      </div>
+
+      <div className="min-w-0 space-y-3" data-testid="learned-journal">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h4 className="text-base font-semibold text-foreground">
             Recorded guidance
           </h4>
-          <span className="text-xs text-muted-foreground" data-testid="learned-journal-count">
+          <span className="text-sm text-muted-foreground" data-testid="learned-journal-count">
             {teachingPoints.length} in training journal
           </span>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Journal entries are recorded guidance, not approval.
-        </p>
         {teachingPoints.length === 0 ? (
-          <p className="text-xs text-muted-foreground" data-testid="learned-journal-empty">
+          <p className="text-sm text-muted-foreground" data-testid="learned-journal-empty">
             No guidance has been recorded in the training journal yet.
           </p>
         ) : (
-          <ul id={journalListId} className="space-y-1.5">
+          <ul id={journalListId} className="space-y-2">
             {visibleJournal.map((point) => {
               const scopeRows = journalScopeSummary(point);
               const formulaSourceHref = reviewedFormulaSourceHref(point);
@@ -403,78 +544,68 @@ export function WhatAtomLearned({
                 typeof point.revision === "number" && point.revision > 0
                   ? point.revision
                   : null;
+              const topic =
+                point.topic && point.topic !== "general" ? point.topic : "";
               return (
                 <li
                   key={point.id}
-                  className="min-w-0 space-y-1 rounded border border-border bg-background p-2"
+                  className="min-w-0 space-y-2.5 rounded-md border border-border bg-background p-3 sm:p-4"
                   data-testid="learned-journal-point"
                 >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded border border-border bg-muted px-2 py-1 text-sm font-medium text-foreground">
                       {journalSourceLabel(point)}
                     </span>
                     {point.reviewed_formula && (
                       <span
-                        className="rounded border border-border bg-secondary px-1.5 py-0.5 text-xs font-medium text-secondary-foreground"
+                        className="rounded border border-border bg-secondary px-2 py-1 text-sm font-medium text-secondary-foreground"
                         data-testid="learned-journal-formula-label"
                       >
                         Historical Mentor-reviewed workbook guidance
                       </span>
                     )}
-                    {point.topic && point.topic !== "general" && (
-                      <span className="truncate text-xs text-muted-foreground">
-                        {point.topic}
-                      </span>
-                    )}
-                    {revision !== null && (
-                      <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                        Journal version {revision}
-                      </span>
-                    )}
                   </div>
                   {safeText(point.text) && (
-                    <p className="break-words whitespace-pre-line text-xs text-foreground">
+                    <p className="break-words whitespace-pre-line text-base leading-relaxed text-foreground">
                       {safeText(point.text)}
                     </p>
                   )}
                   <div
-                    className="min-w-0 space-y-0.5 text-xs text-muted-foreground"
+                    className="min-w-0 space-y-2"
                     data-testid="learned-journal-point-evidence"
                   >
-                    {scopeRows.map((row) => (
-                      <p key={row} className="break-words">{row}</p>
-                    ))}
-                    {learned && <p>Recorded {learned}</p>}
-                    {edited && <p>Corrected {edited}</p>}
-                    {point.canvas && (
-                      <p className="break-words">
-                        Canvas &quot;{point.canvas.name}&quot;
-                        {point.canvas.label ? ` (${point.canvas.label})` : ""}
-                      </p>
+                    {scopeRows.length > 0 && (
+                      <div className="min-w-0 space-y-1 text-sm leading-relaxed text-muted-foreground">
+                        {scopeRows.map((row) => (
+                          <p key={row} className="break-words">{row}</p>
+                        ))}
+                      </div>
                     )}
                     {point.reviewed_formula && (
                       <div
-                        className="min-w-0 space-y-0.5 rounded border border-border bg-muted/40 p-1.5"
+                        className="min-w-0 space-y-1.5 rounded-md border border-border bg-muted/40 p-3 text-sm"
                         data-testid="learned-journal-formula-guidance"
                       >
                         {guidanceContextValue(point, "task") && (
-                          <p className="break-words text-foreground">
+                          <p className="break-words font-medium text-foreground">
                             Task: {guidanceContextValue(point, "task")}
                           </p>
                         )}
                         {guidanceContextValue(point, "category") && (
-                          <p className="break-words text-foreground">
+                          <p className="break-words font-medium text-foreground">
                             Category: {guidanceContextValue(point, "category")}
                           </p>
                         )}
                         {revision !== null && (
-                          <p>Formula Revision {revision}</p>
+                          <p className="text-muted-foreground">
+                            Formula Revision {revision}
+                          </p>
                         )}
                         {formulaSourceHref && (
                           <p>
                             <a
                               href={formulaSourceHref}
-                              className="rounded-sm text-xs font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                              className="inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                               data-testid="learned-journal-formula-run-link"
                             >
                               Source assignment
@@ -482,13 +613,35 @@ export function WhatAtomLearned({
                           </p>
                         )}
                         <p
-                          className="break-words text-foreground"
+                          className="break-words text-sm text-foreground"
                           data-testid="learned-journal-formula-note"
                         >
                           Approval is not inferred from this entry. Eligibility
                           and approval live on the source assignment.
                         </p>
                       </div>
+                    )}
+                    {(learned || edited || revision !== null || topic || point.canvas) && (
+                      <details
+                        className="min-w-0 rounded-md border border-border bg-muted/20 text-sm text-muted-foreground"
+                        data-testid="learned-journal-point-more"
+                      >
+                        <summary className="min-h-11 cursor-pointer select-none rounded-md px-3 py-3 font-medium text-foreground marker:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+                          Entry details
+                        </summary>
+                        <div className="space-y-1.5 border-t border-border px-3 py-3">
+                          {learned && <p>Recorded {learned}</p>}
+                          {edited && <p>Corrected {edited}</p>}
+                          {revision !== null && <p>Journal version {revision}</p>}
+                          {topic && <p className="break-words">Topic: {topic}</p>}
+                          {point.canvas && (
+                            <p className="break-words">
+                              Canvas &quot;{point.canvas.name}&quot;
+                              {point.canvas.label ? ` (${point.canvas.label})` : ""}
+                            </p>
+                          )}
+                        </div>
+                      </details>
                     )}
                   </div>
                 </li>
@@ -502,7 +655,7 @@ export function WhatAtomLearned({
             onClick={() => setShowAllJournal((value) => !value)}
             aria-expanded={showAllJournal}
             aria-controls={journalListId}
-            className="rounded-sm text-xs font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+            className="inline-flex min-h-11 items-center rounded-md border border-border bg-background px-3 py-2 text-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
             data-testid="learned-journal-toggle"
           >
             {showAllJournal
@@ -512,117 +665,25 @@ export function WhatAtomLearned({
         )}
       </div>
 
-      <div className="min-w-0 space-y-1.5" data-testid="learned-proposals">
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          <h4 className="text-xs font-medium">Training session proposals</h4>
-          {proposalsLoading && (
-            <span role="status" className="text-xs text-muted-foreground" data-testid="learned-proposals-loading">
-              Loading proposal records…
-            </span>
-          )}
-        </div>
-        <p
-          className="text-xs text-muted-foreground"
-          data-testid="learned-proposals-separate"
-        >
-          Training session proposals are separate from journal guidance.
-        </p>
-        {proposalsError && (
-          <p
-            role="alert"
-            className="break-words rounded border border-destructive/30 bg-destructive/10 px-2 py-1 text-xs text-destructive"
-            data-testid="learned-proposals-error"
-          >
-            Proposal records unavailable: {proposalsError}. Showing only the
-            pending proposal from the training context.
-          </p>
-        )}
-
-        <div className="min-w-0 space-y-1" data-testid="learned-pending-proposals">
-          <h5 className="text-xs font-medium text-muted-foreground">
-            Pending review ({pendingProposals.length})
-          </h5>
-          {pendingProposals.length === 0 ? (
-            <p className="text-xs text-muted-foreground" data-testid="learned-pending-empty">
-              No pending training proposal in the authoritative records.
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {pendingProposals.map((proposal) => (
-                <li
-                  key={proposal.id}
-                  className="min-w-0 rounded border border-border bg-background p-2"
-                  data-testid="learned-proposal"
-                  data-proposal-id={proposal.id}
-                >
-                  <ProposalDetails proposal={proposal} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="min-w-0 space-y-1" data-testid="learned-approved-proposals">
-          <h5 className="text-xs font-medium text-muted-foreground">
-            Approved / executed scope ({approvedProposals.length})
-          </h5>
-          {approvedProposals.length === 0 ? (
-            <p className="text-xs text-muted-foreground" data-testid="learned-approved-empty">
-              No approved training proposal is recorded for this agent.
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {approvedProposals.map((proposal) => (
-                <li
-                  key={proposal.id}
-                  className="min-w-0 rounded border border-border bg-background p-2"
-                  data-testid="learned-approved-proposal"
-                  data-proposal-id={proposal.id}
-                >
-                  <ProposalDetails proposal={proposal} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {otherProposals.length > 0 && (
-          <details className="min-w-0 text-xs text-muted-foreground" data-testid="learned-other-proposals">
-            <summary className="cursor-pointer select-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card">
-              Other recorded proposal outcomes ({otherProposals.length})
-            </summary>
-            <ul className="mt-1 space-y-1.5">
-              {otherProposals.map((proposal) => (
-                <li
-                  key={proposal.id}
-                  className="min-w-0 rounded border border-border bg-background p-2"
-                  data-testid="learned-other-proposal"
-                  data-proposal-id={proposal.id}
-                >
-                  <ProposalDetails proposal={proposal} />
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-      </div>
-
       {!hasVisibleFormulaSourceLink && (
         <div
-          className="min-w-0 space-y-1 rounded border border-border bg-background p-2"
+          className="min-w-0 space-y-2 rounded-md border border-border bg-background p-3 sm:p-4"
           data-testid="learned-freight-guidance"
         >
-          <h4 className="text-xs font-medium">
+          <h4 className="text-base font-semibold text-foreground">
             Assignment-bound freight guidance
           </h4>
-          <p className="text-xs text-muted-foreground" data-testid="learned-freight-unavailable">
+          <p
+            className="text-sm leading-relaxed text-muted-foreground"
+            data-testid="learned-freight-unavailable"
+          >
             Journal guidance is not treated as approved freight guidance.
             Eligibility and approval live on the assignment.
           </p>
           <p>
             <a
               href={assignmentsHref}
-              className="rounded-sm text-xs font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               data-testid="learned-freight-assignments-link"
             >
               Review assignment freight evidence

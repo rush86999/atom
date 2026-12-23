@@ -2762,6 +2762,12 @@ describe('TrainingPanel What Atom learned view', () => {
     expect(within(pendingGroup).getByTestId('learned-proposal-status')).toHaveTextContent(
       'Pending approval'
     );
+    const pendingDetails = within(pendingGroup).getByTestId('learned-proposal-more');
+    expect(pendingDetails.tagName).toBe('DETAILS');
+    expect(pendingDetails).not.toHaveAttribute('open');
+    expect(
+      within(pendingGroup).getByText('Dake freight proposal pending').closest('details')
+    ).toBeNull();
 
     const approvedGroup = within(section).getByTestId('learned-approved-proposals');
     const approvedRows = within(approvedGroup).getAllByTestId('learned-approved-proposal');
@@ -2782,6 +2788,8 @@ describe('TrainingPanel What Atom learned view', () => {
     expect(within(approvedGroup).queryByText('Dake freight proposal pending')).not.toBeInTheDocument();
 
     const other = within(section).getByTestId('learned-other-proposals');
+    expect(other.tagName).toBe('DETAILS');
+    expect(other).not.toHaveAttribute('open');
     expect(within(other).getByText('Other recorded proposal outcomes (1)')).toBeInTheDocument();
     expect(within(other).getByText('Dake rejected rule')).toBeInTheDocument();
     expect(within(other).getByTestId('learned-proposal-status')).toHaveTextContent('Rejected');
@@ -2811,13 +2819,17 @@ describe('TrainingPanel What Atom learned view', () => {
     expect(within(section).getByTestId('learned-pending-proposals')).toHaveTextContent(
       'Dake pending from context'
     );
-    const approved = within(section).getByTestId('learned-approved-proposals');
-    expect(within(approved).getByTestId('learned-approved-empty')).toHaveTextContent(
-      'No approved training proposal is recorded for this agent.'
-    );
+    // With the proposal read failing, only the context pending record is shown;
+    // no empty approved/other groups are invented or claimed.
+    expect(within(section).queryByTestId('learned-pending-empty')).not.toBeInTheDocument();
+    expect(within(section).queryByTestId('learned-approved-empty')).not.toBeInTheDocument();
+    expect(within(section).queryByTestId('learned-approved-proposals')).not.toBeInTheDocument();
+    expect(within(section).queryByTestId('learned-proposals-empty')).not.toBeInTheDocument();
     // A reviewed_formula journal entry / learned summary is not promoted into
     // approved evidence by this read-only view.
-    expect(within(approved).queryByText(/Reviewed workbook formula guidance/)).not.toBeInTheDocument();
+    expect(within(section).getByTestId('learned-proposals')).not.toHaveTextContent(
+      /Reviewed workbook formula guidance/
+    );
     expect(within(section).getByTestId('learned-freight-unavailable')).toBeInTheDocument();
   });
 
@@ -2915,5 +2927,92 @@ describe('TrainingPanel What Atom learned view', () => {
     expect(screen.getByTestId('learned-approved-proposals')).toHaveTextContent(
       'Agent two approved'
     );
+  });
+
+  it('collapses navigation, secondary metadata, and empty proposal groups into native disclosures', async () => {
+    mockApi.getCanvasTrainingContext.mockResolvedValue(makeContext({
+      pending_proposal: null,
+      teaching_points: [{
+        id: 'tp-formula-disclosure',
+        source: 'teacher',
+        topic: 'formula_guidance',
+        text: 'Use the reviewed freight formula for machinery quotes.',
+        learned_at: '2026-10-01T10:00:00+00:00',
+        edited_at: '2026-10-02T10:00:00+00:00',
+        revision: 2,
+        context: { task: 'quote', category: 'machinery' },
+        reviewed_formula: true,
+        reviewed_formula_source_run_id: 'run-dake-9',
+        canvas: { canvas_id: 'cv-1', name: 'Q4 quotes', canvas_type: 'document', label: 'Document' },
+      }],
+    }));
+    mockApi.listTrainingProposals.mockResolvedValue([]);
+    render(<TrainingPanel canvasId="cv-1" />);
+
+    const section = await screen.findByTestId('what-atom-learned');
+    await waitFor(() =>
+      expect(within(section).getByTestId('learned-proposals-empty')).toBeInTheDocument()
+    );
+
+    // Navigation lives in a closed native disclosure; every existing link survives.
+    const navDisclosure = within(section).getByTestId('learned-nav-disclosure');
+    expect(navDisclosure.tagName).toBe('DETAILS');
+    expect(navDisclosure).not.toHaveAttribute('open');
+    expect(navDisclosure.querySelector('summary')).toHaveTextContent('Review and audit links');
+    const nav = within(navDisclosure).getByTestId('learned-cross-links');
+    expect(nav.tagName).toBe('NAV');
+    expect(within(nav).getByTestId('learned-link-learning')).toHaveAttribute('href', '/learning');
+    expect(within(nav).getByTestId('learned-link-approvals')).toHaveAttribute('href', '/approvals');
+    expect(within(nav).getByTestId('learned-link-assignments')).toHaveAttribute(
+      'href',
+      '/assignments?agent=agent-1'
+    );
+    expect(within(nav).getByTestId('learned-link-audit')).toHaveAttribute('href', '/audit-trail');
+    expect(within(nav).getByTestId('learned-link-journal')).toHaveAttribute('href', '#teaching-points');
+    expect(within(nav).getByTestId('learned-link-playbooks')).toHaveAttribute('href', '#playbook-section');
+
+    // Empty pending/approved/other groups collapse into one concise line.
+    expect(within(section).queryByTestId('learned-pending-proposals')).not.toBeInTheDocument();
+    expect(within(section).queryByTestId('learned-approved-proposals')).not.toBeInTheDocument();
+    expect(within(section).queryByTestId('learned-other-proposals')).not.toBeInTheDocument();
+    expect(within(section).queryByTestId('learned-pending-empty')).not.toBeInTheDocument();
+    expect(within(section).queryByTestId('learned-approved-empty')).not.toBeInTheDocument();
+    expect(within(section).queryByText(/Pending review \(0\)/)).not.toBeInTheDocument();
+    expect(within(section).queryByText(/Approved \/ executed scope \(0\)/)).not.toBeInTheDocument();
+    const empty = within(section).getByTestId('learned-proposals-empty');
+    expect(empty).toHaveTextContent(
+      'No pending reviews or approved training proposals recorded for this agent.'
+    );
+    expect(empty.className).toContain('text-sm');
+
+    // Journal secondary metadata is a closed disclosure, while the historical
+    // label, formula scope, source evidence link, and restriction stay visible outside it.
+    const point = within(section).getByTestId('learned-journal-point');
+    const metadata = within(point).getByTestId('learned-journal-point-more');
+    expect(metadata.tagName).toBe('DETAILS');
+    expect(metadata).not.toHaveAttribute('open');
+    expect(within(point).getByTestId('learned-journal-formula-label')).toHaveTextContent(
+      'Historical Mentor-reviewed workbook guidance'
+    );
+    const guidance = within(point).getByText('Use the reviewed freight formula for machinery quotes.');
+    expect(guidance.className).toContain('text-base');
+    expect(guidance.closest('details')).toBeNull();
+    expect(within(point).getByText('Task: quote').closest('details')).toBeNull();
+    expect(within(point).getByText('Category: machinery').closest('details')).toBeNull();
+    const sourceLink = within(point).getByTestId('learned-journal-formula-run-link');
+    expect(sourceLink).toHaveAttribute('href', '/assignments?run=run-dake-9');
+    expect(sourceLink.closest('details')).toBeNull();
+    const formulaNote = within(point).getByTestId('learned-journal-formula-note');
+    expect(formulaNote.closest('details')).toBeNull();
+    expect(formulaNote).toHaveTextContent(
+      /Approval is not inferred from this entry\. Eligibility and approval live on the source assignment\./
+    );
+    expect(formulaNote.className).toContain('text-sm');
+    expect(within(section).queryByTestId('learned-freight-guidance')).not.toBeInTheDocument();
+
+    // Readable type scale everywhere: 16px primary, 14px supporting, no 12px body text.
+    expect(section.className).toContain('text-base');
+    expect(section.querySelectorAll('.text-xs')).toHaveLength(0);
+    expect(section.querySelectorAll('details[open]')).toHaveLength(0);
   });
 });
