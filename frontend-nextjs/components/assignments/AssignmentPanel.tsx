@@ -202,7 +202,7 @@ function SelectedSourceName({
   if (!name) return null;
   return (
     <p
-      className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere] text-[10px] text-muted-foreground"
+      className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere] text-sm leading-5 text-muted-foreground"
       data-testid={testId}
     >
       {label || (
@@ -262,6 +262,17 @@ const STATE_STYLES: Record<string, string> = {
   failed: "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-200",
   cancelled: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
   planned: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
+};
+
+const OVERVIEW_STATUS_LABELS: Record<string, string> = {
+  planned: "Planned",
+  running: "In progress",
+  waiting: "Waiting",
+  blocked: "Blocked",
+  partial: "Partially complete",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
 };
 
 function currentStep(detail: AssignmentDetail): AssignmentStep | undefined {
@@ -873,11 +884,11 @@ function SavedPriceWarning({ steps }: { steps: AssignmentStep[] }) {
       aria-live="polite"
       aria-atomic="true"
       aria-label="Saved price warning"
-      className="mb-1 space-y-0.5 rounded border border-amber-300 bg-amber-50 p-2 text-[10px] text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+      className="mb-1 space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm leading-6 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
       data-testid="assignment-saved-price-warning"
     >
-      <p className="flex items-center gap-1 font-medium">
-        <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+      <p className="flex items-center gap-1.5 font-semibold">
+        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
         Saved price date needs review
       </p>
       <p>
@@ -1090,23 +1101,23 @@ function FreightGuidanceAudit({
   const amountAdded = optionalText(freight.amount_added);
   return (
     <details
-      className="ml-1 mt-0.5 inline-block max-w-full text-[10px] text-muted-foreground"
+      className="ml-0 mt-1 block min-w-0 max-w-full text-sm leading-6 text-muted-foreground"
       data-testid={`assignment-freight-guidance-${stepId}`}
       aria-label="Applied freight guidance"
     >
-      <summary className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]">
+      <summary className="min-h-[32px] cursor-pointer break-words py-0.5 font-medium [overflow-wrap:anywhere]">
         Applied freight guidance ·{" "}
-        <span className="font-mono">{freight.amount} {freight.currency}</span>
+        <span className="font-mono text-foreground">{freight.amount} {freight.currency}</span>
         {freight.freight_status === "estimate" && (
           <>{" "}· Estimated freight</>
         )}
         {amountAdded !== null && (
           <>{" "}· Extra charged{" "}
-            <span className="font-mono">{amountAdded} {freight.currency}</span>
+            <span className="font-mono text-foreground">{amountAdded} {freight.currency}</span>
           </>
         )}
       </summary>
-      <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
+      <dl className="mt-1 grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-[auto,minmax(0,1fr)]">
         {decision ? <EvidenceField label="Decision" value={decision} /> : null}
         {actor ? <EvidenceField label="Actor" value={actor} /> : null}
         {questionId ? (
@@ -1245,18 +1256,18 @@ function QuantityGuidanceAudit({
   const amountText = [amount, unit].filter(Boolean).join(" ");
   return (
     <details
-      className="ml-1 mt-0.5 inline-block text-[10px] text-muted-foreground"
+      className="ml-0 mt-1 block min-w-0 max-w-full text-sm leading-6 text-muted-foreground"
       data-testid={`assignment-quantity-guidance-${stepId}`}
       aria-label="Reviewed inventory quantity audit for mentor review"
     >
       <summary
-        className="cursor-pointer break-words font-medium [overflow-wrap:anywhere]"
+        className="min-h-[32px] cursor-pointer break-words py-0.5 font-medium [overflow-wrap:anywhere]"
         data-testid={`assignment-reviewed-quantity-${stepId}`}
       >
         Reviewed quantity guidance · Inventory replenishment (mentor review) ·{" "}
-        <span className="font-mono">{amountText || "recorded"}</span>
+        <span className="font-mono text-foreground">{amountText || "recorded"}</span>
       </summary>
-      <dl className="mt-0.5 grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[auto,minmax(0,1fr)]">
+      <dl className="mt-1 grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-[auto,minmax(0,1fr)]">
         {amount ? (
           <EvidenceField label="Quantity" value={amount} />
         ) : null}
@@ -1310,15 +1321,15 @@ function RecordedReview({
 }) {
   return (
     <div
-      className="mt-0.5 break-words rounded border border-slate-200 bg-slate-50 p-1 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      className="mt-2 break-words rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
       data-testid={`assignment-read-disposition-${operationId}`}
     >
-      <p className="font-medium">
+      <p className="font-semibold">
         Review recorded · Decision: {REVIEW_DECISION_LABELS.get(disposition.decision) ?? disposition.decision}
       </p>
-      <p className="whitespace-pre-wrap">{disposition.note}</p>
+      <p className="mt-1 whitespace-pre-wrap">{disposition.note}</p>
       {disposition.reviewer_id || disposition.at ? (
-        <p className="text-[10px] text-slate-500 dark:text-slate-300">
+        <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">
           {disposition.reviewer_id && (
             <>Reviewer: <span>{disposition.reviewer_id}</span></>
           )}
@@ -1382,11 +1393,11 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
 
   return (
     <details
-      className="rounded border bg-white p-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      className="rounded-lg border bg-white p-3 text-sm leading-6 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
       data-testid="assignment-review-evidence"
     >
-      <summary className="cursor-pointer font-medium">Review evidence</summary>
-      <div className="mt-1 space-y-2">
+      <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">Review evidence</summary>
+      <div className="mt-2 space-y-4">
         <dl className="grid grid-cols-1 gap-x-2 gap-y-1 sm:grid-cols-[auto,minmax(0,1fr)]">
           <EvidenceField label="Run ID" value={runId || "Not recorded"} />
           <EvidenceField
@@ -1485,9 +1496,9 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
               {sources.map((source, index) => (
                 <li
                   key={`${source.kind || "source"}:${index}`}
-                  className="rounded bg-slate-50 p-1 text-slate-900 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="rounded-md bg-slate-50 p-2 text-slate-900 dark:bg-slate-950/60 dark:text-slate-100"
                 >
-                  <dl className="grid grid-cols-1 gap-x-2 gap-y-1 sm:grid-cols-[auto,minmax(0,1fr)]">
+                  <dl className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-[auto,minmax(0,1fr)]">
                     {source.kind ? (
                       <EvidenceField label="Kind" value={source.kind} />
                     ) : null}
@@ -1540,7 +1551,7 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
               {deliverables.map((deliverable) => (
                 <li
                   key={deliverable.id}
-                  className="space-y-0.5 rounded bg-slate-50 p-1 text-slate-900 dark:bg-slate-950/60 dark:text-slate-100"
+                  className="space-y-1 rounded-md bg-slate-50 p-2 text-slate-900 dark:bg-slate-950/60 dark:text-slate-100"
                 >
                   <dl className="grid grid-cols-1 gap-y-1">
                     <EvidenceField label="ID" value={deliverable.id} />
@@ -1670,53 +1681,102 @@ function FormulaGuidanceControl({
     }
   };
   const fieldClass =
-    "w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:border-indigo-400";
+    "w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-base leading-6 text-slate-900 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:border-indigo-400";
   const labelClass =
-    "mb-1 block text-sm font-medium text-indigo-950 dark:text-indigo-100";
+    "mb-1 block text-sm font-semibold leading-5 text-indigo-950 dark:text-indigo-100";
+  const estimateHelpId = `formula-guidance-${id}-estimate-help`;
   return (
     <details
-      className="mt-1 rounded-md border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-100"
+      className="mt-2 rounded-lg border border-indigo-200 bg-indigo-50/80 p-4 text-base leading-6 text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-50"
       data-testid={`assignment-formula-guidance-${id}`}
       aria-label="Formula guidance"
     >
-      <summary className="cursor-pointer text-sm font-semibold">
-        {completed ? "Teach formula guidance" : "Mentor formula approval"}
+      <summary className="flex min-h-[44px] cursor-pointer flex-wrap items-center gap-2 py-1 text-base font-semibold">
+        <span>{completed ? "Teach formula guidance" : "Mentor formula approval"}</span>
+        <span className="rounded-full border border-indigo-300 bg-white/80 px-2 py-0.5 text-xs font-semibold text-indigo-800 dark:border-indigo-600 dark:bg-slate-900 dark:text-indigo-100">
+          Next mentor action
+        </span>
       </summary>
-      <div className="mt-2 space-y-3">
-        <div className="space-y-1 text-sm leading-5">
-          <p>
-            Approve this formula for similar tasks. No reply is sent.
+      <div className="mt-3 space-y-4">
+        <div
+          className="rounded-md border border-indigo-200 bg-white/85 p-3 dark:border-indigo-800 dark:bg-slate-900/70"
+          data-testid="assignment-formula-evidence"
+        >
+          <p className="font-semibold text-indigo-950 dark:text-indigo-50">
+            Approval saves this rule for matching tasks. No reply is sent.
           </p>
-          <p className="text-indigo-900 dark:text-indigo-200">
-            Atom can reuse this rule for the same task, category and unit when the
-            workbook revision, formula pattern and fixed values match. The
-            measurement must be above zero and below the maximum.
-          </p>
-        </div>
-        {fields.map(([key, label, testId]) => {
-          const inputId = `formula-guidance-${id}-${key}`;
-          return (
-            <div key={key}>
-              <label htmlFor={inputId} className={labelClass}>
-                {label}
-              </label>
-              <input
-                id={inputId}
-                value={draft[key]}
-                onChange={(event) => update(key, event.target.value)}
-                placeholder={label}
-                inputMode={key === "maximum" ? "decimal" : undefined}
-                maxLength={key === "output_currency" ? 3 : undefined}
-                className={`${fieldClass}${
-                  key === "measurement_cell" ? " font-mono" : ""
-                }`}
-                aria-label={label}
-                data-testid={`assignment-formula-guidance-${testId}-${id}`}
-              />
+          <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-2 text-sm leading-6 sm:grid-cols-2">
+            <div className="min-w-0">
+              <dt className="font-semibold text-indigo-950 dark:text-indigo-100">
+                Cell
+              </dt>
+              <dd className="break-words font-mono text-indigo-900 dark:text-indigo-50">
+                {formula.cell}
+              </dd>
             </div>
-          );
-        })}
-        <div>
+            <div className="min-w-0">
+              <dt className="font-semibold text-indigo-950 dark:text-indigo-100">
+                Computation
+              </dt>
+              <dd className="whitespace-pre-wrap break-words text-indigo-900 dark:text-indigo-50">
+                {formula.computation}
+              </dd>
+            </div>
+            <div className="min-w-0 sm:col-span-2">
+              <dt className="font-semibold text-indigo-950 dark:text-indigo-100">
+                Formula
+              </dt>
+              <dd className="whitespace-pre-wrap break-words font-mono text-indigo-900 dark:text-indigo-50">
+                {formula.formula}
+              </dd>
+            </div>
+            {(formula.dependencies || [])
+              .filter(
+                (dependency) =>
+                  dependency.role === "input" || dependency.role === "reference"
+              )
+              .slice(0, 2)
+              .map((dependency, index) => (
+                <div
+                  className="min-w-0"
+                  key={`${dependency.cell}-${index}`}
+                >
+                  <dt className="font-semibold text-indigo-950 dark:text-indigo-100">
+                    <span className="capitalize">{dependency.role}</span>{" "}
+                    <span className="font-mono">{dependency.cell}</span>
+                  </dt>
+                  <dd className="whitespace-pre-wrap break-words text-indigo-900 dark:text-indigo-50">
+                    {dependency.value}
+                  </dd>
+                </div>
+              ))}
+          </dl>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {fields.map(([key, label, testId]) => {
+            const inputId = `formula-guidance-${id}-${key}`;
+            return (
+              <div key={key} className="min-w-0">
+                <label htmlFor={inputId} className={labelClass}>
+                  {label}
+                </label>
+                <input
+                  id={inputId}
+                  value={draft[key]}
+                  onChange={(event) => update(key, event.target.value)}
+                  inputMode={key === "maximum" ? "decimal" : undefined}
+                  maxLength={key === "output_currency" ? 3 : undefined}
+                  className={`${fieldClass}${
+                    key === "measurement_cell" ? " font-mono" : ""
+                  }`}
+                  aria-label={label}
+                  data-testid={`assignment-formula-guidance-${testId}-${id}`}
+                />
+              </div>
+            );
+          })}
+        </div>
+        <div className="min-w-0">
           <label
             htmlFor={`formula-guidance-${id}-output_role`}
             className={labelClass}
@@ -1736,25 +1796,49 @@ function FormulaGuidanceControl({
           </select>
         </div>
         {!replenishmentQuantity && (
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-indigo-600"
-              checked={labelFreightEstimate}
-              onChange={(event) => setLabelFreightEstimate(event.target.checked)}
-            />
-            Label freight as an estimate in quotes and replies
-          </label>
+          <div className="rounded-md border border-indigo-200 bg-white/70 p-3 dark:border-indigo-800 dark:bg-slate-900/50">
+            <label className="flex min-h-[44px] cursor-pointer items-start gap-2 text-base leading-6">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 shrink-0 accent-indigo-600"
+                checked={labelFreightEstimate}
+                onChange={(event) => setLabelFreightEstimate(event.target.checked)}
+                aria-describedby={estimateHelpId}
+              />
+              <span>Label freight as an estimate in quotes and replies</span>
+            </label>
+            <p
+              id={estimateHelpId}
+              className="ml-6 text-sm leading-6 text-indigo-900 dark:text-indigo-100"
+              data-testid="assignment-formula-estimate-help"
+            >
+              Checked shows freight as an estimate. Unchecked reports the
+              calculated measurement amount.
+            </p>
+          </div>
         )}
-        <Button
-          size="sm"
-          type="button"
-          disabled={submitting || !complete}
-          onClick={submit}
-          data-testid={`assignment-formula-guidance-approve-${id}`}
-        >
-          Approve formula guidance
-        </Button>
+        <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start">
+          <Button
+            size="sm"
+            type="button"
+            className="min-h-[44px] text-base"
+            disabled={submitting || !complete}
+            onClick={submit}
+            data-testid={`assignment-formula-guidance-approve-${id}`}
+          >
+            Approve formula guidance
+          </Button>
+          <details className="min-w-0 flex-1 text-sm leading-6 text-indigo-950 dark:text-indigo-50">
+            <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">
+              When this rule applies
+            </summary>
+            <p className="mt-1 text-indigo-900 dark:text-indigo-50">
+              Reuse applies only when the task, category, unit, workbook
+              revision, formula pattern and fixed values match. The measurement
+              must be above zero and below the exclusive maximum.
+            </p>
+          </details>
+        </div>
       </div>
     </details>
   );
@@ -3215,6 +3299,162 @@ export function AssignmentPanel({
           && item.corrects_run_id === detail.run_id
       )
     : [];
+  const failedSingleStep = detail
+    && detail.assignment.status === "failed"
+    && detail.assignment.steps.length === 1
+    ? detail.assignment.steps[0]
+    : null;
+  const failedSingleIsRetrieve = Boolean(
+    failedSingleStep
+    && failedSingleStep.status === "failed"
+    && failedSingleStep.effect === "read_only"
+    && failedSingleStep.adapter === "action.registry"
+    && failedSingleStep.operation_type === "retrieve"
+    && failedSingleStep.operation_id
+  );
+  const failedSingleBillReview = Boolean(
+    failedSingleIsRetrieve
+    && failedSingleStep
+    && (detail?.operations || []).some((operation) =>
+      operation.step_id === failedSingleStep.step_id
+      && operation.operation_id === failedSingleStep.operation_id
+      && operation.type === "retrieve"
+      && operation.status === "failed"
+      && operation.review_code === "bill_item_unlinked")
+  );
+  const eligibleFormulaProofSteps = detail
+    ? detail.assignment.steps.filter((s) =>
+        s.status === "applied"
+        && !s.historical_result
+        && Boolean(s.formula_proof)
+      )
+    : [];
+  const formulaReviewAvailable = Boolean(
+    detail?.can_review_formula === true
+    && eligibleFormulaProofSteps.length
+  );
+  const quoteFreightFormulaReviewStep =
+    detail
+    && detail.can_review_formula === true
+    && detail.task_version
+    && !budgetStopped
+    && !uncertain
+    && openGaps.length === 1
+    && openGaps[0].concept === "quote_freight"
+    && eligibleFormulaProofSteps.length === 1
+      ? eligibleFormulaProofSteps[0]
+      : null;
+  const renderFormulaGuidance = (
+    s: NonNullable<typeof detail>["assignment"]["steps"][number]
+  ) =>
+    detail && s.formula_proof && detail.task_version ? (
+      <FormulaGuidanceControl
+        key={`${detail.run_id}:${s.step_id}:formula-guidance`}
+        step={s}
+        taskVersion={detail.task_version}
+        canReview={detail.can_review_formula}
+        completed={detail.assignment.status === "completed"}
+        onSubmit={(payload) =>
+          act(
+            async () => {
+              const result = await approveFormulaGuidance(detail.run_id, payload);
+              setNotice(formulaGuidanceNotice(result));
+            },
+            detail.run_id
+          )
+        }
+      />
+    ) : null;
+  const overviewStatusLabel = detail
+    ? budgetStopped
+      ? "Stopped"
+      : OVERVIEW_STATUS_LABELS[detail.assignment.status]
+        || detail.assignment.status
+    : "";
+  const overviewStatusKey = detail
+    ? budgetStopped ? "cancelled" : detail.assignment.status
+    : "planned";
+  const overviewNextAction = (() => {
+    if (!detail) return "";
+    if (budgetStopped) {
+      return "Start a new assignment to check the records again.";
+    }
+    if (uncertain) {
+      return outlookVerificationAvailable
+        ? "Verify the uncertain send in Outlook before retrying."
+        : "Reconcile the uncertain outcome with evidence before retrying.";
+    }
+    if (failedSingleIsRetrieve) {
+      return failedSingleBillReview
+        ? "Review the supplier bill and record a reviewer decision."
+        : "Review the failed read and record your decision.";
+    }
+    if (primaryOpenObligation) {
+      if (requiresAuthorizedTaxTermsHold(primaryOpenGap)) {
+        return "Start a new catalog quote with mentor-approved tax terms.";
+      }
+      if (pricePinnedGap) {
+        return "Choose a source for a new quote, then check its items and terms.";
+      }
+      if (businessDecisionGap) {
+        return "Open the question and choose the business decision.";
+      }
+      if (
+        primaryOpenGap?.inputs?.answer_contract
+        === "guided_quote_component_overlap_choice_v1"
+      ) {
+        return "Confirm whether the amount is included or separate.";
+      }
+      if (quoteFreightFormulaReviewStep) {
+        return "Review and approve the freight estimate.";
+      }
+      return "Answer the open question to continue.";
+    }
+    if (openGaps.length) {
+      const firstGap = openGaps[0];
+      if (requiresAuthorizedTaxTermsHold(firstGap)) {
+        return "Start a new catalog quote with mentor-approved tax terms.";
+      }
+      if (isVerifiedPriceLookupGap(firstGap)) {
+        return "Choose a source for a new quote, then check its items and terms.";
+      }
+      if (
+        firstGap?.inputs?.answer_contract
+        === "guided_quote_component_overlap_choice_v1"
+      ) {
+        return "Confirm whether the amount is included or separate.";
+      }
+      if (quoteFreightFormulaReviewStep) {
+        return "Review and approve the freight estimate.";
+      }
+      return "Answer the open question to continue.";
+    }
+    if (step?.status === "awaiting_approval") {
+      return "Review and approve the prepared payload.";
+    }
+    if (step?.status === "waiting") {
+      return "Provide the requested response to continue.";
+    }
+    if (formulaReviewAvailable) {
+      return "Review the formula and approve mentor guidance.";
+    }
+    if (detail.assignment.status === "failed") {
+      return "Review the failure and recovery options.";
+    }
+    if (detail.assignment.status === "completed") {
+      return "Review completed work and download any available artifacts.";
+    }
+    if (detail.assignment.status === "cancelled") {
+      return "No further work is needed.";
+    }
+    if (detail.assignment.status === "planned") {
+      return "Start the assignment when ready.";
+    }
+    if (detail.assignment.status === "running") {
+      return "Let the current step finish, or use the run controls below.";
+    }
+    return "Continue with the current step.";
+  })();
 
   const ComposerContainer = linkedRunId ? "details" : "div";
 
@@ -4823,45 +5063,74 @@ export function AssignmentPanel({
       )}
 
       {detail ? (
-        <div className="space-y-3 rounded border border-border bg-card p-2 text-card-foreground" data-testid="assignment-detail">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-semibold" data-testid="assignment-detail-objective">
-                {detail.assignment.objective}
-              </p>
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                  STATE_STYLES[budgetStopped ? "cancelled" : detail.assignment.status]
-                    || STATE_STYLES.planned
-                }`}
-                data-testid="assignment-detail-status"
+        <div className="space-y-4 rounded-xl border border-border bg-card p-3 text-base leading-7 text-card-foreground sm:p-5" data-testid="assignment-detail">
+          <section
+            aria-labelledby="assignment-overview-heading"
+            className="rounded-lg border border-border bg-muted/40 p-3 sm:p-4"
+            data-testid="assignment-overview"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3
+                id="assignment-overview-heading"
+                className="text-base font-semibold leading-6 text-muted-foreground"
               >
-                {budgetStopped ? "Stopped" : detail.assignment.status}
+                Assignment overview
+              </h3>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-sm font-semibold leading-5 ${
+                  STATE_STYLES[overviewStatusKey] || STATE_STYLES.planned
+                }`}
+                data-testid="assignment-overview-status"
+              >
+                {overviewStatusLabel}
               </span>
             </div>
-            {budgetStopped ? (
-              <p
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-                className="mt-1 rounded border border-slate-300 bg-slate-50 p-2 text-sm text-slate-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
-                data-testid="assignment-stopped-notice"
-              >
-                The work limit was reached before this read could start.
-                {stoppedHasMatchingFailedReceipt
-                  ? " Read history shows earlier attempts only."
-                  : ""} Start a new assignment to check the records again.
-              </p>
-            ) : null}
-            <p className="text-[10px] text-muted-foreground">
-              Plan revision {detail.assignment.plan_revision}
-              {detail.assignment.teaching_revision
-              && detail.assignment.teaching_revision !== "untrained"
-                ? ` · teaching ${detail.assignment.teaching_revision}`
-                : ""}
+            <p
+              className="mt-2 break-words text-base leading-7 text-foreground [overflow-wrap:anywhere]"
+              data-testid="assignment-overview-next-action"
+            >
+              <span className="font-semibold">Next action:</span>{" "}
+              {overviewNextAction}
             </p>
+          </section>
+          {quoteFreightFormulaReviewStep
+            ? renderFormulaGuidance(quoteFreightFormulaReviewStep)
+            : null}
+          {budgetStopped ? (
+            <p
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="rounded-lg border border-slate-300 bg-slate-50 p-3 text-base leading-6 text-slate-800 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+              data-testid="assignment-stopped-notice"
+            >
+              The work limit was reached before this read could start.
+              {stoppedHasMatchingFailedReceipt
+                ? " Read history shows earlier attempts only."
+                : ""} Start a new assignment to check the records again.
+            </p>
+          ) : null}
+          <details
+            className="rounded-lg border border-border bg-card p-3 text-base leading-7 text-card-foreground"
+            data-testid="assignment-original-task"
+          >
+            <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">
+              Original task
+            </summary>
+            <div className="mt-2 space-y-1">
+              <p className="text-sm font-medium leading-5 text-muted-foreground">
+                Full original objective
+              </p>
+              <p
+                className="break-words text-base leading-7 text-foreground [overflow-wrap:anywhere]"
+                data-testid="assignment-detail-objective"
+              >
+                {detail.assignment.objective}
+              </p>
+            </div>
+          </details>
             {detail.corrects_run_id ? (
-              <p className="text-[10px] text-indigo-700 dark:text-indigo-300">
+              <p className="flex flex-wrap items-center gap-x-1 text-sm leading-6 text-indigo-800 dark:text-indigo-200">
                 <a
                   className="order-1 inline-flex min-h-[44px] max-w-full items-center justify-center whitespace-normal break-words text-center text-sm font-medium text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 dark:text-indigo-200 dark:focus-visible:outline-indigo-300 dark:focus-visible:ring-indigo-300 dark:focus-visible:ring-offset-slate-900"
                   data-testid="assignment-original-link"
@@ -4879,15 +5148,15 @@ export function AssignmentPanel({
             ) : null}
             {recentLinkedCorrections.length ? (
               <div
-                className="mt-1 rounded border border-indigo-200 bg-indigo-50 p-1.5 text-[10px] text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
+                className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm leading-6 text-indigo-900 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
                 data-testid="assignment-linked-corrections"
               >
-                <p className="font-medium">Recent linked corrections</p>
+                <p className="font-semibold">Recent linked corrections</p>
                 <p>
                   These are recent direct corrections from the visible
                   assignment list. The original remains unchanged.
                 </p>
-                <ul className="mt-1 space-y-0.5">
+                <ul className="mt-2 space-y-1">
                   {recentLinkedCorrections.map((item) => (
                     <li
                       key={item.run_id}
@@ -4922,7 +5191,7 @@ export function AssignmentPanel({
             ) : null}
             {detail.employee_job ? (
               <div
-                className="mt-1 rounded bg-slate-50 px-2 py-1 text-[10px] text-slate-900 dark:bg-slate-950/60 dark:text-slate-100"
+                className="mt-1 space-y-3 rounded-lg border border-border bg-muted/30 p-3 text-base leading-7 text-foreground sm:p-4"
                 data-testid="assignment-employee-job"
               >
                 <p>
@@ -4950,10 +5219,10 @@ export function AssignmentPanel({
                 </p>
                 {waitingForYourAnswer ? (
                   <details
-                    className="mt-0.5 text-[10px] text-muted-foreground"
+                    className="text-sm leading-6 text-muted-foreground"
                     data-testid="assignment-outcome-raw-status"
                   >
-                    <summary className="cursor-pointer font-medium">
+                    <summary className="min-h-[32px] cursor-pointer py-0.5 font-medium">
                       Raw status
                     </summary>
                     <p className="break-words">
@@ -4966,13 +5235,13 @@ export function AssignmentPanel({
                 ) : null}
                 {detail.employee_job.routing_notice ? (
                   <div
-                    className="mt-1 rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[10px] text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100"
+                    className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-base leading-6 text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100"
                     data-testid="assignment-routing-notice"
                   >
-                    <p className="font-medium">
+                    <p className="font-semibold">
                       {detail.employee_job.routing_notice.message}
                     </p>
-                    <p>{detail.employee_job.routing_notice.next_action}</p>
+                    <p className="mt-1">{detail.employee_job.routing_notice.next_action}</p>
                   </div>
                 ) : null}
                 {(detail.employee_job.business_requirements || [])
@@ -4980,10 +5249,10 @@ export function AssignmentPanel({
                   .map((item) => (
                     <div
                       key={item.requirement_id || item.operation}
-                      className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                      className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-base leading-6 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
                       data-testid="assignment-result-requirement"
                     >
-                      <p className="font-medium">
+                      <p className="font-semibold">
                         Still required: {item.label || item.operation}
                       </p>
                       <p>
@@ -5001,7 +5270,7 @@ export function AssignmentPanel({
                     );
                   return blockers.length ? (
                     <p
-                      className="text-amber-700 dark:text-amber-300"
+                      className="text-sm font-medium leading-6 text-amber-800 dark:text-amber-200"
                       data-testid="assignment-readiness-reasons"
                     >
                       Waiting for:{" "}
@@ -5016,17 +5285,18 @@ export function AssignmentPanel({
                   ) : null;
                 })()}
                 {detail.employee_job.open_obligations?.length ? (
-                  <div className="space-y-1 text-amber-700 dark:text-amber-300">
-                    <p>
-                      Open question:{" "}
-                      {detail.employee_job.open_obligations[0]?.question}
+                  <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50/70 p-3 text-base leading-6 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <p className="font-semibold">Open question</p>
                       {pricePinnedGap && primaryOpenGap?.reason ? (
-                        <span data-testid="assignment-verified-price-lookup-reason">
-                          {" · "}
-                          {primaryOpenGap.reason}
+                        <span
+                          className="text-sm leading-6"
+                          data-testid="assignment-verified-price-lookup-reason"
+                        >
+                          · {primaryOpenGap.reason}
                         </span>
                       ) : null}
-                    </p>
+                    </div>
                     {businessDecisionGap ? (
                       <Button
                         size="sm"
@@ -5056,7 +5326,7 @@ export function AssignmentPanel({
                           [answerScopeKey]: key,
                         }));
                       }}
-                      className="w-full min-w-0 max-w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                      className="w-full min-w-0 max-w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base leading-6 text-slate-900 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                       aria-label="Source that answers the open question"
                       data-testid="assignment-answer-source-select"
                     >
@@ -5087,7 +5357,7 @@ export function AssignmentPanel({
                     {businessDecisionGap ? null : pricePinnedGap ? (
                       <>
                         <p
-                          className="rounded border border-amber-300 bg-amber-50 p-1.5 text-[10px] text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                          className="rounded-md border border-amber-300 bg-white p-3 text-sm leading-6 text-amber-900 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-100"
                           data-testid="assignment-verified-price-lookup-guidance"
                         >
                           This quote uses the original price sheet. To use a
@@ -5097,7 +5367,7 @@ export function AssignmentPanel({
                           starting. The original quote stays waiting.
                         </p>
                         <p
-                          className="text-[10px]"
+                          className="text-sm leading-6"
                           data-testid="assignment-verified-price-lookup-typed-note"
                         >
                           Typed answers cannot change the price or quantity.
@@ -5107,7 +5377,7 @@ export function AssignmentPanel({
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-auto min-h-9 whitespace-normal py-1.5 max-w-full"
+                          className="h-auto min-h-[44px] max-w-full whitespace-normal py-2 text-base leading-6"
                           data-testid="assignment-use-source-for-new-quote"
                           disabled={busy || !answerSource}
                           onClick={() => {
@@ -5166,7 +5436,7 @@ export function AssignmentPanel({
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-auto min-h-9 whitespace-normal py-1.5 max-w-full"
+                        className="h-auto min-h-[44px] max-w-full whitespace-normal py-2 text-base leading-6"
                         data-testid="assignment-use-source"
                         disabled={busy || !answerSource}
                         onClick={() =>
@@ -5196,95 +5466,123 @@ export function AssignmentPanel({
                 ) : null}
               </div>
             ) : null}
-            {detail.assignment.progress ? (
-              <div
-                className="mt-1 space-y-1"
-                data-testid="assignment-progress"
-              >
-                <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                  <span>
-                    {detail.assignment.progress.completed_steps}/
-                    {detail.assignment.progress.required_steps} required steps
-                  </span>
-                  <span>
-                    {Number(detail.assignment.budget?.working_seconds || 0).toFixed(0)}s
-                    work ·{" "}
-                    {Number(detail.assignment.budget?.paused_seconds || 0).toFixed(0)}s
-                    paused
+            <details
+              className="rounded-lg border border-border bg-muted/30 p-3 text-sm leading-6 text-foreground"
+              data-testid="assignment-operational-details"
+            >
+              <summary className="flex min-h-[44px] cursor-pointer items-center text-base font-semibold">
+                Timing &amp; operational details
+              </summary>
+              <div className="mt-3 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted-foreground">Recorded status</span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold leading-5 ${
+                      STATE_STYLES[budgetStopped ? "cancelled" : detail.assignment.status]
+                        || STATE_STYLES.planned
+                    }`}
+                    data-testid="assignment-detail-status"
+                  >
+                    {budgetStopped ? "Stopped" : detail.assignment.status}
                   </span>
                 </div>
-                <div className="h-1.5 overflow-hidden rounded bg-slate-200 dark:bg-slate-700">
+                <p className="text-muted-foreground">
+                  Plan revision {detail.assignment.plan_revision}
+                  {detail.assignment.teaching_revision
+                  && detail.assignment.teaching_revision !== "untrained"
+                    ? ` · teaching ${detail.assignment.teaching_revision}`
+                    : ""}
+                </p>
+                {detail.assignment.progress ? (
                   <div
-                    className="h-full bg-emerald-500"
-                    style={{
-                      width: `${
-                        detail.assignment.progress.required_steps
-                          ? Math.min(
-                              100,
-                              (detail.assignment.progress.completed_steps /
-                                detail.assignment.progress.required_steps) *
-                                100,
-                            )
-                          : 0
-                      }%`,
-                    }}
-                  />
-                </div>
-                {detail.assignment.progress.waiting_steps ||
-                detail.assignment.progress.open_gap_count ? (
-                  <p className="text-[10px] text-amber-700 dark:text-amber-300">
-                    {detail.assignment.progress.waiting_steps} waiting ·{" "}
-                    {detail.assignment.progress.open_gap_count} open question(s)
+                    className="space-y-1.5"
+                    data-testid="assignment-progress"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted-foreground">
+                      <span>
+                        {detail.assignment.progress.completed_steps}/
+                        {detail.assignment.progress.required_steps} required steps
+                      </span>
+                      <span>
+                        {Number(detail.assignment.budget?.working_seconds || 0).toFixed(0)}s
+                        work ·{" "}
+                        {Number(detail.assignment.budget?.paused_seconds || 0).toFixed(0)}s
+                        paused
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded bg-slate-200 dark:bg-slate-700">
+                      <div
+                        className="h-full bg-emerald-600 dark:bg-emerald-400"
+                        style={{
+                          width: `${
+                            detail.assignment.progress.required_steps
+                              ? Math.min(
+                                  100,
+                                  (detail.assignment.progress.completed_steps /
+                                    detail.assignment.progress.required_steps) *
+                                    100,
+                                )
+                              : 0
+                          }%`,
+                        }}
+                      />
+                    </div>
+                    {detail.assignment.progress.waiting_steps ||
+                    detail.assignment.progress.open_gap_count ? (
+                      <p className="text-amber-800 dark:text-amber-200">
+                        {detail.assignment.progress.waiting_steps} waiting ·{" "}
+                        {detail.assignment.progress.open_gap_count} open question(s)
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {Number(detail.assignment.budget?.max_cost_usd || 0) > 0 ? (
+                  <p
+                    className="text-muted-foreground"
+                    data-testid="assignment-cost-budget"
+                  >
+                    Cost budget: $
+                    {Number(detail.assignment.budget?.cost_usd || 0).toFixed(2)} used
+                    {" · "}$
+                    {Number(detail.assignment.budget?.max_cost_usd || 0).toFixed(2)}{" "}
+                    limit ({String(detail.assignment.budget?.cost_mode || "hard")}
+                    {detail.assignment.budget?.cost_mode === "soft"
+                      ? ` · authorized by ${String(
+                          detail.assignment.budget?.soft_limit_authorized_by || "",
+                        )}`
+                      : ""}
+                    )
+                  </p>
+                ) : null}
+                {detail.assignment.standing_authority ? (
+                  <p
+                    className="text-emerald-800 dark:text-emerald-200"
+                    data-testid="assignment-standing-authority"
+                  >
+                    Standing authority:{" "}
+                    {String(detail.assignment.standing_authority.used_effects || 0)}
+                    /{String(detail.assignment.standing_authority.max_effects || 0)}{" "}
+                    sends used ·{" "}
+                    {(detail.assignment.standing_authority.recipients || []).join(", ")}
+                  </p>
+                ) : null}
+                {detail.assignment.teaching_revision !== "untrained" ? (
+                  <p
+                    className="text-muted-foreground"
+                    data-testid="teaching-snapshot-note"
+                  >
+                    Teaching is snapshotted at start. Later teaching changes apply to
+                    new work; this assignment keeps its accepted revision until an
+                    explicit reassessment.
                   </p>
                 ) : null}
               </div>
-            ) : null}
-            {Number(detail.assignment.budget?.max_cost_usd || 0) > 0 ? (
-              <p
-                className="text-[10px] text-muted-foreground"
-                data-testid="assignment-cost-budget"
-              >
-                Cost budget: $
-                {Number(detail.assignment.budget?.cost_usd || 0).toFixed(2)} used
-                {" · "}$
-                {Number(detail.assignment.budget?.max_cost_usd || 0).toFixed(2)}{" "}
-                limit ({String(detail.assignment.budget?.cost_mode || "hard")}
-                {detail.assignment.budget?.cost_mode === "soft"
-                  ? ` · authorized by ${String(
-                      detail.assignment.budget?.soft_limit_authorized_by || "",
-                    )}`
-                  : ""}
-                )
-              </p>
-            ) : null}
-            {detail.assignment.standing_authority ? (
-              <p
-                className="text-[10px] text-emerald-700 dark:text-emerald-300"
-                data-testid="assignment-standing-authority"
-              >
-                Standing authority:{" "}
-                {String(detail.assignment.standing_authority.used_effects || 0)}
-                /{String(detail.assignment.standing_authority.max_effects || 0)}{" "}
-                sends used ·{" "}
-                {(detail.assignment.standing_authority.recipients || []).join(", ")}
-              </p>
-            ) : null}
-            {detail.assignment.teaching_revision !== "untrained" ? (
-              <p
-                className="text-[10px] text-muted-foreground"
-                data-testid="teaching-snapshot-note"
-              >
-                Teaching is snapshotted at start. Later teaching changes apply to
-                new work; this assignment keeps its accepted revision until an
-                explicit reassessment.
-              </p>
-            ) : null}
+            </details>
             <ReviewEvidence key={detail.run_id} detail={detail} />
-          </div>
 
           {step ? (
-            <div className="rounded bg-slate-50 p-2 text-slate-900 dark:bg-slate-950/60 dark:text-slate-100">
-              <p className="font-medium">
+            <div className="rounded-lg border border-border bg-muted/30 p-3 text-base leading-6 text-foreground">
+              <p className="font-semibold">
                 {step.status === "awaiting_approval"
                   ? "Awaiting approval"
                   : step.status === "waiting"
@@ -5293,13 +5591,13 @@ export function AssignmentPanel({
                 : {step.title}
               </p>
               {waitingParty ? (
-                <p className="text-[10px] text-amber-700 dark:text-amber-300">
+                <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
                   Waiting for {waitingParty}
                 </p>
               ) : null}
               {step?.standing_authority_receipt?.grant_id ? (
                 <p
-                  className="text-[10px] text-emerald-700 dark:text-emerald-300"
+                  className="mt-1 text-sm text-emerald-800 dark:text-emerald-200"
                   data-testid="assignment-standing-receipt"
                 >
                   Covered by bounded standing authority · use{" "}
@@ -5311,9 +5609,9 @@ export function AssignmentPanel({
           ) : null}
 
           {step?.status === "waiting" && step.waiting.correlation_id ? (
-            <div className="rounded border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
-              <p className="font-medium">Correlated response</p>
-              <p className="text-[10px]">
+            <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-base leading-6 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100 sm:p-4">
+              <p className="font-semibold">Correlated response</p>
+              <p>
                 Waiting for{" "}
                 {String(step.waiting.detail || step.waiting.fact
                   || "an external fact")}{" "}
@@ -5325,7 +5623,7 @@ export function AssignmentPanel({
                   ? ` This blocks ${String(step.waiting.blocks)}.`
                   : ""}
               </p>
-              <p className="text-[10px] text-slate-600 dark:text-slate-300">
+              <p className="text-sm leading-6 text-amber-900 dark:text-amber-100">
                 {detail.employee_job.ready_work?.length
                   ? `Work that can continue: ${detail.employee_job.ready_work
                       .map((item) => item.label || item.operation)
@@ -5333,10 +5631,10 @@ export function AssignmentPanel({
                   : "No independent work is ready until the reply arrives."}
               </p>
               {step.verified_reply_source_bound ? (
-                <p className="text-[10px]">Waiting for a reply from the verified mailbox.</p>
+                <p>Waiting for a reply from the verified mailbox.</p>
               ) : (
                 <>
-              <p className="text-[10px]">
+              <p className="text-sm leading-6">
                 Paste only the authorized response
                 {step.waiting.expected_answer_type
                   ? ` (expected ${String(step.waiting.expected_answer_type)})`
@@ -5348,20 +5646,21 @@ export function AssignmentPanel({
                   value={responseDraft}
                   onChange={(e) => setResponseDraft(e.target.value)}
                   placeholder="Authorized response"
-                  className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                  className="w-full rounded-md border border-amber-300 bg-white px-3 py-2 text-base leading-6 text-amber-950 dark:border-amber-700 dark:bg-slate-950 dark:text-amber-50"
                   aria-label="Correlated response"
                 />
-                <div className="flex gap-1">
+                <div className="flex flex-col gap-2 sm:flex-row">
                 <input
                   value={resolutionValue}
                   onChange={(e) => setResolutionValue(e.target.value)}
                   placeholder="Exact value (optional, for agreeing with an established fact)"
-                  className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                  className="min-w-0 flex-1 rounded-md border border-amber-300 bg-white px-3 py-2 text-base leading-6 text-amber-950 dark:border-amber-700 dark:bg-slate-950 dark:text-amber-50"
                   aria-label="Exact resolution value"
                   data-testid="assignment-resolution-value"
                 />
                 <Button
                   size="sm"
+                  className="min-h-[44px] text-base"
                   disabled={busy || !responseDraft.trim()}
                   onClick={() =>
                     act(async () => {
@@ -5479,43 +5778,43 @@ export function AssignmentPanel({
             return (
               <div
                 key={s.step_id}
-                className="mb-2 min-w-0 space-y-3 rounded border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 text-sm text-amber-900 dark:text-amber-100"
+                className="mb-2 min-w-0 space-y-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-base leading-7 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-50 sm:p-4"
                 data-testid={isCurrentBill ? "assignment-supplier-review-focus" : undefined}
               >
-                <h3 className="break-words text-base font-semibold text-amber-900 dark:text-amber-100">{reviewHeading}</h3>
-                <p className="break-words text-sm text-amber-800 dark:text-amber-200">
+                <h3 className="break-words text-lg font-semibold leading-7 text-amber-950 dark:text-amber-50">{reviewHeading}</h3>
+                <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100">
                   {isCurrentBill ? BILL_ITEM_UNLINKED_SUMMARY : message}
                 </p>
                 {billArithmetic ? (
-                  <dl className="min-w-0 space-y-1 border-t border-amber-200 dark:border-amber-800 pt-2 text-sm">
+                  <dl className="min-w-0 space-y-1.5 border-t border-amber-200 pt-3 text-base dark:border-amber-800">
                     <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900 dark:text-amber-100">Unresolved line amount</dt>
-                      <dd className="break-words text-amber-800 dark:text-amber-200">{billArithmetic.currency} {billArithmetic.lineAmount}</dd>
+                      <dt className="font-semibold text-amber-950 dark:text-amber-50">Unresolved line amount</dt>
+                      <dd className="break-words text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.lineAmount}</dd>
                     </div>
                     <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900 dark:text-amber-100">Bill total</dt>
-                      <dd className="break-words text-amber-800 dark:text-amber-200">{billArithmetic.currency} {billArithmetic.bill}</dd>
+                      <dt className="font-semibold text-amber-950 dark:text-amber-50">Bill total</dt>
+                      <dd className="break-words text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.bill}</dd>
                     </div>
                     <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900 dark:text-amber-100">Purchase order total</dt>
-                      <dd className="break-words text-amber-800 dark:text-amber-200">{billArithmetic.currency} {billArithmetic.purchaseOrder}</dd>
+                      <dt className="font-semibold text-amber-950 dark:text-amber-50">Purchase order total</dt>
+                      <dd className="break-words text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.purchaseOrder}</dd>
                     </div>
                     <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-medium text-amber-900 dark:text-amber-100">Difference</dt>
-                      <dd className="break-words text-amber-800 dark:text-amber-200">{billArithmetic.currency} {billArithmetic.difference}</dd>
+                      <dt className="font-semibold text-amber-950 dark:text-amber-50">Difference</dt>
+                      <dd className="break-words text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.difference}</dd>
                     </div>
                   </dl>
                 ) : null}
                 {billSources && billSources.length > 0 ? (
-                  <div className="min-w-0 space-y-1 border-t border-amber-200 dark:border-amber-800 pt-2">
-                    <p className="text-sm font-medium text-amber-900 dark:text-amber-100">Source records</p>
+                  <div className="min-w-0 space-y-1.5 border-t border-amber-200 pt-3 dark:border-amber-800">
+                    <p className="text-base font-semibold text-amber-950 dark:text-amber-50">Source records</p>
                     <ul className="min-w-0 space-y-1">
                       {billSources.map((source, index) => (
                         <li
                           key={`${source.kind}:${source.resource_id}:${index}`}
-                          className="break-words text-sm text-amber-800 dark:text-amber-200"
+                          className="break-words text-base text-amber-900 dark:text-amber-100"
                         >
-                          <span className="font-medium text-amber-900 dark:text-amber-100">{sourceLabel(source)}</span>{" "}
+                          <span className="font-semibold text-amber-950 dark:text-amber-50">{sourceLabel(source)}</span>{" "}
                           <span>{source.resource_id}</span>
                         </li>
                       ))}
@@ -5523,18 +5822,18 @@ export function AssignmentPanel({
                   </div>
                 ) : null}
                 {isCurrentBill ? (
-                  <details className="min-w-0 text-sm">
-                    <summary className="cursor-pointer font-medium text-amber-900 dark:text-amber-100">Details</summary>
-                    <p className="mt-1 break-words text-sm text-amber-800 dark:text-amber-200 [overflow-wrap:anywhere]">
+                  <details className="min-w-0 text-base">
+                    <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold text-amber-950 dark:text-amber-50">Details</summary>
+                    <p className="mt-1 break-words text-base leading-7 text-amber-900 dark:text-amber-100 [overflow-wrap:anywhere]">
                       {cleanedMessage}
                     </p>
                     {billSources && billSources.length > 0 ? (
-                      <ul className="mt-1 min-w-0 space-y-1">
+                      <ul className="mt-2 min-w-0 space-y-1">
                         {billSources.map((source, index) => (
                           <li
                             key={`${source.kind}:${source.resource_id}:${index}`}
                             aria-label={`${sourceLabel(source)} version`}
-                            className="break-words text-sm text-amber-800 dark:text-amber-200"
+                            className="break-words text-sm leading-6 text-amber-900 dark:text-amber-100"
                           >
                             {source.version ? `Version ${source.version}` : "Version unavailable"}
                           </li>
@@ -5545,33 +5844,33 @@ export function AssignmentPanel({
                 ) : null}
                 {existingReview ? (
                   <p
-                    className="break-words text-sm text-amber-800 dark:text-amber-200"
+                    className="break-words text-base text-amber-900 dark:text-amber-100"
                     data-testid={`assignment-review-recorded-${s.step_id}`}
                   >
                     Review recorded for this failed read. The failed read is kept unchanged; see Read history.
                   </p>
                 ) : null}
                 {rechecksRemaining === 0 ? (
-                  <section className="min-w-0 space-y-1 rounded border border-amber-200 dark:border-amber-800 bg-amber-100/60 dark:bg-slate-900/60 p-2">
-                    <h4 className="text-sm font-semibold text-amber-900 dark:text-amber-100">Recheck</h4>
-                    <p className="break-words text-sm text-amber-800 dark:text-amber-200" role="status">
+                  <section className="min-w-0 space-y-1.5 rounded-lg border border-amber-200 bg-amber-100/60 p-3 dark:border-amber-800 dark:bg-slate-900/60">
+                    <h4 className="text-base font-semibold text-amber-950 dark:text-amber-50">Recheck</h4>
+                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100" role="status">
                       Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
                     </p>
                   </section>
                 ) : (
                   <section
-                    className="min-w-0 space-y-2 rounded border border-amber-200 dark:border-amber-800 bg-amber-100/60 dark:bg-slate-900/60 p-2"
+                    className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-amber-100/60 p-3 dark:border-amber-800 dark:bg-slate-900/60"
                     aria-label="Recheck records"
                   >
-                    <h4 className="text-sm font-semibold text-amber-900 dark:text-amber-100">Recheck</h4>
+                    <h4 className="text-base font-semibold text-amber-950 dark:text-amber-50">Recheck</h4>
                     {rechecksRemaining === 1 && (
-                      <p className="break-words text-sm font-medium text-amber-800 dark:text-amber-200" role="status">
+                      <p className="break-words text-base font-medium text-amber-900 dark:text-amber-100" role="status">
                         One recheck left.
                       </p>
                     )}
-                    <p className="break-words text-sm text-amber-800 dark:text-amber-200">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
-                    <div className="min-w-0 space-y-1">
-                      <label className="block text-sm font-medium text-amber-900 dark:text-amber-100" htmlFor={`correction-note-${s.step_id}`}>
+                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
+                    <div className="min-w-0 space-y-2">
+                      <label className="block text-base font-semibold text-amber-950 dark:text-amber-50" htmlFor={`correction-note-${s.step_id}`}>
                         Correction note (optional)
                       </label>
                       <textarea
@@ -5580,11 +5879,12 @@ export function AssignmentPanel({
                         ref={correctionNoteRef}
                         maxLength={300}
                         rows={2}
-                        className="w-full min-w-0 rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950 p-1 text-sm text-amber-900 dark:text-amber-100 dark:placeholder:text-amber-300/60 dark:focus:border-amber-400 dark:focus:ring-2 dark:focus:ring-amber-400/40 dark:focus:outline-none"
+                        className="w-full min-w-0 rounded-md border border-amber-300 bg-white p-3 text-base leading-6 text-amber-950 placeholder:text-amber-700/70 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 dark:border-amber-700 dark:bg-slate-950 dark:text-amber-50 dark:placeholder:text-amber-200/60 dark:focus:border-amber-400 dark:focus:ring-amber-400/40"
                         placeholder="What changed? Do not include sensitive details."
                       />
                       <Button
                         size="sm"
+                        className="min-h-[44px] text-base"
                         disabled={busy}
                         onClick={() => {
                           const correctionNote = correctionNoteRef.current?.value.trim();
@@ -5604,19 +5904,19 @@ export function AssignmentPanel({
                 )}
                 {!existingReview ? (
                   <section
-                    className="min-w-0 space-y-2 rounded border border-amber-200 dark:border-amber-800 bg-white/70 dark:bg-slate-900/60 p-2"
+                    className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-white/80 p-3 dark:border-amber-800 dark:bg-slate-900/60"
                     data-testid={`assignment-record-review-${s.step_id}`}
                   >
-                    <h4 className="break-words text-sm font-semibold text-amber-900 dark:text-amber-100">
+                    <h4 className="break-words text-base font-semibold text-amber-950 dark:text-amber-50">
                       {isCurrentBill ? "Reviewer decision" : "Record review"}
                     </h4>
-                    <p className="break-words text-sm text-amber-800 dark:text-amber-200">
+                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100">
                       {isCurrentBill
                         ? "Recording this decision saves the reviewer note. It does not change Zoho or resolve the line; the failed read stays unchanged."
                         : "Accept this failed read in the review record. This records only the review; the failed read stays unchanged."}
                     </p>
                     <label
-                      className="block text-sm font-medium text-amber-900 dark:text-amber-100"
+                      className="block text-base font-semibold text-amber-950 dark:text-amber-50"
                       htmlFor={`review-note-${s.step_id}`}
                     >
                       Review note (required)
@@ -5635,18 +5935,18 @@ export function AssignmentPanel({
                       required
                       aria-required="true"
                       rows={2}
-                      className="w-full min-w-0 rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950 p-1 text-sm text-amber-900 dark:text-amber-100 dark:placeholder:text-amber-300/60 dark:focus:border-amber-400 dark:focus:ring-2 dark:focus:ring-amber-400/40 dark:focus:outline-none"
+                      className="w-full min-w-0 rounded-md border border-amber-300 bg-white p-3 text-base leading-6 text-amber-950 placeholder:text-amber-700/70 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 dark:border-amber-700 dark:bg-slate-950 dark:text-amber-50 dark:placeholder:text-amber-200/60 dark:focus:border-amber-400 dark:focus:ring-amber-400/40"
                       placeholder="Why is this failed read accepted? Up to 300 characters. Do not include sensitive details."
                       data-testid={`assignment-review-note-${s.step_id}`}
                     />
                     <p
-                      className="break-words text-sm text-amber-800 dark:text-amber-200"
+                      className="break-words text-sm text-amber-900 dark:text-amber-100"
                       data-testid={`assignment-review-note-count-${s.step_id}`}
                     >
                       {reviewNote.length}/300 characters
                     </p>
                     {isCurrentBill ? (
-                      <div className="min-w-0 space-y-1 rounded border border-amber-200 bg-amber-50/70 p-2 dark:border-amber-800 dark:bg-slate-950/40">
+                      <div className="min-w-0 space-y-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3 dark:border-amber-800 dark:bg-slate-950/40">
                         <div className="flex min-w-0 items-start gap-2">
                           <input
                             id={`review-charge-outside-po-${s.step_id}`}
@@ -5662,19 +5962,19 @@ export function AssignmentPanel({
                               });
                             }}
                             aria-describedby={`review-charge-outside-po-help-${s.step_id}`}
-                            className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-amber-700 dark:accent-amber-400"
+                            className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-amber-700 dark:accent-amber-400"
                             data-testid={`assignment-review-charge-outside-po-${s.step_id}`}
                           />
                           <label
                             htmlFor={`review-charge-outside-po-${s.step_id}`}
-                            className="min-w-0 cursor-pointer break-words text-sm font-medium text-amber-900 dark:text-amber-100"
+                            className="min-w-0 cursor-pointer break-words text-base font-medium leading-6 text-amber-950 dark:text-amber-50"
                           >
                             Document as a separate charge outside the purchase order (for example, freight)
                           </label>
                         </div>
                         <p
                           id={`review-charge-outside-po-help-${s.step_id}`}
-                          className="break-words text-sm text-amber-800 dark:text-amber-200"
+                          className="break-words text-sm leading-6 text-amber-900 dark:text-amber-100"
                           data-testid={`assignment-review-charge-outside-po-help-${s.step_id}`}
                         >
                           The mismatch stays open. This note does not approve or post the charge and creates no future rule.
@@ -5684,6 +5984,7 @@ export function AssignmentPanel({
                     <Button
                       size="sm"
                       type="button"
+                      className="min-h-[44px] text-base"
                       data-testid={`assignment-record-review-submit-${s.step_id}`}
                       disabled={busy || !reviewNoteValid}
                       onClick={() => {
@@ -5801,11 +6102,11 @@ export function AssignmentPanel({
             ]);
 
             return (
-              <details key={step.step_id} className="text-xs" open={singleUnlinkedAttempt}>
-                <summary className="cursor-pointer">
+              <details key={step.step_id} className="min-w-0 rounded-lg border border-border bg-muted/20 p-3 text-sm leading-6 text-foreground" open={singleUnlinkedAttempt}>
+                <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold">
                   Read history ({matchingOperations.length}) — {step.title}
                 </summary>
-                <ol className="mt-1 list-decimal space-y-1 pl-4">
+                <ol className="mt-2 list-decimal space-y-2 pl-5">
                   {matchingOperations.map((operation) => {
                     const disposition = operationDisposition(operation, detail, step);
                     return (
@@ -5826,11 +6127,11 @@ export function AssignmentPanel({
                         }
                         const reviewSources = validatedReviewSources(operation);
                         return (
-                          <div className="mt-0.5 break-words">
-                            Source arithmetic: <span>{arithmetic}</span>
+                          <div className="mt-1 break-words text-muted-foreground">
+                            Source arithmetic: <span className="text-foreground">{arithmetic}</span>
                             {reviewSources && (
-                              <details className="mt-1">
-                                <summary className="cursor-pointer font-medium">Verify records ({reviewSources.length})</summary>
+                              <details className="mt-2 rounded-md border border-border bg-card p-2">
+                                <summary className="min-h-[32px] cursor-pointer font-medium text-foreground">Verify records ({reviewSources.length})</summary>
                                 <ul className="mt-1 list-disc space-y-1 pl-5">
                                   {reviewSources.map((source) => (
                                     <li key={`${source.kind}-${source.resource_id}`} className="break-words">
@@ -5859,10 +6160,10 @@ export function AssignmentPanel({
                         const reviewerId = typeof note.reviewer_id === 'string' ? note.reviewer_id.trim() : '';
                         const at = typeof note.at === 'string' ? note.at.trim() : '';
                         return (
-                          <div className="mt-0.5 break-words text-[11px] text-slate-600 dark:text-slate-300">
+                          <div className="mt-1 break-words rounded-md border border-border bg-card p-2 text-slate-700 dark:text-slate-200">
                             <p className="whitespace-pre-wrap">{text}</p>
                             {(reviewerId || at) && (
-                              <p className="text-[10px] text-slate-500 dark:text-slate-300">
+                              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                                 {reviewerId && <>Reviewer: <span>{reviewerId}</span></>}
                                 {reviewerId && at && ' · '}
                                 {at && <>Time: <time dateTime={at}>{at}</time></>}
@@ -5885,17 +6186,17 @@ export function AssignmentPanel({
             );
           })}
 
-          <div>
-            <p className="mb-1 font-medium">Completed work</p>
-            <ul className="space-y-0.5">
+          <section className="space-y-3" aria-labelledby="assignment-completed-work-heading">
+            <h4 id="assignment-completed-work-heading" className="text-lg font-semibold leading-7 text-foreground">Completed work</h4>
+            <ul className="space-y-1">
               {detail.assignment.steps
                 .filter((s) => s.status === "applied")
                 .map((s) => (
-                  <li key={s.step_id} className="flex items-center gap-1">
+                  <li key={s.step_id} className="flex items-start gap-2 text-base leading-6">
                     {s.historical_result ? (
-                      <CheckCircle2 className="h-3 w-3 text-muted-foreground" />
+                      <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
                     ) : (
-                      <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                      <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                     )}
                     <span
                       className={s.historical_result ? "text-muted-foreground" : undefined}
@@ -5903,7 +6204,7 @@ export function AssignmentPanel({
                       {s.title}
                     </span>
                     {s.historical_result ? (
-                      <span className="text-[9px] text-muted-foreground">
+                      <span className="rounded-full border border-border px-2 py-0.5 text-xs leading-5 text-muted-foreground">
                         Previous
                       </span>
                     ) : null}
@@ -5918,7 +6219,7 @@ export function AssignmentPanel({
                 && (s.result_value || s.formula_proof || s.reviewed_quantity
                   || s.manual_freight)
             ) ? (
-              <ul className="mt-1 space-y-0.5" data-testid="assignment-results">
+              <ul className="mt-3 space-y-4" data-testid="assignment-results">
                 {detail.assignment.steps
                   .filter((s) => s.status === "applied"
                     && (s.result_value || s.formula_proof || s.reviewed_quantity
@@ -5927,10 +6228,10 @@ export function AssignmentPanel({
                     <li
                       key={`${s.step_id}-result`}
                       data-testid={`assignment-result-${s.step_id}`}
-                      className="min-w-0 break-words text-xs text-foreground [overflow-wrap:anywhere]"
+                      className="min-w-0 break-words rounded-lg border border-border bg-muted/20 p-3 text-base leading-7 text-foreground [overflow-wrap:anywhere]"
                     >
                       {s.result_value ? (
-                        <span className="font-medium">
+                        <span className="font-semibold">
                           {s.historical_result ? "Previous result" : "Result"}:{" "}
                           {s.result_value} {s.result_unit || ""}
                         </span>
@@ -5957,12 +6258,12 @@ export function AssignmentPanel({
                         </span>
                       ) : null}
                       {s.result_sources?.length ? (
-                        <details className="text-xs leading-tight">
-                          <summary className="cursor-pointer font-medium text-muted-foreground">
+                        <details className="mt-2 rounded-md border border-border bg-card p-3 text-sm leading-6">
+                          <summary className="flex min-h-[36px] cursor-pointer items-center font-semibold text-foreground">
                             Verify sources ({s.result_sources.length})
                           </summary>
                           {s.result_breakdown ? (
-                            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs leading-tight">
+                            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm leading-6">
                               <dt className="text-muted-foreground">Item subtotal</dt>
                               <dd className="text-right tabular-nums">{s.result_breakdown.item_subtotal} {s.result_unit}</dd>
                               <dt className="text-muted-foreground">Freight</dt>
@@ -5981,7 +6282,7 @@ export function AssignmentPanel({
                               )}
                             </dl>
                           ) : null}
-                          <ul className="mt-1 space-y-0.5 pl-4 text-muted-foreground">
+                          <ul className="mt-2 space-y-1 pl-5 text-sm leading-6 text-muted-foreground">
                             {s.result_sources.map((source, index) => (
                               <li key={`${source.kind}:${source.resource_id}:${source.version}:${index}`}>
                                 {source.kind.replace(/[_\s]+/g, " ").trim()} · {source.resource_id} ·{" "}
@@ -5996,13 +6297,13 @@ export function AssignmentPanel({
                           s.result_breakdown.tax_treatment &&
                           s.result_unit &&
                           s.result_sources?.some((source) => source.kind === "bill") ? (
-                            <details className="mt-2 text-xs leading-tight">
-                              <summary className="cursor-pointer font-medium text-muted-foreground">
+                            <details className="mt-3 rounded-md border border-border bg-muted/30 p-2 text-sm leading-6">
+                              <summary className="flex min-h-[36px] cursor-pointer items-center font-semibold text-foreground">
                                 Accountant review note
                               </summary>
                               <textarea
                                 aria-label="Accountant review draft"
-                                className="mt-1 w-full resize-none rounded border bg-background p-2 font-mono text-xs leading-tight text-foreground dark:border-slate-600"
+                                className="mt-2 w-full resize-none rounded-md border bg-background p-3 font-mono text-sm leading-6 text-foreground dark:border-slate-600"
                                 readOnly
                                 rows={8}
                                 value={[
@@ -6048,10 +6349,10 @@ export function AssignmentPanel({
                       ) : null}
                       {s.aggregate_proof ? (
                         <details
-                          className="mt-0.5 text-[10px] text-muted-foreground"
+                          className="mt-2 rounded-md border border-border bg-card p-2 text-sm leading-6 text-muted-foreground"
                           data-testid={`assignment-aggregate-proof-${s.step_id}`}
                         >
-                          <summary className="cursor-pointer font-medium">
+                          <summary className="flex min-h-[32px] cursor-pointer items-center font-semibold text-foreground">
                             Calculation sources
                           </summary>{" "}
                           <span>{s.aggregate_proof.operation}</span>
@@ -6079,10 +6380,10 @@ export function AssignmentPanel({
                       ) : null}
                       {s.discount_dates ? (
                         <details
-                          className="mt-1 text-xs text-muted-foreground"
+                          className="mt-2 rounded-md border border-border bg-card p-2 text-sm leading-6 text-muted-foreground"
                           data-testid={`assignment-result-discount-dates-${s.step_id}`}
                         >
-                          <summary className="cursor-pointer">Discount dates</summary>
+                          <summary className="flex min-h-[32px] cursor-pointer items-center font-semibold text-foreground">Discount dates</summary>
                           <div className="mt-1 space-y-1">
                             <p>Pricing date: {s.discount_dates.as_of}</p>
                             <p>Check the line totals to see which discounts applied.</p>
@@ -6105,13 +6406,13 @@ export function AssignmentPanel({
                       ) : null}
                       {s.price_proof ? (
                         <details
-                          className="mt-0.5 text-[10px] text-muted-foreground"
+                          className="mt-2 rounded-md border border-border bg-card p-2 text-sm leading-6 text-muted-foreground"
                           data-testid={`assignment-result-price-proof-${s.step_id}`}
                         >
-                          <summary className="cursor-pointer font-medium">
+                          <summary className="flex min-h-[32px] cursor-pointer items-center font-semibold text-foreground">
                             Price source
                           </summary>
-                          <div className="mt-0.5 space-y-0.5">
+                          <div className="mt-1 space-y-1.5">
                             <p data-testid={`assignment-result-price-proof-reminder-${s.step_id}`}>
                               Prices use the saved workbook values. Recalculate
                               formulas in the workbook before relying on a new
@@ -6169,14 +6470,17 @@ export function AssignmentPanel({
                       ) : null}
                       {s.formula_proof ? (
                         <details
-                          className="mt-0.5 text-[10px] text-muted-foreground"
+                          className="mt-2 rounded-md border border-border bg-card p-2 text-sm leading-6 text-muted-foreground"
                           data-testid={`assignment-result-formula-proof-${s.step_id}`}
                           aria-label="Formula proof"
                         >
-                          <summary className="cursor-pointer font-medium">
-                            Formula source
+                          <summary className="flex min-h-[32px] cursor-pointer flex-wrap items-center gap-2 font-semibold text-foreground">
+                            <span>Formula source</span>
+                            <span className="rounded-full border border-border px-2 py-0.5 text-xs font-medium leading-5 text-muted-foreground">
+                              Raw cell trace
+                            </span>
                           </summary>
-                          <div className="mt-0.5 space-y-0.5">
+                          <div className="mt-2 space-y-1.5">
                             <p
                               className="break-words [overflow-wrap:anywhere]"
                               data-testid={`assignment-result-formula-proof-cell-${s.step_id}`}
@@ -6235,11 +6539,14 @@ export function AssignmentPanel({
                             </p>
                             {Array.isArray(s.formula_proof.dependencies)
                             && s.formula_proof.dependencies.length ? (
-                              <div
+                              <details
+                                className="mt-2 rounded-md border border-border bg-muted/30 p-2"
                                 data-testid={`assignment-result-formula-proof-dependencies-${s.step_id}`}
                               >
-                                <p className="font-medium">Source inputs</p>
-                                <ul className="space-y-0.5">
+                                <summary className="flex min-h-[32px] cursor-pointer items-center font-medium text-foreground">
+                                  Source inputs ({s.formula_proof.dependencies.length})
+                                </summary>
+                                <ul className="mt-1.5 space-y-1">
                                   {s.formula_proof.dependencies.map(
                                     (dependency, index) => {
                                       const parts = [
@@ -6268,51 +6575,36 @@ export function AssignmentPanel({
                                     },
                                   )}
                                 </ul>
-                              </div>
+                              </details>
                             ) : null}
                           </div>
                         </details>
                       ) : null}
-                      {s.formula_proof && detail.task_version ? (
-                        <FormulaGuidanceControl
-                          key={`${detail.run_id}:${s.step_id}:formula-guidance`}
-                          step={s}
-                          taskVersion={detail.task_version}
-                          canReview={detail.can_review_formula}
-                          completed={detail.assignment.status === "completed"}
-                          onSubmit={(payload) =>
-                            act(
-                              async () => {
-                                const result = await approveFormulaGuidance(detail.run_id, payload);
-                                setNotice(formulaGuidanceNotice(result));
-                              },
-                              detail.run_id
-                            )
-                          }
-                        />
-                      ) : null}
+                      {s.step_id !== quoteFreightFormulaReviewStep?.step_id
+                        ? renderFormulaGuidance(s)
+                        : null}
                     </li>
                   ))}
               </ul>
             ) : null}
-          </div>
+          </section>
 
           {detail.assignment.deliverables.length ? (
-            <div data-testid="assignment-deliverables">
-              <p className="mb-1 font-medium">Artifacts</p>
+            <section className="space-y-3" data-testid="assignment-deliverables" aria-labelledby="assignment-artifacts-heading">
+              <h4 id="assignment-artifacts-heading" className="text-lg font-semibold leading-7">Artifacts</h4>
               <SavedPriceWarning
                 key={detail.run_id}
                 steps={detail.assignment.steps}
               />
-              <ul className="space-y-0.5">
+              <ul className="space-y-2">
                 {detail.assignment.deliverables.map((d) => (
-                  <li key={d.deliverable_id} className="flex flex-wrap items-center gap-1">
-                    <div className="flex w-full min-w-0 items-start gap-1 sm:w-auto sm:flex-1">
-                      <FileText className="mt-0.5 h-3 w-3 shrink-0" />
-                      <span className="min-w-0 break-words">{d.description || d.kind}</span>
+                  <li key={d.deliverable_id} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex w-full min-w-0 items-start gap-2 sm:w-auto sm:flex-1">
+                      <FileText className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 break-words text-base leading-6">{d.description || d.kind}</span>
                     </div>
-                    <div className="flex w-full flex-wrap items-center gap-1 sm:ml-auto sm:w-auto">
-                      <Badge variant="outline" className="shrink-0 text-[9px]">
+                    <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+                      <Badge variant="outline" className="shrink-0 text-xs leading-5">
                         {d.status}
                       </Badge>
                       {d.status !== "outdated"
@@ -6321,17 +6613,17 @@ export function AssignmentPanel({
                         : d.artifact_path) ? (
                         <button
                           type="button"
-                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 text-[10px] text-indigo-600 underline sm:min-h-0 sm:w-auto dark:text-indigo-300"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md text-base font-medium text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:w-auto dark:text-indigo-300 dark:focus-visible:outline-indigo-300"
                           disabled={busy}
                           onClick={() => downloadArtifact(d.deliverable_id)}
                           data-testid={`assignment-download-${testIdPart(d.deliverable_id)}`}
                         >
-                          <Download className="h-3 w-3" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
+                          <Download className="h-4 w-4" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
                         </button>
                       ) : null}
                       {d.status === "outdated" ? (
                         <span
-                          className="w-full text-[10px] text-muted-foreground sm:w-auto"
+                          className="w-full text-sm leading-6 text-amber-800 dark:text-amber-200 sm:w-auto"
                           data-testid={`assignment-outdated-guidance-${testIdPart(d.deliverable_id)}`}
                         >
                           Source changed. Review the updated result before downloading.
@@ -6341,32 +6633,32 @@ export function AssignmentPanel({
                   </li>
                 ))}
               </ul>
-            </div>
+            </section>
           ) : null}
 
           {(detail.assignment.mappings || []).length ? (
-            <div className="space-y-2" data-testid="assignment-mappings">
-              <p className="font-medium">Mappings</p>
+            <section className="space-y-3" data-testid="assignment-mappings" aria-labelledby="assignment-mappings-heading">
+              <h4 id="assignment-mappings-heading" className="text-lg font-semibold leading-7">Mappings</h4>
               {(detail.assignment.mappings || []).map((mapping) => {
                 const mappingId = testIdPart(mapping.concept);
                 const editing = correction?.concept === mapping.concept;
                 return (
                   <div
                     key={`${mapping.concept}:${mapping.sheet}`}
-                    className="rounded border p-2 text-xs"
+                    className="rounded-lg border border-border bg-card p-3 text-base leading-6"
                     data-testid={`mapping-current-${mappingId}`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <p className="font-medium">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 space-y-1">
+                        <p className="break-words font-semibold">
                           {mapping.concept} → {mapping.column}
                         </p>
-                        <p className="text-muted-foreground">
+                        <p className="break-words text-sm leading-6 text-muted-foreground">
                           Source: {mapping.source || "unknown"} · Sheet:{" "}
                           {mapping.sheet} · Version:{" "}
                           {String(mapping.source_version || "").slice(0, 12)}
                         </p>
-                        <p className="text-muted-foreground">
+                        <p className="break-words text-sm leading-6 text-muted-foreground">
                           Required unit:{" "}
                           {mapping.required_unit || "not specified"} ·
                           Established: {authorityLabel(mapping.unit_authority)}
@@ -6374,7 +6666,7 @@ export function AssignmentPanel({
                             ? ` (${mapping.source_unit})`
                             : ""}
                         </p>
-                        <p className="text-muted-foreground">
+                        <p className="break-words text-sm leading-6 text-muted-foreground">
                           Mapping revision: {mapping.revision} · Teaching
                           revision:{" "}
                           {mapping.teaching_revision ||
@@ -6385,6 +6677,7 @@ export function AssignmentPanel({
                       <Button
                         size="sm"
                         variant="outline"
+                        className="min-h-[44px] w-full text-base sm:w-auto"
                         data-testid={`mapping-correct-${mappingId}`}
                         disabled={busy || !mapping.correctable}
                         onClick={() => {
@@ -6401,23 +6694,23 @@ export function AssignmentPanel({
                     </div>
                     {editing && correction ? (
                       <div
-                        className="mt-2 space-y-2 rounded bg-muted/40 p-2"
+                        className="mt-3 space-y-3 rounded-lg border border-border bg-muted/40 p-3"
                         data-testid="mapping-correction-form"
                       >
-                        <p className="font-medium">
+                        <p className="font-semibold">
                           Correct {mapping.concept}
                         </p>
-                        <p className="text-muted-foreground">
+                        <p className="text-sm leading-6 text-muted-foreground">
                           Current: {mapping.column} · revision{" "}
                           {mapping.revision}. The replacement is validated
                           against the current authorized source.
                         </p>
-                        <label className="block">
+                        <label className="block text-sm font-semibold">
                           Replacement column
                         </label>
                         <select
                           data-testid="mapping-correction-column"
-                          className="w-full rounded border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                          className="w-full rounded-md border px-3 py-2 text-base leading-6 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                           value={correction.column}
                           onChange={(e) =>
                             setCorrection({
@@ -6437,11 +6730,11 @@ export function AssignmentPanel({
                           ))}
                         </select>
                         {mapping.required_unit && !mapping.source_unit ? (
-                          <div>
-                            <label className="block">Unit</label>
+                          <div className="space-y-1">
+                            <label className="block text-sm font-semibold">Unit</label>
                             <input
                               data-testid="mapping-correction-unit"
-                              className="w-full rounded border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                              className="w-full rounded-md border px-3 py-2 text-base leading-6 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                               value={correction.unit}
                               onChange={(e) =>
                                 setCorrection({
@@ -6461,9 +6754,10 @@ export function AssignmentPanel({
                             ({authorityLabel(mapping.unit_authority)})
                           </p>
                         )}
-                        <div className="flex gap-2">
+                        <div className="flex flex-col gap-2 sm:flex-row">
                           <Button
                             size="sm"
+                            className="min-h-[44px] text-base"
                             data-testid="mapping-correction-submit"
                             disabled={
                               busy ||
@@ -6501,6 +6795,7 @@ export function AssignmentPanel({
                           <Button
                             size="sm"
                             variant="outline"
+                            className="min-h-[44px] text-base"
                             data-testid="mapping-correction-cancel"
                             disabled={busy}
                             onClick={() => setCorrection(null)}
@@ -6513,12 +6808,12 @@ export function AssignmentPanel({
                   </div>
                 );
               })}
-            </div>
+            </section>
           ) : null}
 
           {openGaps.length ? (
-            <div className="space-y-2" data-testid="assignment-gaps">
-              <p className="font-medium">Missing information</p>
+            <section className="space-y-3" data-testid="assignment-gaps" aria-labelledby="assignment-gaps-heading">
+              <h4 id="assignment-gaps-heading" className="text-lg font-semibold leading-7">Missing information</h4>
               {openGaps.map((gap) => {
                 if (requiresAuthorizedTaxTermsHold(gap)) {
                   return (
@@ -6530,10 +6825,10 @@ export function AssignmentPanel({
                     >
                       <div
                         role="status"
-                        className="rounded border border-amber-300 bg-amber-50 p-3 text-sm leading-5 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                        className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-base leading-7 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-50 sm:p-4"
                         data-testid="assignment-quote-tax-hold-note"
                       >
-                        <p className="font-medium">Quote on hold</p>
+                        <p className="font-semibold">Quote on hold</p>
                         <p className="mt-1">
                           This quote needs approved tax instructions. A typed
                           reply cannot change the calculation.
@@ -6575,12 +6870,12 @@ export function AssignmentPanel({
                     >
                       <section
                         aria-labelledby={headingId}
-                        className="min-w-0 max-w-full space-y-2 overflow-hidden rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+                        className="min-w-0 max-w-full space-y-3 overflow-hidden rounded-lg border border-amber-300 bg-amber-50 p-3 text-base leading-7 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-50 sm:p-4"
                         data-testid="assignment-overlap-choice-card"
                       >
                         <h3
                           id={headingId}
-                          className="break-words text-sm font-semibold [overflow-wrap:anywhere]"
+                          className="break-words text-lg font-semibold leading-7 [overflow-wrap:anywhere]"
                         >
                           {manualOverlap
                             ? "Is the manually entered amount an additional charge?"
@@ -6662,7 +6957,7 @@ export function AssignmentPanel({
                               type="button"
                               size="sm"
                               variant="outline"
-                              className="min-h-[44px] min-w-[44px] max-w-full whitespace-normal border-amber-400 bg-white px-4 text-sm text-amber-900 hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-950/30 dark:text-amber-100 dark:hover:bg-amber-900/50"
+                              className="min-h-[44px] min-w-[44px] max-w-full whitespace-normal border-amber-400 bg-white px-4 text-base leading-6 text-amber-950 hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-950/30 dark:text-amber-50 dark:hover:bg-amber-900/50"
                               disabled={busy}
                               data-testid={`assignment-overlap-choice-${choice}`}
                               onClick={() =>
@@ -6733,10 +7028,10 @@ export function AssignmentPanel({
                   key={gap.question_id}
                   id={`assignment-question-${gap.question_id}`}
                   tabIndex={-1}
-                  className="rounded border p-2"
+                  className="min-w-0 space-y-3 rounded-lg border border-border bg-card p-3 text-base leading-7 text-card-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:p-4"
                 >
-                  <p>{gap.question}</p>
-                  <p className="text-[10px] text-muted-foreground">
+                  <p className="break-words font-semibold [overflow-wrap:anywhere]">{gap.question}</p>
+                  <p className="break-words text-sm leading-6 text-muted-foreground">
                     {gap.reason || gap.concept || ""}
                     {!pinnedPriceGap && gap.next_retrieval
                       && String(gap.next_retrieval).trim()
@@ -6749,7 +7044,7 @@ export function AssignmentPanel({
                   </p>
                   {pinnedPriceGap ? (
                     <p
-                      className="mt-1 text-[10px] text-muted-foreground"
+                      className="rounded-md border border-border bg-muted/30 p-2 text-sm leading-6 text-muted-foreground"
                       data-testid="assignment-verified-price-lookup-gap-note"
                     >
                       Typed answers cannot change the price or quantity. Start a
@@ -6773,12 +7068,12 @@ export function AssignmentPanel({
                     const fileName: string = asText(review.file_name, "Unknown file")
                     const version: string = asText(review.version, "Unknown version")
                     return (
-                      <details className="mt-2 text-xs text-muted-foreground">
-                        <summary className="cursor-pointer select-none">Review {total} source cells</summary>
-                        <p className="mt-1 break-words [overflow-wrap:anywhere]">
+                      <details className="rounded-md border border-border bg-muted/30 p-2 text-sm leading-6 text-muted-foreground">
+                        <summary className="flex min-h-[36px] cursor-pointer select-none items-center font-semibold text-foreground">Review {total} source cells</summary>
+                        <p className="mt-2 break-words [overflow-wrap:anywhere]">
                           <span>{sheet}</span> · <span>{fileName}</span> · <span className="break-words [overflow-wrap:anywhere]">{version}</span>
                         </p>
-                        <ol className="mt-1 max-h-32 list-decimal overflow-y-auto pl-5">
+                        <ol className="mt-2 max-h-40 list-decimal space-y-1 overflow-y-auto pl-5">
                           {items.map((item: string, index: number) => (
                             <li key={index} className="break-words [overflow-wrap:anywhere]">{item}</li>
                           ))}
@@ -6790,16 +7085,16 @@ export function AssignmentPanel({
                     )
                   })()}
                   {gap.recipient_binding ? (
-                    <p className="mt-2 text-xs">Routed to a workspace member</p>
+                    <p className="text-sm">Routed to a workspace member</p>
                   ) : null}
                   {!pinnedPriceGap && !gap.recipient_binding
                   && detail.can_assign_question_recipient && detail.task_version ? (
-                    <div className="mt-2 flex flex-wrap items-end gap-2">
-                      <label className="space-y-1 text-xs">
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="min-w-0 flex-1 space-y-1 text-sm font-medium sm:flex-none">
                         <span className="block">Workspace member email</span>
                         <input
                           type="email"
-                          className="rounded border px-2 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                          className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-base leading-6 text-slate-900 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                           value={recipientDrafts[gap.question_id] || ""}
                           onChange={(event) =>
                             setRecipientDrafts((current) => ({
@@ -6813,6 +7108,7 @@ export function AssignmentPanel({
                         size="sm"
                         variant="outline"
                         type="button"
+                        className="min-h-[44px] text-base"
                         disabled={busy || !recipientDrafts[gap.question_id]?.trim()}
                         onClick={() => {
                           const expectedVersion = detail.task_version;
@@ -6843,22 +7139,22 @@ export function AssignmentPanel({
                   ) : null}
                   {pinnedPriceGap ? null : overlapChoiceGap ? (
                     <div
-                      className="mt-2 space-y-1"
+                      className="space-y-2 rounded-md border border-amber-300 bg-amber-50/70 p-3 dark:border-amber-700 dark:bg-amber-950/40"
                       role="group"
                       aria-label="Freight treatment choice"
                     >
-                      <p className="text-[10px] text-muted-foreground">
+                      <p className="text-sm leading-6 text-amber-900 dark:text-amber-100">
                         Is freight already included in the item price, or
                         charged separately?
                       </p>
-                      <div className="flex flex-wrap gap-1">
+                      <div className="flex flex-wrap gap-2">
                         {(["included", "separate"] as const).map((choice) => (
                           <Button
                             key={choice}
                             type="button"
                             size="sm"
                             variant="outline"
-                            className="min-h-[44px] sm:min-h-0"
+                            className="min-h-[44px] text-base"
                             disabled={busy}
                             data-testid={`assignment-overlap-choice-${choice}`}
                             onClick={() =>
@@ -6879,8 +7175,8 @@ export function AssignmentPanel({
                       </div>
                     </div>
                   ) : mapping && candidates.length ? (
-                    <div className="mt-2 space-y-1" data-testid="mapping-candidates">
-                      <p className="text-[10px] text-muted-foreground">
+                    <div className="space-y-2" data-testid="mapping-candidates">
+                      <p className="break-words text-sm leading-6 text-muted-foreground">
                         Concept: {String(mapping.concept || "")} · Sheet:{" "}
                         {String(mapping.sheet || "")} · Version:{" "}
                         {String(mapping.source_version || "")}
@@ -6899,10 +7195,10 @@ export function AssignmentPanel({
                           : ""}
                       </p>
                       {mapping.required_unit && !mapping.source_unit ? (
-                        <div className="space-y-1">
+                        <div className="space-y-2">
                           <p
                             data-testid="mapping-unit-unresolved"
-                            className="text-[10px] text-amber-700 dark:text-amber-300"
+                            className="text-sm font-medium leading-6 text-amber-800 dark:text-amber-200"
                           >
                             Unit is unresolved. Required:{" "}
                             {mapping.required_unit}. Confirm the unit
@@ -6918,7 +7214,7 @@ export function AssignmentPanel({
                               }))
                             }
                             placeholder={`Confirm unit (required: ${mapping.required_unit})`}
-                            className="w-full rounded border px-2 py-1 text-xs dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                            className="w-full rounded-md border px-3 py-2 text-base leading-6 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                             aria-label="Mapping unit"
                           />
                         </div>
@@ -6928,7 +7224,7 @@ export function AssignmentPanel({
                           key={candidate.column}
                           type="button"
                           data-testid={`mapping-candidate-${candidate.column}`}
-                          className="block w-full rounded border px-2 py-1 text-left text-xs hover:bg-muted"
+                          className="block w-full rounded-md border px-3 py-2 text-left text-base leading-6 hover:bg-muted"
                           disabled={busy || (Boolean(mapping.required_unit) && !mapping.source_unit && !gapDrafts[`${gap.question_id}:unit`]?.trim())}
                           onClick={() =>
                             act(
@@ -6962,6 +7258,7 @@ export function AssignmentPanel({
                       <Button
                         size="sm"
                         variant="outline"
+                        className="min-h-[44px] text-base"
                         disabled={busy}
                         data-testid="mapping-reject"
                         onClick={() =>
@@ -6985,16 +7282,16 @@ export function AssignmentPanel({
                       </Button>
                     </div>
                   ) : scopeDateGap ? (
-                    <div className="mt-1 space-y-1">
-                      <p className="text-xs">
+                    <div className="space-y-3 rounded-md border border-border bg-muted/30 p-3">
+                      <p className="text-base">
                         Item:{" "}
-                        <span data-testid="scope-line-item">
+                        <span data-testid="scope-line-item" className="font-mono">
                           {lineItemId || "—"}
                         </span>
                       </p>
                       {windows.length > 0 && (
                         <ul
-                          className="text-xs"
+                          className="list-disc space-y-1 pl-5 text-base leading-6"
                           aria-label="Candidate effective windows"
                         >
                           {windows.map((window) => (
@@ -7002,13 +7299,13 @@ export function AssignmentPanel({
                           ))}
                         </ul>
                       )}
-                      <p className="text-[10px] text-muted-foreground">
+                      <p className="text-sm leading-6 text-muted-foreground">
                         Use the pricing date from the agreement. No date is
                         selected automatically.
                       </p>
                       <label
                         htmlFor={`effective-date-${gap.question_id}`}
-                        className="text-xs"
+                        className="block text-base font-medium"
                       >
                         Effective date (YYYY-MM-DD)
                       </label>
@@ -7026,21 +7323,22 @@ export function AssignmentPanel({
                         }
                         aria-describedby={`effective-date-help-${gap.question_id}`}
                         aria-invalid={draft ? !validDate : undefined}
-                        className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                        className="w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-base leading-6 text-slate-900 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                       />
                       <p
                         id={`effective-date-help-${gap.question_id}`}
-                        className="text-[10px] text-muted-foreground"
+                        className="text-sm leading-6 text-muted-foreground"
                       >
                         Enter a calendar date in YYYY-MM-DD format.
                       </p>
                       {draft && !validDate && (
-                        <p role="alert" className="text-[10px] text-red-600 dark:text-red-400">
+                        <p role="alert" className="text-sm font-medium text-rose-700 dark:text-rose-300">
                           Enter a valid calendar date.
                         </p>
                       )}
                       <Button
                         size="sm"
+                        className="min-h-[44px] min-w-[44px] text-base"
                         aria-label={`Resolve gap: ${gap.question}`}
                         disabled={busy || !validDate}
                         onClick={() => {
@@ -7060,7 +7358,7 @@ export function AssignmentPanel({
                       </Button>
                     </div>
                   ) : (
-                    <div className="mt-1 flex gap-1">
+                    <div className="flex flex-col gap-2 sm:flex-row">
                       <input
                         value={gapDrafts[gap.question_id] || ""}
                         onChange={(e) =>
@@ -7070,11 +7368,12 @@ export function AssignmentPanel({
                           }))
                         }
                         placeholder="Answer"
-                        className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                        className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-base leading-6 text-slate-900 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                         aria-label="Gap answer"
                       />
                       <Button
                         size="sm"
+                        className="min-h-[44px] min-w-[44px] text-base"
                         aria-label={`Resolve gap: ${gap.question}`}
                         disabled={busy || !gapDrafts[gap.question_id]?.trim()}
                         onClick={() =>
@@ -7096,7 +7395,7 @@ export function AssignmentPanel({
                 </div>
                 );
               })}
-            </div>
+            </section>
           ) : null}
 
           {step?.status === "awaiting_approval" ? (
