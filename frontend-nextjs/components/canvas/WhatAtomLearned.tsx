@@ -10,7 +10,7 @@ import {
 const JOURNAL_PREVIEW_COUNT = 4;
 
 const NAV_LINK_CLASS =
-  "flex min-h-11 items-center rounded-md px-3 py-2 text-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:bg-muted hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "flex min-h-11 min-w-0 items-center whitespace-normal break-words rounded-md px-3 py-2 text-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:bg-muted hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 const PROPOSAL_STATUS_LABELS: Record<string, string> = {
   pending_approval: "Pending approval",
@@ -371,7 +371,7 @@ export function WhatAtomLearned({
         </summary>
         <nav
           aria-label="Existing review and audit surfaces"
-          className="grid gap-1 border-t border-border p-2 sm:grid-cols-2 lg:grid-cols-3"
+          className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-1 border-t border-border p-2"
           data-testid="learned-cross-links"
         >
           <a
