@@ -4635,17 +4635,18 @@ test("authorized tax hold gap shows one readable status card with dark styling w
   expect(hold).not.toHaveTextContent(
     "This quote requires authorized tax terms");
   expect(notice).toHaveClass(
-    "rounded",
+    "rounded-lg",
     "border",
     "border-amber-300",
     "bg-amber-50",
     "p-3",
-    "text-sm",
-    "leading-5",
-    "text-amber-900",
+    "text-base",
+    "leading-7",
+    "text-amber-950",
     "dark:border-amber-700",
     "dark:bg-amber-950/40",
-    "dark:text-amber-100",
+    "dark:text-amber-50",
+    "sm:p-4",
   );
   expect(notice.className).not.toContain("text-[10px]");
   expect(hold.querySelectorAll("input, select, textarea, button"))
@@ -6428,7 +6429,7 @@ test("legacy running assignment stopped by the work limit shows Stopped, keeps h
   expect(notice).toHaveTextContent(
     "The work limit was reached before this read could start. Read history shows earlier attempts only. Start a new assignment to check the records again.",
   );
-  expect(notice).toHaveClass("text-sm");
+  expect(notice).toHaveClass("text-base");
   expect(notice).toHaveClass("dark:border-slate-600", "dark:bg-slate-900", "dark:text-slate-100");
 
   expect(within(panel).queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
@@ -9004,7 +9005,7 @@ test("open overlap manual details show the selected cell and manually entered am
     "assignment-question-q-manual-overlap") as HTMLElement;
   expect(gap).not.toBeNull();
   expect(gap).toContainElement(card);
-  expect(card).toHaveClass("text-sm");
+  expect(card).toHaveClass("text-base", "leading-7", "sm:p-4");
   const heading = within(card).getByRole("heading", {
     level: 3,
     name: "Is the manually entered amount an additional charge?",
@@ -9314,7 +9315,7 @@ test("valid overlap details render one 14px card with exact quote facts and cons
   const gap = document.getElementById("assignment-question-q-1") as HTMLElement;
   expect(gap).not.toBeNull();
   expect(gap).toContainElement(card);
-  expect(card).toHaveClass("text-sm");
+  expect(card).toHaveClass("text-base", "leading-7", "sm:p-4");
   const heading = within(card).getByRole("heading", {
     level: 3,
     name: "Does the price include freight?",
@@ -11396,4 +11397,142 @@ test("expanded review evidence, source cards and results expose dark surfaces an
     "break-all",
     "text-foreground",
   );
+});
+
+test("detail overview shows a human status and one next action while original task and timing stay disclosed", async () => {
+  const timed = JSON.parse(JSON.stringify(detail));
+  timed.assignment.progress = {
+    completed_steps: 1,
+    required_steps: 2,
+    waiting_steps: 1,
+    open_gap_count: 1,
+  };
+  timed.assignment.budget = {
+    working_seconds: 125,
+    paused_seconds: 15,
+    cost_usd: 1.25,
+    max_cost_usd: 10,
+    cost_mode: "soft",
+    soft_limit_authorized_by: "owner-1",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(timed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const detailSurface = await screen.findByTestId("assignment-detail");
+  const overview = within(detailSurface).getByTestId("assignment-overview");
+  expect(overview).toHaveClass("rounded-lg", "border", "border-border", "bg-muted/40");
+  expect(within(overview).getByTestId("assignment-overview-status"))
+    .toHaveTextContent(/^Waiting$/);
+  const nextAction = within(overview).getByTestId("assignment-overview-next-action");
+  expect(nextAction).toHaveTextContent("Next action:");
+  expect(nextAction).toHaveTextContent("Answer the open question to continue.");
+  expect(within(overview).getAllByText(/Next action:/)).toHaveLength(1);
+  expect(overview).not.toHaveTextContent("Prepare the controlled response");
+  expect(overview).not.toHaveTextContent("What expiry applies?");
+
+  const original = within(detailSurface).getByTestId("assignment-original-task") as HTMLDetailsElement;
+  expect(original.tagName).toBe("DETAILS");
+  expect(original.open).toBe(false);
+  expect(within(original).getByText("Original task").tagName).toBe("SUMMARY");
+  expect(within(original).getByTestId("assignment-detail-objective"))
+    .toHaveTextContent("Prepare the controlled response");
+  expect(within(original).queryByText("What expiry applies?")).not.toBeInTheDocument();
+
+  const operational = within(detailSurface).getByTestId("assignment-operational-details") as HTMLDetailsElement;
+  expect(operational.tagName).toBe("DETAILS");
+  expect(operational.open).toBe(false);
+  expect(within(operational).getByText("Timing & operational details").tagName)
+    .toBe("SUMMARY");
+  expect(within(operational).getByTestId("assignment-detail-status"))
+    .toHaveTextContent(/^waiting$/);
+  expect(operational).toHaveTextContent("Plan revision 1");
+  expect(operational).toHaveTextContent("1/2 required steps");
+  expect(operational).toHaveTextContent("125s work · 15s paused");
+  expect(operational).toHaveTextContent("Cost budget: $1.25 used · $10.00 limit (soft · authorized by owner-1)");
+  expect(within(detailSurface).getByText("What expiry applies?"))
+    .toBeInTheDocument();
+  expect(detailSurface).toHaveClass(
+    "text-base",
+    "leading-7",
+    "sm:p-5",
+  );
+});
+
+test("bill specialist review keeps its focused card while the overview names the bill next action", async () => {
+  const failed = failedRegisteredReadDetail();
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const overview = await screen.findByTestId("assignment-overview");
+  expect(within(overview).getByTestId("assignment-overview-status"))
+    .toHaveTextContent("Failed");
+  const nextAction = within(overview).getByTestId("assignment-overview-next-action");
+  expect(nextAction).toHaveTextContent(
+    "Review the supplier bill and record a reviewer decision.",
+  );
+  expect(nextAction).not.toHaveTextContent("Review the failed read");
+  expect(nextAction).not.toHaveTextContent("bill total does not reconcile");
+
+  const card = screen.getByTestId("assignment-supplier-review-focus");
+  expect(within(card).getByRole("heading", {
+    name: "Bill line 2 needs review",
+  })).toBeVisible();
+  expect(within(card).getByText(
+    "A bill line is missing an item link. Check the original bill before retrying.",
+  )).toBeVisible();
+  const details = within(card).getByText("Details").closest("details")!;
+  expect(details).not.toHaveAttribute("open");
+  fireEvent.click(within(card).getByText("Details"));
+  expect(details).toHaveAttribute("open");
+  expect(within(details).getByText("bill total does not reconcile")).toBeVisible();
+});
+
+test("formula review names the mentor action, clarifies estimate labeling, and nests raw source inputs", async () => {
+  const reviewed = reviewedFormulaDetail();
+  reviewed.open_gaps = [];
+  reviewed.assignment.steps = [reviewed.assignment.steps[0]];
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const overview = await screen.findByTestId("assignment-overview");
+  expect(within(overview).getByTestId("assignment-overview-next-action"))
+    .toHaveTextContent("Review the formula and approve mentor guidance.");
+
+  const result = within(screen.getByTestId("assignment-detail"))
+    .getByTestId("assignment-result-doc");
+  const proof = within(result).getByTestId("assignment-result-formula-proof-doc") as HTMLDetailsElement;
+  expect(proof.open).toBe(false);
+  expect(within(proof).getByText("Formula source")).toBeInTheDocument();
+  expect(within(proof).getByText("Raw cell trace")).toBeInTheDocument();
+  fireEvent.click(within(proof).getByText("Formula source"));
+  expect(proof.open).toBe(true);
+  const dependencies = within(proof).getByTestId(
+    "assignment-result-formula-proof-dependencies-doc",
+  ) as HTMLDetailsElement;
+  expect(dependencies.tagName).toBe("DETAILS");
+  expect(dependencies.open).toBe(false);
+  expect(dependencies).toHaveTextContent("Source inputs (1)");
+  expect(dependencies).toHaveTextContent("Cell: M4 · Role: input · Value: 165");
+  fireEvent.click(within(dependencies).getByText("Source inputs (1)"));
+  expect(dependencies.open).toBe(true);
+  expect(within(dependencies).getByText(/Cell: M4 · Role: input · Value: 165/))
+    .toBeVisible();
+
+  const form = within(result).getByTestId(
+    "assignment-formula-guidance-doc",
+  ) as HTMLDetailsElement;
+  expect(form.open).toBe(false);
+  fireEvent.click(within(form).getByText("Mentor formula approval"));
+  expect(form.open).toBe(true);
+  expect(within(form).getByTestId("assignment-formula-evidence"))
+    .toHaveTextContent("Approval saves this rule for matching tasks.");
+  expect(within(form).getByTestId("assignment-formula-evidence"))
+    .toHaveTextContent("No reply is sent.");
+  expect(within(form).getByTestId("assignment-formula-estimate-help"))
+    .toHaveTextContent("Checked shows freight as an estimate. Unchecked reports the calculated measurement amount.");
+  const taskLabel = within(form).getByLabelText("Task label");
+  expect(taskLabel).not.toHaveAttribute("placeholder");
+  expect(form).toHaveClass("text-base", "leading-6");
+  expect(within(form).getByLabelText("Label freight as an estimate in quotes and replies"))
+    .toHaveAttribute("aria-describedby", "formula-guidance-doc-estimate-help");
 });
