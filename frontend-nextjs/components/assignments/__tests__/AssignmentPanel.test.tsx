@@ -11571,3 +11571,93 @@ test("formula review names the mentor action, clarifies estimate labeling, and n
   expect(within(form).getByLabelText("Label freight as an estimate in quotes and replies"))
     .toHaveAttribute("aria-describedby", "formula-guidance-doc-estimate-help");
 });
+
+test("completed quote with applied reviewed freight shows the download next action and keeps guidance teaching", async () => {
+  const reviewed = reviewedFormulaDetail();
+  reviewed.assignment.status = "completed";
+  reviewed.open_gaps = [];
+  const step = reviewed.assignment.steps[0];
+  reviewed.assignment.steps = [step];
+  step.result_value = "159.00";
+  step.result_unit = "USD";
+  step.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "mentor-lesson-1",
+    lesson_revision: "1",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-1",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const overview = await screen.findByTestId("assignment-overview");
+  const nextAction = within(overview).getByTestId(
+    "assignment-overview-next-action",
+  );
+  expect(nextAction).toHaveTextContent(
+    "Review completed work and download any available artifacts.",
+  );
+  expect(nextAction).not.toHaveTextContent(
+    "Review the formula and approve mentor guidance.",
+  );
+
+  const result = within(screen.getByTestId("assignment-detail"))
+    .getByTestId("assignment-result-doc");
+  const form = within(result).getByTestId("assignment-formula-guidance-doc");
+  expect(within(form).getByText("Teach formula guidance")).toBeInTheDocument();
+  const audit = within(result).getByTestId("assignment-freight-guidance-doc");
+  expect(audit).toHaveTextContent("Applied freight guidance");
+  expect(audit).toHaveTextContent("99.00 USD");
+  expect(audit).toHaveTextContent(/mentor-lesson-1/);
+  expect(screen.getByTestId("assignment-download-doc-1")).toBeInTheDocument();
+});
+
+test.each([
+  ["no applied guidance", "none"],
+  ["historical applied guidance", "historical"],
+  ["incomplete applied guidance", "incomplete"],
+] as const)(
+  "completed formula review keeps the mentor next action with %s",
+  async (_label, variant) => {
+    const reviewed = reviewedFormulaDetail();
+    reviewed.assignment.status = "completed";
+    reviewed.open_gaps = [];
+    const step = reviewed.assignment.steps[0];
+    const completeFreight = {
+      amount: "99.00",
+      currency: "USD",
+      lesson_id: "mentor-lesson-1",
+      lesson_revision: "1",
+      source_step_id: "source-1",
+      resource_id: "workbook-1",
+      workbook_revision: "revision-1",
+    };
+    if (variant === "historical") {
+      reviewed.assignment.steps = [
+        step,
+        {
+          ...step,
+          step_id: "previous-doc",
+          historical_result: true,
+          reviewed_freight: completeFreight,
+        },
+      ];
+    } else if (variant === "incomplete") {
+      step.reviewed_freight = {
+        ...completeFreight,
+        workbook_revision: "   ",
+      };
+      reviewed.assignment.steps = [step];
+    } else {
+      reviewed.assignment.steps = [step];
+    }
+    (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const overview = await screen.findByTestId("assignment-overview");
+    expect(within(overview).getByTestId("assignment-overview-next-action"))
+      .toHaveTextContent("Review the formula and approve mentor guidance.");
+  },
+);
