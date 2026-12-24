@@ -5748,6 +5748,12 @@ async def approve_formula_guidance(
     if not user_meets_role(actor, UserRole.TEAM_LEAD):
         raise HTTPException(status_code=403, detail="Only a supervisor may teach formula guidance.")
     run = _scoped_run(run_id, actor)
+    workspace_id = str(run.get("workspace_id") or "").strip()
+    tenant_id = str(run.get("tenant_id") or "").strip()
+    if not workspace_id or not tenant_id or (
+            workspace_id != (actor.workspace_id or "default")
+            or tenant_id != (actor.tenant_id or "default")):
+        raise HTTPException(status_code=404, detail="Assignment not found")
     executor = _executor(run)
     lifecycle = executor.lifecycle
     record = lifecycle.get_task(run_id) or {}
@@ -5769,8 +5775,8 @@ async def approve_formula_guidance(
     if category_conflict:
         raise HTTPException(status_code=409, detail=category_conflict)
     context = {
-        "workspace_id": actor.workspace_id,
-        "tenant_id": actor.tenant_id,
+        "workspace_id": workspace_id,
+        "tenant_id": tenant_id,
         "employee_id": str(actor.id),
         "actor_id": str(actor.id),
     }
@@ -5809,8 +5815,8 @@ async def approve_formula_guidance(
     agent_id = (assignment.get("provenance") or {}).get("agent_id")
     agent = db.query(AgentRegistry).filter(
         AgentRegistry.id == agent_id,
-        AgentRegistry.workspace_id == actor.workspace_id,
-        AgentRegistry.tenant_id == actor.tenant_id,
+        AgentRegistry.workspace_id == workspace_id,
+        AgentRegistry.tenant_id == tenant_id,
     ).with_for_update().first()
     if agent is None:
         raise HTTPException(status_code=404, detail="Employee agent not found.")
@@ -5834,7 +5840,8 @@ async def approve_formula_guidance(
     def matching_lessons():
         entries = get_agent_lessons(
             db, lesson_agent_id, include_workspace=False,
-            include_context_bound=True, limit=50)
+            include_context_bound=True, limit=50,
+            workspace_id=workspace_id)
         if opposite_freight_fingerprint is not None and any(
             not entry.get("edited_at")
             and (entry.get("provenance") or {}).get("guidance_fingerprint")
@@ -5876,8 +5883,8 @@ async def approve_formula_guidance(
             "output_role": body.output_role,
             "actor_id": str(actor.id),
             "agent_id": lesson_agent_id,
-            "workspace_id": actor.workspace_id,
-            "tenant_id": actor.tenant_id,
+            "workspace_id": workspace_id,
+            "tenant_id": tenant_id,
             "source_run_id": run_id,
             "source_step_id": body.source_step_id,
             "resource_id": resource_id,
@@ -5893,7 +5900,7 @@ async def approve_formula_guidance(
             f"Reviewed workbook formula guidance [{review_identity[:24]}]",
             topic="formula_guidance", teacher_agent_id="human_supervisor",
             context={"task": body.task, "category": body.category},
-            workspace_id=actor.workspace_id,
+            workspace_id=workspace_id,
             provenance=provenance,
         )
         if delivered.get("status") not in ("ok", "duplicate"):
