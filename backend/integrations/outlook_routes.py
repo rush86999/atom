@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from core.security_dependencies import get_current_user
+from core.security_dependencies import get_current_user, require_own_user_id
 from core.models import User
 from .outlook_service import OutlookService
 
@@ -19,6 +19,14 @@ logger = logging.getLogger(__name__)
 # Initialize router
 # Auth Type: OAuth2 (endpoints additionally require an authenticated session
 # user — 401 anonymous; R38-40 anon-sweep policy)
+#
+# Every per-user handler below takes a `user_id` from the client and must
+# bind it to that session user through `require_own_user_id`. The service
+# resolves the mailbox from whatever id it is given (it looks up that user's
+# stored OAuth token), so an unchecked client value let any signed-in user
+# read, send as, or delete from another user's mailbox (VCCVD-03040). The
+# three handlers that *substituted* the caller's id for placeholder values
+# were equally exposed: a concrete victim id was used as given.
 router = APIRouter(
     prefix="",
     tags=["outlook"],
@@ -135,9 +143,6 @@ class ProfileRequest(BaseModel):
     user_id: Optional[str] = Field(None, description="User ID")
 
 
-PLACEHOLDER_USER_IDS = {"current", "default_user", "default", "anonymous", "guest", ""}
-
-
 # Email endpoints
 @router.post("/emails", summary="List emails")
 async def list_emails(
@@ -145,7 +150,7 @@ async def list_emails(
     current_user: User = Depends(get_current_user),
 ):
     """List emails with filtering and pagination"""
-    user_id = current_user.id if not request.user_id or request.user_id in PLACEHOLDER_USER_IDS else request.user_id
+    user_id = require_own_user_id(request.user_id, current_user)
     try:
         emails = await outlook_service.get_user_emails(
             user_id=user_id,
@@ -173,7 +178,7 @@ async def send_email(
     current_user: User = Depends(get_current_user),
 ):
     """Send email via Outlook"""
-    user_id = current_user.id if not request.user_id or request.user_id in PLACEHOLDER_USER_IDS else request.user_id
+    user_id = require_own_user_id(request.user_id, current_user)
     try:
         result = await outlook_service.send_email(
             user_id=user_id,
@@ -206,7 +211,7 @@ async def create_draft_email(
     current_user: User = Depends(get_current_user),
 ):
     """Create draft email"""
-    user_id = current_user.id if not request.user_id or request.user_id in PLACEHOLDER_USER_IDS else request.user_id
+    user_id = require_own_user_id(request.user_id, current_user)
     try:
         result = await outlook_service.create_draft_email(
             user_id=user_id,
@@ -242,7 +247,7 @@ async def get_unread_emails(
     current_user: User = Depends(get_current_user),
 ):
     """Get unread emails"""
-    target_user_id = current_user.id if not user_id or user_id in PLACEHOLDER_USER_IDS else user_id
+    target_user_id = require_own_user_id(user_id, current_user)
     try:
         emails = await outlook_service.get_unread_emails(target_user_id, max_results)
         return {
@@ -260,8 +265,13 @@ async def get_unread_emails(
 
 
 @router.get("/emails/{email_id}", summary="Get email by ID")
-async def get_email(email_id: str, user_id: str = Query(..., description="User ID")):
+async def get_email(
+    email_id: str,
+    user_id: str = Query(..., description="User ID"),
+    current_user: User = Depends(get_current_user),
+):
     """Get specific email by ID"""
+    user_id = require_own_user_id(user_id, current_user)
     try:
         email = await outlook_service.get_email_by_id(user_id, email_id)
 
@@ -284,8 +294,13 @@ async def get_email(email_id: str, user_id: str = Query(..., description="User I
 
 
 @router.delete("/emails/{email_id}", summary="Delete email")
-async def delete_email(email_id: str, user_id: str = Query(..., description="User ID")):
+async def delete_email(
+    email_id: str,
+    user_id: str = Query(..., description="User ID"),
+    current_user: User = Depends(get_current_user),
+):
     """Delete email by ID"""
+    user_id = require_own_user_id(user_id, current_user)
     try:
         result = await outlook_service.delete_email(user_id, email_id)
 
@@ -312,7 +327,7 @@ async def list_calendar_events(
     current_user: User = Depends(get_current_user),
 ):
     """List calendar events with time range filtering"""
-    user_id = current_user.id if not request.user_id or request.user_id in PLACEHOLDER_USER_IDS else request.user_id
+    user_id = require_own_user_id(request.user_id, current_user)
     try:
         events = await outlook_service.get_calendar_events(
             user_id=user_id,
@@ -340,7 +355,7 @@ async def create_calendar_event(
     current_user: User = Depends(get_current_user),
 ):
     """Create calendar event"""
-    user_id = current_user.id if not request.user_id or request.user_id in PLACEHOLDER_USER_IDS else request.user_id
+    user_id = require_own_user_id(request.user_id, current_user)
     try:
         result = await outlook_service.create_calendar_event(
             user_id=user_id,
@@ -379,7 +394,7 @@ async def list_contacts(
     current_user: User = Depends(get_current_user),
 ):
     """List contacts with optional search"""
-    user_id = current_user.id if not request.user_id or request.user_id in PLACEHOLDER_USER_IDS else request.user_id
+    user_id = require_own_user_id(request.user_id, current_user)
     try:
         contacts = await outlook_service.get_user_contacts(
             user_id=user_id,
@@ -406,7 +421,7 @@ async def create_contact(
     current_user: User = Depends(get_current_user),
 ):
     """Create contact"""
-    user_id = current_user.id if not request.user_id or request.user_id in PLACEHOLDER_USER_IDS else request.user_id
+    user_id = require_own_user_id(request.user_id, current_user)
     try:
         result = await outlook_service.create_contact(
             user_id=user_id,
@@ -443,7 +458,7 @@ async def list_tasks(
     current_user: User = Depends(get_current_user),
 ):
     """List tasks with optional status filtering"""
-    user_id = current_user.id if not request.user_id or request.user_id in PLACEHOLDER_USER_IDS else request.user_id
+    user_id = require_own_user_id(request.user_id, current_user)
     try:
         tasks = await outlook_service.get_user_tasks(
             user_id=user_id,
@@ -468,7 +483,7 @@ async def create_task(
     current_user: User = Depends(get_current_user),
 ):
     """Create task"""
-    user_id = current_user.id if not request.user_id or request.user_id in PLACEHOLDER_USER_IDS else request.user_id
+    user_id = require_own_user_id(request.user_id, current_user)
     try:
         result = await outlook_service.create_task(
             user_id=user_id,
@@ -502,7 +517,7 @@ async def search_emails(
     current_user: User = Depends(get_current_user),
 ):
     """Search across Outlook emails"""
-    user_id = current_user.id if not request.user_id or request.user_id in PLACEHOLDER_USER_IDS else request.user_id
+    user_id = require_own_user_id(request.user_id, current_user)
     try:
         emails = await outlook_service.search_emails(
             user_id=user_id,
@@ -534,11 +549,7 @@ async def get_user_profile(
 ):
     """Get user profile information"""
     requested_user_id = request.user_id if request and request.user_id else user_id
-    target_user_id = (
-        current_user.id
-        if not requested_user_id or requested_user_id in PLACEHOLDER_USER_IDS
-        else requested_user_id
-    )
+    target_user_id = require_own_user_id(requested_user_id, current_user)
     try:
         profile = await outlook_service.get_user_profile(target_user_id)
 
