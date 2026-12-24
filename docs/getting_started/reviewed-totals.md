@@ -417,6 +417,8 @@ the workbook first if the inputs may have changed. To correct a quote,
 start a new assignment against the intended revision and retain the old
 one for comparison.
 
+For an exported XLSX workbook that contains formulas but no saved selling-price results, Atom pauses and asks which verified price applies. Recalculate and save a copy in the spreadsheet app, reimport the copy as a new version, then verify the source and price.
+
 ## Count overdue maintenance checks
 
 Create a worksheet named **Maintenance register** with these three checks.
