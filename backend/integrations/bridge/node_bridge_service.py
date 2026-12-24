@@ -4,6 +4,7 @@ import os
 import asyncio
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone, timedelta
+from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,8 @@ class NodeBridgeService:
     async def get_piece_details(self, piece_name: str) -> Optional[Dict[str, Any]]:
         """Get piece details."""
         try:
-            resp = await self.client.get(f"/pieces/{piece_name}")
+            encoded_name = quote(piece_name, safe="@")
+            resp = await self.client.get(f"/pieces/{encoded_name}")
             resp.raise_for_status()
             return resp.json()
         except httpx.HTTPStatusError as e:
