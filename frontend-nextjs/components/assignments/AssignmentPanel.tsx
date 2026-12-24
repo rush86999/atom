@@ -1640,7 +1640,7 @@ function FormulaGuidanceControl({
       : Boolean(draft.output_currency.trim()));
   const trimmedMaximum = draft.maximum.trim();
   const maximumIsValid =
-    /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmedMaximum)
+    /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmedMaximum)
     && Number.isFinite(Number(trimmedMaximum))
     && Number(trimmedMaximum) > 0;
   const scopePreview =

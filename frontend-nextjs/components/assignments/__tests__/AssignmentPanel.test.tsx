@@ -8367,7 +8367,12 @@ test("assignment review shows differing stored and recomputed strings verbatim",
 });
 
 
-test.each([false, true])("a supervisor can approve only an explicitly scoped workbook formula (estimate label: %s)", async (labelFreightEstimate) => {
+test.each<[boolean, string]>([
+  [false, "500"],
+  [true, "500"],
+  [false, "+500"],
+  [true, "+500"],
+])("a supervisor can approve only an explicitly scoped workbook formula (estimate label: %s, maximum: %s)", async (labelFreightEstimate, maximum) => {
   const reviewed = JSON.parse(JSON.stringify(detail));
   reviewed.can_review_formula = true;
   reviewed.task_version = 7;
@@ -8381,6 +8386,11 @@ test.each([false, true])("a supervisor can approve only an explicitly scoped wor
   render(<AssignmentPanel linkedRunId="run-1" />);
   const form = await screen.findByTestId("assignment-formula-guidance-doc");
   fireEvent.click(within(form).getByText("Mentor formula approval"));
+  const disclosure = within(form).getByText("Edit scope details").closest("details");
+  if (!(disclosure instanceof HTMLDetailsElement)) {
+    throw new Error("Expected rule scope to use a native details element");
+  }
+  expect(disclosure.open).toBe(true);
   const approve = within(form).getByRole("button", { name: "Approve formula guidance" });
   expect(approve).toBeDisabled();
   expect(within(form).queryByTestId("assignment-formula-guidance-scope-preview-doc")).toBeNull();
@@ -8389,24 +8399,44 @@ test.each([false, true])("a supervisor can approve only an explicitly scoped wor
   );
   expect(estimateCheckbox).not.toBeChecked();
   expect(within(form).getByLabelText("Measurement cell")).toHaveValue("M4");
-  for (const [label, value] of [
+  const fields = [
     ["Task label", "quote"], ["Item category", "machinery"], ["Measurement unit", "lb"],
-    ["Exclusive maximum", "500"], ["Output currency", "CAD"],
-  ]) {
+    ["Exclusive maximum", maximum], ["Output currency", "CAD"],
+  ];
+  for (const [label, value] of fields) {
     fireEvent.change(within(form).getByLabelText(label), { target: { value } });
   }
   if (labelFreightEstimate) {
     fireEvent.click(estimateCheckbox);
     expect(estimateCheckbox).toBeChecked();
   }
+  const previewText =
+    `machinery quote · Under ${maximum} lb · Freight ${labelFreightEstimate ? "estimate" : "amount"} in CAD`;
   const preview = within(form).getByTestId("assignment-formula-guidance-scope-preview-doc");
-  expect(preview).toHaveTextContent(
-    `machinery quote · Under 500 lb · Freight ${labelFreightEstimate ? "estimate" : "amount"} in CAD`
-  );
+  expect(preview).toHaveTextContent(previewText);
+  disclosure.open = false;
+  fireEvent(disclosure, new Event("toggle"));
+  expect(disclosure.open).toBe(false);
+  const closedPreview = within(form).getByTestId("assignment-formula-guidance-scope-preview-doc");
+  expect(closedPreview).toHaveTextContent(previewText);
+  expect(closedPreview).toBeVisible();
+  expect(approve).toBeVisible();
+  expect(disclosure).not.toContainElement(closedPreview);
+  expect(disclosure).not.toContainElement(approve);
+  disclosure.open = true;
+  fireEvent(disclosure, new Event("toggle"));
+  expect(disclosure.open).toBe(true);
+  expect(within(form).getByLabelText("Measurement cell")).toHaveValue("M4");
+  for (const [label, value] of fields) {
+    expect(within(form).getByLabelText(label)).toHaveValue(value);
+  }
+  if (labelFreightEstimate) expect(estimateCheckbox).toBeChecked();
+  else expect(estimateCheckbox).not.toBeChecked();
+  expect(within(form).getByTestId("assignment-formula-guidance-scope-preview-doc")).toHaveTextContent(previewText);
   fireEvent.click(approve);
   await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledWith("run-1", {
     source_step_id: "doc", task: "quote", category: "machinery",
-    measurement_cell: "M4", unit: "lb", maximum: "500",
+    measurement_cell: "M4", unit: "lb", maximum,
     output_currency: "CAD", output_role: "freight_amount", expected_task_version: 7,
     ...(labelFreightEstimate ? { freight_status: "estimate" } : {}),
   }));
