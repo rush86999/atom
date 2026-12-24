@@ -31,6 +31,8 @@ and every service/transport is a double. No network, no shared database.
 import ast
 import inspect
 import logging
+import re
+import textwrap
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -718,10 +720,14 @@ class TestSupervisedQueueCancel:
 # Structural guard: the routers stay fully bound
 # ---------------------------------------------------------------------------
 
-def _route_handlers(module):
-    """AST node of every handler function in a router module, by name."""
+BINDING_HELPER = "require_own_user_id"
+CALLER = "current_user"
+
+
+def _route_handlers(tree):
+    """AST node of every handler function in a router module's tree, by name."""
     handlers = {}
-    for node in ast.walk(ast.parse(inspect.getsource(module))):
+    for node in ast.walk(tree):
         is_route = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
             isinstance(d, ast.Call)
             and isinstance(d.func, ast.Attribute)
@@ -738,56 +744,211 @@ def _names(node):
     return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
 
 
-def _client_user_id_params(node):
-    """Handler parameters a client fills in with a user id."""
-    return {a.arg for a in node.args.args + node.args.kwonlyargs
-            if a.arg.endswith("user_id")}
+def _body_models_with_user_id(tree):
+    """In-module pydantic models that carry a ``user_id`` field."""
+    return {
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+        and any("BaseModel" in ast.unparse(base) for base in node.bases)
+        and any(
+            isinstance(stmt, ast.AnnAssign)
+            and isinstance(stmt.target, ast.Name)
+            and stmt.target.id == "user_id"
+            for stmt in node.body
+        )
+    }
+
+
+def _client_user_id_sources(fn, body_models):
+    """How a client hands this handler a user id: ``user_id`` parameters and
+    ``<body model>.user_id`` attributes."""
+    params = {
+        arg.arg: (ast.unparse(arg.annotation) if arg.annotation else "")
+        for arg in fn.args.args + fn.args.kwonlyargs
+    }
+    names = {p for p in params if p == "user_id" or p.endswith("_user_id")}
+    attrs = {f"{p}.user_id" for p, annotation in params.items()
+             if annotation.split("[")[0].strip() in body_models}
+    return names, attrs
+
+
+def _mentions(text, names):
+    return any(re.search(rf"\b{re.escape(name)}\b", text) for name in names)
+
+
+def _is_id_expression(node):
+    """An expression that still IS a user id (or a choice between ids): a
+    name, an attribute, a conditional/boolean combination of those, or
+    ``str()`` of one. A service's return value, a dict or an f-string that
+    merely mentions an id is data, and does not carry the taint."""
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        return True
+    if isinstance(node, ast.IfExp):
+        return _is_id_expression(node.body) or _is_id_expression(node.orelse)
+    if isinstance(node, ast.BoolOp):
+        return True
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "str"
+            and len(node.args) == 1):
+        return _is_id_expression(node.args[0])
+    return False
+
+
+def unbound_user_id_forwards(tree):
+    """Route handlers that hand some call a user id the client supplied
+    without first binding it to the caller: ``{handler: line}``.
+
+    A name counts as bound once the handler assigns it from
+    ``require_own_user_id`` or from the caller's own id (``current_user.id``).
+    Every other way a client id reaches a call argument -- a service, a query,
+    a helper that assumes an already-bound id -- is reported. Naming
+    ``current_user`` for any other purpose (logging it, gating on a role)
+    does not count.
+
+    This is a structural check, not a proof: it cannot tell a correct
+    comparison from a wrong one, it follows an id only through id-like
+    expressions (not through strings or containers), and the behavioural
+    tests above cover the real routes. It is what stops a NEW handler from
+    reopening VCCVD-03040.
+    """
+    body_models = _body_models_with_user_id(tree)
+    findings = {}
+    for handler, fn in _route_handlers(tree).items():
+        client_names, client_attrs = _client_user_id_sources(fn, body_models)
+        if not client_names and not client_attrs:
+            continue
+
+        bound, tainted = set(), set(client_names)
+        assignments = [n for n in ast.walk(fn) if isinstance(n, ast.Assign)]
+        for _ in range(len(assignments) + 1):  # propagate along chains
+            for assign in assignments:
+                targets = {t.id for t in assign.targets if isinstance(t, ast.Name)}
+                text = ast.unparse(assign.value)
+                touches_client = _mentions(text, client_names | tainted | client_attrs)
+                is_binding_call = (
+                    isinstance(assign.value, ast.Call)
+                    and isinstance(assign.value.func, ast.Name)
+                    and assign.value.func.id == BINDING_HELPER
+                )
+                if is_binding_call:
+                    bound |= targets
+                elif not touches_client and re.search(rf"\b{CALLER}\.id\b", text):
+                    bound |= targets
+                elif touches_client and _is_id_expression(assign.value):
+                    tainted |= targets
+
+        unbound_names = (client_names | tainted) - bound
+        for statement in fn.body:  # not decorators, defaults or annotations
+            for call in ast.walk(statement):
+                if not isinstance(call, ast.Call):
+                    continue
+                if isinstance(call.func, ast.Name) and call.func.id == BINDING_HELPER:
+                    continue
+                args = list(call.args) + [keyword.value for keyword in call.keywords]
+                if any(
+                    (isinstance(arg, ast.Name) and arg.id in unbound_names)
+                    or (isinstance(arg, ast.Attribute) and ast.unparse(arg) in client_attrs)
+                    for arg in args
+                ):
+                    findings[handler] = call.lineno
+    return findings
+
+
+def _tree(source):
+    return ast.parse(textwrap.dedent(source))
+
+
+_GUARD_CASES = [
+    pytest.param(
+        """
+        class EmailListRequest(BaseModel):
+            user_id: str
+
+        @router.post("/emails")
+        async def list_emails(request: EmailListRequest, current_user=Depends(get_current_user)):
+            user_id = current_user.id if not request.user_id else request.user_id
+            emails = await outlook_service.get_user_emails(user_id=user_id)
+        """,
+        {"list_emails"},
+        id="names the caller, still forwards the client id (the Outlook bug)",
+    ),
+    pytest.param(
+        """
+        @router.get("/documents/{doc_id}")
+        async def get_document(doc_id: str, user_id: str, current_user=Depends(get_current_user)):
+            user_id = require_own_user_id(user_id, current_user)
+            result = await service.get_document(user_id=user_id, doc_id=doc_id)
+            raise HTTPException(status_code=404, detail=result.get("error", ""))
+        """,
+        set(),
+        id="data a service returned is not itself an id",
+    ),
+    pytest.param(
+        """
+        @router.get("/documents/{doc_id}")
+        async def get_document(doc_id: str, user_id: str, current_user=Depends(get_current_user)):
+            logger.info("caller %s", current_user.id)
+            return await service.get_document(user_id=user_id, doc_id=doc_id)
+        """,
+        {"get_document"},
+        id="only logs the caller",
+    ),
+    pytest.param(
+        """
+        @router.get("/documents/{doc_id}")
+        async def get_document(doc_id: str, user_id: str, current_user=Depends(get_current_user)):
+            owner = user_id or current_user.id
+            return await service.get_document(user_id=owner, doc_id=doc_id)
+        """,
+        {"get_document"},
+        id="falls back to the caller but keeps a client id",
+    ),
+    pytest.param(
+        """
+        @router.get("/documents/{doc_id}")
+        async def get_document(doc_id: str, user_id: str, current_user=Depends(get_current_user)):
+            user_id = require_own_user_id(user_id, current_user)
+            return await service.get_document(user_id=user_id, doc_id=doc_id)
+        """,
+        set(),
+        id="bound through require_own_user_id",
+    ),
+    pytest.param(
+        """
+        @router.get("/stats")
+        async def get_queue_stats(user_id: Optional[str] = Query(None), current_user=Depends(get_current_user)):
+            if user_id and user_id != current_user.id:
+                user_id = current_user.id
+            return await service.get_queue_stats(user_id)
+        """,
+        set(),
+        id="clamped to the caller",
+    ),
+    pytest.param(
+        """
+        @router.get("/health")
+        async def health(current_user=Depends(get_current_user)):
+            return {"ok": True}
+        """,
+        set(),
+        id="no client user id at all",
+    ),
+]
+
+
+@pytest.mark.parametrize("source,expected", _GUARD_CASES)
+def test_guard_detects_an_unbound_client_user_id(source, expected):
+    assert set(unbound_user_id_forwards(_tree(source))) == expected
 
 
 @pytest.mark.parametrize("module", [pmr, orr, sqr], ids=lambda m: m.__name__.rsplit(".", 1)[-1])
-def test_every_handler_taking_a_client_user_id_consults_the_caller(module):
-    """A new handler with a ``user_id`` parameter must bind it. Catching it
-    here is what keeps the next endpoint from reopening VCCVD-03040."""
-    unbound = {
-        name: sorted(_client_user_id_params(node))
-        for name, node in _route_handlers(module).items()
-        if _client_user_id_params(node)
-        and not _names(node) & {"require_own_user_id", "current_user"}
-    }
-    assert unbound == {}, f"handlers take a client user_id without binding it: {unbound}"
-
-
-def test_every_outlook_service_call_receives_a_bound_user_id():
-    """Outlook's body routes read ``user_id`` off a pydantic model, so the
-    parameter scan above cannot see them: check what reaches the service."""
-    unbound = []
-    for name, node in _route_handlers(orr).items():
-        bound = {
-            target.id
-            for assign in ast.walk(node)
-            if isinstance(assign, ast.Assign)
-            and isinstance(assign.value, ast.Call)
-            and isinstance(assign.value.func, ast.Name)
-            and assign.value.func.id == "require_own_user_id"
-            for target in assign.targets
-            if isinstance(target, ast.Name)
-        }
-        for call in ast.walk(node):
-            is_service_call = (
-                isinstance(call, ast.Call)
-                and isinstance(call.func, ast.Attribute)
-                and isinstance(call.func.value, ast.Name)
-                and call.func.value.id == "outlook_service"
-            )
-            if not is_service_call:
-                continue
-            user_args = [kw.value for kw in call.keywords if kw.arg == "user_id"]
-            user_args += call.args[:1]
-            if any(not (isinstance(a, ast.Name) and a.id in bound) for a in user_args):
-                unbound.append(name)
-    assert unbound == [], f"service called with an unbound user id in: {unbound}"
+def test_no_handler_forwards_a_client_user_id_without_binding_it(module):
+    """Every handler of all three routers, judged by what reaches a call --
+    not by whether the handler happens to name the caller."""
+    findings = unbound_user_id_forwards(ast.parse(inspect.getsource(module)))
+    assert findings == {}, f"handlers forward an unbound client user_id: {findings}"
 
 
 def test_queue_entry_lookup_is_owner_checked():
-    node = _route_handlers(sqr)["get_queue_entry"]
+    node = _route_handlers(ast.parse(inspect.getsource(sqr)))["get_queue_entry"]
     assert "_require_queue_owner" in _names(node)

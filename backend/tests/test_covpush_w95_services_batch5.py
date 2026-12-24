@@ -57,8 +57,12 @@ def outlook_app():
 
 @pytest.fixture
 def outlook_client(outlook_app):
+    # The signed-in user is "u" — the same user every TestOutlookRoutes
+    # request names. The routes bind a client `user_id` to the caller
+    # (VCCVD-03040), so naming anyone else is 403
+    # (see tests/test_integration_user_id_idor.py).
     outlook_app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
-        id="user_1", tenant_id="t1")
+        id="u", tenant_id="t1")
     return TestClient(outlook_app)
 
 
