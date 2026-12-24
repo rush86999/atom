@@ -1717,7 +1717,7 @@ function FormulaGuidanceControl({
           <p className="font-semibold text-indigo-950 dark:text-indigo-50">
             Approval saves this rule for matching tasks. No reply is sent.
           </p>
-          <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-2 text-sm leading-6 sm:grid-cols-2">
+          <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-2 text-base leading-6 sm:grid-cols-2">
             <div className="min-w-0">
               <dt className="font-semibold text-indigo-950 dark:text-indigo-100">
                 Cell
