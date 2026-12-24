@@ -461,6 +461,50 @@ def _failed_single_registered_read_step(assignment, step):
     )
 
 
+def _legacy_failed_single_registered_read_step(record, assignment, step):
+    """Whether ``assignment`` is the exact legacy stale-running failed read."""
+    if (not isinstance(record, dict)
+            or not isinstance(assignment, dict)
+            or not isinstance(step, dict)
+            or not step.get("step_id")):
+        return False
+    if str(assignment.get("status") or "").strip().casefold() != "running":
+        return False
+    if not _failed_single_registered_read_step(
+            dict(assignment, status="failed"), step):
+        return False
+    revision = record.get("task_revision")
+    authorization = str(
+        (revision.get("authorization") if isinstance(revision, dict)
+         else "") or "").strip().casefold()
+    if authorization in ("cancelled", "revoked"):
+        return False
+    operation_id = step.get("operation_id")
+    operations = [
+        operation for operation in (record.get("operations") or [])
+        if isinstance(operation, dict)]
+    linked = [
+        operation for operation in operations
+        if operation.get("operation_id") == operation_id]
+    if len(linked) != 1:
+        return False
+    operation = linked[0]
+    if (operation.get("status") != "failed"
+            or operation.get("step_id") != step.get("step_id")
+            or operation.get("operation_type") != "retrieve"
+            or operation.get("assignment_id") not in (
+                None, assignment.get("assignment_id"))):
+        return False
+    terminal = {
+        "failed", "completed", "succeeded", "applied", "cancelled",
+        "skipped", "aborted",
+    }
+    return not any(
+        operation.get("step_id") == step.get("step_id")
+        and operation.get("status") not in terminal
+        for operation in operations)
+
+
 def _step_attempt_limit(assignment, step):
     """Effective attempt ceiling, honouring the assignment's budget."""
     return int(
@@ -3292,10 +3336,16 @@ class AssignmentExecutor:
             step.get("step_id"): step for step in steps}
         for projected_step in projected.get("steps") or []:
             step = steps_by_id.get(projected_step.get("step_id"))
-            if step is not None and _failed_single_registered_read_step(
-                    assignment, step):
-                projected_step["rechecks_remaining"] = (
-                    _step_rechecks_remaining(assignment, step))
+            if step is not None:
+                legacy_failed = (
+                    _legacy_failed_single_registered_read_step(
+                        record, assignment, step))
+                if legacy_failed:
+                    projected["status"] = "failed"
+                if (_failed_single_registered_read_step(assignment, step)
+                        or legacy_failed):
+                    projected_step["rechecks_remaining"] = (
+                        _step_rechecks_remaining(assignment, step))
         plan_revision = assignment.get("plan_revision")
         required = [step for step in steps if step.get("required", True)]
         projected["progress"] = {
@@ -7026,7 +7076,10 @@ class AssignmentExecutor:
             if step is None:
                 raise AssignmentError(f"unknown step {step_id!r}")
             operation_id = str(step.get("operation_id") or "")
-            if (not _failed_single_registered_read_step(assignment, step)
+            legacy_failed = _legacy_failed_single_registered_read_step(
+                record, assignment, step)
+            if (not (_failed_single_registered_read_step(assignment, step)
+                     or legacy_failed)
                     or not operation_id
                     or operation_id != expected_id):
                 raise AssignmentError(
@@ -7080,6 +7133,8 @@ class AssignmentExecutor:
             }
             operation["disposition"] = entry
             record["operations"] = operations
+            if legacy_failed:
+                assignment["status"] = "failed"
             return assignment, {
                 "status": "recorded",
                 "replayed": False,
@@ -7108,8 +7163,10 @@ class AssignmentExecutor:
             if step is None:
                 raise AssignmentError(f"unknown step {step_id!r}")
             operation_id = step.get("operation_id")
-            recheckable = _failed_single_registered_read_step(
-                assignment, step)
+            recheckable = (
+                _failed_single_registered_read_step(assignment, step)
+                or _legacy_failed_single_registered_read_step(
+                    record, assignment, step))
             if expected_operation_id is not None:
                 if (
                     not operation_id
