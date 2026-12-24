@@ -461,7 +461,9 @@ def _failed_single_registered_read_step(assignment, step):
     )
 
 
-def _legacy_failed_single_registered_read_step(record, assignment, step):
+def _legacy_failed_single_registered_read_step(
+        record: Dict[str, Any], assignment: Dict[str, Any],
+        step: Dict[str, Any]) -> Optional[str]:
     """Return the resolved operation ID for an exact legacy failed read."""
     if (not isinstance(record, dict)
             or not isinstance(assignment, dict)

@@ -1685,3 +1685,145 @@ def test_synthetic_public_history_gates_review_arithmetic(value, expected):
     wrong_receipt = copy.deepcopy(operation)
     wrong_receipt["receipt"]["operation_id"] = "op-2"
     assert _public_review_arithmetic(wrong_receipt, step) == {}
+
+
+@pytest.mark.parametrize(
+    "ambiguity",
+    ["detached-duplicate-failed", "linked-competing-nonterminal"],
+)
+def test_ambiguous_legacy_failed_read_stays_unresolved(
+        route_env, monkeypatch, ambiguity):
+    lines = [
+        dict(item_id=f"item-{i}", quantity=1, unit="pcs", rate=value,
+             item_total=value)
+        for i, value in enumerate([100, 100, 100, 100, 168.75])
+    ]
+    bill = _bill(
+        currency_code="USD",
+        line_items=lines + [
+            dict(quantity=1, rate=23.65, item_total="23.65", name="Freight"),
+        ],
+        total="592.40",
+        shipping_charge=0,
+        tax_total=0,
+    )
+    order = _order(currency_code="USD", line_items=lines, total="568.75")
+    receipt = _receipt(
+        line_items=[
+            dict(item_id=line["item_id"], unit="pcs", quantity=1)
+            for line in lines
+        ],
+    )
+    reads = _patch_reads(
+        monkeypatch, bill=bill, order=order, receipts={"11": receipt})
+
+    async def propose(context, **kwargs):
+        return {
+            "proposal": _proposal(ARGS),
+            "source": "controlled_proposal",
+            "technical_fallback": False,
+            "errors": [],
+        }
+
+    monkeypatch.setattr(
+        "api.assignment_routes._employee_llm", lambda *args: object())
+    monkeypatch.setattr(
+        "api.assignment_routes.propose_employee_work", propose)
+    client = route_env["client"]
+    start = client.post("/api/assignments/from-objective", json=_request())
+    assert start.status_code == 200, start.text
+    run_id = start.json()["run_id"]
+    plan = start.json()["assignment"]["assignment"]
+    step, = plan["steps"]
+    assert plan["status"] == "failed"
+    assert step["status"] == "failed"
+    assert len(reads) == 3
+
+    lifecycle = route_env["lifecycle"]
+    state = lifecycle.get_task(run_id)
+    failed_op = next(
+        operation for operation in state["operations"]
+        if operation["operation_id"] == step["operation_id"])
+    original_receipt = copy.deepcopy(failed_op["receipt"])
+    assert original_receipt["review_code"] == "bill_item_unlinked"
+    assert original_receipt["review_arithmetic"] == (
+        "Source totals (USD): bill 592.40, PO 568.75, difference +23.65. "
+        "Line 6 amount 23.65. Unreconciled.")
+
+    def introduce_ambiguity(record, assignment):
+        competing = copy.deepcopy(next(
+            operation for operation in record["operations"]
+            if operation["operation_id"] == step["operation_id"]))
+        competing["operation_id"] = "competing-synthetic-op"
+        if ambiguity == "linked-competing-nonterminal":
+            competing["status"] = "running"
+        record["operations"].append(competing)
+        assignment["status"] = "running"
+        if ambiguity == "detached-duplicate-failed":
+            assignment["steps"][0]["operation_id"] = None
+        return assignment, None
+
+    lifecycle.mutate_assignment(
+        run_id, introduce_ambiguity,
+        rationale="Synthetic ambiguous legacy attempt")
+    retained = copy.deepcopy(lifecycle.get_task(run_id))
+    assert retained["assignment"]["status"] == "running"
+    same_step = [
+        operation for operation in retained["operations"]
+        if operation["step_id"] == step["step_id"]
+    ]
+    assert len(same_step) == 2
+    if ambiguity == "detached-duplicate-failed":
+        assert retained["assignment"]["steps"][0]["operation_id"] is None
+        assert [operation["status"] for operation in same_step] == [
+            "failed", "failed"]
+    else:
+        assert (retained["assignment"]["steps"][0]["operation_id"]
+                == step["operation_id"])
+        assert sorted(operation["status"] for operation in same_step) == [
+            "failed", "running"]
+
+    detail = client.get(f"/api/assignments/{run_id}")
+    assert detail.status_code == 200, detail.text
+    payload = detail.json()
+    assert payload["assignment"]["status"] == "running"
+    projected_step, = payload["assignment"]["steps"]
+    if ambiguity == "detached-duplicate-failed":
+        assert projected_step["operation_id"] is None
+    else:
+        assert projected_step["operation_id"] == step["operation_id"]
+    assert projected_step["status"] == "failed"
+    assert all(
+        not operation.get("resolution")
+        for operation in payload["operations"])
+    assert len(reads) == 3
+
+    disposition_path = (
+        f"/api/assignments/{run_id}/disposition/{step['step_id']}")
+    disposition = {
+        "expected_operation_id": step["operation_id"],
+        "disposition": "charge_outside_po",
+        "note": "Synthetic ambiguity check.",
+    }
+    rejected = client.post(disposition_path, json=disposition)
+    assert rejected.status_code == 409, rejected.text
+
+    retry_path = f"/api/assignments/{run_id}/retry/{step['step_id']}"
+    recheck = {
+        "expected_operation_id": step["operation_id"],
+        "correction_note": "Synthetic operation-bound recheck.",
+    }
+    rejected = client.post(retry_path, json=recheck)
+    assert rejected.status_code == 409, rejected.text
+
+    after = lifecycle.get_task(run_id)
+    assert after["task_version"] == retained["task_version"]
+    assert after["assignment"] == retained["assignment"]
+    assert after["operations"] == retained["operations"]
+    stored_failed = next(
+        operation for operation in after["operations"]
+        if operation["operation_id"] == step["operation_id"])
+    assert stored_failed["status"] == "failed"
+    assert stored_failed["receipt"] == original_receipt
+    assert len(reads) == 3
+    assert route_env["calls"]["send"] == 0
