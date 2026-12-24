@@ -6,11 +6,13 @@ Maintenance must have all application writers stopped.
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 
 import pyarrow
 import pyarrow.compute
 
+import core.vector_upsert as vector_upsert
 from core.database import get_db_session
 from core.deployment_audience import is_single_user, pilot_email
 from core.doc_freshness_service import extraction_content_hash
@@ -27,6 +29,14 @@ from core.legacy_workspace_document_copy import copy_legacy_workspace_document
 LEGACY_NAMESPACE = "default_shared"
 DOCUMENT_TABLE = "documents"
 TABLE_DIR = "documents.lance"
+CHUNK_SIZE = 1200
+CHUNK_OVERLAP = 180
+MAX_SOURCE_FILES = 32
+MAX_SOURCE_FILE_BYTES = 16 * 1024 * 1024
+MAX_SOURCE_TOTAL_BYTES = 32 * 1024 * 1024
+MAX_SOURCE_CHUNKS = 8192
+MAX_TOTAL_CHUNKS = 16384
+_CHUNK_COLUMNS = ["id", "text", "metadata", "user_id", "workspace_id"]
 
 
 def _refuse(reason):
@@ -50,55 +60,61 @@ def _table(namespace):
     return table
 
 
-def _canonical_current_vector(table, owner, document):
-    doc_id = document.id
-    try:
-        rows = (
-            table.to_lance()
-            .to_table(
-                filter=pyarrow.compute.field("id") == doc_id,
-                limit=2,
-            )
-            .to_pylist()
-        )
-    except Exception:
-        return False
-    if not isinstance(rows, list) or len(rows) != 1:
-        return False
-    row = rows[0]
-    if not isinstance(row, dict):
-        return False
-    if "id" in row and row["id"] != doc_id:
-        return False
-    if row.get("user_id") != owner.id:
-        return False
-    if row.get("workspace_id") != PERSONAL_WORKSPACE_ID:
-        return False
+def _parse_metadata(row):
     raw_metadata = row.get("metadata")
     if isinstance(raw_metadata, (str, bytes, bytearray)):
         try:
             metadata = json.loads(raw_metadata)
         except Exception:
-            return False
+            return None
     elif isinstance(raw_metadata, dict):
         metadata = raw_metadata
     else:
-        return False
-    if not isinstance(metadata, dict):
-        return False
-    if metadata.get("pg_document_id") != doc_id:
-        return False
-    sql_hash = getattr(document, "source_content_hash", None)
-    if sql_hash is None or metadata.get("source_content_hash") != sql_hash:
-        return False
+        return None
+    return metadata if isinstance(metadata, dict) else None
+
+
+def _row_text(row):
+    if "text" in row:
+        return row["text"]
+    if "content" in row:
+        return row["content"]
+    return None
+
+
+def _tenant_metadata_ok(metadata):
     for key in ("tenant", "tenant_id"):
         if key in metadata and metadata[key] not in (None, PERSONAL_TENANT_ID):
             return False
-    if "text" in row:
-        text = row["text"]
-    elif "content" in row:
-        text = row["content"]
-    else:
+    return True
+
+
+def _row_owner_scope_ok(row, metadata, owner, doc_id, sql_hash):
+    if row.get("user_id") != owner.id:
+        return False
+    if row.get("workspace_id") != PERSONAL_WORKSPACE_ID:
+        return False
+    if metadata.get("pg_document_id") != doc_id:
+        return False
+    if sql_hash is None or metadata.get("source_content_hash") != sql_hash:
+        return False
+    return _tenant_metadata_ok(metadata)
+
+
+def _valid_canonical_single_row(row, owner, document):
+    if not isinstance(row, dict):
+        return False
+    doc_id = document.id
+    if "id" in row and row["id"] != doc_id:
+        return False
+    metadata = _parse_metadata(row)
+    if metadata is None:
+        return False
+    sql_hash = getattr(document, "source_content_hash", None)
+    if not _row_owner_scope_ok(row, metadata, owner, doc_id, sql_hash):
+        return False
+    text = _row_text(row)
+    if text is None:
         return False
     try:
         if extraction_content_hash(text) != sql_hash:
@@ -108,10 +124,272 @@ def _canonical_current_vector(table, owner, document):
     return True
 
 
+def _rows_from_result(result):
+    if isinstance(result, list):
+        return result
+    to_pylist = getattr(result, "to_pylist", None)
+    if to_pylist is None:
+        return None
+    try:
+        rows = to_pylist()
+    except Exception:
+        return None
+    return rows if isinstance(rows, list) else None
+
+
+def _exact_vector_state(table, owner, document):
+    doc_id = document.id
+    try:
+        result = (
+            table.to_lance()
+            .to_table(
+                filter=pyarrow.compute.field("id") == doc_id,
+                limit=2,
+            )
+        )
+    except Exception:
+        return "invalid"
+    rows = _rows_from_result(result)
+    if rows is None:
+        return "invalid"
+    if not rows:
+        return "absent"
+    if len(rows) != 1:
+        return "invalid"
+    if not _valid_canonical_single_row(rows[0], owner, document):
+        return "invalid"
+    return "valid"
+
+
+def _canonical_current_vector(table, owner, document):
+    return _exact_vector_state(table, owner, document) == "valid"
+
+
+def _source_proofs(paths):
+    if len(paths) > MAX_SOURCE_FILES:
+        return None, "source text files exceed bound"
+    proofs = []
+    total_bytes = 0
+    total_chunks = 0
+    for raw_path in paths:
+        try:
+            with Path(raw_path).open("rb") as handle:
+                data = handle.read(MAX_SOURCE_FILE_BYTES + 1)
+        except (OSError, TypeError, ValueError):
+            return None, "source text file unreadable"
+        if len(data) > MAX_SOURCE_FILE_BYTES:
+            return None, "source text file exceeds bound"
+        total_bytes += len(data)
+        if total_bytes > MAX_SOURCE_TOTAL_BYTES:
+            return None, "source text evidence exceeds bound"
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None, "source text is not valid UTF-8"
+        try:
+            digest = extraction_content_hash(text)
+        except Exception:
+            return None, "source text hash failed"
+        if not isinstance(digest, str) or not digest:
+            return None, "source text hash failed"
+        try:
+            chunks = vector_upsert._split_into_chunks(
+                text, CHUNK_SIZE, CHUNK_OVERLAP
+            )
+        except Exception:
+            return None, "source text chunking failed"
+        if not chunks:
+            return None, "source text has no chunks"
+        if len(chunks) > MAX_SOURCE_CHUNKS:
+            return None, "source text chunks exceed bound"
+        total_chunks += len(chunks)
+        if total_chunks > MAX_TOTAL_CHUNKS:
+            return None, "source text chunks exceed bound"
+        proofs.append({"path": str(raw_path), "text": text, "hash": digest})
+    return proofs, None
+
+
+def _match_source_proofs(proofs, pending):
+    if not proofs:
+        return {}, None
+    by_hash = {}
+    for document in pending:
+        digest = getattr(document, "source_content_hash", None)
+        if isinstance(digest, str) and digest:
+            by_hash.setdefault(digest, []).append(document)
+    matched = {}
+    for proof in proofs:
+        candidates = by_hash.get(proof["hash"], [])
+        if not candidates:
+            return None, "source text proof unmatched"
+        if len(candidates) != 1:
+            return None, "source text proof ambiguous"
+        document = candidates[0]
+        if document.id in matched:
+            return None, "duplicate source text proof"
+        matched[document.id] = proof
+    return matched, None
+
+
+def _prefix_upper_bound(prefix):
+    chars = list(prefix)
+    while chars:
+        code = ord(chars[-1])
+        if code < 0x10FFFF:
+            chars[-1] = chr(code + 1)
+            return "".join(chars)
+        chars.pop()
+    return None
+
+
+def _family_filters(prefix):
+    field = pyarrow.compute.field("id")
+    filters = []
+    starts_with = getattr(pyarrow.compute, "starts_with", None)
+    if starts_with is not None:
+        try:
+            filters.append(starts_with(field, prefix))
+        except Exception:
+            pass
+    match_regex = getattr(pyarrow.compute, "match_substring_regex", None)
+    if match_regex is not None:
+        try:
+            filters.append(match_regex(field, "^" + re.escape(prefix)))
+        except Exception:
+            pass
+    upper = _prefix_upper_bound(prefix)
+    if upper is not None:
+        try:
+            filters.append((field >= prefix) & (field < upper))
+        except Exception:
+            pass
+    try:
+        filters.append((field >= prefix) & (field < prefix[:-1] + "d"))
+    except Exception:
+        pass
+    return filters
+
+
+def _query_family_rows(table, filter_expr, limit):
+    lance = table.to_lance()
+    try:
+        result = lance.to_table(
+            filter=filter_expr,
+            columns=list(_CHUNK_COLUMNS),
+            limit=limit,
+        )
+    except TypeError:
+        result = lance.to_table(filter=filter_expr, limit=limit)
+    return _rows_from_result(result)
+
+
+def _scan_family_rows(table, prefix):
+    filters = _family_filters(prefix)
+    last_rows = None
+    for filter_expr in filters:
+        try:
+            rows = _query_family_rows(
+                table, filter_expr, MAX_SOURCE_CHUNKS + 1
+            )
+        except Exception:
+            continue
+        if rows is None:
+            continue
+        last_rows = rows
+        if rows:
+            return rows
+    return last_rows
+
+
+def _int_matches(value, expected):
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and value == expected
+    )
+
+
+def _valid_chunk_row(row, owner, document, index, total, expected_text):
+    if not isinstance(row, dict):
+        return False
+    doc_id = document.id
+    if row.get("id") != f"{doc_id}::c{index}":
+        return False
+    metadata = _parse_metadata(row)
+    if metadata is None:
+        return False
+    sql_hash = getattr(document, "source_content_hash", None)
+    if not _row_owner_scope_ok(row, metadata, owner, doc_id, sql_hash):
+        return False
+    if metadata.get("parent_doc_id") != doc_id:
+        return False
+    if not _int_matches(metadata.get("chunk_index"), index):
+        return False
+    if not _int_matches(metadata.get("chunk_total"), total):
+        return False
+    text = _row_text(row)
+    if not isinstance(text, str) or text != expected_text:
+        return False
+    return True
+
+
+def _canonical_chunked_vector(table, owner, document, proof):
+    doc_id = document.id
+    sql_hash = getattr(document, "source_content_hash", None)
+    if sql_hash is None or not isinstance(proof, dict):
+        return False
+    source_text = proof.get("text")
+    if not isinstance(source_text, str) or proof.get("hash") != sql_hash:
+        return False
+    try:
+        if extraction_content_hash(source_text) != sql_hash:
+            return False
+        expected_chunks = vector_upsert._split_into_chunks(
+            source_text, CHUNK_SIZE, CHUNK_OVERLAP
+        )
+    except Exception:
+        return False
+    total = len(expected_chunks)
+    if total <= 1 or total > MAX_SOURCE_CHUNKS:
+        return False
+    prefix = f"{doc_id}::c"
+    rows = _scan_family_rows(table, prefix)
+    if rows is None or len(rows) > MAX_SOURCE_CHUNKS:
+        return False
+    if len(rows) != total:
+        return False
+    id_to_index = {f"{prefix}{index}": index for index in range(total)}
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return False
+        row_id = row.get("id")
+        if not isinstance(row_id, str):
+            return False
+        index = id_to_index.get(row_id)
+        if index is None or index in seen:
+            return False
+        seen.add(index)
+        if not _valid_chunk_row(
+            row, owner, document, index, total, expected_chunks[index]
+        ):
+            return False
+    return len(seen) == total
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Enroll the personal workspace operator.")
     parser.add_argument("--apply", action="store_true")
-    apply = bool(parser.parse_args(argv).apply)
+    parser.add_argument(
+        "--source-text",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="Explicit local UTF-8 extraction file for chunked canonical evidence.",
+    )
+    args = parser.parse_args(argv)
+    apply = bool(args.apply)
+    source_paths = list(args.source_text or [])
 
     if not is_single_user():
         return _refuse("single-user pilot mode required")
@@ -219,9 +497,22 @@ def main(argv=None):
             document_id for document_id in pending_ids
             if document_id not in legacy_id_set
         ]
+        proofs, proof_error = _source_proofs(source_paths)
+        if proof_error:
+            return _refuse(proof_error)
+        proofs_by_document, proof_error = _match_source_proofs(proofs, pending)
+        if proof_error:
+            return _refuse(proof_error)
         for document_id in other_pending_ids:
-            if not _canonical_current_vector(
-                destination, owner, pending_by_id[document_id]
+            document = pending_by_id[document_id]
+            state = _exact_vector_state(destination, owner, document)
+            if state == "valid":
+                continue
+            if state != "absent":
+                return _refuse("canonical document evidence mismatch")
+            proof = proofs_by_document.get(document_id)
+            if proof is None or not _canonical_chunked_vector(
+                destination, owner, document, proof
             ):
                 return _refuse("canonical document evidence mismatch")
 
