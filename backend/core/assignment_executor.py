@@ -461,6 +461,74 @@ def _failed_single_registered_read_step(assignment, step):
     )
 
 
+def _legacy_failed_single_registered_read_step(
+        record: Dict[str, Any], assignment: Dict[str, Any],
+        step: Dict[str, Any]) -> Optional[str]:
+    """Return the resolved operation ID for an exact legacy failed read."""
+    if (not isinstance(record, dict)
+            or not isinstance(assignment, dict)
+            or not isinstance(step, dict)
+            or not step.get("step_id")):
+        return None
+    if str(assignment.get("status") or "").strip().casefold() != "running":
+        return None
+    if not (
+        step.get("status") == "failed"
+        and len(assignment.get("steps") or []) == 1
+        and step.get("effect") == "read_only"
+        and step.get("adapter") == "action.registry"
+        and step.get("operation_type") == "retrieve"
+    ):
+        return None
+    revision = record.get("task_revision")
+    authorization = str(
+        (revision.get("authorization") if isinstance(revision, dict)
+         else "") or "").strip().casefold()
+    if authorization in ("cancelled", "revoked"):
+        return None
+    step_id = step.get("step_id")
+    raw_operation_id = step.get("operation_id")
+    operations = [
+        operation for operation in (record.get("operations") or [])
+        if isinstance(operation, dict)]
+    if raw_operation_id is not None and str(raw_operation_id).strip():
+        linked = [
+            operation for operation in operations
+            if operation.get("operation_id") == raw_operation_id]
+        if len(linked) != 1:
+            return None
+        operation = linked[0]
+    else:
+        retained = [
+            operation for operation in operations
+            if operation.get("step_id") == step_id]
+        if len(retained) != 1:
+            return None
+        operation = retained[0]
+    operation_id = operation.get("operation_id")
+    if (operation_id is None
+            or not str(operation_id).strip()
+            or sum(
+                1 for candidate in operations
+                if candidate.get("operation_id") == operation_id) != 1
+            or operation.get("status") != "failed"
+            or operation.get("step_id") != step_id
+            or operation.get("operation_type") != "retrieve"
+            or operation.get("assignment_id") not in (
+                None, assignment.get("assignment_id"))):
+        return None
+    terminal = {
+        "failed", "completed", "succeeded", "applied", "cancelled",
+        "skipped", "aborted",
+    }
+    if any(
+            candidate.get("step_id") == step_id
+            and candidate.get("status") not in terminal
+            for candidate in operations):
+        return None
+    return operation_id
+
+
 def _step_attempt_limit(assignment, step):
     """Effective attempt ceiling, honouring the assignment's budget."""
     return int(
@@ -3292,10 +3360,26 @@ class AssignmentExecutor:
             step.get("step_id"): step for step in steps}
         for projected_step in projected.get("steps") or []:
             step = steps_by_id.get(projected_step.get("step_id"))
-            if step is not None and _failed_single_registered_read_step(
-                    assignment, step):
-                projected_step["rechecks_remaining"] = (
-                    _step_rechecks_remaining(assignment, step))
+            if step is not None:
+                legacy_operation_id = (
+                    _legacy_failed_single_registered_read_step(
+                        record, assignment, step))
+                legacy_failed = legacy_operation_id is not None
+                if legacy_failed:
+                    projected["status"] = "failed"
+                    projected_step["status"] = "failed"
+                    projected_step["operation_id"] = legacy_operation_id
+                if (_failed_single_registered_read_step(assignment, step)
+                        or legacy_failed):
+                    recheck_step = step
+                    if (legacy_failed
+                            and not str(
+                                step.get("operation_id") or "").strip()):
+                        recheck_step = dict(
+                            step, operation_id=legacy_operation_id)
+                    projected_step["rechecks_remaining"] = (
+                        _step_rechecks_remaining(
+                            assignment, recheck_step))
         plan_revision = assignment.get("plan_revision")
         required = [step for step in steps if step.get("required", True)]
         projected["progress"] = {
@@ -7025,10 +7109,20 @@ class AssignmentExecutor:
             step = step_by_id(assignment, step_id)
             if step is None:
                 raise AssignmentError(f"unknown step {step_id!r}")
-            operation_id = str(step.get("operation_id") or "")
-            if (not _failed_single_registered_read_step(assignment, step)
-                    or not operation_id
-                    or operation_id != expected_id):
+            legacy_operation_id = (
+                _legacy_failed_single_registered_read_step(
+                    record, assignment, step))
+            failed_step = _failed_single_registered_read_step(
+                assignment, step)
+            operation_id = (
+                legacy_operation_id
+                if legacy_operation_id is not None
+                else str(step.get("operation_id") or ""))
+            if operation_id != expected_id or not operation_id:
+                raise AssignmentError(
+                    "The reviewed operation no longer matches the failed "
+                    "step. Refresh the review before recording a disposition.")
+            if not (failed_step or legacy_operation_id is not None):
                 raise AssignmentError(
                     "The reviewed operation no longer matches the failed "
                     "step. Refresh the review before recording a disposition.")
@@ -7080,6 +7174,10 @@ class AssignmentExecutor:
             }
             operation["disposition"] = entry
             record["operations"] = operations
+            if legacy_operation_id is not None:
+                assignment["status"] = "failed"
+                if not str(step.get("operation_id") or "").strip():
+                    step["operation_id"] = legacy_operation_id
             return assignment, {
                 "status": "recorded",
                 "replayed": False,
@@ -7107,13 +7205,21 @@ class AssignmentExecutor:
             step = step_by_id(assignment, step_id)
             if step is None:
                 raise AssignmentError(f"unknown step {step_id!r}")
-            operation_id = step.get("operation_id")
-            recheckable = _failed_single_registered_read_step(
+            legacy_operation_id = (
+                _legacy_failed_single_registered_read_step(
+                    record, assignment, step))
+            failed_step = _failed_single_registered_read_step(
                 assignment, step)
+            recheckable = (
+                failed_step or legacy_operation_id is not None)
+            operation_id = (
+                legacy_operation_id
+                if legacy_operation_id is not None
+                else step.get("operation_id"))
             if expected_operation_id is not None:
                 if (
-                    not operation_id
-                    or operation_id != expected_operation_id
+                    operation_id != expected_operation_id
+                    or not operation_id
                     or not recheckable
                 ):
                     raise AssignmentError(
@@ -7166,9 +7272,12 @@ class AssignmentExecutor:
                 # terminal failure receipt. If the genuinely active budget is
                 # still exhausted, refuse before mutating the failed step,
                 # recording a correction note or attaching any idle credit.
+                recheck_step = step
+                if operation_id != step.get("operation_id"):
+                    recheck_step = dict(step, operation_id=operation_id)
                 recheck_budget = self._failed_read_recheck_budget(
-                    assignment, step, prior_operation)
-                probe_step = dict(step)
+                    assignment, recheck_step, prior_operation)
+                probe_step = dict(recheck_step)
                 probe_step["attempts"] = attempts + 1
                 probe_step["pre_dispatch_budget_refusal"] = False
                 probe_step.pop("accepted_wait_continuation", None)
