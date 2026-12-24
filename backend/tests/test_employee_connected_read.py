@@ -825,9 +825,9 @@ def test_corrected_bill_rechecks_original_records(
     assert "correction_note" not in public[1]
 
 
-@pytest.mark.parametrize("legacy_running", [False, True], ids=["current", "legacy-running"])
+@pytest.mark.parametrize("legacy_state", ["current", "stale-linked", "stale-detached"])
 def test_unlinked_review_arithmetic_survives_retry_in_public_history(
-        route_env, monkeypatch, legacy_running):
+        route_env, monkeypatch, legacy_state):
     from core import assignment_invoice
     from core import zoho_supplier_review
 
@@ -865,15 +865,22 @@ def test_unlinked_review_arithmetic_survives_retry_in_public_history(
     assert start.status_code == 200, start.text
     run_id = start.json()["run_id"]
 
-    if legacy_running:
+    if legacy_state != "current":
         lifecycle = route_env["lifecycle"]
         stale = copy.deepcopy(lifecycle.get_assignment(run_id))
         stale["status"] = "running"
+        if legacy_state == "stale-detached":
+            stale["steps"][0]["operation_id"] = None
         lifecycle.put_assignment(run_id, stale, rationale="Legacy failed read fixture")
         detail = client.get(f"/api/assignments/{run_id}")
         assert detail.status_code == 200, detail.text
-        assert detail.json()["assignment"]["status"] == "failed"
-        assert lifecycle.get_assignment(run_id)["status"] == "running"
+        projected = detail.json()["assignment"]
+        assert projected["status"] == "failed"
+        assert projected["steps"][0]["operation_id"] == start.json()["assignment"]["assignment"]["steps"][0]["operation_id"]
+        persisted = lifecycle.get_assignment(run_id)
+        assert persisted["status"] == "running"
+        if legacy_state == "stale-detached":
+            assert persisted["steps"][0]["operation_id"] is None
     step, = start.json()["assignment"]["assignment"]["steps"]
     assert step["status"] == "failed"
     assert step["failure"]["message"].endswith(
@@ -950,9 +957,9 @@ def test_unlinked_review_arithmetic_survives_retry_in_public_history(
     assert route_env["calls"]["send"] == 0
 
 
-@pytest.mark.parametrize("legacy_running", [False, True], ids=["current", "legacy-running"])
+@pytest.mark.parametrize("legacy_state", ["current", "stale-linked", "stale-detached"])
 def test_failed_read_disposition_is_local_idempotent_and_sanitized(
-        route_env, monkeypatch, legacy_running):
+        route_env, monkeypatch, legacy_state):
     from core import assignment_invoice
     from core import zoho_supplier_review
 
@@ -978,15 +985,22 @@ def test_failed_read_disposition_is_local_idempotent_and_sanitized(
     assert start.status_code == 200, start.text
     run_id = start.json()["run_id"]
 
-    if legacy_running:
+    if legacy_state != "current":
         lifecycle = route_env["lifecycle"]
         stale = copy.deepcopy(lifecycle.get_assignment(run_id))
         stale["status"] = "running"
+        if legacy_state == "stale-detached":
+            stale["steps"][0]["operation_id"] = None
         lifecycle.put_assignment(run_id, stale, rationale="Legacy failed read fixture")
         detail = client.get(f"/api/assignments/{run_id}")
         assert detail.status_code == 200, detail.text
-        assert detail.json()["assignment"]["status"] == "failed"
-        assert lifecycle.get_assignment(run_id)["status"] == "running"
+        projected = detail.json()["assignment"]
+        assert projected["status"] == "failed"
+        assert projected["steps"][0]["operation_id"] == start.json()["assignment"]["assignment"]["steps"][0]["operation_id"]
+        persisted = lifecycle.get_assignment(run_id)
+        assert persisted["status"] == "running"
+        if legacy_state == "stale-detached":
+            assert persisted["steps"][0]["operation_id"] is None
     step, = start.json()["assignment"]["assignment"]["steps"]
     assert step["status"] == "failed"
     state = route_env["lifecycle"].get_task(run_id)
