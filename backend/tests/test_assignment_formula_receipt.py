@@ -120,6 +120,136 @@ def test_reviewed_formula_approval_is_role_bound_and_durable(route_env, tmp_path
     assert receipt["guidance"]["revision"] == step["result"]["formula_proof"]["workbook_revision"]
 
 
+def _personal_formula_review(route_env, tmp_path, monkeypatch):
+    from openpyxl import Workbook
+
+    from api.assignment_routes import _executor
+    from core.assignment_planner import _source_step
+    from core.models import AgentRegistry
+
+    async def ignore_learning(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr("core.goals.goal_run_learning.record_run_outcome", ignore_learning)
+    db = route_env["db"]
+    lead = route_env["users"]["lead"]
+    lead.workspace_id = None
+    lead.tenant_id = None
+    db.commit()
+
+    agent = AgentRegistry(
+        id="personal-quote-trainee", name="Personal quote trainee",
+        status="student", category="operations", module_path="test",
+        class_name="Trainee", workspace_id="default", tenant_id="default",
+        configuration={},
+    )
+    db.add(agent)
+    db.commit()
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Personal Shipping Rates"
+    sheet.append(["Item", "Weight", "Freight"])
+    sheet.append(["M1", 350, "=$F$4*B2"])
+    sheet["F4"] = 0.6
+    path = tmp_path / "personal_shipping.xlsx"
+    workbook.save(path)
+    workbook.close()
+    source = resolve_assignment_source(
+        db, lead, {"kind": "workbook", "path": str(path)}, allow_internal=True)
+    source.update(sheet=sheet.title, formula_column="Freight",
+                  filters=[{"column": "Item", "value": "M1"}])
+    step = _source_step(source, 1)
+    objective = "Review the personal workbook freight formula"
+    plan = new_assignment(
+        objective=objective, employee_id=lead.id,
+        workspace_id="default", tenant_id="default",
+        provenance={"agent_id": agent.id, "requester_id": lead.id,
+                    "started_from": "employee_objective"},
+        steps=[step],
+    )
+    executor = _executor({"workspace_id": "default", "tenant_id": "default"})
+    created = executor.create_assignment(
+        "personal-formula-review", objective, assignment=plan)
+    run_id = created["run_id"]
+    _run(executor.execute(run_id))
+    record = executor.lifecycle.get_task(run_id)
+    result = record["assignment"]["steps"][0]["result"]
+    assert result["formula_proof"]["computation"] == "210.0"
+    return run_id, record, agent.id
+
+
+def test_personal_actor_formula_guidance_uses_verified_run_scope(
+        route_env, tmp_path, monkeypatch):
+    from api import assignment_routes
+    from core.student_learning_service import get_agent_lessons
+
+    run_id, record, agent_id = _personal_formula_review(
+        route_env, tmp_path, monkeypatch)
+    step = record["assignment"]["steps"][0]
+    request = {
+        "source_step_id": step["step_id"],
+        "task": "quote",
+        "category": "machinery",
+        "measurement_cell": "B2",
+        "unit": "lb",
+        "maximum": "500",
+        "output_currency": "CAD",
+        "output_role": "freight_amount",
+        "expected_task_version": record["task_version"],
+    }
+    lead = route_env["users"]["lead"]
+    route_env["current"]["user"] = lead
+    client = route_env["client"]
+    url = f"/api/assignments/{run_id}/formula-guidance"
+    approved = client.post(url, json=request)
+    assert approved.status_code == 200, approved.text
+    lesson_id = approved.json()["lesson_id"]
+    assert lesson_id
+    duplicate = client.post(url, json=request)
+    assert duplicate.status_code == 200, duplicate.text
+    assert duplicate.json()["status"] == "duplicate"
+    assert duplicate.json()["lesson_id"] == lesson_id
+    with route_env["factory"]() as fresh:
+        lessons = get_agent_lessons(
+            fresh, agent_id, include_workspace=False,
+            include_context_bound=True)
+    reviewed = [
+        entry for entry in lessons
+        if (entry.get("provenance") or {}).get("kind")
+        == "reviewed_workbook_formula_v1"
+    ]
+    assert len(reviewed) == 1
+    provenance = reviewed[0]["provenance"]
+    assert provenance["workspace_id"] == "default"
+    assert provenance["tenant_id"] == "default"
+    assert provenance["agent_id"] == agent_id
+    assert provenance["actor_id"] == lead.id
+    assert provenance["source_run_id"] == run_id
+
+    real_scoped_run = assignment_routes._scoped_run
+
+    def unbound_legacy_run(run_id_value, user):
+        run = dict(real_scoped_run(run_id_value, user))
+        run.pop("workspace_id", None)
+        run.pop("tenant_id", None)
+        return run
+
+    monkeypatch.setattr(
+        assignment_routes, "_scoped_run", unbound_legacy_run)
+    refused = client.post(url, json=request)
+    assert refused.status_code == 404, refused.text
+    with route_env["factory"]() as fresh:
+        still_one = [
+            entry for entry in get_agent_lessons(
+                fresh, agent_id, include_workspace=False,
+                include_context_bound=True)
+            if (entry.get("provenance") or {}).get("kind")
+            == "reviewed_workbook_formula_v1"
+        ]
+    assert len(still_one) == 1
+
+
 @pytest.mark.parametrize("freight_status", [None, "estimate"])
 @pytest.mark.parametrize("paired", [False, True])
 def test_second_quote_reuses_approved_formula_and_excludes_parts(
