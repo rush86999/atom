@@ -300,6 +300,24 @@ documents need copying, the canonical document table must already be available
 with a compatible schema. Incomplete historical workflow scope requires a
 separate migration.
 
+#### Supply canonical source text (optional)
+
+`--source-text PATH` is an optional, repeatable flag for canonical documents
+already indexed as chunks. For each document, provide the exact UTF-8 extraction
+text from the authorized source revision, using the same parser and
+preprocessing as ingestion. Prepare that extraction before running the command
+and pass its local text file as `PATH`.
+
+```bash
+python -m scripts.enroll_personal_operator \
+  --source-text /private/proofs/contract.txt \
+  --source-text /private/proofs/policy.txt
+```
+
+Pass the same file(s) to `--apply` and to any idempotence check. Keep proof
+files private, stop on any mismatch, and use the existing encrypted checkpoint
+and maintenance controls.
+
 ### Restore a scheduled workflow
 
 A job tells Atom **when** to run. The workflow definition tells it **what**
