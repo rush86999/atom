@@ -1075,3 +1075,399 @@ def test_enrollment_with_only_current_documents(world, monkeypatch):
         token = create_access_token({"sub":user.id},user=user)
     assert world.client.get(f"/api/documents/{doc_id}",headers=_auth(world,token)).status_code == 200
     print("ENROLLMENT PROBE OK current-only workspace preserves existing document")
+
+
+def _enable_chunk_enrollment(monkeypatch):
+    monkeypatch.setenv("ATOM_DEPLOYMENT_AUDIENCE", "single_user")
+    monkeypatch.setenv("ATOM_PILOT_USER_EMAIL", "admin@example.com")
+
+
+def _synthetic_chunk_content():
+    from core.vector_upsert import _split_into_chunks
+
+    content = "\n".join(
+        f"SYNTHETIC chunk fixture section {index:02d}. "
+        + ("synthetic words for deterministic chunk boundaries. " * 18)
+        for index in range(5)
+    ) + "\n"
+    assert len(_split_into_chunks(content, 1200, 180)) > 1
+    return content
+
+
+def _seed_chunked_pending(world, doc_id, content, *, skip=(), overrides=None,
+                          extra_rows=()):
+    from core.doc_freshness_service import extraction_content_hash
+    from core.vector_upsert import _split_into_chunks
+
+    revision = extraction_content_hash(content)
+    chunks = _split_into_chunks(content, 1200, 180)
+    total = len(chunks)
+    overrides = overrides or {}
+    handler = storage.get_lancedb_handler("default")
+
+    for index, chunk in enumerate(chunks):
+        if index in skip:
+            continue
+        spec = dict(overrides.get(index, {}))
+        metadata = {
+            "title": "synthetic-chunked.txt",
+            "pg_document_id": doc_id,
+            "parent_doc_id": doc_id,
+            "source_content_hash": revision,
+            "chunk_index": index,
+            "chunk_total": total,
+        }
+        metadata.update(spec.pop("metadata", {}))
+        text = spec.pop("text", chunk)
+        row_id = spec.pop("id", f"{doc_id}::c{index}")
+        user_id = spec.pop("user_id", world.admin.id)
+        workspace_id = spec.pop("workspace_id", "default")
+        assert not spec, spec
+        assert handler.add_document(
+            table_name="documents",
+            text=text,
+            source="upload:synthetic-chunked.txt",
+            metadata=metadata,
+            user_id=user_id,
+            workspace_id=workspace_id,
+            doc_id=row_id,
+            extra_columns={"freshness_status": "fresh"},
+        ) is True
+
+    for extra in extra_rows:
+        spec = dict(extra)
+        metadata = {
+            "title": "synthetic-chunked.txt",
+            "pg_document_id": doc_id,
+            "parent_doc_id": doc_id,
+            "source_content_hash": revision,
+            "chunk_total": total,
+        }
+        metadata.update(spec.pop("metadata", {}))
+        assert handler.add_document(
+            table_name="documents",
+            text=spec.pop("text", chunks[0]),
+            source="upload:synthetic-chunked.txt",
+            metadata=metadata,
+            user_id=spec.pop("user_id", world.admin.id),
+            workspace_id=spec.pop("workspace_id", "default"),
+            doc_id=spec.pop("id", f"{doc_id}::c{total}"),
+            extra_columns={"freshness_status": "fresh"},
+        ) is True
+        assert not spec, spec
+
+    with world.Session() as db:
+        db.add(IngestedDocument(
+            id=doc_id,
+            workspace_id="default",
+            tenant_id=None,
+            file_name="synthetic-chunked.txt",
+            file_path="",
+            file_type="txt",
+            integration_id="manual_upload",
+            external_id=f"upload_{doc_id}",
+            content_preview=content[:500],
+            source_content_hash=revision,
+            freshness_status="fresh",
+        ))
+        db.commit()
+    return chunks, revision
+
+
+def test_enrollment_verifies_chunked_canonical_document_dry_run_apply_repeat(
+        world, tmp_path, monkeypatch, capsys):
+    from scripts.enroll_personal_operator import main
+    from core.models import user_workspaces
+
+    _enable_chunk_enrollment(monkeypatch)
+    doc_id = "synthetic-chunked-document"
+    content = _synthetic_chunk_content()
+    chunks, revision = _seed_chunked_pending(world, doc_id, content)
+    proof = tmp_path / "synthetic-source.txt"
+    proof.write_text(content, encoding="utf-8")
+
+    assert main(["--source-text", str(proof)]) == 0
+    assert "dry-run:" in capsys.readouterr().out
+    with world.Session() as db:
+        owner = db.get(User, world.admin.id)
+        assert (owner.tenant_id, owner.workspace_id) == (None, None)
+        assert db.query(user_workspaces).filter_by(
+            user_id=owner.id).count() == 0
+        row = db.get(IngestedDocument, doc_id)
+        assert row.tenant_id is None
+        assert row.source_content_hash == revision
+    destination = storage.get_lancedb_handler("default")
+    assert destination.get_document_by_id("documents", doc_id) is None
+    assert destination.get_document_by_id(
+        "documents", f"{doc_id}::c0") is not None
+    assert destination.get_document_by_id(
+        "documents", f"{doc_id}::c{len(chunks) - 1}") is not None
+
+    assert main(["--apply", "--source-text", str(proof)]) == 0
+    assert "applied:" in capsys.readouterr().out
+    with world.Session() as db:
+        owner = db.get(User, world.admin.id)
+        assert (owner.tenant_id, owner.workspace_id) == ("default", "default")
+        assert db.query(user_workspaces).filter_by(
+            user_id=owner.id, workspace_id="default").count() == 1
+        row = db.get(IngestedDocument, doc_id)
+        assert row.tenant_id is None
+        assert row.source_content_hash == revision
+
+    assert main(["--apply", "--source-text", str(proof)]) == 0
+    assert "no-op: enrollment already complete" in capsys.readouterr().out
+    with world.Session() as db:
+        owner = db.get(User, world.admin.id)
+        assert db.query(user_workspaces).filter_by(
+            user_id=owner.id, workspace_id="default").count() == 1
+        assert db.query(IngestedDocument).filter_by(id=doc_id).count() == 1
+    assert storage.get_lancedb_handler("default").get_document_by_id(
+        "documents", f"{doc_id}::c0") is not None
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "missing-chunk",
+        "altered-chunk",
+        "stale-chunk",
+        "wrong-owner",
+        "wrong-workspace",
+        "foreign-tenant",
+        "wrong-parent",
+        "wrong-total",
+        "duplicated-index",
+        "extra-family-row",
+    ],
+)
+def test_enrollment_refuses_unproven_chunk_family(
+        world, tmp_path, monkeypatch, capsys, fault):
+    from scripts.enroll_personal_operator import main
+    from core.vector_upsert import _split_into_chunks
+
+    _enable_chunk_enrollment(monkeypatch)
+    doc_id = f"synthetic-chunk-{fault}"
+    content = _synthetic_chunk_content()
+    chunks = _split_into_chunks(content, 1200, 180)
+    options = {}
+    if fault == "missing-chunk":
+        options["skip"] = {len(chunks) - 1}
+    elif fault == "altered-chunk":
+        options["overrides"] = {
+            1: {"text": "Altered synthetic chunk text."}}
+    elif fault == "stale-chunk":
+        options["overrides"] = {
+            1: {"metadata": {
+                "source_content_hash": "stale-synthetic-hash"}}}
+    elif fault == "wrong-owner":
+        options["overrides"] = {
+            1: {"user_id": "synthetic-foreign-owner"}}
+    elif fault == "wrong-workspace":
+        options["overrides"] = {
+            1: {"workspace_id": "default_shared"}}
+    elif fault == "foreign-tenant":
+        options["overrides"] = {
+            1: {"metadata": {"tenant_id": "tenant-synthetic-foreign"}}}
+    elif fault == "wrong-parent":
+        options["overrides"] = {
+            2: {"metadata": {
+                "parent_doc_id": "synthetic-other-parent"}}}
+    elif fault == "wrong-total":
+        options["overrides"] = {
+            2: {"metadata": {"chunk_total": len(chunks) + 1}}}
+    elif fault == "duplicated-index":
+        options["overrides"] = {
+            2: {"metadata": {"chunk_index": 1}}}
+    elif fault == "extra-family-row":
+        options["extra_rows"] = [{
+            "metadata": {"chunk_index": 0, "chunk_total": len(chunks)}}]
+    _seed_chunked_pending(world, doc_id, content, **options)
+    proof = tmp_path / f"{fault}.txt"
+    proof.write_text(content, encoding="utf-8")
+
+    assert main(["--source-text", str(proof)]) == 1
+    assert "refused: canonical document evidence mismatch" in (
+        capsys.readouterr().out)
+    with world.Session() as db:
+        owner = db.get(User, world.admin.id)
+        assert (owner.tenant_id, owner.workspace_id) == (None, None)
+        assert db.get(IngestedDocument, doc_id).tenant_id is None
+
+
+@pytest.mark.parametrize("exact_fault", ["contradictory-text", "incomplete-metadata"])
+def test_enrollment_refuses_exact_row_without_chunk_fallback(
+        world, tmp_path, monkeypatch, capsys, exact_fault):
+    from scripts.enroll_personal_operator import main
+    from core.doc_freshness_service import extraction_content_hash
+
+    _enable_chunk_enrollment(monkeypatch)
+    doc_id = f"synthetic-exact-{exact_fault}"
+    content = _synthetic_chunk_content()
+    _seed_chunked_pending(world, doc_id, content)
+    revision = extraction_content_hash(content)
+    if exact_fault == "contradictory-text":
+        text = "Contradictory synthetic exact row text."
+        metadata = {
+            "title": "synthetic-exact.txt",
+            "pg_document_id": doc_id,
+            "source_content_hash": revision,
+        }
+    else:
+        text = content
+        metadata = {
+            "title": "synthetic-exact.txt",
+            "source_content_hash": revision,
+        }
+    handler = storage.get_lancedb_handler("default")
+    assert handler.add_document(
+        table_name="documents",
+        text=text,
+        source="upload:synthetic-exact.txt",
+        metadata=metadata,
+        user_id=world.admin.id,
+        workspace_id="default",
+        doc_id=doc_id,
+        extra_columns={"freshness_status": "fresh"},
+    ) is True
+    proof = tmp_path / "synthetic-exact-source.txt"
+    proof.write_text(content, encoding="utf-8")
+
+    assert main(["--source-text", str(proof)]) == 1
+    assert "refused: canonical document evidence mismatch" in (
+        capsys.readouterr().out)
+    with world.Session() as db:
+        owner = db.get(User, world.admin.id)
+        assert (owner.tenant_id, owner.workspace_id) == (None, None)
+
+
+def test_enrollment_refuses_unmatched_and_duplicate_source_proofs(
+        world, tmp_path, monkeypatch, capsys):
+    from scripts.enroll_personal_operator import main
+
+    _enable_chunk_enrollment(monkeypatch)
+    doc_id = "synthetic-proof-matching"
+    content = _synthetic_chunk_content()
+    _seed_chunked_pending(world, doc_id, content)
+    proof = tmp_path / "synthetic-proof.txt"
+    proof.write_text(content, encoding="utf-8")
+    unrelated = tmp_path / "synthetic-unrelated.txt"
+    unrelated.write_text("Synthetic unrelated extraction.\n", encoding="utf-8")
+
+    assert main(["--source-text", str(unrelated)]) == 1
+    assert "refused: source text proof unmatched" in capsys.readouterr().out
+
+    assert main([
+        "--source-text", str(proof), "--source-text", str(proof),
+    ]) == 1
+    assert "refused: duplicate source text proof" in capsys.readouterr().out
+
+    proof_copy = tmp_path / "synthetic-proof-copy.txt"
+    proof_copy.write_text(content, encoding="utf-8")
+    assert main([
+        "--source-text", str(proof), "--source-text", str(proof_copy),
+    ]) == 1
+    assert "refused: duplicate source text proof" in capsys.readouterr().out
+    with world.Session() as db:
+        owner = db.get(User, world.admin.id)
+        assert (owner.tenant_id, owner.workspace_id) == (None, None)
+        assert db.get(IngestedDocument, doc_id).tenant_id is None
+
+
+def test_enrollment_refuses_ambiguous_source_proof(
+        world, tmp_path, monkeypatch, capsys):
+    from scripts.enroll_personal_operator import main
+    from core.doc_freshness_service import extraction_content_hash
+
+    _enable_chunk_enrollment(monkeypatch)
+    content = _synthetic_chunk_content()
+    _seed_chunked_pending(world, "synthetic-ambiguous-a", content)
+    second_id = "synthetic-ambiguous-b"
+    with world.Session() as db:
+        db.add(IngestedDocument(
+            id=second_id,
+            workspace_id="default",
+            tenant_id=None,
+            file_name="synthetic-ambiguous.txt",
+            file_path="",
+            file_type="txt",
+            integration_id="manual_upload",
+            external_id=f"upload_{second_id}",
+            content_preview=content[:500],
+            source_content_hash=extraction_content_hash(content),
+            freshness_status="fresh",
+        ))
+        db.commit()
+    proof = tmp_path / "synthetic-ambiguous.txt"
+    proof.write_text(content, encoding="utf-8")
+
+    assert main(["--source-text", str(proof)]) == 1
+    assert "refused: source text proof ambiguous" in capsys.readouterr().out
+    with world.Session() as db:
+        owner = db.get(User, world.admin.id)
+        assert (owner.tenant_id, owner.workspace_id) == (None, None)
+
+
+def test_chunk_family_scan_uses_bounded_native_predicate_with_mock_shapes():
+    from scripts import enroll_personal_operator as enrollment
+    from core.doc_freshness_service import extraction_content_hash
+    from core.vector_upsert import _split_into_chunks
+
+    doc_id = "synthetic-mock-document"
+    content = _synthetic_chunk_content()
+    revision = extraction_content_hash(content)
+    chunks = _split_into_chunks(content, 1200, 180)
+    owner = SimpleNamespace(id="synthetic-mock-owner")
+    document = SimpleNamespace(id=doc_id, source_content_hash=revision)
+    rows = [
+        {
+            "id": f"{doc_id}::c{index}",
+            "text": chunk,
+            "user_id": owner.id,
+            "workspace_id": "default",
+            "metadata": {
+                "pg_document_id": doc_id,
+                "parent_doc_id": doc_id,
+                "source_content_hash": revision,
+                "chunk_index": index,
+                "chunk_total": len(chunks),
+            },
+        }
+        for index, chunk in enumerate(chunks)
+    ]
+
+    class _MockTable:
+        def __init__(self, *, accept_columns):
+            self.calls = []
+            self.accept_columns = accept_columns
+
+        def to_lance(self):
+            return self
+
+        def to_table(self, **kwargs):
+            self.calls.append(kwargs)
+            if not self.accept_columns and "columns" in kwargs:
+                raise TypeError(
+                    "got an unexpected keyword argument 'columns'")
+            if self.accept_columns:
+                return SimpleNamespace(to_pylist=lambda: list(rows))
+            return list(rows)
+
+    proof = {"text": content, "hash": revision}
+    arrow_shape = _MockTable(accept_columns=True)
+    assert enrollment._canonical_chunked_vector(
+        arrow_shape, owner, document, proof) is True
+    assert len(arrow_shape.calls) == 1
+    call = arrow_shape.calls[0]
+    assert call["filter"] is not None
+    assert call["columns"] == list(enrollment._CHUNK_COLUMNS)
+    assert call["limit"] == enrollment.MAX_SOURCE_CHUNKS + 1
+
+    list_shape = _MockTable(accept_columns=False)
+    assert enrollment._canonical_chunked_vector(
+        list_shape, owner, document, proof) is True
+    assert len(list_shape.calls) == 2
+    assert "columns" in list_shape.calls[0]
+    assert "columns" not in list_shape.calls[1]
+    for call in list_shape.calls:
+        assert call["filter"] is not None
+        assert call["limit"] == enrollment.MAX_SOURCE_CHUNKS + 1
