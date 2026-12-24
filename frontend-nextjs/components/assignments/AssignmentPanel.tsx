@@ -1007,6 +1007,30 @@ function isNonblankFormulaProof(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function isCompleteReviewedFreight(
+  value: unknown,
+): value is NonNullable<AssignmentStep["reviewed_freight"]> {
+  const freight = recordValue(value);
+  if (!freight) return false;
+  return [
+    freight.amount,
+    freight.currency,
+    freight.lesson_id,
+    freight.lesson_revision,
+    freight.source_step_id,
+    freight.resource_id,
+    freight.workbook_revision,
+  ].every((entry) => typeof entry === "string" && entry.trim() !== "");
+}
+
+function hasCurrentAppliedReviewedFreight(detail: AssignmentDetail): boolean {
+  return detail.assignment.steps.some((step) => (
+    step.status === "applied"
+    && step.historical_result !== true
+    && isCompleteReviewedFreight(step.reviewed_freight)
+  ));
+}
+
 function SourceFormulaEvidence({
   steps,
   sourceStepId,
@@ -1074,19 +1098,7 @@ function FreightGuidanceAudit({
   freight?: AssignmentStep["reviewed_freight"];
   steps?: AssignmentStep[];
 }) {
-  if (!freight) return null;
-  const required = [
-    freight.amount,
-    freight.currency,
-    freight.lesson_id,
-    freight.lesson_revision,
-    freight.source_step_id,
-    freight.resource_id,
-    freight.workbook_revision,
-  ];
-  if (required.some((value) => typeof value !== "string" || !value.trim())) {
-    return null;
-  }
+  if (!isCompleteReviewedFreight(freight)) return null;
   const optionalText = (value: unknown): string | null => {
     if (typeof value === "string") return value.trim() ? value : null;
     if (typeof value === "number" && Number.isFinite(value)) return String(value);
@@ -3369,6 +3381,11 @@ export function AssignmentPanel({
     detail?.can_review_formula === true
     && eligibleFormulaProofSteps.length
   );
+  const completedWithCurrentFreightGuidance = Boolean(
+    detail?.assignment.status === "completed"
+    && detail
+    && hasCurrentAppliedReviewedFreight(detail)
+  );
   const quoteFreightFormulaReviewStep =
     detail
     && detail.can_review_formula === true
@@ -3471,7 +3488,7 @@ export function AssignmentPanel({
     if (step?.status === "waiting") {
       return "Provide the requested response to continue.";
     }
-    if (formulaReviewAvailable) {
+    if (formulaReviewAvailable && !completedWithCurrentFreightGuidance) {
       return "Review the formula and approve mentor guidance.";
     }
     if (detail.assignment.status === "failed") {
