@@ -8383,6 +8383,7 @@ test.each([false, true])("a supervisor can approve only an explicitly scoped wor
   fireEvent.click(within(form).getByText("Mentor formula approval"));
   const approve = within(form).getByRole("button", { name: "Approve formula guidance" });
   expect(approve).toBeDisabled();
+  expect(within(form).queryByTestId("assignment-formula-guidance-scope-preview-doc")).toBeNull();
   const estimateCheckbox = within(form).getByLabelText(
     "Label freight as an estimate in quotes and replies"
   );
@@ -8398,6 +8399,10 @@ test.each([false, true])("a supervisor can approve only an explicitly scoped wor
     fireEvent.click(estimateCheckbox);
     expect(estimateCheckbox).toBeChecked();
   }
+  const preview = within(form).getByTestId("assignment-formula-guidance-scope-preview-doc");
+  expect(preview).toHaveTextContent(
+    `machinery quote · Under 500 lb · Freight ${labelFreightEstimate ? "estimate" : "amount"} in CAD`
+  );
   fireEvent.click(approve);
   await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledWith("run-1", {
     source_step_id: "doc", task: "quote", category: "machinery",
