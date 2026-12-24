@@ -1620,6 +1620,7 @@ function FormulaGuidanceControl({
   }));
   const [labelFreightEstimate, setLabelFreightEstimate] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [editingOpen, setEditingOpen] = useState(true);
   useEffect(() => {
     setDraft((current) => ({ ...current, measurement_cell: prefillCell }));
   }, [prefillCell]);
@@ -1637,6 +1638,17 @@ function FormulaGuidanceControl({
     && (replenishmentQuantity
       ? Boolean(draft.output_unit.trim())
       : Boolean(draft.output_currency.trim()));
+  const trimmedMaximum = draft.maximum.trim();
+  const maximumIsValid =
+    /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmedMaximum)
+    && Number.isFinite(Number(trimmedMaximum))
+    && Number(trimmedMaximum) > 0;
+  const scopePreview =
+    complete && maximumIsValid
+      ? replenishmentQuantity
+        ? `${draft.category.trim()} ${draft.task.trim()} · Under ${trimmedMaximum} ${draft.unit.trim()} · Replenishment quantity in ${draft.output_unit.trim()}`
+        : `${draft.category.trim()} ${draft.task.trim()} · Under ${trimmedMaximum} ${draft.unit.trim()} · Freight ${labelFreightEstimate ? "estimate" : "amount"} in ${draft.output_currency.trim()}`
+      : null;
   const fields: Array<[keyof typeof draft, string, string]> = [
     ["task", "Task label", "task"],
     ["category", "Item category", "category"],
@@ -1752,70 +1764,94 @@ function FormulaGuidanceControl({
               ))}
           </dl>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {fields.map(([key, label, testId]) => {
-            const inputId = `formula-guidance-${id}-${key}`;
-            return (
-              <div key={key} className="min-w-0">
-                <label htmlFor={inputId} className={labelClass}>
-                  {label}
+        <details
+          open={editingOpen}
+          onToggle={(event) => setEditingOpen(event.currentTarget.open)}
+          className="rounded-md border border-indigo-200 bg-white/70 dark:border-indigo-800 dark:bg-slate-900/50"
+          data-testid={`assignment-formula-guidance-edit-${id}`}
+        >
+          <summary className="flex min-h-[44px] cursor-pointer items-center px-3 py-1 text-base font-semibold">
+            Edit scope details
+          </summary>
+          <div className="space-y-4 border-t border-indigo-200 p-3 dark:border-indigo-800">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {fields.map(([key, label, testId]) => {
+                const inputId = `formula-guidance-${id}-${key}`;
+                return (
+                  <div key={key} className="min-w-0">
+                    <label htmlFor={inputId} className={labelClass}>
+                      {label}
+                    </label>
+                    <input
+                      id={inputId}
+                      value={draft[key]}
+                      onChange={(event) => update(key, event.target.value)}
+                      inputMode={key === "maximum" ? "decimal" : undefined}
+                      maxLength={key === "output_currency" ? 3 : undefined}
+                      className={`${fieldClass}${
+                        key === "measurement_cell" ? " font-mono" : ""
+                      }`}
+                      aria-label={label}
+                      data-testid={`assignment-formula-guidance-${testId}-${id}`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <div className="min-w-0">
+              <label
+                htmlFor={`formula-guidance-${id}-output_role`}
+                className={labelClass}
+              >
+                Output role
+              </label>
+              <select
+                id={`formula-guidance-${id}-output_role`}
+                value={draft.output_role}
+                onChange={(event) => update("output_role", event.target.value)}
+                className={fieldClass}
+                aria-label="Output role"
+                data-testid={`assignment-formula-guidance-role-${id}`}
+              >
+                <option value="freight_amount">Freight amount</option>
+                <option value="replenishment_quantity">
+                  Replenishment quantity
+                </option>
+              </select>
+            </div>
+            {!replenishmentQuantity && (
+              <div className="rounded-md border border-indigo-200 bg-white/70 p-3 dark:border-indigo-800 dark:bg-slate-900/50">
+                <label className="flex min-h-[44px] cursor-pointer items-start gap-2 text-base leading-6">
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-4 w-4 shrink-0 accent-indigo-600"
+                    checked={labelFreightEstimate}
+                    onChange={(event) =>
+                      setLabelFreightEstimate(event.target.checked)
+                    }
+                    aria-describedby={estimateHelpId}
+                  />
+                  <span>Label freight as an estimate in quotes and replies</span>
                 </label>
-                <input
-                  id={inputId}
-                  value={draft[key]}
-                  onChange={(event) => update(key, event.target.value)}
-                  inputMode={key === "maximum" ? "decimal" : undefined}
-                  maxLength={key === "output_currency" ? 3 : undefined}
-                  className={`${fieldClass}${
-                    key === "measurement_cell" ? " font-mono" : ""
-                  }`}
-                  aria-label={label}
-                  data-testid={`assignment-formula-guidance-${testId}-${id}`}
-                />
+                <p
+                  id={estimateHelpId}
+                  className="ml-6 text-sm leading-6 text-indigo-900 dark:text-indigo-100"
+                  data-testid="assignment-formula-estimate-help"
+                >
+                  Checked shows freight as an estimate. Unchecked reports the
+                  calculated measurement amount.
+                </p>
               </div>
-            );
-          })}
-        </div>
-        <div className="min-w-0">
-          <label
-            htmlFor={`formula-guidance-${id}-output_role`}
-            className={labelClass}
-          >
-            Output role
-          </label>
-          <select
-            id={`formula-guidance-${id}-output_role`}
-            value={draft.output_role}
-            onChange={(event) => update("output_role", event.target.value)}
-            className={fieldClass}
-            aria-label="Output role"
-            data-testid={`assignment-formula-guidance-role-${id}`}
-          >
-            <option value="freight_amount">Freight amount</option>
-            <option value="replenishment_quantity">Replenishment quantity</option>
-          </select>
-        </div>
-        {!replenishmentQuantity && (
-          <div className="rounded-md border border-indigo-200 bg-white/70 p-3 dark:border-indigo-800 dark:bg-slate-900/50">
-            <label className="flex min-h-[44px] cursor-pointer items-start gap-2 text-base leading-6">
-              <input
-                type="checkbox"
-                className="mt-1 h-4 w-4 shrink-0 accent-indigo-600"
-                checked={labelFreightEstimate}
-                onChange={(event) => setLabelFreightEstimate(event.target.checked)}
-                aria-describedby={estimateHelpId}
-              />
-              <span>Label freight as an estimate in quotes and replies</span>
-            </label>
-            <p
-              id={estimateHelpId}
-              className="ml-6 text-sm leading-6 text-indigo-900 dark:text-indigo-100"
-              data-testid="assignment-formula-estimate-help"
-            >
-              Checked shows freight as an estimate. Unchecked reports the
-              calculated measurement amount.
-            </p>
+            )}
           </div>
+        </details>
+        {scopePreview && (
+          <p
+            className="whitespace-pre-wrap break-words rounded-md border border-indigo-200 bg-white/85 px-3 py-2 text-sm leading-6 text-indigo-950 dark:border-indigo-800 dark:bg-slate-900/70 dark:text-indigo-50"
+            data-testid={`assignment-formula-guidance-scope-preview-${id}`}
+          >
+            {scopePreview}
+          </p>
         )}
         <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start">
           <Button
