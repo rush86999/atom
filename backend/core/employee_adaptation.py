@@ -756,6 +756,137 @@ def _has_reviewed_freight_formula(
         for step in entry.get("evidence") or []
     )
 
+
+def _compact_reviewed_freight_reference(
+    assignment: Optional[Mapping[str, Any]],
+    context: Mapping[str, Any],
+    freight_ref: str,
+    source_step_id: Any,
+) -> Optional[Dict[str, Any]]:
+    """Map one exact workbook formula-column label to pinned reviewed freight.
+
+    Called only after normal authority lookup refused ``freight_ref``. The
+    column label is not itself an authority ID; accept the canonical freight
+    key only when the existing established fact is a currently valid
+    mentor-reviewed workbook freight formula bound to the same verified read
+    step the model named. Everything else stays unresolved for the compiler
+    to refuse or ask about.
+    """
+    if not isinstance(assignment, Mapping) or not assignment:
+        return None
+    from core.assignment_plan import assignment_projection
+    from core.employee_money_terms import (
+        ROLE_FREIGHT_AMOUNT, TermContractError, resolve_accepted_term,
+    )
+    from core.reviewed_formula_terms import (
+        REVIEWED_FORMULA, _verified_step_evidence,
+    )
+
+    # Existing typed authority keys win, even when normal resolution refused
+    # them for validity or role reasons; never reinterpret them as labels.
+    key = str(freight_ref or "").strip()
+    for prefix in ("term:", "teaching:", "authored:", "fact:"):
+        if key.startswith(prefix):
+            key = key[len(prefix):]
+            break
+    teaching = assignment.get("teaching_snapshot") or {}
+    teaching_terms = (
+        teaching.get("terms") if isinstance(teaching, Mapping) else {})
+    if isinstance(teaching_terms, Mapping) and key in teaching_terms:
+        return None
+    for fact in assignment.get("facts") or []:
+        if isinstance(fact, Mapping) and (
+                str(fact.get("fact_id") or "") == key
+                or str(fact.get("authority_ref") or "") == freight_ref):
+            return None
+
+    matching_facts = [
+        fact for fact in assignment.get("facts") or []
+        if isinstance(fact, Mapping) and (
+            str(fact.get("fact_id") or "") == "freight"
+            or str(fact.get("authority_ref") or "") == "freight")
+    ]
+    if len(matching_facts) != 1:
+        return None
+
+    try:
+        term = resolve_accepted_term("freight", assignment=assignment)
+    except TermContractError:
+        return None
+    if not isinstance(term, Mapping):
+        return None
+    if term.get("source") != "fact" or term.get("role") != ROLE_FREIGHT_AMOUNT:
+        return None
+    if term.get("value") in (None, ""):
+        return None
+    source_refs = [
+        ref for ref in term.get("source_refs") or []
+        if isinstance(ref, Mapping)
+    ]
+    reviewed_refs = [
+        ref for ref in source_refs if ref.get("kind") == REVIEWED_FORMULA
+    ]
+    # One unambiguous current mentor-reviewed receipt, not mixed provenance.
+    if len(reviewed_refs) != 1 or len(source_refs) != 1:
+        return None
+    ref = reviewed_refs[0]
+    step_id = str(ref.get("step_id") or "")
+    if not ref.get("id") or not step_id:
+        return None
+    if str(source_step_id or "") != step_id:
+        return None
+
+    entry = next((
+        item for item in context.get("available_business_operations") or []
+        if isinstance(item, Mapping)
+        and str(item.get("operation") or "") == "quote_calculation"
+        and str(item.get("status") or "") == "ready"), None)
+    if not isinstance(entry, Mapping) or not any(
+        isinstance(item, Mapping)
+        and item.get("step_id") == step_id
+        and item.get("verified") is True
+        for item in entry.get("evidence") or []
+    ):
+        return None
+
+    matching_steps = [
+        item for item in assignment.get("steps") or []
+        if isinstance(item, Mapping) and item.get("step_id") == step_id
+    ]
+    if len(matching_steps) != 1:
+        return None
+    step = matching_steps[0]
+    if step.get("status") != "applied":
+        return None
+    if str(step.get("adapter") or "") not in ("workbook.read", "dataset.read"):
+        return None
+    if step.get("historical_result") or step.get("historical_source_replaced_by"):
+        return None
+    visible = next((
+        item for item in assignment_projection(dict(assignment)).get("steps") or []
+        if isinstance(item, Mapping) and item.get("step_id") == step_id), None)
+    if not isinstance(visible, Mapping) or visible.get("historical_result"):
+        return None
+    evidence = _verified_step_evidence(step)
+    if evidence is None:
+        return None
+    if ref.get("resource_id") not in (None, "") and str(
+            ref.get("resource_id")) != str(evidence.get("resource_id")):
+        return None
+    ref_version = ref.get("source_version") or ref.get("version")
+    if ref_version not in (None, "") and str(
+            ref_version) != str(evidence.get("version")):
+        return None
+    inputs = step.get("inputs")
+    formula_column = (
+        inputs.get("formula_column") if isinstance(inputs, Mapping) else None)
+    if not isinstance(formula_column, str) or not formula_column:
+        return None
+    if freight_ref != formula_column:
+        return None
+    return {"key": "freight", "value": term.get("value")}
+
+
 def _requested_item_matches(
     item: Mapping[str, Any], quote_lines: Any,
 ) -> List[Dict[str, Any]]:
@@ -2091,7 +2222,14 @@ async def propose_adaptation(
                 freight = resolve_accepted_term(freight_ref, assignment=assignment)
                 freight_value = freight["value"]
             except TermContractError:
-                missing_quote_freight = True
+                reviewed = _compact_reviewed_freight_reference(
+                    assignment, context, freight_ref,
+                    work_request.get("source_step_id"))
+                if reviewed is not None:
+                    freight_key = reviewed["key"]
+                    freight_value = reviewed["value"]
+                else:
+                    missing_quote_freight = True
         if tax_basis == "rate":
             tax_keys = (
                 [tax_ref] if tax_ref != "tax_basis" else []
