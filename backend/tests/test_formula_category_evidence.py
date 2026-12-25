@@ -320,7 +320,13 @@ def test_approval_refuses_category_conflict_before_writing(monkeypatch):
         id="actor-1", workspace_id="ws-1", tenant_id="t-1")
 
     monkeypatch.setattr(
-        assignment_routes, "_scoped_run", lambda run_id, user: {})
+        assignment_routes,
+        "_scoped_run",
+        lambda run_id, user: {
+            "workspace_id": actor.workspace_id,
+            "tenant_id": actor.tenant_id,
+        },
+    )
     monkeypatch.setattr(
         assignment_routes, "_executor", lambda run: fake_executor)
     monkeypatch.setattr(
