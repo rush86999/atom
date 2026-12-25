@@ -1012,6 +1012,101 @@ function deliverableKindLabel(kind: string): string {
     || "Artifact";
 }
 
+const OVERVIEW_ARTIFACT_TITLE_LIMIT = 80;
+
+function overviewArtifactDescriptor(
+  deliverable: AssignmentDeliverable,
+  normalizedObjective: string,
+): string | null {
+  const description = String(deliverable.description || "").replace(/\s+/g, " ").trim();
+  const normalized = description.toLowerCase();
+  const kind = String(deliverable.kind || "").replace(/[_\s]+/g, " ").trim().toLowerCase();
+  const repeatsObjective = normalizedObjective && (
+    normalized === normalizedObjective
+    || (normalizedObjective.length >= 32 && normalized.includes(normalizedObjective))
+  );
+  if (!description || repeatsObjective || normalized === kind
+    || normalized === deliverableKindLabel(deliverable.kind).toLowerCase()) {
+    return null;
+  }
+  return description.length <= OVERVIEW_ARTIFACT_TITLE_LIMIT
+    ? description
+    : `${description.slice(0, OVERVIEW_ARTIFACT_TITLE_LIMIT - 1).trimEnd()}…`;
+}
+
+type OverviewArtifactAction = {
+  deliverable: AssignmentDeliverable;
+  kindLabel: string;
+  downloadLabel: string;
+  descriptor: string | null;
+  rowFallbackLabel: string | null;
+  accessibleDownloadLabel: string;
+};
+
+function buildOverviewArtifactActions(
+  deliverables: AssignmentDeliverable[],
+  objective: string,
+): OverviewArtifactAction[] {
+  const normalizedObjective = objective.replace(/\s+/g, " ").trim().toLowerCase();
+  const kindCounts = new Map<string, number>();
+  const descriptorCounts = new Map<string, number>();
+  const actionCounts = new Map<string, number>();
+  const rows = deliverables.map((deliverable) => {
+    const kindLabel = deliverableKindLabel(deliverable.kind);
+    const kindKey = kindLabel.toLowerCase();
+    const descriptor = overviewArtifactDescriptor(deliverable, normalizedObjective);
+    const downloadLabel = deliverableDownloadLabel(deliverable.kind);
+    const ordinal = (kindCounts.get(kindKey) || 0) + 1;
+    kindCounts.set(kindKey, ordinal);
+    actionCounts.set(downloadLabel, (actionCounts.get(downloadLabel) || 0) + 1);
+    if (descriptor) {
+      const key = `${kindKey}\u0000${descriptor.toLowerCase()}`;
+      descriptorCounts.set(key, (descriptorCounts.get(key) || 0) + 1);
+    }
+    return { deliverable, kindLabel, kindKey, descriptor, downloadLabel, ordinal };
+  });
+  const labelCounts = new Map<string, number>();
+  const actions: OverviewArtifactAction[] = rows.map((row) => {
+    const descriptor = row.descriptor
+      && descriptorCounts.get(`${row.kindKey}\u0000${row.descriptor.toLowerCase()}`) === 1
+      ? row.descriptor
+      : null;
+    const rowFallbackLabel = !descriptor && (kindCounts.get(row.kindKey) || 0) > 1
+      ? `${row.kindLabel} ${row.ordinal}`
+      : null;
+    const reference = descriptor || rowFallbackLabel || row.kindLabel;
+    const downloadLabel = row.downloadLabel;
+    const accessibleDownloadLabel = (actionCounts.get(downloadLabel) || 0) > 1
+      ? `${downloadLabel} ${reference}`
+      : downloadLabel;
+    const labelKey = accessibleDownloadLabel.toLowerCase();
+    labelCounts.set(labelKey, (labelCounts.get(labelKey) || 0) + 1);
+    return {
+      deliverable: row.deliverable,
+      kindLabel: row.kindLabel,
+      downloadLabel,
+      descriptor,
+      rowFallbackLabel,
+      accessibleDownloadLabel,
+    };
+  });
+  const usedLabels = new Set(labelCounts.keys());
+  const labelOrdinals = new Map<string, number>();
+  for (const action of actions) {
+    const key = action.accessibleDownloadLabel.toLowerCase();
+    if ((labelCounts.get(key) || 0) < 2) continue;
+    let ordinal = (labelOrdinals.get(key) || 0) + 1;
+    let label = `${action.accessibleDownloadLabel} ${ordinal}`;
+    while (usedLabels.has(label.toLowerCase())) {
+      label = `${action.accessibleDownloadLabel} ${++ordinal}`;
+    }
+    labelOrdinals.set(key, ordinal);
+    usedLabels.add(label.toLowerCase());
+    action.accessibleDownloadLabel = label;
+  }
+  return actions;
+}
+
 function EvidenceField({
   label,
   value,
@@ -3464,6 +3559,12 @@ export function AssignmentPanel({
   const overviewReadyDeliverableIds = new Set(
     overviewReadyDeliverables.map((deliverable) => deliverable.deliverable_id),
   );
+  const overviewArtifactActions = detail
+    ? buildOverviewArtifactActions(
+        overviewReadyDeliverables,
+        detail.assignment.objective,
+      )
+    : [];
   const overviewNextAction = (() => {
     if (!detail) return "";
     if (budgetStopped) {
@@ -5183,37 +5284,56 @@ export function AssignmentPanel({
               {overviewNextAction}
             </p>
             {overviewReadyDeliverables.length ? (
-              <div
-                className="mt-3 min-w-0 space-y-2 border-t border-border pt-3"
-                data-testid="assignment-overview-actions"
-              >
-                <p className="text-sm font-semibold leading-6 text-foreground">
-                  Ready artifacts
-                </p>
-                <ul className="min-w-0 space-y-2">
-                  {overviewReadyDeliverables.map((deliverable) => (
-                    <li
-                      key={deliverable.deliverable_id}
-                      className="flex min-w-0 flex-wrap items-center justify-between gap-2"
-                    >
-                      <span className="min-w-0 break-words text-sm leading-6 text-foreground">
-                        {deliverableKindLabel(deliverable.kind)}
-                      </span>
-                      <button
-                        type="button"
-                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md text-base font-medium text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:w-auto dark:text-indigo-300 dark:focus-visible:outline-indigo-300"
-                        disabled={busy}
-                        onClick={() =>
-                          downloadArtifact(deliverable.deliverable_id)
-                        }
-                        data-testid={`assignment-download-${testIdPart(deliverable.deliverable_id)}`}
+              <div className="mt-3 min-w-0 space-y-2 border-t border-border pt-3">
+                <SavedPriceWarning
+                  key={detail.run_id}
+                  steps={detail.assignment.steps}
+                />
+                <div
+                  className="min-w-0 space-y-2"
+                  data-testid="assignment-overview-actions"
+                >
+                  <p className="text-sm font-semibold leading-6 text-foreground">
+                    Ready artifacts
+                  </p>
+                  <ul className="min-w-0 space-y-2">
+                    {overviewArtifactActions.map((action) => (
+                      <li
+                        key={action.deliverable.deliverable_id}
+                        className="flex min-w-0 flex-wrap items-center justify-between gap-2"
                       >
-                        <Download className="h-4 w-4" />{" "}
-                        {deliverableDownloadLabel(deliverable.kind)}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                        <span className="min-w-0 break-words text-sm leading-6 text-foreground">
+                          {action.rowFallbackLabel ? (
+                            action.rowFallbackLabel
+                          ) : (
+                            <>
+                              <span>{action.kindLabel}</span>
+                              {action.descriptor ? (
+                                <>
+                                  <span aria-hidden="true"> · </span>
+                                  <span>{action.descriptor}</span>
+                                </>
+                              ) : null}
+                            </>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md text-base font-medium text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:w-auto dark:text-indigo-300 dark:focus-visible:outline-indigo-300"
+                          disabled={busy}
+                          aria-label={action.accessibleDownloadLabel}
+                          onClick={() =>
+                            downloadArtifact(action.deliverable.deliverable_id)
+                          }
+                          data-testid={`assignment-download-${testIdPart(action.deliverable.deliverable_id)}`}
+                        >
+                          <Download className="h-4 w-4" />{" "}
+                          {action.downloadLabel}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             ) : null}
           </section>
@@ -6715,10 +6835,12 @@ export function AssignmentPanel({
           {detail.assignment.deliverables.length ? (
             <section className="space-y-3" data-testid="assignment-deliverables" aria-labelledby="assignment-artifacts-heading">
               <h4 id="assignment-artifacts-heading" className="text-lg font-semibold leading-7">Artifacts</h4>
-              <SavedPriceWarning
-                key={detail.run_id}
-                steps={detail.assignment.steps}
-              />
+              {overviewReadyDeliverables.length ? null : (
+                <SavedPriceWarning
+                  key={detail.run_id}
+                  steps={detail.assignment.steps}
+                />
+              )}
               <ul className="space-y-2">
                 {detail.assignment.deliverables.map((d) => (
                   <li key={d.deliverable_id} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">

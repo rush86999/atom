@@ -6866,6 +6866,72 @@ describe("assignment saved price warning", () => {
     expect(download).toBeVisible();
     expect(download).toBeEnabled();
   });
+
+  test("saved price warning appears in the overview before ready downloads only once", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-overview-order",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2020-01-01" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const overview = await screen.findByTestId("assignment-overview");
+    const warning = await within(overview)
+      .findByTestId("assignment-saved-price-warning");
+    const actions = within(overview).getByTestId("assignment-overview-actions");
+    const artifacts = screen.getByTestId("assignment-deliverables");
+    const download = within(actions).getByTestId("assignment-download-doc-1");
+
+    expect(screen.getAllByTestId("assignment-saved-price-warning"))
+      .toHaveLength(1);
+    expect(within(artifacts).queryByTestId("assignment-saved-price-warning"))
+      .not.toBeInTheDocument();
+    expect(warning).toHaveTextContent("Saved price date needs review");
+    expect(warning).toHaveTextContent("Earliest lapsed date: 2020-01-01");
+    expect(warning).toHaveTextContent(
+      "Recheck the source and prepare a new quote before using the quote or draft.",
+    );
+    expect(
+      warning.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(download).toBeVisible();
+    expect(download).toBeEnabled();
+  });
+
+  test("saved price warning stays with artifacts when no overview downloads exist", async () => {
+    const priced = completedSavedPriceDetail((value) => {
+      value.assignment.deliverables[0].status = "outdated";
+      value.assignment.steps[0].price_proof = {
+        sheet: "Prices",
+        version: "source-version-artifact-only",
+        column: "SellingPrice",
+        rows: [2],
+        row_dates: [{ row: 2, valid_to: "2020-01-01" }],
+      };
+    });
+    (getAssignment as jest.Mock).mockResolvedValue(priced);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const artifacts = await screen.findByTestId("assignment-deliverables");
+    const overview = screen.getByTestId("assignment-overview");
+    const warning = await within(artifacts)
+      .findByTestId("assignment-saved-price-warning");
+    const artifactLabel = within(artifacts).getByText("Prepared response");
+
+    expect(within(overview).queryByTestId("assignment-overview-actions"))
+      .not.toBeInTheDocument();
+    expect(screen.getAllByTestId("assignment-saved-price-warning"))
+      .toHaveLength(1);
+    expect(
+      warning.compareDocumentPosition(artifactLabel)
+        & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 });
 
 test.each([
@@ -11836,6 +11902,141 @@ test("completed quote omits unauthorized draft download while keeping metadata a
   expect(within(artifacts).getByText("Pending worksheet")).toBeVisible();
   expect(within(artifacts).queryByRole("button", { name: "Download draft" }))
     .not.toBeInTheDocument();
+});
+
+test("completed same-kind documents use concise descriptions to distinguish overview downloads", async () => {
+  const { quote } = completedQuoteDetail(true);
+  quote.assignment.deliverables = [
+    {
+      ...quote.assignment.deliverables[0],
+      deliverable_id: "doc-summary",
+      description: "Quote summary",
+      artifact_path: "/tmp/doc-summary.docx",
+    },
+    {
+      ...quote.assignment.deliverables[0],
+      deliverable_id: "doc-terms",
+      description: "Terms appendix",
+      artifact_path: "/tmp/doc-terms.docx",
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(quote);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const actions = await screen.findByTestId("assignment-overview-actions");
+  expect(within(actions).getAllByText("Document", { exact: true }))
+    .toHaveLength(2);
+  expect(within(actions).getByText("Quote summary")).toBeVisible();
+  expect(within(actions).getByText("Terms appendix")).toBeVisible();
+  const summary = within(actions).getByTestId("assignment-download-doc-summary");
+  const terms = within(actions).getByTestId("assignment-download-doc-terms");
+  expect(summary).toHaveAccessibleName("Download Quote summary");
+  expect(terms).toHaveAccessibleName("Download Terms appendix");
+  expect(summary).not.toBe(terms);
+});
+
+test("completed same-kind documents with indistinguishable metadata get deterministic fallbacks", async () => {
+  const { quote, longObjective } = completedQuoteDetail(true);
+  quote.assignment.deliverables = [
+    {
+      ...quote.assignment.deliverables[0],
+      deliverable_id: "doc-first",
+      description: longObjective,
+      artifact_path: "/tmp/doc-first.docx",
+    },
+    {
+      ...quote.assignment.deliverables[0],
+      deliverable_id: "doc-second",
+      description: longObjective,
+      artifact_path: "/tmp/doc-second.docx",
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(quote);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const actions = await screen.findByTestId("assignment-overview-actions");
+  expect(within(actions).getByText("Document 1")).toBeVisible();
+  expect(within(actions).getByText("Document 2")).toBeVisible();
+  expect(within(actions).queryByText(longObjective)).not.toBeInTheDocument();
+  expect(actions.textContent).not.toContain(longObjective);
+  expect(within(actions).getByTestId("assignment-download-doc-first"))
+    .toHaveAccessibleName("Download Document 1");
+  expect(within(actions).getByTestId("assignment-download-doc-second"))
+    .toHaveAccessibleName("Download Document 2");
+});
+
+test("completed different-kind downloads with one action label stay distinguishable", async () => {
+  const { quote, longObjective } = completedQuoteDetail(true);
+  quote.assignment.deliverables = [
+    {
+      ...quote.assignment.deliverables[0],
+      deliverable_id: "doc-summary",
+      kind: "document",
+      description: longObjective,
+      artifact_path: "/tmp/doc-summary.docx",
+    },
+    {
+      ...quote.assignment.deliverables[0],
+      deliverable_id: "sheet-summary",
+      kind: "spreadsheet",
+      description: longObjective,
+      artifact_path: "/tmp/sheet-summary.xlsx",
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(quote);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const actions = await screen.findByTestId("assignment-overview-actions");
+  expect(within(actions).getByText("Document")).toBeVisible();
+  expect(within(actions).getByText("Spreadsheet")).toBeVisible();
+  const documentDownload = within(actions).getByTestId("assignment-download-doc-summary");
+  const sheetDownload = within(actions).getByTestId("assignment-download-sheet-summary");
+  expect(documentDownload).toHaveAccessibleName("Download Document");
+  expect(sheetDownload).toHaveAccessibleName("Download Spreadsheet");
+  expect(documentDownload).not.toBe(sheetDownload);
+});
+
+test("completed overview download label collisions use deterministic ordinals", async () => {
+  const { quote } = completedQuoteDetail(true);
+  quote.assignment.deliverables = [
+    {
+      ...quote.assignment.deliverables[0],
+      deliverable_id: "doc-shared",
+      kind: "document",
+      description: "Shared report",
+      artifact_path: "/tmp/doc-shared.docx",
+    },
+    {
+      ...quote.assignment.deliverables[0],
+      deliverable_id: "sheet-shared",
+      kind: "spreadsheet",
+      description: "Shared report",
+      artifact_path: "/tmp/sheet-shared.xlsx",
+    },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(quote);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const actions = await screen.findByTestId("assignment-overview-actions");
+  expect(within(actions).getAllByText("Shared report")).toHaveLength(2);
+  expect(within(actions).getByTestId("assignment-download-doc-shared"))
+    .toHaveAccessibleName("Download Shared report 1");
+  expect(within(actions).getByTestId("assignment-download-sheet-shared"))
+    .toHaveAccessibleName("Download Shared report 2");
+});
+
+test("single completed document does not repeat the full objective in the overview", async () => {
+  const { quote, longObjective } = completedQuoteDetail(true);
+  quote.assignment.deliverables = [quote.assignment.deliverables[0]];
+  (getAssignment as jest.Mock).mockResolvedValue(quote);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const actions = await screen.findByTestId("assignment-overview-actions");
+  expect(within(actions).getByText("Document")).toBeVisible();
+  expect(within(actions).queryByText(longObjective)).not.toBeInTheDocument();
+  expect(actions.textContent).not.toContain(longObjective);
+  expect(within(actions).getByTestId("assignment-download-quote-doc"))
+    .toHaveAccessibleName("Download");
 });
 
 test("failed bill keeps reviewer decision with discrepancy evidence ahead of secondary recheck", async () => {
