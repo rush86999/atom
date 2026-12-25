@@ -3,7 +3,7 @@
 **Created**: February 4, 2026
 **Purpose**: Establish consistent patterns for database models in Atom
 
-This guide documents the best practices for database model definitions based on the audit conducted in `docs/DATABASE_MODEL_AUDIT.md`.
+This guide documents the best practices for database model definitions based on the audit conducted in [DATABASE_MODEL_AUDIT.md](DATABASE_MODEL_AUDIT.md).
 
 ---
 
@@ -324,7 +324,7 @@ Before committing a new model, verify:
 
 ## References
 
-- Database Model Audit: `docs/DATABASE_MODEL_AUDIT.md`
+- Database Model Audit: [DATABASE_MODEL_AUDIT.md](DATABASE_MODEL_AUDIT.md)
 - SQLAlchemy Documentation: https://docs.sqlalchemy.org/
 - Alembic Documentation: https://alembic.sqlalchemy.org/
 

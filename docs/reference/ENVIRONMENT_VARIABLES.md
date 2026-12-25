@@ -23,10 +23,21 @@ Docker stacks read the root `.env` (copy `.env.example` → `.env` on a fresh ch
 
 ## Minimum to boot (Personal Edition)
 
+This is the native backend example for `backend/.env`, not the Docker Compose
+Quick Start (which uses the repo-root `.env`; see
+[Where each variable goes](#where-each-variable-goes)).
+
+Generate a persistent key in your terminal with the documented OpenSSL command,
+then put the generated value in `backend/.env` in place of the placeholder:
+
 ```bash
+openssl rand -base64 48
+```
+
+```dotenv
 # backend/.env  —  everything else has a working default
 DATABASE_URL=sqlite:///./atom_dev.db
-SECRET_KEY=$(openssl rand -base64 48)     # required for persistent JWTs
+SECRET_KEY=<paste-generated-value>     # required for persistent JWTs
 ```
 
 That's it. Everything below is optional — including LLM keys. The server
