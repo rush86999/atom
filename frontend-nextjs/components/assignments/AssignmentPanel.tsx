@@ -32,6 +32,7 @@ import {
   approveFormulaGuidance,
   assignQuestionRecipient,
   AssignmentAgent,
+  AssignmentDeliverable,
   AssignmentDetail,
   AssignmentDisposition,
   AssignmentSource,
@@ -981,6 +982,34 @@ function reviewDeliverables(value: unknown): ReviewDeliverable[] {
       sha256: textValue(deliverable.sha256),
     }];
   });
+}
+
+function canDownloadDeliverable(
+  detail: AssignmentDetail,
+  deliverable: AssignmentDeliverable,
+): boolean {
+  if (deliverable.status === "outdated") return false;
+  if (deliverable.kind === "email_draft") {
+    return Boolean(detail.can_download_email_drafts)
+      && deliverable.status === "applied";
+  }
+  return Boolean(deliverable.artifact_path);
+}
+
+function deliverableDownloadLabel(kind: string): string {
+  return kind === "email_draft" ? "Download draft" : "Download";
+}
+
+function deliverableKindLabel(kind: string): string {
+  const labels: Record<string, string> = {
+    document: "Document",
+    spreadsheet: "Spreadsheet",
+    presentation: "Presentation",
+    email_draft: "Email draft",
+  };
+  return labels[kind]
+    || kind.replace(/[_\s]+/g, " ").trim()
+    || "Artifact";
 }
 
 function EvidenceField({
@@ -3427,6 +3456,14 @@ export function AssignmentPanel({
   const overviewStatusKey = detail
     ? budgetStopped ? "cancelled" : detail.assignment.status
     : "planned";
+  const overviewReadyDeliverables = detail
+    && detail.assignment.status === "completed"
+    ? detail.assignment.deliverables.filter((deliverable) =>
+        canDownloadDeliverable(detail, deliverable))
+    : [];
+  const overviewReadyDeliverableIds = new Set(
+    overviewReadyDeliverables.map((deliverable) => deliverable.deliverable_id),
+  );
   const overviewNextAction = (() => {
     if (!detail) return "";
     if (budgetStopped) {
@@ -5145,6 +5182,40 @@ export function AssignmentPanel({
               <span className="font-semibold">Next action:</span>{" "}
               {overviewNextAction}
             </p>
+            {overviewReadyDeliverables.length ? (
+              <div
+                className="mt-3 min-w-0 space-y-2 border-t border-border pt-3"
+                data-testid="assignment-overview-actions"
+              >
+                <p className="text-sm font-semibold leading-6 text-foreground">
+                  Ready artifacts
+                </p>
+                <ul className="min-w-0 space-y-2">
+                  {overviewReadyDeliverables.map((deliverable) => (
+                    <li
+                      key={deliverable.deliverable_id}
+                      className="flex min-w-0 flex-wrap items-center justify-between gap-2"
+                    >
+                      <span className="min-w-0 break-words text-sm leading-6 text-foreground">
+                        {deliverableKindLabel(deliverable.kind)}
+                      </span>
+                      <button
+                        type="button"
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md text-base font-medium text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:w-auto dark:text-indigo-300 dark:focus-visible:outline-indigo-300"
+                        disabled={busy}
+                        onClick={() =>
+                          downloadArtifact(deliverable.deliverable_id)
+                        }
+                        data-testid={`assignment-download-${testIdPart(deliverable.deliverable_id)}`}
+                      >
+                        <Download className="h-4 w-4" />{" "}
+                        {deliverableDownloadLabel(deliverable.kind)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </section>
           {quoteFreightFormulaReviewStep
             ? renderFormulaGuidance(quoteFreightFormulaReviewStep)
@@ -5858,43 +5929,6 @@ export function AssignmentPanel({
                     </div>
                   </dl>
                 ) : null}
-                {billSources && billSources.length > 0 ? (
-                  <div className="min-w-0 space-y-1.5 border-t border-amber-200 pt-3 dark:border-amber-800">
-                    <p className="text-base font-semibold text-amber-950 dark:text-amber-50">Source records</p>
-                    <ul className="min-w-0 space-y-1">
-                      {billSources.map((source, index) => (
-                        <li
-                          key={`${source.kind}:${source.resource_id}:${index}`}
-                          className="break-words text-base text-amber-900 dark:text-amber-100"
-                        >
-                          <span className="font-semibold text-amber-950 dark:text-amber-50">{sourceLabel(source)}</span>{" "}
-                          <span>{source.resource_id}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-                {isCurrentBill ? (
-                  <details className="min-w-0 text-base">
-                    <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold text-amber-950 dark:text-amber-50">Details</summary>
-                    <p className="mt-1 break-words text-base leading-7 text-amber-900 dark:text-amber-100 [overflow-wrap:anywhere]">
-                      {cleanedMessage}
-                    </p>
-                    {billSources && billSources.length > 0 ? (
-                      <ul className="mt-2 min-w-0 space-y-1">
-                        {billSources.map((source, index) => (
-                          <li
-                            key={`${source.kind}:${source.resource_id}:${index}`}
-                            aria-label={`${sourceLabel(source)} version`}
-                            className="break-words text-sm leading-6 text-amber-900 dark:text-amber-100"
-                          >
-                            {source.version ? `Version ${source.version}` : "Version unavailable"}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </details>
-                ) : null}
                 {existingReview ? (
                   <p
                     className="break-words text-base text-amber-900 dark:text-amber-100"
@@ -5902,60 +5936,7 @@ export function AssignmentPanel({
                   >
                     Review recorded for this failed read. The failed read is kept unchanged; see Read history.
                   </p>
-                ) : null}
-                {rechecksRemaining === 0 ? (
-                  <section className="min-w-0 space-y-1.5 rounded-lg border border-amber-200 bg-amber-100/60 p-3 dark:border-amber-800 dark:bg-slate-900/60">
-                    <h4 className="text-base font-semibold text-amber-950 dark:text-amber-50">Recheck</h4>
-                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100" role="status">
-                      Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
-                    </p>
-                  </section>
                 ) : (
-                  <section
-                    className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-amber-100/60 p-3 dark:border-amber-800 dark:bg-slate-900/60"
-                    aria-label="Recheck records"
-                  >
-                    <h4 className="text-base font-semibold text-amber-950 dark:text-amber-50">Recheck</h4>
-                    {rechecksRemaining === 1 && (
-                      <p className="break-words text-base font-medium text-amber-900 dark:text-amber-100" role="status">
-                        One recheck left.
-                      </p>
-                    )}
-                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
-                    <div className="min-w-0 space-y-2">
-                      <label className="block text-base font-semibold text-amber-950 dark:text-amber-50" htmlFor={`correction-note-${s.step_id}`}>
-                        Correction note (optional)
-                      </label>
-                      <textarea
-                        id={`correction-note-${s.step_id}`}
-                        key={`${detail.run_id}:${s.operation_id}`}
-                        ref={correctionNoteRef}
-                        maxLength={300}
-                        rows={2}
-                        className="w-full min-w-0 rounded-md border border-amber-300 bg-white p-3 text-base leading-6 text-amber-950 placeholder:text-amber-700/70 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 dark:border-amber-700 dark:bg-slate-950 dark:text-amber-50 dark:placeholder:text-amber-200/60 dark:focus:border-amber-400 dark:focus:ring-amber-400/40"
-                        placeholder="What changed? Do not include sensitive details."
-                      />
-                      <Button
-                        size="sm"
-                        className="min-h-[44px] text-base"
-                        disabled={busy}
-                        onClick={() => {
-                          const correctionNote = correctionNoteRef.current?.value.trim();
-                          act(
-                            () =>
-                              correctionNote
-                                ? recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id), correctionNote)
-                                : recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)),
-                            detail.run_id
-                          );
-                        }}
-                      >
-                        Recheck records
-                      </Button>
-                    </div>
-                  </section>
-                )}
-                {!existingReview ? (
                   <section
                     className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-white/80 p-3 dark:border-amber-800 dark:bg-slate-900/60"
                     data-testid={`assignment-record-review-${s.step_id}`}
@@ -6101,7 +6082,96 @@ export function AssignmentPanel({
                       {recordActionLabel}
                     </Button>
                   </section>
+                )}
+                {billSources && billSources.length > 0 ? (
+                  <div className="min-w-0 space-y-1.5 border-t border-amber-200 pt-3 dark:border-amber-800">
+                    <p className="text-base font-semibold text-amber-950 dark:text-amber-50">Source records</p>
+                    <ul className="min-w-0 space-y-1">
+                      {billSources.map((source, index) => (
+                        <li
+                          key={`${source.kind}:${source.resource_id}:${index}`}
+                          className="break-words text-base text-amber-900 dark:text-amber-100"
+                        >
+                          <span className="font-semibold text-amber-950 dark:text-amber-50">{sourceLabel(source)}</span>{" "}
+                          <span>{source.resource_id}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ) : null}
+                {isCurrentBill ? (
+                  <details className="min-w-0 text-base">
+                    <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold text-amber-950 dark:text-amber-50">Details</summary>
+                    <p className="mt-1 break-words text-base leading-7 text-amber-900 dark:text-amber-100 [overflow-wrap:anywhere]">
+                      {cleanedMessage}
+                    </p>
+                    {billSources && billSources.length > 0 ? (
+                      <ul className="mt-2 min-w-0 space-y-1">
+                        {billSources.map((source, index) => (
+                          <li
+                            key={`${source.kind}:${source.resource_id}:${index}`}
+                            aria-label={`${sourceLabel(source)} version`}
+                            className="break-words text-sm leading-6 text-amber-900 dark:text-amber-100"
+                          >
+                            {source.version ? `Version ${source.version}` : "Version unavailable"}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </details>
+                ) : null}
+                {rechecksRemaining === 0 ? (
+                  <section className="min-w-0 space-y-1.5 rounded-lg border border-amber-200 bg-amber-100/60 p-3 dark:border-amber-800 dark:bg-slate-900/60">
+                    <h4 className="text-base font-semibold text-amber-950 dark:text-amber-50">Recheck</h4>
+                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100" role="status">
+                      Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
+                    </p>
+                  </section>
+                ) : (
+                  <section
+                    className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-amber-100/60 p-3 dark:border-amber-800 dark:bg-slate-900/60"
+                    aria-label="Recheck records"
+                  >
+                    <h4 className="text-base font-semibold text-amber-950 dark:text-amber-50">Recheck</h4>
+                    {rechecksRemaining === 1 && (
+                      <p className="break-words text-base font-medium text-amber-900 dark:text-amber-100" role="status">
+                        One recheck left.
+                      </p>
+                    )}
+                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
+                    <div className="min-w-0 space-y-2">
+                      <label className="block text-base font-semibold text-amber-950 dark:text-amber-50" htmlFor={`correction-note-${s.step_id}`}>
+                        Correction note (optional)
+                      </label>
+                      <textarea
+                        id={`correction-note-${s.step_id}`}
+                        key={`${detail.run_id}:${s.operation_id}`}
+                        ref={correctionNoteRef}
+                        maxLength={300}
+                        rows={2}
+                        className="w-full min-w-0 rounded-md border border-amber-300 bg-white p-3 text-base leading-6 text-amber-950 placeholder:text-amber-700/70 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 dark:border-amber-700 dark:bg-slate-950 dark:text-amber-50 dark:placeholder:text-amber-200/60 dark:focus:border-amber-400 dark:focus:ring-amber-400/40"
+                        placeholder="What changed? Do not include sensitive details."
+                      />
+                      <Button
+                        size="sm"
+                        className="min-h-[44px] text-base"
+                        disabled={busy}
+                        onClick={() => {
+                          const correctionNote = correctionNoteRef.current?.value.trim();
+                          act(
+                            () =>
+                              correctionNote
+                                ? recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id), correctionNote)
+                                : recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)),
+                            detail.run_id
+                          );
+                        }}
+                      >
+                        Recheck records
+                      </Button>
+                    </div>
+                  </section>
+                )}
               </div>
             );
           })}
@@ -6660,10 +6730,8 @@ export function AssignmentPanel({
                       <Badge variant="outline" className="shrink-0 text-xs leading-5">
                         {d.status}
                       </Badge>
-                      {d.status !== "outdated"
-                      && (d.kind === "email_draft"
-                        ? detail.can_download_email_drafts && d.status === "applied"
-                        : d.artifact_path) ? (
+                      {!overviewReadyDeliverableIds.has(d.deliverable_id)
+                      && canDownloadDeliverable(detail, d) ? (
                         <button
                           type="button"
                           className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md text-base font-medium text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:w-auto dark:text-indigo-300 dark:focus-visible:outline-indigo-300"
@@ -6671,7 +6739,7 @@ export function AssignmentPanel({
                           onClick={() => downloadArtifact(d.deliverable_id)}
                           data-testid={`assignment-download-${testIdPart(d.deliverable_id)}`}
                         >
-                          <Download className="h-4 w-4" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
+                          <Download className="h-4 w-4" /> {deliverableDownloadLabel(d.kind)}
                         </button>
                       ) : null}
                       {d.status === "outdated" ? (

@@ -12,6 +12,7 @@ jest.mock("@/lib/assignment-api", () => ({
   createEmployeeAssignment: jest.fn(),
   addAssignmentSource: jest.fn(),
   advanceAssignment: jest.fn(),
+  downloadAssignmentDeliverable: jest.fn(),
   getAssignment: jest.fn(),
   resumeAssignment: jest.fn(),
   recheckAssignmentRead: jest.fn(),
@@ -34,6 +35,7 @@ import {
   assignQuestionRecipient,
   cancelAssignment,
   createEmployeeAssignment,
+  downloadAssignmentDeliverable,
   getAssignment,
   listAssignments,
   listAssignmentAgents,
@@ -6855,8 +6857,12 @@ describe("assignment saved price warning", () => {
 
     const warning = await screen.findByTestId("assignment-saved-price-warning");
     const artifacts = screen.getByTestId("assignment-deliverables");
-    const download = within(artifacts).getByTestId("assignment-download-doc-1");
+    const overview = screen.getByTestId("assignment-overview");
+    const download = within(overview).getByTestId("assignment-download-doc-1");
     expect(warning).toBeVisible();
+    expect(artifacts).toBeVisible();
+    expect(within(artifacts).queryByTestId("assignment-download-doc-1"))
+      .not.toBeInTheDocument();
     expect(download).toBeVisible();
     expect(download).toBeEnabled();
   });
@@ -7841,9 +7847,11 @@ test("typed bill review uses the complete generic item-link summary and keeps th
     .toBeTruthy();
   expect(arithmeticLabel.compareDocumentPosition(detailsSummary) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
-  expect(detailsSummary.compareDocumentPosition(recheckButton) & Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(arithmeticLabel.compareDocumentPosition(decisionButton) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
-  expect(recheckButton.compareDocumentPosition(decisionButton) & Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(decisionButton.compareDocumentPosition(detailsSummary) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(detailsSummary.compareDocumentPosition(recheckButton) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
 });
 
@@ -11661,3 +11669,269 @@ test.each([
       .toHaveTextContent("Review the formula and approve mentor guidance.");
   },
 );
+
+function completedQuoteDetail(canDownloadEmailDrafts: boolean) {
+  const longObjective =
+    "Prepare a detailed customer quote with every requested line item, "
+    + "delivery term, freight assumption, and review note kept together.";
+  const quote = JSON.parse(JSON.stringify(detail));
+  quote.can_download_email_drafts = canDownloadEmailDrafts;
+  quote.open_gaps = [];
+  quote.assignment.status = "completed";
+  quote.assignment.teaching_revision = "untrained";
+  quote.assignment.objective = longObjective;
+  quote.assignment.steps = [{
+    ...quote.assignment.steps[0],
+    step_id: "quote",
+    title: "Render quote",
+    operation_type: "present",
+    adapter: "artifact.document",
+    status: "applied",
+    result_summary: "rendered",
+    result_value: "159.00",
+    result_unit: "USD",
+    result_measure: "Total",
+  }];
+  quote.assignment.deliverables = [
+    {
+      deliverable_id: "quote-doc",
+      kind: "document",
+      description: longObjective,
+      required: true,
+      step_id: "quote",
+      status: "applied",
+      artifact_revision: "rev-quote",
+      artifact_path: "/tmp/quote.docx",
+      sha256: "sha-quote",
+    },
+    {
+      deliverable_id: "quote-draft",
+      kind: "email_draft",
+      description: longObjective,
+      required: false,
+      step_id: "draft",
+      status: "applied",
+      artifact_revision: "rev-draft",
+      artifact_path: null,
+      sha256: "sha-draft",
+    },
+    {
+      deliverable_id: "quote-old",
+      kind: "document",
+      description: "Superseded quote draft",
+      required: false,
+      step_id: "old",
+      status: "outdated",
+      artifact_revision: "rev-old",
+      artifact_path: "/tmp/old.docx",
+      sha256: "sha-old",
+    },
+    {
+      deliverable_id: "quote-pending",
+      kind: "spreadsheet",
+      description: "Pending worksheet",
+      required: false,
+      step_id: "pending",
+      status: "pending",
+      artifact_revision: null,
+      artifact_path: null,
+      sha256: null,
+    },
+  ];
+  return { quote, longObjective };
+}
+
+test("completed quote surfaces permitted ready downloads once in overview and keeps artifact evidence", async () => {
+  const { quote, longObjective } = completedQuoteDetail(true);
+  (getAssignment as jest.Mock).mockResolvedValue(quote);
+  (downloadAssignmentDeliverable as jest.Mock).mockResolvedValue({
+    blob: new Blob(["draft"]),
+    filename: "quote-draft.txt",
+  });
+  const createObjectURL = jest.fn(() => "blob:quote-draft");
+  const revokeObjectURL = jest.fn();
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+  const clickSpy = jest.spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  Object.defineProperty(URL, "createObjectURL", {
+    configurable: true,
+    writable: true,
+    value: createObjectURL,
+  });
+  Object.defineProperty(URL, "revokeObjectURL", {
+    configurable: true,
+    writable: true,
+    value: revokeObjectURL,
+  });
+  try {
+    render(<AssignmentPanel linkedRunId="run-1" />);
+    const overview = await screen.findByTestId("assignment-overview");
+    const actions = within(overview).getByTestId("assignment-overview-actions");
+    expect(within(actions).getByText("Document")).toBeVisible();
+    expect(within(actions).getByText("Email draft")).toBeVisible();
+    const quoteDownload = within(actions).getByTestId("assignment-download-quote-doc");
+    const draftDownload = within(actions).getByTestId("assignment-download-quote-draft");
+    expect(quoteDownload).toHaveAccessibleName("Download");
+    expect(draftDownload).toHaveAccessibleName("Download draft");
+    expect(within(overview).queryByText(longObjective)).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("assignment-download-quote-doc")).toHaveLength(1);
+    expect(screen.getAllByTestId("assignment-download-quote-draft")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Download draft" })).toHaveLength(1);
+
+    const artifacts = screen.getByTestId("assignment-deliverables");
+    expect(within(artifacts).getAllByText(longObjective)).toHaveLength(2);
+    expect(within(artifacts).queryByTestId("assignment-download-quote-doc"))
+      .not.toBeInTheDocument();
+    expect(within(artifacts).queryByTestId("assignment-download-quote-draft"))
+      .not.toBeInTheDocument();
+    expect(within(artifacts).getByText("Superseded quote draft")).toBeVisible();
+    expect(within(artifacts).getByTestId("assignment-outdated-guidance-quote-old"))
+      .toHaveTextContent("Source changed. Review the updated result before downloading.");
+    expect(within(artifacts).getByText("Pending worksheet")).toBeVisible();
+    expect(within(artifacts).queryByTestId("assignment-download-quote-old"))
+      .not.toBeInTheDocument();
+
+    fireEvent.click(draftDownload);
+    await waitFor(() => expect(downloadAssignmentDeliverable).toHaveBeenCalledTimes(1));
+    expect(downloadAssignmentDeliverable).toHaveBeenCalledWith("run-1", "quote-draft");
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:quote-draft");
+  } finally {
+    clickSpy.mockRestore();
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: originalCreateObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: originalRevokeObjectURL,
+    });
+  }
+});
+
+test("completed quote omits unauthorized draft download while keeping metadata and ready quote action", async () => {
+  const { quote, longObjective } = completedQuoteDetail(false);
+  (getAssignment as jest.Mock).mockResolvedValue(quote);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const overview = await screen.findByTestId("assignment-overview");
+  const actions = within(overview).getByTestId("assignment-overview-actions");
+  expect(within(actions).getByTestId("assignment-download-quote-doc")).toBeVisible();
+  expect(within(actions).queryByTestId("assignment-download-quote-draft"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Download draft" }))
+    .not.toBeInTheDocument();
+  expect(screen.getAllByTestId("assignment-download-quote-doc")).toHaveLength(1);
+  expect(within(overview).queryByText(longObjective)).not.toBeInTheDocument();
+
+  const artifacts = screen.getByTestId("assignment-deliverables");
+  expect(within(artifacts).getAllByText(longObjective)).toHaveLength(2);
+  expect(within(artifacts).getByText("Superseded quote draft")).toBeVisible();
+  expect(within(artifacts).getByTestId("assignment-outdated-guidance-quote-old"))
+    .toHaveTextContent("Source changed. Review the updated result before downloading.");
+  expect(within(artifacts).getByText("Pending worksheet")).toBeVisible();
+  expect(within(artifacts).queryByRole("button", { name: "Download draft" }))
+    .not.toBeInTheDocument();
+});
+
+test("failed bill keeps reviewer decision with discrepancy evidence ahead of secondary recheck", async () => {
+  const failed = failedRegisteredReadDetail();
+  failed.operations[0].review_sources = [
+    { kind: "bill", resource_id: "900001", version: "2026-12-15" },
+    { kind: "purchase_order", resource_id: "900002", version: "PO-44" },
+    { kind: "purchase_receive", resource_id: "900003", version: "RCPT-7" },
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-supplier-review-focus");
+  const summary = within(card).getByText(
+    "A bill line is missing an item link. Check the original bill before retrying.",
+  );
+  const arithmetic = within(card).getByText("Unresolved line amount");
+  const decision = within(card).getByTestId("assignment-record-review-review");
+  const decisionButton = within(card).getByRole("button", { name: "Record reviewer decision" });
+  const sourceRecords = within(card).getByText("Source records");
+  const details = within(card).getByText("Details").closest("details")!;
+  const recheckButton = within(card).getByRole("button", { name: "Recheck records" });
+  const correctionNote = within(card).getByLabelText("Correction note (optional)");
+
+  expect(summary.compareDocumentPosition(arithmetic) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(arithmetic.compareDocumentPosition(decision) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(decision.compareDocumentPosition(sourceRecords) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(decision.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(decision.compareDocumentPosition(recheckButton) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(details.compareDocumentPosition(recheckButton) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(decisionButton).toBeVisible();
+  expect(correctionNote).toBeVisible();
+  expect(within(card).getByLabelText("Review note (required)")).toBeVisible();
+  expect(sourceRecords).toBeVisible();
+  expect(within(card).getByText("900001")).toBeVisible();
+  expect(details).not.toHaveAttribute("open");
+  fireEvent.click(within(card).getByText("Details"));
+  expect(details).toHaveAttribute("open");
+  expect(within(details).getByText("bill total does not reconcile")).toBeVisible();
+  const summaryHistory = await screen.findByText(/Read history \(1\)/);
+  const history = summaryHistory.closest("details")!;
+  expect(history).toHaveAttribute("open");
+  expect(within(history).getByText(
+    "Source totals (USD): bill 125.00, PO 100.00, difference +25.00. Line 2 amount 25.00. Unreconciled.",
+  )).toBeVisible();
+  expect(within(history).queryByText(/Review recorded/)).toBeNull();
+});
+
+test("historical failed bill shows the recorded review without duplicate controls ahead of recheck", async () => {
+  const failed = failedRegisteredReadDetail({ rechecks_remaining: 0 });
+  failed.operations[0].review_sources = [
+    { kind: "bill", resource_id: "900001", version: "2026-12-15" },
+    { kind: "purchase_order", resource_id: "900002", version: "PO-44" },
+    { kind: "purchase_receive", resource_id: "900003", version: "RCPT-7" },
+  ];
+  failed.operations[0].disposition = {
+    decision: "accept_failure",
+    note: "Reviewed: the original bill remains unmatched.",
+    reviewer_id: "reviewer-9",
+    operation_id: "attempt-one",
+    at: "2026-12-14T10:00:00Z",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(failed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const card = await screen.findByTestId("assignment-supplier-review-focus");
+  const arithmetic = within(card).getByText("Unresolved line amount");
+  const recorded = within(card).getByTestId("assignment-review-recorded-review");
+  const recheckNotice = within(card).getByText(
+    "Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.",
+  );
+  expect(arithmetic.compareDocumentPosition(recorded) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(recorded.compareDocumentPosition(recheckNotice) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(within(card).queryByTestId("assignment-record-review-review"))
+    .not.toBeInTheDocument();
+  expect(within(card).queryByRole("button", { name: "Record reviewer decision" }))
+    .not.toBeInTheDocument();
+  expect(within(card).queryByLabelText("Review note (required)")).not.toBeInTheDocument();
+  expect(within(card).getByText("Details")).toBeVisible();
+  expect(within(card).getByText("Source records")).toBeVisible();
+
+  const summary = screen.getByText(/Read history \(1\)/);
+  await userEvent.setup().click(summary);
+  const history = summary.closest("details")!;
+  const disposition = within(history).getByTestId("assignment-read-disposition-attempt-one");
+  expect(disposition).toHaveTextContent("Review recorded · Decision: Failure accepted");
+  expect(disposition).toHaveTextContent("reviewer-9");
+  expect(disposition).toHaveTextContent("2026-12-14T10:00:00Z");
+  expect(recordAssignmentDisposition).not.toHaveBeenCalled();
+  expect(recheckAssignmentRead).not.toHaveBeenCalled();
+});
