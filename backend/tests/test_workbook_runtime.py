@@ -81,6 +81,118 @@ class TestWorkbookRuntime:
         assert len(result["values"]) >= 1
 
     @pytest.mark.asyncio
+    async def test_get_evaluated_range_reports_python_fallback(self, sample_workbook):
+        """Native failure with Python fallback reports the actual producer."""
+        from unittest.mock import AsyncMock, patch
+        from core.workbook_runtime import WorkbookRuntime
+        runtime = WorkbookRuntime.__new__(WorkbookRuntime)
+        runtime._soffice = "/usr/bin/soffice"
+        runtime._has_formulas = True
+
+        async def fake_formulas(path, *, engine_out=None):
+            if engine_out is not None:
+                engine_out["engine"] = "formulas"
+            return path
+
+        with patch.object(runtime, "_recalc_with_soffice",
+                          new=AsyncMock(return_value=None)), \
+             patch.object(runtime, "_recalc_with_formulas", new=fake_formulas):
+            result = await runtime.get_evaluated_range(sample_workbook, "Sheet1", "A4")
+        assert result["success"] is True
+        assert result["engine"] == "formulas"
+
+    @pytest.mark.asyncio
+    async def test_formula_read_refuses_cached_value_without_engine(self, sample_workbook):
+        """A cached formula result is not presented as freshly evaluated."""
+        from unittest.mock import AsyncMock, patch
+        from core.workbook_runtime import WorkbookRuntime
+        assert WorkbookRuntime._write_cached_values(
+            sample_workbook, {("Sheet1", "A4"): 60})
+
+        runtime = WorkbookRuntime.__new__(WorkbookRuntime)
+        runtime._soffice = None
+        runtime._has_formulas = False
+        result = await runtime.get_evaluated_range(
+            sample_workbook, "Sheet1", "A3", "A4")
+        assert result["success"] is False
+        assert result["error"]
+        assert "values" not in result
+
+        runtime._soffice = "/usr/bin/soffice"
+        with patch.object(runtime, "_recalc_with_soffice",
+                          new=AsyncMock(return_value=None)):
+            result = await runtime.get_evaluated_range(
+                sample_workbook, "Sheet1", "A4")
+        assert result["success"] is False
+        assert result["error"]
+        assert "values" not in result
+
+    @pytest.mark.asyncio
+    async def test_literal_reads_preserved_without_engine(self, sample_workbook):
+        """Literal cells and ranges still read with no evaluation engine."""
+        from unittest.mock import AsyncMock, patch
+        from core.workbook_runtime import WorkbookRuntime
+        runtime = WorkbookRuntime.__new__(WorkbookRuntime)
+        runtime._soffice = None
+        runtime._has_formulas = False
+        result = await runtime.get_evaluated_range(
+            sample_workbook, "Sheet1", "A1", "A3")
+        assert result["success"] is True
+        assert result["engine"] == "openpyxl"
+        assert [[c["value"] for c in row] for row in result["values"]] == [[10], [20], [30]]
+
+        runtime._soffice = "/usr/bin/soffice"
+        with patch.object(runtime, "_recalc_with_soffice",
+                          new=AsyncMock(return_value=None)):
+            result = await runtime.get_evaluated_range(
+                sample_workbook, "Sheet1", "A1", "A3")
+        assert result["success"] is True
+        assert result["engine"] == "none"
+        assert [[c["value"] for c in row] for row in result["values"]] == [[10], [20], [30]]
+
+    @pytest.mark.asyncio
+    async def test_literal_typed_as_string_reads_without_engine(self, tmp_path):
+        """A literal beginning with '=' is not a formula when typed as a string."""
+        from core.workbook_runtime import WorkbookRuntime
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Sheet1"
+        ws["A1"] = "=literal text"
+        ws["A1"].data_type = "s"
+        path = tmp_path / "literal.xlsx"
+        wb.save(path)
+        wb.close()
+
+        runtime = WorkbookRuntime.__new__(WorkbookRuntime)
+        runtime._soffice = None
+        runtime._has_formulas = False
+        result = await runtime.get_evaluated_range(path, "Sheet1", "A1")
+        assert result["success"] is True
+        assert result["engine"] == "openpyxl"
+        assert result["values"] == [[{"cell": "A1", "value": "=literal text"}]]
+
+    @pytest.mark.asyncio
+    async def test_array_formula_refused_without_engine(self, tmp_path):
+        """ArrayFormula descriptors are formulas and need an evaluation engine."""
+        from openpyxl.worksheet.formula import ArrayFormula
+        from core.workbook_runtime import WorkbookRuntime
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Sheet1"
+        ws["A1"] = ArrayFormula(ref="A1", text="=SUM(1, 2)")
+        path = tmp_path / "array_formula.xlsx"
+        wb.save(path)
+        wb.close()
+
+        runtime = WorkbookRuntime.__new__(WorkbookRuntime)
+        runtime._soffice = None
+        runtime._has_formulas = False
+        result = await runtime.get_evaluated_range(path, "Sheet1", "A1")
+        assert result["success"] is False
+        assert result["error"]
+        assert "values" not in result
+
+    @pytest.mark.asyncio
     async def test_insert_rows(self, sample_workbook):
         """insert_rows adds rows without crashing."""
         from core.workbook_runtime import get_workbook_runtime

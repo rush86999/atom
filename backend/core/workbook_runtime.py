@@ -736,39 +736,67 @@ class WorkbookRuntime:
         from openpyxl import load_workbook
 
         file_path = Path(file_path)
-        await self.recalculate(file_path)
+        engine_info: Dict[str, str] = {}
+        await self.recalculate(file_path, engine_out=engine_info)
+        reported_engine = engine_info.get("engine")
+        engine = reported_engine or self.engine
 
-        wb = load_workbook(file_path, data_only=True)
-        if sheet_name not in wb.sheetnames:
-            return {"success": False, "error": f"Sheet '{sheet_name}' not found"}
+        wb = None
+        raw_wb = None
+        with open(file_path, "rb") as workbook_stream:
+            try:
+                wb = load_workbook(workbook_stream, data_only=True)
+                if sheet_name not in wb.sheetnames:
+                    return {"success": False, "error": f"Sheet '{sheet_name}' not found"}
 
-        ws = wb[sheet_name]
-        cell_range = f"{start_cell}:{end_cell}" if end_cell else start_cell
-        cells = ws[cell_range]
+                ws = wb[sheet_name]
+                cell_range = f"{start_cell}:{end_cell}" if end_cell else start_cell
 
-        values = []
-        if isinstance(cells, tuple):  # range
-            for row in cells:
-                row_vals = []
-                for cell in row:
-                    row_vals.append({
-                        "cell": cell.coordinate,
-                        "value": cell.value,
-                    })
-                values.append(row_vals)
-        else:  # single cell
-            values.append([{
-                "cell": cells.coordinate,
-                "value": cells.value,
-            }])
+                if reported_engine in ("none", "openpyxl"):
+                    raw_wb = load_workbook(workbook_stream, data_only=False)
+                    raw_cells = raw_wb[sheet_name][cell_range]
+                    raw_iter = (
+                        (cell for row in raw_cells for cell in row)
+                        if isinstance(raw_cells, tuple) else (raw_cells,)
+                    )
+                    if any(cell.data_type == "f" for cell in raw_iter):
+                        return {
+                            "success": False,
+                            "error": "Formula evaluation unavailable; refusing cached values",
+                        }
 
-        return {
-            "success": True,
-            "sheet": sheet_name,
-            "range": cell_range,
-            "values": values,
-            "engine": self.engine,
-        }
+                cells = ws[cell_range]
+
+                values = []
+                if isinstance(cells, tuple):  # range
+                    for row in cells:
+                        row_vals = []
+                        for cell in row:
+                            row_vals.append({
+                                "cell": cell.coordinate,
+                                "value": cell.value,
+                            })
+                        values.append(row_vals)
+                else:  # single cell
+                    values.append([{
+                        "cell": cells.coordinate,
+                        "value": cells.value,
+                    }])
+
+                return {
+                    "success": True,
+                    "sheet": sheet_name,
+                    "range": cell_range,
+                    "values": values,
+                    "engine": engine,
+                }
+            finally:
+                try:
+                    if wb is not None:
+                        wb.close()
+                finally:
+                    if raw_wb is not None:
+                        raw_wb.close()
 
     async def get_formula_result(
         self, file_path: str | Path, sheet_name: str, cell: str
