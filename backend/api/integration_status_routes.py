@@ -230,6 +230,16 @@ _PING_SPEC: Dict[str, Dict[str, Any]] = {
 
 _PING_TIMEOUT = 5.0
 
+# Providers whose real runtime token resolver falls back to a configured env
+# bearer token when a saved OAuth grant is expired without a refresh token.
+# Keep this explicit: _ENV_CREDENTIALS lists every recognized env credential,
+# but most are not a fallback for an expired OAuth grant (e.g. OneDriveService
+# deliberately refuses its env token so one user cannot ride another's env
+# credential). GoogleDriveService.get_access_token() ends with
+# ``os.getenv("GOOGLE_DRIVE_ACCESS_TOKEN")`` after IntegrationToken resolution
+# returns None, and both catalog ids serve the same Drive app.
+_ENV_TOKEN_FALLBACK_PROVIDERS = frozenset({"gdrive", "google_drive"})
+
 # Credential-key preferences when pulling a token out of a UserConnection
 # credentials JSON blob (piece-specific key names vary).
 _TOKEN_KEY_ORDER = (
@@ -270,11 +280,82 @@ def _token_from_credentials(credentials: Any) -> Optional[str]:
     return None
 
 
+def _configured_env_token(provider_id: str) -> Optional[str]:
+    """First non-blank env credential configured for a provider, stripped."""
+    for env_var in _ENV_CREDENTIALS.get(provider_id, []):
+        value = os.getenv(env_var)
+        if value and value.strip():
+            return value.strip()
+    return None
+
+
+def _has_env_token_fallback(provider_id: str) -> bool:
+    """True when a saved OAuth expiry is bypassed by a runtime env fallback."""
+    return (
+        provider_id in _ENV_TOKEN_FALLBACK_PROVIDERS
+        and _configured_env_token(provider_id) is not None
+    )
+
+
+def _parse_expiry_utc(value: Any) -> Optional[datetime]:
+    """Normalize an IntegrationToken.expires_at value to aware UTC.
+
+    Naive timestamps are treated as UTC (matching how they are stored), and
+    anything unparseable is "unknown" rather than guessed expired/current.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            value = datetime.fromisoformat(text)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(value, datetime):
+        return None
+    try:
+        if value.tzinfo is None or value.utcoffset() is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _authorization_status_for_grants(
+    grants: List[Any], now: datetime
+) -> Optional[str]:
+    """Local-only OAuth grant health; never refreshes or exposes credentials.
+
+    Only returns a status when every applicable grant has a known, expired
+    access timestamp. Any current or unknown expiry stays omitted so the UI
+    keeps its existing connected behavior.
+    """
+    if not grants:
+        return None
+    has_refresh = False
+    for row in grants:
+        expires_at = _parse_expiry_utc(getattr(row, "expires_at", None))
+        if expires_at is None or expires_at > now:
+            return None
+        refresh_token = getattr(row, "refresh_token", None)
+        if (
+            refresh_token
+            and not (
+                isinstance(refresh_token, str) and not refresh_token.strip()
+            )
+        ):
+            has_refresh = True
+    return "refresh_needed" if has_refresh else "reconnect_needed"
+
+
 def _connection_sources(
     current_user: User, tenant: Tenant, db: Session
 ) -> Dict[str, Dict[str, Any]]:
     """provider id -> {"connected": bool, "source": str} from real state."""
     providers: Dict[str, Dict[str, Any]] = {}
+    oauth_grants: Dict[str, List[Any]] = {}
 
     def mark(provider_id: str, source: str) -> None:
         entry = providers.setdefault(provider_id, {"connected": False, "source": "none"})
@@ -322,6 +403,7 @@ def _connection_sources(
             provider = _normalize_integration_id(getattr(row, "provider", "") or "")
             for provider_id in _IT_PROVIDER_ALIASES.get(provider, [provider]):
                 if provider_id:
+                    oauth_grants.setdefault(provider_id, []).append(row)
                     mark(provider_id, "oauth_token")
     except Exception as e:
         logger.warning(f"IntegrationToken lookup failed: {e}")
@@ -331,17 +413,34 @@ def _connection_sources(
         if any(os.getenv(var) for var in env_vars):
             mark(provider_id, "env")
 
+    now = datetime.now(timezone.utc)
+    for provider_id, entry in providers.items():
+        # Local grant metadata is only authoritative when OAuth is the
+        # selected source; stronger non-OAuth connections keep their shape.
+        if entry.get("source") != "oauth_token":
+            continue
+        # An eligible configured env bearer token lets the provider work even
+        # though a saved grant expired without a refresh token, so don't tell
+        # the user to reconnect. Grants with a refresh token keep their
+        # existing refresh_needed hint.
+        authorization_status = _authorization_status_for_grants(
+            oauth_grants.get(provider_id, []), now
+        )
+        if (
+            authorization_status == "reconnect_needed"
+            and _has_env_token_fallback(provider_id)
+        ):
+            continue
+        if authorization_status:
+            entry["authorization_status"] = authorization_status
+
     return providers
 
 
 def _resolve_token(
     provider_id: str, sources: Dict[str, Dict[str, Any]], db_tokens: Dict[str, str]
 ) -> Optional[str]:
-    for env_var in _ENV_CREDENTIALS.get(provider_id, []):
-        value = os.getenv(env_var)
-        if value and value.strip():
-            return value.strip()
-    return db_tokens.get(provider_id)
+    return _configured_env_token(provider_id) or db_tokens.get(provider_id)
 
 
 async def _ping_provider(
@@ -443,6 +542,8 @@ async def get_health_status(
             return provider_id, entry
 
         entry.update(connected=True, source=source["source"], checked_at=now)
+        if source.get("authorization_status"):
+            entry["authorization_status"] = source["authorization_status"]
         token = _resolve_token(provider_id, sources, db_tokens)
         if provider_id not in _PING_SPEC or not token:
             entry["status"] = "connected"

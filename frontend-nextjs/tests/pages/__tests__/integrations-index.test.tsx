@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import IntegrationsPage from "@/pages/integrations/index";
 
 // File-local router mock with mutable query/isReady so deep-link tests can
@@ -113,6 +113,77 @@ describe("IntegrationsPage", () => {
     // every connected card shows Manage; the rest show Connect
     expect(screen.getAllByText("Manage").length).toBe(connected);
     expect(screen.getAllByText("Connected").length).toBeGreaterThan(0);
+  });
+
+  it("shows amber authorization badges instead of Connected/healthy for expired OAuth grants even when health returns 200", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (url.includes("/connection-status")) {
+        return Promise.resolve(
+          okResponse({
+            providers: {
+              // Longer-lived valid grant: stays green Connected.
+              slack: {
+                connected: true,
+                source: "oauth_token",
+                authorization_status: undefined,
+              },
+              outlook: {
+                connected: true,
+                source: "oauth_token",
+                authorization_status: "refresh_needed",
+              },
+              github: {
+                connected: true,
+                source: "oauth_token",
+                authorization_status: "reconnect_needed",
+              },
+            },
+          }),
+        );
+      }
+      if (url.includes("/ingestion-status")) {
+        return Promise.resolve(okResponse({ apps: {} }));
+      }
+      // Every health endpoint responds HTTP 200, including the expired grants.
+      return Promise.resolve(okResponse({ ok: true }));
+    });
+
+    render(<IntegrationsPage />);
+    const { connected } = await expectSummary();
+    // connected/source semantics are preserved for consumers/counts.
+    expect(connected).toBe(3);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Refresh Status/i })).toBeEnabled();
+    });
+
+    const slackCard = document.getElementById("integration-slack")!;
+    const outlookCard = document.getElementById("integration-outlook")!;
+    const githubCard = document.getElementById("integration-github")!;
+
+    expect(within(slackCard).getByText("Connected")).toBeInTheDocument();
+    expect(within(slackCard).getByText("Manage")).toBeInTheDocument();
+
+    expect(within(outlookCard).queryByText("Connected")).toBeNull();
+    const refreshBadge = within(outlookCard).getByRole("status", {
+      name: /Refresh needed/i,
+    });
+    expect(refreshBadge).toHaveTextContent("Refresh needed");
+    expect(refreshBadge.className).toContain("amber");
+    expect(within(outlookCard).getByText("Manage")).toBeInTheDocument();
+
+    expect(within(githubCard).queryByText("Connected")).toBeNull();
+    const reconnectBadge = within(githubCard).getByRole("status", {
+      name: /Reconnect needed/i,
+    });
+    expect(reconnectBadge).toHaveTextContent("Reconnect needed");
+    expect(reconnectBadge.className).toContain("amber");
+    expect(within(githubCard).getByText("Manage")).toBeInTheDocument();
+
+    // Only the longer-lived grant counts as healthy despite all 200s.
+    expect(screen.getByText("Healthy").previousSibling?.textContent).toBe("1");
+    expect(screen.getByText("Warnings").previousSibling?.textContent).toBe("2");
+    expect(screen.getAllByText("Manage").length).toBe(3);
   });
 
   it("marks every integration unknown when all status sources fail", async () => {

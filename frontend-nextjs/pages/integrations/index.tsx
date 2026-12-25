@@ -52,6 +52,14 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+type AuthorizationStatus = "refresh_needed" | "reconnect_needed";
+
+interface ConnectionStatusEntry {
+  connected: boolean;
+  source?: string;
+  authorization_status?: AuthorizationStatus;
+}
+
 interface Integration {
   id: string;
   name: string;
@@ -62,6 +70,7 @@ interface Integration {
   color: string;
   lastSync?: string;
   health?: "healthy" | "warning" | "error" | "unknown";
+  authorization_status?: AuthorizationStatus;
   documentation?: string;
 }
 
@@ -100,7 +109,7 @@ const IntegrationsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   // Real per-integration connection state from /api/integrations/connection-status
-  const connectionStatusRef = useRef<Record<string, { connected: boolean }>>({});
+  const connectionStatusRef = useRef<Record<string, ConnectionStatusEntry>>({});
   const [ingestionProgress, setIngestionProgress] = useState<
     Record<string, IngestionProgress>
   >({});
@@ -691,10 +700,8 @@ const IntegrationsPage: React.FC = () => {
       // If metadata is unavailable, keep the last known connection state and
       // ingestion progress so cards don't collapse to "Connect" on a blip.
       if (connectionStatus) {
-        connectionStatusRef.current = connectionStatus as Record<
-          string,
-          { connected: boolean }
-        >;
+        connectionStatusRef.current =
+          connectionStatus as Record<string, ConnectionStatusEntry>;
       }
       if (ingestionStatus) {
         setIngestionProgress(ingestionStatus as Record<string, IngestionProgress>);
@@ -731,17 +738,30 @@ const IntegrationsPage: React.FC = () => {
         const isConnected =
           connectionStatusRef.current[integration.id]?.connected === true;
         const isHealthy = healthResults[integration.id] ?? false;
+        const rawAuthorizationStatus =
+          connectionStatusRef.current[integration.id]?.authorization_status;
+        const authorizationStatus: AuthorizationStatus | undefined =
+          rawAuthorizationStatus === "refresh_needed" ||
+          rawAuthorizationStatus === "reconnect_needed"
+            ? rawAuthorizationStatus
+            : undefined;
+        const needsAuthorization = authorizationStatus !== undefined;
         return {
           ...integration,
           // "Connected" reflects real credential/connection state only.
           connected: isConnected,
+          authorization_status: authorizationStatus,
+          // An expired OAuth grant is not healthy just because its health
+          // endpoint returned HTTP 200; flag it as a warning instead.
           // Connected-but-unhealthy stays an error; disconnected cards are
           // unknown because no probe was run (or none is meaningful).
           health: (isConnected
-            ? isHealthy
-              ? "healthy"
-              : "error"
-            : "unknown") as "healthy" | "error" | "unknown",
+            ? needsAuthorization
+              ? "warning"
+              : isHealthy
+                ? "healthy"
+                : "error"
+            : "unknown") as "healthy" | "warning" | "error" | "unknown",
         };
       });
 
@@ -993,12 +1013,35 @@ const IntegrationsPage: React.FC = () => {
                         {categoryLabel(integration.category)}
                       </span>
                       {integration.connected ? (
-                        <div className="flex items-center space-x-1">
-                          <CheckCircle className="w-3 h-3 text-green-500" />
-                          <span className="text-xs font-bold text-green-500">
-                            Connected
-                          </span>
-                        </div>
+                        integration.authorization_status ? (
+                          <Badge
+                            variant="outline"
+                            role="status"
+                            aria-label={
+                              integration.authorization_status ===
+                              "refresh_needed"
+                                ? "Authorization status: Refresh needed"
+                                : "Authorization status: Reconnect needed"
+                            }
+                            className="gap-1 border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+                          >
+                            <AlertTriangle
+                              className="w-3 h-3"
+                              aria-hidden="true"
+                            />
+                            {integration.authorization_status ===
+                            "refresh_needed"
+                              ? "Refresh needed"
+                              : "Reconnect needed"}
+                          </Badge>
+                        ) : (
+                          <div className="flex items-center space-x-1">
+                            <CheckCircle className="w-3 h-3 text-green-500" />
+                            <span className="text-xs font-bold text-green-500">
+                              Connected
+                            </span>
+                          </div>
+                        )
                       ) : (
                         <span className="text-xs text-gray-400 dark:text-gray-500">
                           Not connected
