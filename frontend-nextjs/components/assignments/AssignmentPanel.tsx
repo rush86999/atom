@@ -32,6 +32,7 @@ import {
   approveFormulaGuidance,
   assignQuestionRecipient,
   AssignmentAgent,
+  AssignmentDeliverable,
   AssignmentDetail,
   AssignmentDisposition,
   AssignmentSource,
@@ -981,6 +982,129 @@ function reviewDeliverables(value: unknown): ReviewDeliverable[] {
       sha256: textValue(deliverable.sha256),
     }];
   });
+}
+
+function canDownloadDeliverable(
+  detail: AssignmentDetail,
+  deliverable: AssignmentDeliverable,
+): boolean {
+  if (deliverable.status === "outdated") return false;
+  if (deliverable.kind === "email_draft") {
+    return Boolean(detail.can_download_email_drafts)
+      && deliverable.status === "applied";
+  }
+  return Boolean(deliverable.artifact_path);
+}
+
+function deliverableDownloadLabel(kind: string): string {
+  return kind === "email_draft" ? "Download draft" : "Download";
+}
+
+function deliverableKindLabel(kind: string): string {
+  const labels: Record<string, string> = {
+    document: "Document",
+    spreadsheet: "Spreadsheet",
+    presentation: "Presentation",
+    email_draft: "Email draft",
+  };
+  return labels[kind]
+    || kind.replace(/[_\s]+/g, " ").trim()
+    || "Artifact";
+}
+
+const OVERVIEW_ARTIFACT_TITLE_LIMIT = 80;
+
+function overviewArtifactDescriptor(
+  deliverable: AssignmentDeliverable,
+  normalizedObjective: string,
+): string | null {
+  const description = String(deliverable.description || "").replace(/\s+/g, " ").trim();
+  const normalized = description.toLowerCase();
+  const kind = String(deliverable.kind || "").replace(/[_\s]+/g, " ").trim().toLowerCase();
+  const repeatsObjective = normalizedObjective && (
+    normalized === normalizedObjective
+    || (normalizedObjective.length >= 32 && normalized.includes(normalizedObjective))
+  );
+  if (!description || repeatsObjective || normalized === kind
+    || normalized === deliverableKindLabel(deliverable.kind).toLowerCase()) {
+    return null;
+  }
+  return description.length <= OVERVIEW_ARTIFACT_TITLE_LIMIT
+    ? description
+    : `${description.slice(0, OVERVIEW_ARTIFACT_TITLE_LIMIT - 1).trimEnd()}…`;
+}
+
+type OverviewArtifactAction = {
+  deliverable: AssignmentDeliverable;
+  kindLabel: string;
+  downloadLabel: string;
+  descriptor: string | null;
+  rowFallbackLabel: string | null;
+  accessibleDownloadLabel: string;
+};
+
+function buildOverviewArtifactActions(
+  deliverables: AssignmentDeliverable[],
+  objective: string,
+): OverviewArtifactAction[] {
+  const normalizedObjective = objective.replace(/\s+/g, " ").trim().toLowerCase();
+  const kindCounts = new Map<string, number>();
+  const descriptorCounts = new Map<string, number>();
+  const actionCounts = new Map<string, number>();
+  const rows = deliverables.map((deliverable) => {
+    const kindLabel = deliverableKindLabel(deliverable.kind);
+    const kindKey = kindLabel.toLowerCase();
+    const descriptor = overviewArtifactDescriptor(deliverable, normalizedObjective);
+    const downloadLabel = deliverableDownloadLabel(deliverable.kind);
+    const ordinal = (kindCounts.get(kindKey) || 0) + 1;
+    kindCounts.set(kindKey, ordinal);
+    actionCounts.set(downloadLabel, (actionCounts.get(downloadLabel) || 0) + 1);
+    if (descriptor) {
+      const key = `${kindKey}\u0000${descriptor.toLowerCase()}`;
+      descriptorCounts.set(key, (descriptorCounts.get(key) || 0) + 1);
+    }
+    return { deliverable, kindLabel, kindKey, descriptor, downloadLabel, ordinal };
+  });
+  const labelCounts = new Map<string, number>();
+  const actions: OverviewArtifactAction[] = rows.map((row) => {
+    const descriptor = row.descriptor
+      && descriptorCounts.get(`${row.kindKey}\u0000${row.descriptor.toLowerCase()}`) === 1
+      ? row.descriptor
+      : null;
+    const rowFallbackLabel = !descriptor && (kindCounts.get(row.kindKey) || 0) > 1
+      ? `${row.kindLabel} ${row.ordinal}`
+      : null;
+    const reference = descriptor || rowFallbackLabel || row.kindLabel;
+    const downloadLabel = row.downloadLabel;
+    const accessibleDownloadLabel = (actionCounts.get(downloadLabel) || 0) > 1
+      ? `${downloadLabel} ${reference}`
+      : downloadLabel;
+    const labelKey = accessibleDownloadLabel.toLowerCase();
+    labelCounts.set(labelKey, (labelCounts.get(labelKey) || 0) + 1);
+    return {
+      deliverable: row.deliverable,
+      kindLabel: row.kindLabel,
+      downloadLabel,
+      descriptor,
+      rowFallbackLabel,
+      accessibleDownloadLabel,
+    };
+  });
+  const usedLabels = new Set(labelCounts.keys());
+  const labelOrdinals = new Map<string, number>();
+  for (const action of actions) {
+    const key = action.accessibleDownloadLabel.toLowerCase();
+    if ((labelCounts.get(key) || 0) < 2) continue;
+    let ordinal = (labelOrdinals.get(key) || 0) + 1;
+    let label = `${action.accessibleDownloadLabel} ${ordinal}`;
+    while (usedLabels.has(label.toLowerCase())) {
+      label = `${action.accessibleDownloadLabel} ${++ordinal}`;
+    }
+    labelOrdinals.set(key, ordinal);
+    usedLabels.add(label.toLowerCase());
+    action.accessibleDownloadLabel = label;
+  }
+  return actions;
 }
 
 function EvidenceField({
@@ -3427,6 +3551,20 @@ export function AssignmentPanel({
   const overviewStatusKey = detail
     ? budgetStopped ? "cancelled" : detail.assignment.status
     : "planned";
+  const overviewReadyDeliverables = detail
+    && detail.assignment.status === "completed"
+    ? detail.assignment.deliverables.filter((deliverable) =>
+        canDownloadDeliverable(detail, deliverable))
+    : [];
+  const overviewReadyDeliverableIds = new Set(
+    overviewReadyDeliverables.map((deliverable) => deliverable.deliverable_id),
+  );
+  const overviewArtifactActions = detail
+    ? buildOverviewArtifactActions(
+        overviewReadyDeliverables,
+        detail.assignment.objective,
+      )
+    : [];
   const overviewNextAction = (() => {
     if (!detail) return "";
     if (budgetStopped) {
@@ -5145,6 +5283,59 @@ export function AssignmentPanel({
               <span className="font-semibold">Next action:</span>{" "}
               {overviewNextAction}
             </p>
+            {overviewReadyDeliverables.length ? (
+              <div className="mt-3 min-w-0 space-y-2 border-t border-border pt-3">
+                <SavedPriceWarning
+                  key={detail.run_id}
+                  steps={detail.assignment.steps}
+                />
+                <div
+                  className="min-w-0 space-y-2"
+                  data-testid="assignment-overview-actions"
+                >
+                  <p className="text-sm font-semibold leading-6 text-foreground">
+                    Ready artifacts
+                  </p>
+                  <ul className="min-w-0 space-y-2">
+                    {overviewArtifactActions.map((action) => (
+                      <li
+                        key={action.deliverable.deliverable_id}
+                        className="flex min-w-0 flex-wrap items-center justify-between gap-2"
+                      >
+                        <span className="min-w-0 break-words text-sm leading-6 text-foreground">
+                          {action.rowFallbackLabel ? (
+                            action.rowFallbackLabel
+                          ) : (
+                            <>
+                              <span>{action.kindLabel}</span>
+                              {action.descriptor ? (
+                                <>
+                                  <span aria-hidden="true"> · </span>
+                                  <span>{action.descriptor}</span>
+                                </>
+                              ) : null}
+                            </>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md text-base font-medium text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:w-auto dark:text-indigo-300 dark:focus-visible:outline-indigo-300"
+                          disabled={busy}
+                          aria-label={action.accessibleDownloadLabel}
+                          onClick={() =>
+                            downloadArtifact(action.deliverable.deliverable_id)
+                          }
+                          data-testid={`assignment-download-${testIdPart(action.deliverable.deliverable_id)}`}
+                        >
+                          <Download className="h-4 w-4" />{" "}
+                          {action.downloadLabel}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            ) : null}
           </section>
           {quoteFreightFormulaReviewStep
             ? renderFormulaGuidance(quoteFreightFormulaReviewStep)
@@ -5858,43 +6049,6 @@ export function AssignmentPanel({
                     </div>
                   </dl>
                 ) : null}
-                {billSources && billSources.length > 0 ? (
-                  <div className="min-w-0 space-y-1.5 border-t border-amber-200 pt-3 dark:border-amber-800">
-                    <p className="text-base font-semibold text-amber-950 dark:text-amber-50">Source records</p>
-                    <ul className="min-w-0 space-y-1">
-                      {billSources.map((source, index) => (
-                        <li
-                          key={`${source.kind}:${source.resource_id}:${index}`}
-                          className="break-words text-base text-amber-900 dark:text-amber-100"
-                        >
-                          <span className="font-semibold text-amber-950 dark:text-amber-50">{sourceLabel(source)}</span>{" "}
-                          <span>{source.resource_id}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-                {isCurrentBill ? (
-                  <details className="min-w-0 text-base">
-                    <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold text-amber-950 dark:text-amber-50">Details</summary>
-                    <p className="mt-1 break-words text-base leading-7 text-amber-900 dark:text-amber-100 [overflow-wrap:anywhere]">
-                      {cleanedMessage}
-                    </p>
-                    {billSources && billSources.length > 0 ? (
-                      <ul className="mt-2 min-w-0 space-y-1">
-                        {billSources.map((source, index) => (
-                          <li
-                            key={`${source.kind}:${source.resource_id}:${index}`}
-                            aria-label={`${sourceLabel(source)} version`}
-                            className="break-words text-sm leading-6 text-amber-900 dark:text-amber-100"
-                          >
-                            {source.version ? `Version ${source.version}` : "Version unavailable"}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </details>
-                ) : null}
                 {existingReview ? (
                   <p
                     className="break-words text-base text-amber-900 dark:text-amber-100"
@@ -5902,60 +6056,7 @@ export function AssignmentPanel({
                   >
                     Review recorded for this failed read. The failed read is kept unchanged; see Read history.
                   </p>
-                ) : null}
-                {rechecksRemaining === 0 ? (
-                  <section className="min-w-0 space-y-1.5 rounded-lg border border-amber-200 bg-amber-100/60 p-3 dark:border-amber-800 dark:bg-slate-900/60">
-                    <h4 className="text-base font-semibold text-amber-950 dark:text-amber-50">Recheck</h4>
-                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100" role="status">
-                      Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
-                    </p>
-                  </section>
                 ) : (
-                  <section
-                    className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-amber-100/60 p-3 dark:border-amber-800 dark:bg-slate-900/60"
-                    aria-label="Recheck records"
-                  >
-                    <h4 className="text-base font-semibold text-amber-950 dark:text-amber-50">Recheck</h4>
-                    {rechecksRemaining === 1 && (
-                      <p className="break-words text-base font-medium text-amber-900 dark:text-amber-100" role="status">
-                        One recheck left.
-                      </p>
-                    )}
-                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
-                    <div className="min-w-0 space-y-2">
-                      <label className="block text-base font-semibold text-amber-950 dark:text-amber-50" htmlFor={`correction-note-${s.step_id}`}>
-                        Correction note (optional)
-                      </label>
-                      <textarea
-                        id={`correction-note-${s.step_id}`}
-                        key={`${detail.run_id}:${s.operation_id}`}
-                        ref={correctionNoteRef}
-                        maxLength={300}
-                        rows={2}
-                        className="w-full min-w-0 rounded-md border border-amber-300 bg-white p-3 text-base leading-6 text-amber-950 placeholder:text-amber-700/70 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 dark:border-amber-700 dark:bg-slate-950 dark:text-amber-50 dark:placeholder:text-amber-200/60 dark:focus:border-amber-400 dark:focus:ring-amber-400/40"
-                        placeholder="What changed? Do not include sensitive details."
-                      />
-                      <Button
-                        size="sm"
-                        className="min-h-[44px] text-base"
-                        disabled={busy}
-                        onClick={() => {
-                          const correctionNote = correctionNoteRef.current?.value.trim();
-                          act(
-                            () =>
-                              correctionNote
-                                ? recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id), correctionNote)
-                                : recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)),
-                            detail.run_id
-                          );
-                        }}
-                      >
-                        Recheck records
-                      </Button>
-                    </div>
-                  </section>
-                )}
-                {!existingReview ? (
                   <section
                     className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-white/80 p-3 dark:border-amber-800 dark:bg-slate-900/60"
                     data-testid={`assignment-record-review-${s.step_id}`}
@@ -6101,7 +6202,96 @@ export function AssignmentPanel({
                       {recordActionLabel}
                     </Button>
                   </section>
+                )}
+                {billSources && billSources.length > 0 ? (
+                  <div className="min-w-0 space-y-1.5 border-t border-amber-200 pt-3 dark:border-amber-800">
+                    <p className="text-base font-semibold text-amber-950 dark:text-amber-50">Source records</p>
+                    <ul className="min-w-0 space-y-1">
+                      {billSources.map((source, index) => (
+                        <li
+                          key={`${source.kind}:${source.resource_id}:${index}`}
+                          className="break-words text-base text-amber-900 dark:text-amber-100"
+                        >
+                          <span className="font-semibold text-amber-950 dark:text-amber-50">{sourceLabel(source)}</span>{" "}
+                          <span>{source.resource_id}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ) : null}
+                {isCurrentBill ? (
+                  <details className="min-w-0 text-base">
+                    <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold text-amber-950 dark:text-amber-50">Details</summary>
+                    <p className="mt-1 break-words text-base leading-7 text-amber-900 dark:text-amber-100 [overflow-wrap:anywhere]">
+                      {cleanedMessage}
+                    </p>
+                    {billSources && billSources.length > 0 ? (
+                      <ul className="mt-2 min-w-0 space-y-1">
+                        {billSources.map((source, index) => (
+                          <li
+                            key={`${source.kind}:${source.resource_id}:${index}`}
+                            aria-label={`${sourceLabel(source)} version`}
+                            className="break-words text-sm leading-6 text-amber-900 dark:text-amber-100"
+                          >
+                            {source.version ? `Version ${source.version}` : "Version unavailable"}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </details>
+                ) : null}
+                {rechecksRemaining === 0 ? (
+                  <section className="min-w-0 space-y-1.5 rounded-lg border border-amber-200 bg-amber-100/60 p-3 dark:border-amber-800 dark:bg-slate-900/60">
+                    <h4 className="text-base font-semibold text-amber-950 dark:text-amber-50">Recheck</h4>
+                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100" role="status">
+                      Recheck limit reached. Correct the records, then start a new review. This assignment is kept for history.
+                    </p>
+                  </section>
+                ) : (
+                  <section
+                    className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-amber-100/60 p-3 dark:border-amber-800 dark:bg-slate-900/60"
+                    aria-label="Recheck records"
+                  >
+                    <h4 className="text-base font-semibold text-amber-950 dark:text-amber-50">Recheck</h4>
+                    {rechecksRemaining === 1 && (
+                      <p className="break-words text-base font-medium text-amber-900 dark:text-amber-100" role="status">
+                        One recheck left.
+                      </p>
+                    )}
+                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100">Correct the source records first. This checks the same IDs and keeps the earlier attempt.</p>
+                    <div className="min-w-0 space-y-2">
+                      <label className="block text-base font-semibold text-amber-950 dark:text-amber-50" htmlFor={`correction-note-${s.step_id}`}>
+                        Correction note (optional)
+                      </label>
+                      <textarea
+                        id={`correction-note-${s.step_id}`}
+                        key={`${detail.run_id}:${s.operation_id}`}
+                        ref={correctionNoteRef}
+                        maxLength={300}
+                        rows={2}
+                        className="w-full min-w-0 rounded-md border border-amber-300 bg-white p-3 text-base leading-6 text-amber-950 placeholder:text-amber-700/70 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/40 dark:border-amber-700 dark:bg-slate-950 dark:text-amber-50 dark:placeholder:text-amber-200/60 dark:focus:border-amber-400 dark:focus:ring-amber-400/40"
+                        placeholder="What changed? Do not include sensitive details."
+                      />
+                      <Button
+                        size="sm"
+                        className="min-h-[44px] text-base"
+                        disabled={busy}
+                        onClick={() => {
+                          const correctionNote = correctionNoteRef.current?.value.trim();
+                          act(
+                            () =>
+                              correctionNote
+                                ? recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id), correctionNote)
+                                : recheckAssignmentRead(detail.run_id, s.step_id, String(s.operation_id)),
+                            detail.run_id
+                          );
+                        }}
+                      >
+                        Recheck records
+                      </Button>
+                    </div>
+                  </section>
+                )}
               </div>
             );
           })}
@@ -6645,10 +6835,12 @@ export function AssignmentPanel({
           {detail.assignment.deliverables.length ? (
             <section className="space-y-3" data-testid="assignment-deliverables" aria-labelledby="assignment-artifacts-heading">
               <h4 id="assignment-artifacts-heading" className="text-lg font-semibold leading-7">Artifacts</h4>
-              <SavedPriceWarning
-                key={detail.run_id}
-                steps={detail.assignment.steps}
-              />
+              {overviewReadyDeliverables.length ? null : (
+                <SavedPriceWarning
+                  key={detail.run_id}
+                  steps={detail.assignment.steps}
+                />
+              )}
               <ul className="space-y-2">
                 {detail.assignment.deliverables.map((d) => (
                   <li key={d.deliverable_id} className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
@@ -6660,10 +6852,8 @@ export function AssignmentPanel({
                       <Badge variant="outline" className="shrink-0 text-xs leading-5">
                         {d.status}
                       </Badge>
-                      {d.status !== "outdated"
-                      && (d.kind === "email_draft"
-                        ? detail.can_download_email_drafts && d.status === "applied"
-                        : d.artifact_path) ? (
+                      {!overviewReadyDeliverableIds.has(d.deliverable_id)
+                      && canDownloadDeliverable(detail, d) ? (
                         <button
                           type="button"
                           className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md text-base font-medium text-indigo-700 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:w-auto dark:text-indigo-300 dark:focus-visible:outline-indigo-300"
@@ -6671,7 +6861,7 @@ export function AssignmentPanel({
                           onClick={() => downloadArtifact(d.deliverable_id)}
                           data-testid={`assignment-download-${testIdPart(d.deliverable_id)}`}
                         >
-                          <Download className="h-4 w-4" /> {d.kind === "email_draft" ? "Download draft" : "Download"}
+                          <Download className="h-4 w-4" /> {deliverableDownloadLabel(d.kind)}
                         </button>
                       ) : null}
                       {d.status === "outdated" ? (
