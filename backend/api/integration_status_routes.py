@@ -230,6 +230,16 @@ _PING_SPEC: Dict[str, Dict[str, Any]] = {
 
 _PING_TIMEOUT = 5.0
 
+# Providers whose real runtime token resolver falls back to a configured env
+# bearer token when a saved OAuth grant is expired without a refresh token.
+# Keep this explicit: _ENV_CREDENTIALS lists every recognized env credential,
+# but most are not a fallback for an expired OAuth grant (e.g. OneDriveService
+# deliberately refuses its env token so one user cannot ride another's env
+# credential). GoogleDriveService.get_access_token() ends with
+# ``os.getenv("GOOGLE_DRIVE_ACCESS_TOKEN")`` after IntegrationToken resolution
+# returns None, and both catalog ids serve the same Drive app.
+_ENV_TOKEN_FALLBACK_PROVIDERS = frozenset({"gdrive", "google_drive"})
+
 # Credential-key preferences when pulling a token out of a UserConnection
 # credentials JSON blob (piece-specific key names vary).
 _TOKEN_KEY_ORDER = (
@@ -268,6 +278,23 @@ def _token_from_credentials(credentials: Any) -> Optional[str]:
         ):
             return value.strip()
     return None
+
+
+def _configured_env_token(provider_id: str) -> Optional[str]:
+    """First non-blank env credential configured for a provider, stripped."""
+    for env_var in _ENV_CREDENTIALS.get(provider_id, []):
+        value = os.getenv(env_var)
+        if value and value.strip():
+            return value.strip()
+    return None
+
+
+def _has_env_token_fallback(provider_id: str) -> bool:
+    """True when a saved OAuth expiry is bypassed by a runtime env fallback."""
+    return (
+        provider_id in _ENV_TOKEN_FALLBACK_PROVIDERS
+        and _configured_env_token(provider_id) is not None
+    )
 
 
 def _parse_expiry_utc(value: Any) -> Optional[datetime]:
@@ -392,9 +419,18 @@ def _connection_sources(
         # selected source; stronger non-OAuth connections keep their shape.
         if entry.get("source") != "oauth_token":
             continue
+        # An eligible configured env bearer token lets the provider work even
+        # though a saved grant expired without a refresh token, so don't tell
+        # the user to reconnect. Grants with a refresh token keep their
+        # existing refresh_needed hint.
         authorization_status = _authorization_status_for_grants(
             oauth_grants.get(provider_id, []), now
         )
+        if (
+            authorization_status == "reconnect_needed"
+            and _has_env_token_fallback(provider_id)
+        ):
+            continue
         if authorization_status:
             entry["authorization_status"] = authorization_status
 
@@ -404,11 +440,7 @@ def _connection_sources(
 def _resolve_token(
     provider_id: str, sources: Dict[str, Dict[str, Any]], db_tokens: Dict[str, str]
 ) -> Optional[str]:
-    for env_var in _ENV_CREDENTIALS.get(provider_id, []):
-        value = os.getenv(env_var)
-        if value and value.strip():
-            return value.strip()
-    return db_tokens.get(provider_id)
+    return _configured_env_token(provider_id) or db_tokens.get(provider_id)
 
 
 async def _ping_provider(
