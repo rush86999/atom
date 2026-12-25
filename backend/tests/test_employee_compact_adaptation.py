@@ -1622,3 +1622,323 @@ def test_compact_workbook_quote_evidence_has_no_requested_item_matches():
     assert "requested_item_matches" not in evidence
     assert "rows" not in evidence
     assert "987.65" not in compact["prompt"]
+
+
+def _reviewed_freight_formula_assignment(
+    *,
+    formula_column="Freight by weight",
+    freight_value="105.00",
+    source_refs=None,
+    validity=None,
+):
+    import copy
+
+    step = new_step(
+        step_id="price-rows", title="Read price rows",
+        operation_type="retrieve", adapter="workbook.read",
+        inputs={
+            "resource_binding": {
+                "resource_id": "prices", "source_version": "v1",
+                "representation": "tabular"},
+            "formula_column": formula_column,
+            "formula_row": 2,
+        },
+        effect="read_only")
+    step.update(status="applied", operation_id="op-price-rows", result={
+        "rows": [{
+            "Item": "QH-21", "Qty": 5, "Price": 14.0,
+            "Currency": "USD", formula_column: freight_value,
+            "__sheet_row": 2,
+        }],
+        "row_numbers": [2],
+        "schema": [
+            {"column": "Item"}, {"column": "Qty"},
+            {"column": "Price"}, {"column": "Currency"},
+            {"column": formula_column},
+        ],
+        "matched_count": 1,
+        "truncated": False,
+        "coverage": {"complete": True, "known": True, "truncated": False},
+        "source_version": "v1",
+        "resource_id": "prices",
+        "formula_proof": {
+            "cell": "Prices!F2",
+            "formula": "=Weight*Rate",
+            "computation": freight_value,
+            "workbook_revision": "v1",
+            "dependencies": [],
+            "steps": [],
+        },
+        "verification": {
+            "status": "verified", "resource_id": "prices", "version": "v1",
+            "coverage": {"complete": True, "truncated": False},
+        },
+    })
+    refs = source_refs if source_refs is not None else [{
+        "kind": "reviewed_workbook_formula_v1",
+        "id": "lesson-1",
+        "lesson_revision": "1",
+        "resource_id": "prices",
+        "source_version": "v1",
+        "step_id": "price-rows",
+        "sha256": "formula-proof-sha",
+    }]
+    teaching = new_teaching_snapshot(revision="reviewed-freight-compact")
+    teaching["terms"] = {"currency": "USD", "tax_basis": "none"}
+    return new_assignment(
+        objective="Quote the price list using the reviewed freight formula",
+        employee_id="lead-1", workspace_id="ws-1", tenant_id="tenant-1",
+        teaching_snapshot=teaching, steps=[step],
+        authorized_actions=["retrieve", "calculate"],
+        provenance={
+            "agent_id": "agent-1",
+            "formula_scope": {
+                "task": "quote", "category": "machinery", "unit": "lb"},
+        },
+        facts=[{
+            "fact_id": "freight",
+            "authority_ref": "freight",
+            "field_id": "freight_amount",
+            "value": freight_value,
+            "value_type": "decimal",
+            "evidence_state": "established",
+            "subject": {
+                "workspace_id": "ws-1", "tenant_id": "tenant-1",
+                "agent_id": "agent-1"},
+            "validity": (
+                {"currency": "USD"} if validity is None
+                else copy.deepcopy(validity)),
+            "source_refs": copy.deepcopy(refs),
+        }],
+    )
+
+
+def _reviewed_freight_formula_context(
+    *,
+    formula_column="Freight by weight",
+    verified=True,
+    wide_schema=False,
+):
+    schema = [
+        {"column": "Item"}, {"column": "Qty"},
+        {"column": "Price"}, {"column": "Currency"},
+        {"column": formula_column},
+    ]
+    if wide_schema:
+        schema += [{"column": f"Extra {index}"} for index in range(20)]
+    return {
+        "objective": "Quote the price list while the receiving record is owed",
+        "identity": {"workspace_id": "ws-1", "tenant_id": "tenant-1"},
+        "teaching": {
+            "terms": {"currency": "USD", "tax_basis": "none"}},
+        "rules": {"allowed_work_requests": ["quote_calculation"]},
+        "waiting": [{
+            "step_id": "await", "fact": "receiving",
+            "subject": "purchase order PO-QH-8100",
+            "blocks": "invoice reconciliation",
+        }],
+        "missing_prerequisites": [],
+        "available_business_operations": [{
+            "operation": "quote_calculation",
+            "label": "quote calculation",
+            "status": "ready",
+            "missing": [],
+            "evidence": [{
+                "step_id": "price-rows", "shape": "tabular",
+                "verified": verified,
+                "title": "Read price rows",
+                "columns": [item["column"] for item in schema],
+            }],
+            "roles": {},
+            "known_identities": {},
+        }],
+        "evidence_results": [{
+            "step_id": "price-rows", "business_role": "quote_rows",
+            "data_keys": [], "data_preview": {}, "schema": schema,
+        }],
+        "business_requirements": [],
+    }
+
+
+def _propose_reviewed_freight_quote(
+    monkeypatch,
+    assignment,
+    context,
+    *,
+    freight_ref="Freight by weight",
+    source_step_id="price-rows",
+    work_request_overrides=None,
+):
+    async def fake_pinned(_llm, *, response_model, **_kwargs):
+        work_request = {
+            "operation": "quote_calculation",
+            "source_step_id": source_step_id,
+            "item_id": "Item",
+            "quantity": "Qty",
+            "unit_price": "Price",
+            "currency": "Currency",
+            "freight_ref": freight_ref,
+            "tax_basis": "none",
+            "tax_ref": "tax_basis",
+        }
+        work_request.update(work_request_overrides or {})
+        return response_model.model_validate({
+            "decision": "replan",
+            "reason": "apply reviewed freight",
+            "work_request": work_request,
+        })
+
+    class FakeLLM:
+        pass
+
+    monkeypatch.setattr(
+        "core.llm.pinned_planning.pinned_structured_call", fake_pinned)
+    return asyncio.run(propose_adaptation(
+        context, [{
+            "observation_id": "obs-price-rows",
+            "kind": "evidence_result", "step_id": "price-rows"}],
+        assignment=assignment, llm_service=FakeLLM()))
+
+
+def test_compact_quote_maps_formula_column_label_to_reviewed_freight(
+        monkeypatch):
+    assignment = _reviewed_freight_formula_assignment()
+    result = _propose_reviewed_freight_quote(
+        monkeypatch, assignment,
+        _reviewed_freight_formula_context())
+
+    assert result["source"] == "model_compact", result
+    assert result["technical_fallback"] is False
+    assert result.get("missing_quote_freight") is not True
+    request = result["proposal"]["work_request"]
+    assert request["operation"] == "quote_calculation"
+    assert request["mode"] == "workbook"
+    assert request["source_step_id"] == "price-rows"
+    assert request["freight"]["authority_ref"] == "freight"
+    assert request["freight"]["value"] == "105.00"
+    assert request["tax"]["basis"] == "none"
+    assert request["tax"]["value"] == ""
+    assert request["tax"]["authority_ref"] == "tax_basis"
+    assert request["columns"]["item_id"] == "Item"
+    assert request["columns"]["quantity"] == "Qty"
+    assert request["columns"]["unit_price"] == "Price"
+    assert request["columns"]["currency"] == "Currency"
+    assert request["currency"] == "USD"
+
+
+def test_compact_quote_existing_typed_authority_id_wins_over_formula_mapping(
+        monkeypatch):
+    assignment = _reviewed_freight_formula_assignment()
+    assignment["facts"].append({
+        "fact_id": "broker_freight",
+        "authority_ref": "broker_freight",
+        "field_id": "freight_amount",
+        "value": "12.00",
+        "value_type": "decimal",
+        "evidence_state": "established",
+        "validity": {"currency": "USD"},
+        "source_refs": [{
+            "kind": "owner_gap_answer", "id": "q-broker-freight",
+            "actor_id": "lead-1"}],
+    })
+    result = _propose_reviewed_freight_quote(
+        monkeypatch, assignment, _reviewed_freight_formula_context(),
+        freight_ref="broker_freight")
+
+    assert result["source"] == "model_compact", result
+    request = result["proposal"]["work_request"]
+    assert request["freight"]["authority_ref"] == "broker_freight"
+    assert request["freight"]["value"] == "12.00"
+
+
+def _assert_compact_formula_freight_not_mapped(
+        monkeypatch, assignment, context, **kwargs):
+    result = _propose_reviewed_freight_quote(
+        monkeypatch, assignment, context, **kwargs)
+    assert result["source"] == "deterministic", result
+    assert result["technical_fallback"] is True, result
+    assert result.get("missing_quote_freight") is True, result
+    return result
+
+
+def test_compact_quote_rejects_non_formula_unknown_freight_ref(monkeypatch):
+    _assert_compact_formula_freight_not_mapped(
+        monkeypatch, _reviewed_freight_formula_assignment(),
+        _reviewed_freight_formula_context(), freight_ref="Freight amount")
+
+
+def test_compact_quote_rejects_formula_label_for_other_source_step(
+        monkeypatch):
+    _assert_compact_formula_freight_not_mapped(
+        monkeypatch, _reviewed_freight_formula_assignment(),
+        _reviewed_freight_formula_context(wide_schema=True),
+        source_step_id="other-price-rows")
+
+
+def test_compact_quote_rejects_unverified_formula_source_step(monkeypatch):
+    _assert_compact_formula_freight_not_mapped(
+        monkeypatch, _reviewed_freight_formula_assignment(),
+        _reviewed_freight_formula_context(verified=False))
+    assignment = _reviewed_freight_formula_assignment()
+    assignment["steps"][0]["result"]["verification"]["status"] = "pending"
+    _assert_compact_formula_freight_not_mapped(
+        monkeypatch, assignment, _reviewed_freight_formula_context())
+
+
+def test_compact_quote_rejects_owner_authored_freight_without_formula_proof(
+        monkeypatch):
+    assignment = _reviewed_freight_formula_assignment(source_refs=[{
+        "kind": "owner_gap_answer", "id": "q-freight", "actor_id": "lead-1"}])
+    _assert_compact_formula_freight_not_mapped(
+        monkeypatch, assignment, _reviewed_freight_formula_context())
+
+
+def test_compact_quote_rejects_ambiguous_reviewed_freight_receipts(monkeypatch):
+    from copy import deepcopy
+
+    base = _reviewed_freight_formula_assignment()
+    ref = base["facts"][0]["source_refs"][0]
+    for refs in (
+        [ref, {**ref, "id": "lesson-2"}],
+        [ref, {
+            "kind": "owner_gap_answer", "id": "q-freight",
+            "actor_id": "lead-1"}],
+    ):
+        assignment = deepcopy(base)
+        assignment["facts"][0]["source_refs"] = deepcopy(refs)
+        _assert_compact_formula_freight_not_mapped(
+            monkeypatch, assignment, _reviewed_freight_formula_context())
+    ambiguous_fact = deepcopy(base)
+    ambiguous_fact["facts"].append({
+        **deepcopy(ambiguous_fact["facts"][0]),
+        "authority_ref": "freight",
+        "value": "120.00",
+    })
+    _assert_compact_formula_freight_not_mapped(
+        monkeypatch, ambiguous_fact, _reviewed_freight_formula_context())
+
+
+def test_compact_quote_rejects_expired_reviewed_freight_fact(monkeypatch):
+    assignment = _reviewed_freight_formula_assignment(validity={
+        "currency": "USD", "expires_at": "2020-01-01T00:00:00+00:00"})
+    _assert_compact_formula_freight_not_mapped(
+        monkeypatch, assignment, _reviewed_freight_formula_context())
+
+
+def test_compact_quote_rejects_historical_freight_formula_proof(monkeypatch):
+    assignment = _reviewed_freight_formula_assignment()
+    assignment["steps"][0]["depends_on"] = ["old-source"]
+    old = new_step(
+        step_id="old-source", title="Old source read",
+        operation_type="retrieve", adapter="workbook.read",
+        effect="read_only", required=False)
+    old.update(
+        status="superseded", historical_source_replaced_by="new-source")
+    new = new_step(
+        step_id="new-source", title="Replacement source read",
+        operation_type="retrieve", adapter="workbook.read",
+        effect="read_only")
+    new.update(status="applied", result={"summary": "replacement"})
+    assignment["steps"].extend([old, new])
+    _assert_compact_formula_freight_not_mapped(
+        monkeypatch, assignment, _reviewed_freight_formula_context())
