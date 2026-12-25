@@ -362,7 +362,8 @@ class TestExternalIntegrationServiceEdgeCases:
         mock_bridge.execute_action = AsyncMock(return_value={"message": "Success"})
 
         with patch('core.external_integration_service.node_bridge', mock_bridge):
-            return ExternalIntegrationService()
+            service = ExternalIntegrationService()
+            yield service
 
     # Test 21: Get integrations with None return from node bridge
     @pytest.mark.asyncio
