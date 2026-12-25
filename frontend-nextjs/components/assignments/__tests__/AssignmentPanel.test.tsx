@@ -7792,12 +7792,18 @@ test("shows validated arithmetic for a single failed unlinked read before review
   expect(within(card).getByText("Bill line 3 needs review")).toBeVisible();
   expect(within(card).getByText("Unresolved line amount")).toBeVisible();
   expect(within(card).getByText("CAD 128.50")).toBeVisible();
-  expect(within(card).getByText("Bill total")).toBeVisible();
-  expect(within(card).getByText("CAD 640.75")).toBeVisible();
-  expect(within(card).getByText("Purchase order total")).toBeVisible();
-  expect(within(card).getByText("CAD 512.25")).toBeVisible();
   expect(within(card).getByText("Difference")).toBeVisible();
   expect(within(card).getByText("CAD +128.50")).toBeVisible();
+  const arithmeticSummary = within(card).getByText("Arithmetic details");
+  const arithmeticDetails = arithmeticSummary.closest("details")!;
+  expect(arithmeticSummary).toHaveClass("min-h-[44px]");
+  expect(arithmeticDetails).not.toHaveAttribute("open");
+  fireEvent.click(arithmeticSummary);
+  expect(arithmeticDetails).toHaveAttribute("open");
+  expect(within(arithmeticDetails).getByText("Bill total")).toBeVisible();
+  expect(within(arithmeticDetails).getByText("CAD 640.75")).toBeVisible();
+  expect(within(arithmeticDetails).getByText("Purchase order total")).toBeVisible();
+  expect(within(arithmeticDetails).getByText("CAD 512.25")).toBeVisible();
   expect(within(card).getByText("Bill")).toBeVisible();
   expect(within(card).getByText("900001")).toBeVisible();
   expect(within(card).getByText("Purchase order")).toBeVisible();
@@ -7826,6 +7832,7 @@ test("shows validated arithmetic for a single failed unlinked read before review
   )).toBeVisible();
   expect(within(history).getByText(arithmetic)).toBeVisible();
   const verify = within(history).getByText(/Verify records \(3\)/);
+  expect(verify).toHaveClass("list-item", "min-h-[44px]", "text-base");
   const recordsDetails = verify.closest("details")!;
   expect(recordsDetails).not.toHaveAttribute("open");
   fireEvent.click(verify);
@@ -7885,9 +7892,17 @@ test("typed bill review uses the complete generic item-link summary and keeps th
   expect(topSummary).not.toHaveTextContent("…");
   expect(within(card).getByText("Unresolved line amount")).toBeVisible();
   expect(within(card).getByText("USD 25.00")).toBeVisible();
-  expect(within(card).getByText("USD 125.00")).toBeVisible();
-  expect(within(card).getByText("USD 100.00")).toBeVisible();
+  expect(within(card).getByText("Difference")).toBeVisible();
   expect(within(card).getByText("USD +25.00")).toBeVisible();
+  const arithmeticSummary = within(card).getByText("Arithmetic details");
+  const arithmeticDetails = arithmeticSummary.closest("details")!;
+  expect(arithmeticDetails).not.toHaveAttribute("open");
+  fireEvent.click(arithmeticSummary);
+  expect(arithmeticDetails).toHaveAttribute("open");
+  expect(within(arithmeticDetails).getByText("Bill total")).toBeVisible();
+  expect(within(arithmeticDetails).getByText("USD 125.00")).toBeVisible();
+  expect(within(arithmeticDetails).getByText("Purchase order total")).toBeVisible();
+  expect(within(arithmeticDetails).getByText("USD 100.00")).toBeVisible();
 
   const detailsSummary = within(card).getByText("Details");
   const details = detailsSummary.closest("details")!;
@@ -7914,6 +7929,10 @@ test("typed bill review uses the complete generic item-link summary and keeps th
   expect(arithmeticLabel.compareDocumentPosition(detailsSummary) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
   expect(arithmeticLabel.compareDocumentPosition(decisionButton) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(arithmeticSummary.compareDocumentPosition(decisionButton) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(arithmeticSummary.compareDocumentPosition(detailsSummary) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
   expect(decisionButton.compareDocumentPosition(detailsSummary) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
@@ -12054,17 +12073,27 @@ test("failed bill keeps reviewer decision with discrepancy evidence ahead of sec
     "A bill line is missing an item link. Check the original bill before retrying.",
   );
   const arithmetic = within(card).getByText("Unresolved line amount");
+  const discrepancy = within(card).getByTestId("assignment-supplier-review-discrepancy");
   const decision = within(card).getByTestId("assignment-record-review-review");
   const decisionButton = within(card).getByRole("button", { name: "Record reviewer decision" });
   const sourceRecords = within(card).getByText("Source records");
+  const arithmeticDetails = within(card).getByText("Arithmetic details").closest("details")!;
   const details = within(card).getByText("Details").closest("details")!;
   const recheckButton = within(card).getByRole("button", { name: "Recheck records" });
   const correctionNote = within(card).getByLabelText("Correction note (optional)");
 
+  expect(discrepancy).toHaveTextContent("Difference");
+  expect(discrepancy).toHaveTextContent("USD +25.00");
   expect(summary.compareDocumentPosition(arithmetic) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
   expect(arithmetic.compareDocumentPosition(decision) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
+  expect(discrepancy.compareDocumentPosition(arithmeticDetails) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(arithmeticDetails.compareDocumentPosition(decision) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(arithmeticDetails).not.toHaveAttribute("open");
+  expect(decisionButton).toHaveClass("min-h-[44px]");
   expect(decision.compareDocumentPosition(sourceRecords) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
   expect(decision.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING)

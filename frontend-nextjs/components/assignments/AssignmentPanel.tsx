@@ -6022,59 +6022,96 @@ export function AssignmentPanel({
             return (
               <div
                 key={s.step_id}
-                className="mb-2 min-w-0 space-y-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-base leading-7 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-50 sm:p-4"
+                className={
+                  isCurrentBill
+                    ? "mb-2 min-w-0 space-y-2.5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-base leading-6 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-50 sm:p-4"
+                    : "mb-2 min-w-0 space-y-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-base leading-7 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-50 sm:p-4"
+                }
                 data-testid={isCurrentBill ? "assignment-supplier-review-focus" : undefined}
               >
-                <h3 className="break-words text-lg font-semibold leading-7 text-amber-950 dark:text-amber-50">{reviewHeading}</h3>
-                <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100">
+                <h3 className={`break-words text-lg font-semibold ${isCurrentBill ? "leading-6" : "leading-7"} text-amber-950 dark:text-amber-50`}>{reviewHeading}</h3>
+                <p className={`break-words text-base ${isCurrentBill ? "leading-6" : "leading-7"} text-amber-900 dark:text-amber-100`}>
                   {isCurrentBill ? BILL_ITEM_UNLINKED_SUMMARY : message}
                 </p>
                 {billArithmetic ? (
-                  <dl className="min-w-0 space-y-1.5 border-t border-amber-200 pt-3 text-base dark:border-amber-800">
-                    <div className="flex min-w-0 flex-wrap gap-x-2">
+                  <dl
+                    className="min-w-0 space-y-0.5 rounded-md border border-amber-200 bg-white/70 px-2.5 py-1.5 text-base leading-6 dark:border-amber-800 dark:bg-slate-900/40"
+                    data-testid="assignment-supplier-review-discrepancy"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                       <dt className="font-semibold text-amber-950 dark:text-amber-50">Unresolved line amount</dt>
                       <dd className="break-words text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.lineAmount}</dd>
                     </div>
-                    <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-semibold text-amber-950 dark:text-amber-50">Bill total</dt>
-                      <dd className="break-words text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.bill}</dd>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap gap-x-2">
-                      <dt className="font-semibold text-amber-950 dark:text-amber-50">Purchase order total</dt>
-                      <dd className="break-words text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.purchaseOrder}</dd>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap gap-x-2">
+                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                       <dt className="font-semibold text-amber-950 dark:text-amber-50">Difference</dt>
-                      <dd className="break-words text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.difference}</dd>
+                      <dd className="break-words font-semibold text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.difference}</dd>
                     </div>
                   </dl>
                 ) : null}
+                {billArithmetic ? (
+                  <details className="min-w-0 rounded-md border border-amber-200 bg-white/70 text-base dark:border-amber-800 dark:bg-slate-900/40">
+                    <summary className="min-h-[44px] cursor-pointer px-2.5 py-2.5 font-semibold leading-6 text-amber-950 dark:text-amber-50">
+                      Arithmetic details
+                    </summary>
+                    <dl className="min-w-0 space-y-0.5 border-t border-amber-200 px-2.5 py-2 text-base leading-6 dark:border-amber-800">
+                      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                        <dt className="font-semibold text-amber-950 dark:text-amber-50">Bill total</dt>
+                        <dd className="break-words text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.bill}</dd>
+                      </div>
+                      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                        <dt className="font-semibold text-amber-950 dark:text-amber-50">Purchase order total</dt>
+                        <dd className="break-words text-amber-900 dark:text-amber-100">{billArithmetic.currency} {billArithmetic.purchaseOrder}</dd>
+                      </div>
+                    </dl>
+                  </details>
+                ) : null}
                 {existingReview ? (
                   <p
-                    className="break-words text-base text-amber-900 dark:text-amber-100"
+                    className={`break-words text-base ${isCurrentBill ? "leading-6" : ""} text-amber-900 dark:text-amber-100`}
                     data-testid={`assignment-review-recorded-${s.step_id}`}
                   >
                     Review recorded for this failed read. The failed read is kept unchanged; see Read history.
                   </p>
                 ) : (
                   <section
-                    className="min-w-0 space-y-3 rounded-lg border border-amber-200 bg-white/80 p-3 dark:border-amber-800 dark:bg-slate-900/60"
+                    className={
+                      isCurrentBill
+                        ? "min-w-0 space-y-2 rounded-lg border border-amber-200 bg-white/80 p-2.5 dark:border-amber-800 dark:bg-slate-900/60"
+                        : "min-w-0 space-y-3 rounded-lg border border-amber-200 bg-white/80 p-3 dark:border-amber-800 dark:bg-slate-900/60"
+                    }
                     data-testid={`assignment-record-review-${s.step_id}`}
                   >
                     <h4 className="break-words text-base font-semibold text-amber-950 dark:text-amber-50">
                       {isCurrentBill ? "Reviewer decision" : "Record review"}
                     </h4>
-                    <p className="break-words text-base leading-7 text-amber-900 dark:text-amber-100">
+                    <p className={`break-words text-base ${isCurrentBill ? "leading-6" : "leading-7"} text-amber-900 dark:text-amber-100`}>
                       {isCurrentBill
-                        ? "Recording this decision saves the reviewer note. It does not change Zoho or resolve the line; the failed read stays unchanged."
+                        ? "Saves the reviewer note only; does not change Zoho or resolve the line. Failed read unchanged."
                         : "Accept this failed read in the review record. This records only the review; the failed read stays unchanged."}
                     </p>
-                    <label
-                      className="block text-base font-semibold text-amber-950 dark:text-amber-50"
-                      htmlFor={`review-note-${s.step_id}`}
-                    >
-                      Review note (required)
-                    </label>
+                    {isCurrentBill ? (
+                      <div className="flex min-w-0 items-baseline justify-between gap-2">
+                        <label
+                          className="block text-base font-semibold text-amber-950 dark:text-amber-50"
+                          htmlFor={`review-note-${s.step_id}`}
+                        >
+                          Review note (required)
+                        </label>
+                        <p
+                          className="shrink-0 break-words text-sm text-amber-900 dark:text-amber-100"
+                          data-testid={`assignment-review-note-count-${s.step_id}`}
+                        >
+                          {reviewNote.length}/300 characters
+                        </p>
+                      </div>
+                    ) : (
+                      <label
+                        className="block text-base font-semibold text-amber-950 dark:text-amber-50"
+                        htmlFor={`review-note-${s.step_id}`}
+                      >
+                        Review note (required)
+                      </label>
+                    )}
                     <textarea
                       id={`review-note-${s.step_id}`}
                       key={reviewKey}
@@ -6093,15 +6130,20 @@ export function AssignmentPanel({
                       placeholder="Why is this failed read accepted? Up to 300 characters. Do not include sensitive details."
                       data-testid={`assignment-review-note-${s.step_id}`}
                     />
-                    <p
-                      className="break-words text-sm text-amber-900 dark:text-amber-100"
-                      data-testid={`assignment-review-note-count-${s.step_id}`}
-                    >
-                      {reviewNote.length}/300 characters
-                    </p>
+                    {!isCurrentBill ? (
+                      <p
+                        className="break-words text-sm text-amber-900 dark:text-amber-100"
+                        data-testid={`assignment-review-note-count-${s.step_id}`}
+                      >
+                        {reviewNote.length}/300 characters
+                      </p>
+                    ) : null}
                     {isCurrentBill ? (
-                      <div className="min-w-0 space-y-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3 dark:border-amber-800 dark:bg-slate-950/40">
-                        <div className="flex min-w-0 items-start gap-2">
+                      <div className="min-w-0 space-y-1 rounded-lg border border-amber-200 bg-amber-50/80 p-2.5 dark:border-amber-800 dark:bg-slate-950/40">
+                        <label
+                          htmlFor={`review-charge-outside-po-${s.step_id}`}
+                          className="flex min-h-[44px] min-w-0 cursor-pointer items-start gap-2 py-1"
+                        >
                           <input
                             id={`review-charge-outside-po-${s.step_id}`}
                             type="checkbox"
@@ -6116,19 +6158,16 @@ export function AssignmentPanel({
                               });
                             }}
                             aria-describedby={`review-charge-outside-po-help-${s.step_id}`}
-                            className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-amber-700 dark:accent-amber-400"
+                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer accent-amber-700 dark:accent-amber-400"
                             data-testid={`assignment-review-charge-outside-po-${s.step_id}`}
                           />
-                          <label
-                            htmlFor={`review-charge-outside-po-${s.step_id}`}
-                            className="min-w-0 cursor-pointer break-words text-base font-medium leading-6 text-amber-950 dark:text-amber-50"
-                          >
+                          <span className="min-w-0 break-words text-base font-medium leading-6 text-amber-950 dark:text-amber-50">
                             Document as a separate charge outside the purchase order (for example, freight)
-                          </label>
-                        </div>
+                          </span>
+                        </label>
                         <p
                           id={`review-charge-outside-po-help-${s.step_id}`}
-                          className="break-words text-sm leading-6 text-amber-900 dark:text-amber-100"
+                          className="break-words text-sm leading-5 text-amber-900 dark:text-amber-100"
                           data-testid={`assignment-review-charge-outside-po-help-${s.step_id}`}
                         >
                           The mismatch stays open. This note does not approve or post the charge and creates no future rule.
@@ -6138,7 +6177,7 @@ export function AssignmentPanel({
                     <Button
                       size="sm"
                       type="button"
-                      className="min-h-[44px] text-base"
+                      className={isCurrentBill ? "min-h-[44px] w-full text-base sm:w-auto" : "min-h-[44px] text-base"}
                       data-testid={`assignment-record-review-submit-${s.step_id}`}
                       disabled={busy || !reviewNoteValid}
                       onClick={() => {
@@ -6374,7 +6413,7 @@ export function AssignmentPanel({
                             Source arithmetic: <span className="text-foreground">{arithmetic}</span>
                             {reviewSources && (
                               <details className="mt-2 rounded-md border border-border bg-card p-2">
-                                <summary className="min-h-[32px] cursor-pointer font-medium text-foreground">Verify records ({reviewSources.length})</summary>
+                                <summary className="list-item min-h-[44px] cursor-pointer py-2.5 font-medium text-base leading-6 text-foreground">Verify records ({reviewSources.length})</summary>
                                 <ul className="mt-1 list-disc space-y-1 pl-5">
                                   {reviewSources.map((source) => (
                                     <li key={`${source.kind}-${source.resource_id}`} className="break-words">
