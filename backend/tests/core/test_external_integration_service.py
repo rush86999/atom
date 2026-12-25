@@ -6,15 +6,8 @@ File: backend/core/external_integration_service.py (60 lines)
 """
 
 import pytest
-import sys
 from unittest.mock import AsyncMock, MagicMock, patch, Mock
 from datetime import datetime
-
-# Mock the entire node_bridge_service module before importing
-mock_bridge_service = MagicMock()
-mock_bridge_instance = MagicMock()
-mock_bridge_service.node_bridge = mock_bridge_instance
-sys.modules['integrations.bridge.node_bridge_service'] = mock_bridge_service
 
 from core.external_integration_service import ExternalIntegrationService, external_integration_service
 
@@ -369,7 +362,8 @@ class TestExternalIntegrationServiceEdgeCases:
         mock_bridge.execute_action = AsyncMock(return_value={"message": "Success"})
 
         with patch('core.external_integration_service.node_bridge', mock_bridge):
-            return ExternalIntegrationService()
+            service = ExternalIntegrationService()
+            yield service
 
     # Test 21: Get integrations with None return from node bridge
     @pytest.mark.asyncio
