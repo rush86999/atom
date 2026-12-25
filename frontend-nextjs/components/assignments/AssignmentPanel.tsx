@@ -6413,7 +6413,7 @@ export function AssignmentPanel({
                             Source arithmetic: <span className="text-foreground">{arithmetic}</span>
                             {reviewSources && (
                               <details className="mt-2 rounded-md border border-border bg-card p-2">
-                                <summary className="flex min-h-[44px] cursor-pointer items-center font-medium text-base text-foreground">Verify records ({reviewSources.length})</summary>
+                                <summary className="list-item min-h-[44px] cursor-pointer py-2.5 font-medium text-base leading-6 text-foreground">Verify records ({reviewSources.length})</summary>
                                 <ul className="mt-1 list-disc space-y-1 pl-5">
                                   {reviewSources.map((source) => (
                                     <li key={`${source.kind}-${source.resource_id}`} className="break-words">

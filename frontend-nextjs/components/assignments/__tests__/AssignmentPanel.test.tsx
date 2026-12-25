@@ -7832,6 +7832,7 @@ test("shows validated arithmetic for a single failed unlinked read before review
   )).toBeVisible();
   expect(within(history).getByText(arithmetic)).toBeVisible();
   const verify = within(history).getByText(/Verify records \(3\)/);
+  expect(verify).toHaveClass("list-item", "min-h-[44px]", "text-base");
   const recordsDetails = verify.closest("details")!;
   expect(recordsDetails).not.toHaveAttribute("open");
   fireEvent.click(verify);
