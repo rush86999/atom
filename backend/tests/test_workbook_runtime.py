@@ -36,6 +36,52 @@ def sample_workbook(tmp_path):
     return file_path
 
 
+def _extracted_lifespan_prewarm_branch_source() -> str:
+    """Extract the real opt-in warm-up branch from the API lifespan source."""
+    import ast
+
+    source_path = Path(__file__).resolve().parents[1] / "main_api_app.py"
+    source = source_path.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(source_path))
+    branches = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.If):
+            continue
+        test_source = ast.get_source_segment(source, node.test) or ""
+        if "ATOM_PREWARM_WORKBOOK_FORMULAS" not in test_source:
+            continue
+        segment = ast.get_source_segment(source, node)
+        awaits_prewarm = any(
+            isinstance(child, ast.Await)
+            and isinstance(child.value, ast.Call)
+            and isinstance(child.value.func, ast.Name)
+            and child.value.func.id == "prewarm_workbook_formulas"
+            for child in ast.walk(node)
+        )
+        if segment and awaits_prewarm:
+            branches.append(segment)
+    assert len(branches) == 1, (
+        "expected exactly one lifespan workbook-formula prewarm branch"
+    )
+    return branches[0]
+
+
+async def _execute_extracted_lifespan_prewarm_branch(logger, *, is_test_mode):
+    """Compile and execute the extracted branch as an async function body."""
+    import textwrap
+
+    branch = textwrap.indent(_extracted_lifespan_prewarm_branch_source(), "    ")
+    script = "async def _lifespan_prewarm_branch():\n" + branch
+    code = compile(script, "<extracted-lifespan-prewarm-branch>", "exec")
+    namespace = {
+        "os": os,
+        "logger": logger,
+        "is_test_mode": is_test_mode,
+    }
+    exec(code, namespace)
+    await namespace["_lifespan_prewarm_branch"]()
+
+
 class TestWorkbookRuntime:
 
     def test_runtime_exists(self):
@@ -120,6 +166,53 @@ class TestWorkbookRuntime:
                 assert await prewarm_workbook_formulas(runtime) is False
             read.assert_not_awaited()
             tmpdir.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("env_value", "is_test_mode", "prewarm_error", "expected_log"),
+        [
+            pytest.param(None, False, None, None, id="unset"),
+            pytest.param("false", False, None, None, id="false"),
+            pytest.param("true", False, None, "succeeded", id="true"),
+            pytest.param("true", True, None, None, id="test-mode"),
+            pytest.param(
+                "true",
+                False,
+                RuntimeError("synthetic async warm-up failure"),
+                "skipped or failed",
+                id="async-failure",
+            ),
+        ],
+    )
+    def test_lifespan_prewarm_flag_executes_extracted_statement(
+        self, monkeypatch, env_value, is_test_mode, prewarm_error, expected_log
+    ):
+        """The actual lifespan branch gates warm-up and swallows async failures."""
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        if env_value is None:
+            monkeypatch.delenv("ATOM_PREWARM_WORKBOOK_FORMULAS", raising=False)
+        else:
+            monkeypatch.setenv("ATOM_PREWARM_WORKBOOK_FORMULAS", env_value)
+
+        prewarm = AsyncMock(return_value=True, side_effect=prewarm_error)
+        logger = MagicMock()
+
+        with patch("core.workbook_runtime.prewarm_workbook_formulas", new=prewarm):
+            asyncio.run(
+                _execute_extracted_lifespan_prewarm_branch(
+                    logger, is_test_mode=is_test_mode
+                )
+            )
+
+        if expected_log is None:
+            prewarm.assert_not_awaited()
+            logger.info.assert_not_called()
+        else:
+            prewarm.assert_awaited_once_with()
+            logger.info.assert_called_once_with(
+                "Workbook formulas warm-up %s (non-fatal)",
+                expected_log,
+            )
 
     @pytest.mark.asyncio
     async def test_prewarm_formulas_success_cleans_scratch(self):
