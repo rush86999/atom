@@ -1716,3 +1716,199 @@ def test_longer_targets_keep_normal_boundary_matching():
     assert _matches_target("Z999", "z999")
     assert _matches_target("Model A", "Model A")
     assert not _matches_target("Model A", "Model AB")
+
+
+def test_repeated_identifier_on_one_row_is_one_workbook_candidate():
+    """The same SKU repeated in three identity cells is ONE physical row.
+
+    The separate-row workbook below is the negative control: two real rows
+    carrying that SKU must stay ambiguous.
+    """
+    headers = ["Model", "Alternate SKU", "Legacy SKU", "List Price"]
+
+    one_row = Workbook()
+    sheet = one_row.active
+    sheet.title = "Catalog"
+    sheet.append(headers)
+    sheet.append(["Q-7", "Q-7", "Q-7", 321])
+    buffer = io.BytesIO()
+    one_row.save(buffer)
+    artifact = inspect_workbook_bytes(
+        buffer.getvalue(), "fictional-catalog.xlsx",
+        query="price for Q-7", requested_fields=["price"])
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "found", outcome
+    assert len(outcome["evidence"]) == 1
+    assert outcome["evidence"][0]["cell"] == "A2"
+    assert [item["value"] for item in outcome["evidence"][0]["values"]] == [
+        "321"
+    ]
+
+    two_rows = Workbook()
+    sheet = two_rows.active
+    sheet.title = "Catalog"
+    sheet.append(headers)
+    sheet.append(["Q-7", "Q-7", "Q-7", 321])
+    sheet.append(["Q-7", "Q-7", "Q-7", 654])
+    buffer = io.BytesIO()
+    two_rows.save(buffer)
+    artifact = inspect_workbook_bytes(
+        buffer.getvalue(), "fictional-catalog.xlsx",
+        query="price for Q-7", requested_fields=["price"])
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "ambiguous", outcome
+    assert len(outcome["evidence"]) == 2
+    assert [item["row"] for item in outcome["evidence"]] == [2, 3]
+    assert [
+        evidence["values"][0]["value"]
+        for evidence in outcome["evidence"]
+    ] == ["321", "654"]
+
+
+def test_repeated_identifier_on_one_row_is_one_dataset_candidate(tmp_path):
+    """Dataset path: repeated SKU cells on one physical row collapse once."""
+    import pandas as pd
+
+    from core.workbook_read_artifact import inspect_dataset_entries
+
+    path = tmp_path / "catalog.parquet"
+    pd.DataFrame({
+        "__sheet_row": [2],
+        "Model": ["Q-7"],
+        "Alternate SKU": ["Q-7"],
+        "Legacy SKU": ["Q-7"],
+        "List Price": [321],
+    }).to_parquet(path)
+    entry = {
+        "entity_name": "Catalog",
+        "parquet_path": str(path),
+        "row_count": 1,
+        "coverage": {"known": True, "truncated": False},
+    }
+    artifact = inspect_dataset_entries(
+        [entry],
+        "fictional-catalog.xlsx",
+        query="price for Q-7",
+        requested_fields=["price"],
+    )
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "found", outcome
+    assert len(outcome["evidence"]) == 1
+    assert outcome["evidence"][0]["cell"] == "A2"
+    assert outcome["evidence"][0]["values"][0]["value"] == "321"
+
+    # A durable binding keeps its own anchor cell as the representative.
+    binding = {
+        "item": "Q-7", "sheet": "Catalog", "row": 2,
+        "identity_cells": ["B2"], "content_hash": "rev1",
+    }
+    bound = inspect_dataset_entries(
+        [entry],
+        "fictional-catalog.xlsx",
+        query="price for Q-7",
+        requested_fields=["price"],
+        disambiguation={"resolved_bindings": [binding]},
+        content_hash="rev1",
+    )
+    bound_outcome = bound["coverage"]["outcomes"][0]
+    assert bound_outcome["status"] == "found", bound_outcome
+    assert bound_outcome["evidence"][0]["cell"] == "B2"
+
+    # Negative control: the repeated SKU on two separate rows stays ambiguous.
+    two_rows = tmp_path / "catalog_two_rows.parquet"
+    pd.DataFrame({
+        "__sheet_row": [2, 3],
+        "Model": ["Q-7", "Q-7"],
+        "Alternate SKU": ["Q-7", "Q-7"],
+        "Legacy SKU": ["Q-7", "Q-7"],
+        "List Price": [321, 654],
+    }).to_parquet(two_rows)
+    artifact = inspect_dataset_entries(
+        [{
+            "entity_name": "Catalog",
+            "parquet_path": str(two_rows),
+            "row_count": 2,
+            "coverage": {"known": True, "truncated": False},
+        }],
+        "fictional-catalog.xlsx",
+        query="price for Q-7",
+        requested_fields=["price"],
+    )
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "ambiguous", outcome
+    assert len(outcome["evidence"]) == 2
+    assert [item["row"] for item in outcome["evidence"]] == [2, 3]
+
+
+def test_row_dedup_preserves_field_ambiguity_contradictions_and_missing_rows(
+    tmp_path,
+):
+    import pandas as pd
+
+    from core.workbook_read_artifact import inspect_dataset_entries
+
+    # A genuine requested-field ambiguity still rides the single row.
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Catalog"
+    sheet.append(["Model", "Alternate SKU", "Price", "Price"])
+    sheet.append(["Q-7", "Q-7", 10, 12])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    artifact = inspect_workbook_bytes(
+        buffer.getvalue(), "fictional-catalog.xlsx",
+        query="price for Q-7", requested_fields=["price"])
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "found"
+    assert len(outcome["evidence"]) == 1
+    evidence = outcome["evidence"][0]
+    assert evidence["field_selection"]["ambiguous"] is True
+    assert [item["value"] for item in evidence["values"]] == ["10", "12"]
+
+    def _entry(path, rows):
+        return {
+            "entity_name": "Catalog",
+            "parquet_path": str(path),
+            "row_count": rows,
+            "coverage": {"known": True, "truncated": False},
+        }
+
+    # Contradictory requested values on the same sheet/row labels are not
+    # equivalent evidence: both source entries must survive.
+    first = tmp_path / "first.parquet"
+    second = tmp_path / "second.parquet"
+    pd.DataFrame({
+        "__sheet_row": [2], "Model": ["Q-7"], "Price": [10],
+    }).to_parquet(first)
+    pd.DataFrame({
+        "__sheet_row": [2], "Model": ["Q-7"], "Price": [12],
+    }).to_parquet(second)
+    artifact = inspect_dataset_entries(
+        [_entry(first, 1), _entry(second, 1)],
+        "fictional-catalog.xlsx",
+        query="price for Q-7",
+        requested_fields=["price"],
+    )
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "ambiguous", outcome
+    assert {
+        evidence["values"][0]["value"] for evidence in outcome["evidence"]
+    } == {"10", "12"}
+
+    # No physical row identity (missing __sheet_row values) means no row
+    # deduplication: two identical-looking rows remain ambiguous.
+    missing = tmp_path / "missing_rows.parquet"
+    pd.DataFrame({
+        "__sheet_row": [None, None],
+        "Model": ["Q-7", "Q-7"],
+        "Price": [10, 10],
+    }).to_parquet(missing)
+    artifact = inspect_dataset_entries(
+        [_entry(missing, 2)],
+        "fictional-catalog.xlsx",
+        query="price for Q-7",
+        requested_fields=["price"],
+    )
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "ambiguous", outcome
+    assert len(outcome["evidence"]) == 2

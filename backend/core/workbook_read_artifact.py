@@ -3217,6 +3217,90 @@ def _inspect_targeted_streaming(
     )
 
 
+def _deduplicate_row_designations(
+    designations: Sequence[Dict[str, Any]],
+    *,
+    provenance: Optional[Dict[int, Any]] = None,
+    binding: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Collapse repeated identity-cell matches of ONE physical row.
+
+    ``designations`` is already in the caller's filtered/ranked order, so
+    the first equivalent match represents the row (an exact value already
+    precedes fragments). Only the user-bound anchor cell may replace it.
+    Candidates without a physical sheet/row, or differing in row evidence,
+    matched alias or source entry, stay distinct.
+    """
+    if len(designations) < 2:
+        return list(designations)
+    binding = binding if isinstance(binding, dict) else {}
+    anchor_sheet = str(binding.get("sheet") or "").strip().lower()
+    anchor_row = binding.get("row")
+    anchor_cell = next((
+        str(cell or "").strip().upper()
+        for cell in binding.get("identity_cells") or ()
+        if str(cell or "").strip()
+    ), "")
+    evidence_fields = (
+        ("row_context", []),
+        ("field_selection", {}),
+        ("field_ambiguities", {}),
+        ("headers", {}),
+        ("row_formulas", {}),
+    )
+    kept: List[Dict[str, Any]] = []
+    for item in designations:
+        if not isinstance(item, dict):
+            kept.append(item)
+            continue
+        sheet = str(item.get("sheet") or "").strip().lower()
+        row = item.get("row")
+        if (
+            not sheet
+            or not isinstance(row, int)
+            or isinstance(row, bool)
+            or row < 1
+            or not item.get("designation")
+        ):
+            kept.append(item)
+            continue
+        source = provenance.get(id(item)) if provenance is not None else None
+        alias = str(item.get("matched_alias") or "").strip().casefold()
+        values = item.get("values")
+        if values is None:
+            values = item.get("prices")
+        duplicate = next((
+            index for index, other in enumerate(kept)
+            if isinstance(other, dict)
+            and other.get("designation")
+            and str(other.get("sheet") or "").strip().lower() == sheet
+            and other.get("row") == row
+            and str(other.get("matched_alias") or "").strip().casefold()
+            == alias
+            and (
+                provenance.get(id(other)) if provenance is not None
+                else None
+            ) == source
+            and (
+                other.get("values") if other.get("values") is not None
+                else other.get("prices")
+            ) == values
+            and all(
+                (other.get(key) or empty) == (item.get(key) or empty)
+                for key, empty in evidence_fields
+            )
+        ), None)
+        if duplicate is None:
+            kept.append(item)
+        elif (
+            sheet == anchor_sheet
+            and row == anchor_row
+            and str(item.get("cell") or "").strip().upper() == anchor_cell
+        ):
+            kept[duplicate] = item
+    return kept
+
+
 def _artifact_from_evidence(
     *,
     content_hash: str,
@@ -3503,6 +3587,10 @@ def _artifact_from_evidence(
                     if _canonical(item.get("value"))
                     != _canonical(target)
                 ]
+        designations = _deduplicate_row_designations(
+            designations,
+            binding=_binding,
+        )
         selection: Dict[str, Any] = {}
         field_ambiguities: Dict[str, Any] = {}
         for candidate in [*designations, *found]:
@@ -3925,6 +4013,7 @@ def inspect_dataset_entries(
     truncated_sheets: List[str] = []
     coverage_unknown_sheets: List[str] = []
     target_evidence_capped = False
+    evidence_provenance: Dict[int, int] = {}
 
     def _read_leg_failed(name: str, exc: Optional[BaseException]) -> None:
         """One source we could not read, recorded with a CATEGORY.
@@ -3957,7 +4046,7 @@ def inspect_dataset_entries(
             ingested_at=ingested_at,
         )
 
-    for entry in entries:
+    for entry_index, entry in enumerate(entries):
         path = str(entry.get("parquet_path") or "")
         sheet_name = str(entry.get("entity_name") or entry.get("sheet_name") or "")
         if not path or not sheet_name:
@@ -4113,7 +4202,7 @@ def inspect_dataset_entries(
                         _v["field_ambiguous"] = (
                             str(_v.get("column") or "") in _ambiguous_labels
                         )
-                    evidence[target].append({
+                    record = {
                         "field_ambiguities": dict(field_ambiguity_map),
                         "sheet": sheet_name,
                         "row": int(row_number) if str(row_number).isdigit() else row_number,
@@ -4152,7 +4241,9 @@ def inspect_dataset_entries(
                         "field_selection": field_selection,
                         "values": values,
                         "prices": values,
-                    })
+                    }
+                    evidence[target].append(record)
+                    evidence_provenance[id(record)] = entry_index
         if _diag_on:
             logging.getLogger(__name__).info(
                 "[scan-diag-sheet] %r rows=%d token-cells=%d requested=%r",
@@ -4456,6 +4547,11 @@ def inspect_dataset_entries(
                     if _canonical(item.get("value"))
                     != _canonical(target)
                 ]
+        designations = _deduplicate_row_designations(
+            designations,
+            provenance=evidence_provenance,
+            binding=_binding,
+        )
         if not designations and read_failed_legs:
             # READ FAILURE, NOT ABSENCE (2026-09-26). No candidate row was
             # found AND part of the source could not be opened, so "the item
