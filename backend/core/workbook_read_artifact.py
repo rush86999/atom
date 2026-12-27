@@ -18,6 +18,8 @@ import hashlib
 import io
 import json
 import logging
+import math
+import operator
 import os
 import re
 import zipfile
@@ -3217,6 +3219,63 @@ def _inspect_targeted_streaming(
     )
 
 
+def _normalize_row_marker(value: Any) -> Optional[int]:
+    """Return a positive integral physical-row marker, or None.
+
+    Parquet materialization (notably pandas 2.0 nullable/float round-trips)
+    can surface an integer row as a float or a numpy scalar. Only finite,
+    positive, integral markers normalize; missing, fractional, non-finite
+    and boolean values return None so nothing is guessed.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        if re.fullmatch(r"[0-9]+", value):
+            number = int(value)
+            return number if number > 0 else None
+        return None
+    if type(value).__name__ in {"bool", "bool_"}:
+        return None
+    try:
+        number = operator.index(value)
+    except (TypeError, ValueError):
+        pass
+    else:
+        return number if number > 0 else None
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(numeric) or numeric <= 0 or not numeric.is_integer():
+        return None
+    return int(numeric)
+
+
+def _row_identity_key(
+    item: Any, provenance: Optional[Dict[int, Any]] = None,
+) -> Optional[tuple]:
+    if not isinstance(item, dict):
+        return None
+    sheet = str(item.get("sheet") or "").strip().lower()
+    row = _normalize_row_marker(item.get("row"))
+    if not sheet or row is None:
+        return None
+    source = provenance.get(id(item)) if provenance is not None else None
+    return (source, sheet, row)
+
+
+def _distinct_row_count(
+    items: Sequence[Any], provenance: Optional[Dict[int, Any]] = None,
+) -> int:
+    keys = set()
+    for item in items:
+        key = _row_identity_key(item, provenance)
+        keys.add(key if key is not None else ("unidentified", id(item)))
+    return len(keys)
+
+
 def _deduplicate_row_designations(
     designations: Sequence[Dict[str, Any]],
     *,
@@ -3228,14 +3287,14 @@ def _deduplicate_row_designations(
     ``designations`` is already in the caller's filtered/ranked order, so
     the first equivalent match represents the row (an exact value already
     precedes fragments). Only the user-bound anchor cell may replace it.
-    Candidates without a physical sheet/row, or differing in row evidence,
-    matched alias or source entry, stay distinct.
+    Candidates without a valid physical sheet/row, or differing in row
+    evidence, matched alias or source entry, stay distinct.
     """
     if len(designations) < 2:
         return list(designations)
     binding = binding if isinstance(binding, dict) else {}
     anchor_sheet = str(binding.get("sheet") or "").strip().lower()
-    anchor_row = binding.get("row")
+    anchor_row = _normalize_row_marker(binding.get("row"))
     anchor_cell = next((
         str(cell or "").strip().upper()
         for cell in binding.get("identity_cells") or ()
@@ -3254,12 +3313,10 @@ def _deduplicate_row_designations(
             kept.append(item)
             continue
         sheet = str(item.get("sheet") or "").strip().lower()
-        row = item.get("row")
+        row = _normalize_row_marker(item.get("row"))
         if (
             not sheet
-            or not isinstance(row, int)
-            or isinstance(row, bool)
-            or row < 1
+            or row is None
             or not item.get("designation")
         ):
             kept.append(item)
@@ -3274,7 +3331,7 @@ def _deduplicate_row_designations(
             if isinstance(other, dict)
             and other.get("designation")
             and str(other.get("sheet") or "").strip().lower() == sheet
-            and other.get("row") == row
+            and _normalize_row_marker(other.get("row")) == row
             and str(other.get("matched_alias") or "").strip().casefold()
             == alias
             and (
@@ -3345,6 +3402,7 @@ def _artifact_from_evidence(
 
     for target in requested:
         found = evidence[target]
+        _target_capped = len(found) >= _TARGET_EVIDENCE_CAP
         # Direct (exact-target) hits outrank alias hits; an alias lane is
         # only consulted when the exact target matched nothing anywhere.
         direct_hits = [e for e in found if not e.get("matched_alias")]
@@ -3575,13 +3633,16 @@ def _artifact_from_evidence(
                 item for item in designations
                 if _canonical(item.get("value")) == _canonical(target)
             ]
-            if len(exact) == 1:
+            exact_rows = _distinct_row_count(exact)
+            if exact_rows == 1:
                 designations = exact
-            elif len(exact) > 1:
+            elif exact_rows > 1:
                 # EXACT-CODE MATCHES OUTRANK FRAGMENTS (2026-10-01 live,
                 # the 381/622 ambiguity) — same rule as the dataset lane:
                 # rows whose identity cell IS the code are the real
                 # machines; digit-fragments inside longer codes are noise.
+                # Repeated exact cells on ONE physical row still count as
+                # one exact row, so they outrank a fragment elsewhere.
                 designations = exact + [
                     item for item in designations
                     if _canonical(item.get("value"))
@@ -3602,6 +3663,23 @@ def _artifact_from_evidence(
                 field_ambiguities = candidate_ambiguities
             if selection and field_ambiguities:
                 break
+        if not designations and _target_capped:
+            cap_note = (
+                "candidate evidence reached the scan cap; later matching "
+                "rows may have been hidden"
+            )
+            if selection.get("ambiguous"):
+                cap_note += "; requested fields are ambiguous"
+            outcomes.append({
+                "target": target,
+                "status": "incomplete",
+                "evidence": [],
+                "note": cap_note,
+                "disambiguation": criteria,
+                "field_selection": selection,
+                "field_ambiguities": field_ambiguities,
+            })
+            continue
         if not designations:
             absent_note = (
                 f"{len(coincidences)} numeric coincidence(s) in "
@@ -3623,9 +3701,24 @@ def _artifact_from_evidence(
             })
             continue
         status = "found" if len(designations) == 1 else "ambiguous"
+        cap_note = None
+        if _target_capped:
+            if status == "found":
+                status = "incomplete"
+                cap_note = (
+                    "candidate evidence reached the scan cap; later "
+                    "matching rows may have been hidden"
+                )
+            else:
+                cap_note = (
+                    "multiple plausible product rows remain; candidate "
+                    "evidence is capped at the scan limit"
+                )
         note: Optional[str] = None
         if selection.get("ambiguous"):
             note = "requested fields map to multiple columns"
+        if cap_note:
+            note = f"{note}; {cap_note}" if note else cap_note
         alias_note = None
         if alias_hits and not direct_hits:
             alias_note = (
@@ -3639,7 +3732,7 @@ def _artifact_from_evidence(
             "target": target,
             "status": status,
             "evidence": (
-                designations if status == "ambiguous"
+                designations if status in ("ambiguous", "incomplete")
                 else designations[:1]),
             "disambiguation": criteria,
             "field_selection": selection,
@@ -4127,7 +4220,12 @@ def inspect_dataset_entries(
         _diag_token_cells = 0
         _diag_on = os.getenv("ATOM_SCAN_DIAG") == "1"
         for row_index, row in frame.iterrows():
-            row_number = row.get(row_column) if row_column else row_index + 1
+            raw_row_marker = (
+                row.get(row_column) if row_column else row_index + 1)
+            normalized_row = _normalize_row_marker(raw_row_marker)
+            row_number = (
+                normalized_row if normalized_row is not None
+                else raw_row_marker)
             row_values = row.tolist()
             value_values = [row_values[index] for index in value_positions]
             row_context = [
@@ -4205,7 +4303,7 @@ def inspect_dataset_entries(
                     record = {
                         "field_ambiguities": dict(field_ambiguity_map),
                         "sheet": sheet_name,
-                        "row": int(row_number) if str(row_number).isdigit() else row_number,
+                        "row": row_number,
                         "cell": cell_ref,
                         "value": text,
                         "column": column,
@@ -4289,6 +4387,9 @@ def inspect_dataset_entries(
 
     for target in requested:
         found = evidence[target]
+        _target_capped = len(found) >= _TARGET_EVIDENCE_CAP
+        if _target_capped:
+            target_evidence_capped = True
         # Direct (exact-target) hits outrank alias hits; an alias lane is
         # only consulted when the exact target matched nothing anywhere.
         direct_hits = [e for e in found if not e.get("matched_alias")]
@@ -4530,9 +4631,11 @@ def inspect_dataset_entries(
                 item for item in designations
                 if _canonical(item.get("value")) == _canonical(target)
             ]
-            if len(exact) == 1:
+            exact_rows = _distinct_row_count(
+                exact, provenance=evidence_provenance)
+            if exact_rows == 1:
                 designations = exact
-            elif len(exact) > 1:
+            elif exact_rows > 1:
                 # EXACT-CODE MATCHES OUTRANK FRAGMENTS (2026-10-01 live,
                 # the 381/622 ambiguity): '381' matched 10 rows — two rows
                 # whose MODEL NO. cell IS '381' (the real machines) and
@@ -4541,7 +4644,9 @@ def inspect_dataset_entries(
                 # so the presenter showed fragment rows first and the
                 # user re-answered a settled question. Exact matches rank
                 # first; ambiguity is kept (the user confirms among the
-                # REAL model rows, not the noise).
+                # REAL model rows, not the noise). Repeated exact cells on
+                # ONE physical row count as one exact row and still
+                # outrank a fragment on another row.
                 designations = exact + [
                     item for item in designations
                     if _canonical(item.get("value"))
@@ -4562,6 +4667,8 @@ def inspect_dataset_entries(
             status = TARGET_UNAVAILABLE
         elif not complete:
             status = "incomplete"
+        elif _target_capped:
+            status = "ambiguous" if len(designations) > 1 else "incomplete"
         elif not designations:
             status = "absent"
         else:
@@ -4606,10 +4713,15 @@ def inspect_dataset_entries(
                 "this item — this is NOT a statement that the item is absent "
                 "from the workbook"
             )
-        if status == "ambiguous" and len(designations) >= _TARGET_EVIDENCE_CAP:
+        if _target_capped and status == "ambiguous":
             outcome["note"] = (
                 "multiple plausible product rows remain; candidate evidence "
                 "is capped at the scan limit"
+            )
+        elif _target_capped and status == "incomplete":
+            outcome["note"] = (
+                "candidate evidence reached the scan cap; later matching "
+                "rows may have been hidden"
             )
         elif status == "absent" and any(criteria.values()):
             outcome["note"] = (
@@ -4621,7 +4733,11 @@ def inspect_dataset_entries(
                 "columns; no model-designation cell matched — not treated "
                 "as product rows")
         if selection.get("ambiguous"):
-            outcome["note"] = "requested fields map to multiple columns"
+            selection_note = "requested fields map to multiple columns"
+            outcome["note"] = (
+                f"{outcome['note']}; {selection_note}"
+                if outcome.get("note") else selection_note
+            )
         if alias_hits and not direct_hits:
             outcome["matched_alias"] = alias_hits[0].get("matched_alias")
             alias_note = (

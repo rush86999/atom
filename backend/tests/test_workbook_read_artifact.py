@@ -1912,3 +1912,246 @@ def test_row_dedup_preserves_field_ambiguity_contradictions_and_missing_rows(
     outcome = artifact["coverage"]["outcomes"][0]
     assert outcome["status"] == "ambiguous", outcome
     assert len(outcome["evidence"]) == 2
+
+
+def test_workbook_repeated_exact_identifier_on_one_row_outranks_fragment():
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Catalog"
+    sheet.append(["Model", "Alternate SKU", "Price"])
+    sheet.append(["Q-7", "Q-7", 10])
+    sheet.append(["Q-7 EXT", "Q-7 EXT", 20])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    artifact = inspect_workbook_bytes(
+        buffer.getvalue(), "fictional-catalog.xlsx",
+        query="price for Q-7", requested_fields=["price"])
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "found", outcome
+    assert len(outcome["evidence"]) == 1
+    assert outcome["evidence"][0]["row"] == 2
+    assert outcome["evidence"][0]["cell"] == "A2"
+
+
+def test_workbook_distinct_exact_rows_preserve_ambiguity():
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Catalog"
+    sheet.append(["Model", "Alternate SKU", "Price"])
+    sheet.append(["Q-7", "Q-7", 10])
+    sheet.append(["Q-7", "Q-7", 20])
+    sheet.append(["Q-7 EXT", "Q-7 EXT", 30])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    artifact = inspect_workbook_bytes(
+        buffer.getvalue(), "fictional-catalog.xlsx",
+        query="price for Q-7", requested_fields=["price"])
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "ambiguous", outcome
+    assert [item["row"] for item in outcome["evidence"]] == [2, 3, 4]
+
+
+def test_dataset_repeated_exact_identifier_on_one_row_outranks_fragment(
+    tmp_path,
+):
+    import pandas as pd
+
+    from core.workbook_read_artifact import inspect_dataset_entries
+
+    path = tmp_path / "catalog.parquet"
+    pd.DataFrame({
+        "__sheet_row": [2, 3],
+        "Model": ["Q-7", "Q-7 EXT"],
+        "Alternate SKU": ["Q-7", "Q-7 EXT"],
+        "Price": [10, 20],
+    }).to_parquet(path)
+    entry = {
+        "entity_name": "Catalog",
+        "parquet_path": str(path),
+        "row_count": 2,
+        "coverage": {"known": True, "truncated": False},
+    }
+    artifact = inspect_dataset_entries(
+        [entry], "fictional-catalog.xlsx",
+        query="price for Q-7", targets=["Q-7"],
+        requested_fields=["price"])
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "found", outcome
+    assert len(outcome["evidence"]) == 1
+    assert outcome["evidence"][0]["row"] == 2
+    assert outcome["evidence"][0]["cell"] == "A2"
+
+
+def test_dataset_distinct_exact_rows_preserve_ambiguity(tmp_path):
+    import pandas as pd
+
+    from core.workbook_read_artifact import inspect_dataset_entries
+
+    path = tmp_path / "catalog_distinct.parquet"
+    pd.DataFrame({
+        "__sheet_row": [2, 3, 4],
+        "Model": ["Q-7", "Q-7", "Q-7 EXT"],
+        "Alternate SKU": ["Q-7", "Q-7", "Q-7 EXT"],
+        "Price": [10, 20, 30],
+    }).to_parquet(path)
+    entry = {
+        "entity_name": "Catalog",
+        "parquet_path": str(path),
+        "row_count": 3,
+        "coverage": {"known": True, "truncated": False},
+    }
+    artifact = inspect_dataset_entries(
+        [entry], "fictional-catalog.xlsx",
+        query="price for Q-7", targets=["Q-7"],
+        requested_fields=["price"])
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "ambiguous", outcome
+    assert [item["row"] for item in outcome["evidence"]] == [2, 3, 4]
+
+
+def test_workbook_capped_evidence_is_not_found_after_row_dedup(monkeypatch):
+    import core.workbook_read_artifact as artifact_module
+
+    monkeypatch.setattr(artifact_module, "_TARGET_EVIDENCE_CAP", 2)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Catalog"
+    sheet.append(["Model", "Alternate SKU", "Legacy SKU", "Price"])
+    sheet.append(["Q-7", "Q-7", "Q-7", 10])
+    sheet.append(["Q-7", "", "", 20])
+    sheet.append(["Z-9", "", "", 30])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+
+    artifact = inspect_workbook_bytes(
+        buffer.getvalue(), "fictional-catalog.xlsx",
+        query="price for Q-7 and Z-9", targets=["Q-7", "Z-9"],
+        requested_fields=["price"])
+    outcomes = {
+        item["target"]: item
+        for item in artifact["coverage"]["outcomes"]
+    }
+    capped = outcomes["Q-7"]
+    assert capped["status"] == "incomplete", capped
+    assert "scan cap" in (capped.get("note") or ""), capped
+    assert outcomes["Z-9"]["status"] == "found", outcomes["Z-9"]
+    assert artifact["coverage"]["complete"] is False
+
+
+def test_dataset_capped_evidence_is_not_found_after_row_dedup(
+    tmp_path, monkeypatch,
+):
+    import pandas as pd
+
+    import core.workbook_read_artifact as artifact_module
+    from core.workbook_read_artifact import inspect_dataset_entries
+
+    monkeypatch.setattr(artifact_module, "_TARGET_EVIDENCE_CAP", 2)
+    path = tmp_path / "catalog_capped.parquet"
+    pd.DataFrame({
+        "__sheet_row": [2, 3, 4],
+        "Model": ["Q-7", "Q-7", "Z-9"],
+        "Alternate SKU": ["Q-7", "", ""],
+        "Legacy SKU": ["Q-7", "", ""],
+        "Price": [10, 20, 30],
+    }).to_parquet(path)
+    entry = {
+        "entity_name": "Catalog",
+        "parquet_path": str(path),
+        "row_count": 3,
+        "coverage": {"known": True, "truncated": False},
+    }
+    artifact = inspect_dataset_entries(
+        [entry], "fictional-catalog.xlsx",
+        query="price for Q-7 and Z-9", targets=["Q-7", "Z-9"],
+        requested_fields=["price"])
+    outcomes = {
+        item["target"]: item
+        for item in artifact["coverage"]["outcomes"]
+    }
+    capped = outcomes["Q-7"]
+    assert capped["status"] == "incomplete", capped
+    assert "scan cap" in (capped.get("note") or ""), capped
+    assert outcomes["Z-9"]["status"] == "found", outcomes["Z-9"]
+    assert artifact["coverage"]["complete"] is False
+    assert artifact["coverage_limits"]["target_evidence_capped"] is True
+
+
+def test_dataset_normalizes_pandas_float_integral_row_markers(tmp_path):
+    import pandas as pd
+
+    from core.workbook_read_artifact import inspect_dataset_entries
+
+    path = tmp_path / "catalog_float_rows.parquet"
+    pd.DataFrame({
+        "__sheet_row": [2.0],
+        "Model": ["Q-7"],
+        "Alternate SKU": ["Q-7"],
+        "Price": [10],
+    }).to_parquet(path)
+    entry = {
+        "entity_name": "Catalog",
+        "parquet_path": str(path),
+        "row_count": 1,
+        "coverage": {"known": True, "truncated": False},
+    }
+    artifact = inspect_dataset_entries(
+        [entry], "fictional-catalog.xlsx",
+        query="price for Q-7", targets=["Q-7"],
+        requested_fields=["price"])
+    outcome = artifact["coverage"]["outcomes"][0]
+    assert outcome["status"] == "found", outcome
+    assert len(outcome["evidence"]) == 1
+    assert outcome["evidence"][0]["row"] == 2
+    assert outcome["evidence"][0]["cell"] == "A2"
+
+
+def test_invalid_row_markers_are_not_guessed(tmp_path):
+    import pandas as pd
+
+    from core.workbook_read_artifact import (
+        _deduplicate_row_designations,
+        _normalize_row_marker,
+        inspect_dataset_entries,
+    )
+
+    def _item(cell, row):
+        return {
+            "sheet": "Catalog", "row": row, "cell": cell,
+            "value": "Q-7", "designation": True,
+            "values": [], "row_context": [],
+        }
+
+    collapsed = _deduplicate_row_designations([
+        _item("A2", 2), _item("B2", 2.0),
+    ])
+    assert [item["cell"] for item in collapsed] == ["A2"]
+    for invalid in (2.5, float("nan"), float("inf"), 0, -2, None, True):
+        kept = _deduplicate_row_designations([
+            _item("A2", invalid), _item("B2", invalid),
+        ])
+        assert [item["cell"] for item in kept] == ["A2", "B2"], invalid
+        assert _normalize_row_marker(invalid) is None
+
+    for marker in (2.5, float("nan"), 0, -2):
+        path = tmp_path / f"invalid_{marker}.parquet"
+        pd.DataFrame({
+            "__sheet_row": [marker, marker],
+            "Model": ["Q-7", "Q-7"],
+            "Price": [10, 10],
+        }).to_parquet(path)
+        entry = {
+            "entity_name": "Catalog",
+            "parquet_path": str(path),
+            "row_count": 2,
+            "coverage": {"known": True, "truncated": False},
+        }
+        artifact = inspect_dataset_entries(
+            [entry], "fictional-catalog.xlsx",
+            query="price for Q-7", targets=["Q-7"],
+            requested_fields=["price"])
+        outcome = artifact["coverage"]["outcomes"][0]
+        assert outcome["status"] == "ambiguous", (marker, outcome)
+        assert len(outcome["evidence"]) == 2, (marker, outcome)
