@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 
 @pytest.fixture
@@ -34,6 +34,52 @@ def sample_workbook(tmp_path):
     file_path = tmp_path / "test.xlsx"
     wb.save(file_path)
     return file_path
+
+
+def _extracted_lifespan_prewarm_branch_source() -> str:
+    """Extract the real opt-in warm-up branch from the API lifespan source."""
+    import ast
+
+    source_path = Path(__file__).resolve().parents[1] / "main_api_app.py"
+    source = source_path.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(source_path))
+    branches = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.If):
+            continue
+        test_source = ast.get_source_segment(source, node.test) or ""
+        if "ATOM_PREWARM_WORKBOOK_FORMULAS" not in test_source:
+            continue
+        segment = ast.get_source_segment(source, node)
+        awaits_prewarm = any(
+            isinstance(child, ast.Await)
+            and isinstance(child.value, ast.Call)
+            and isinstance(child.value.func, ast.Name)
+            and child.value.func.id == "prewarm_workbook_formulas"
+            for child in ast.walk(node)
+        )
+        if segment and awaits_prewarm:
+            branches.append(segment)
+    assert len(branches) == 1, (
+        "expected exactly one lifespan workbook-formula prewarm branch"
+    )
+    return branches[0]
+
+
+async def _execute_extracted_lifespan_prewarm_branch(logger, *, is_test_mode):
+    """Compile and execute the extracted branch as an async function body."""
+    import textwrap
+
+    branch = textwrap.indent(_extracted_lifespan_prewarm_branch_source(), "    ")
+    script = "async def _lifespan_prewarm_branch():\n" + branch
+    code = compile(script, "<extracted-lifespan-prewarm-branch>", "exec")
+    namespace = {
+        "os": os,
+        "logger": logger,
+        "is_test_mode": is_test_mode,
+    }
+    exec(code, namespace)
+    await namespace["_lifespan_prewarm_branch"]()
 
 
 class TestWorkbookRuntime:
@@ -100,6 +146,152 @@ class TestWorkbookRuntime:
             result = await runtime.get_evaluated_range(sample_workbook, "Sheet1", "A4")
         assert result["success"] is True
         assert result["engine"] == "formulas"
+
+    @pytest.mark.asyncio
+    async def test_prewarm_skips_native_and_no_engine(self):
+        """Warm-up does nothing unless the active engine is Python formulas."""
+        from unittest.mock import AsyncMock, patch
+        from core.workbook_runtime import WorkbookRuntime, prewarm_workbook_formulas
+
+        cases = (
+            ("/usr/bin/soffice", True),   # native LibreOffice wins
+            (None, False),                # no evaluation engine at all
+        )
+        for soffice, has_formulas in cases:
+            runtime = WorkbookRuntime.__new__(WorkbookRuntime)
+            runtime._soffice = soffice
+            runtime._has_formulas = has_formulas
+            with patch.object(runtime, "get_evaluated_range", new=AsyncMock()) as read, \
+                 patch("core.workbook_runtime.tempfile.TemporaryDirectory") as tmpdir:
+                assert await prewarm_workbook_formulas(runtime) is False
+            read.assert_not_awaited()
+            tmpdir.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("env_value", "is_test_mode", "prewarm_error", "expected_log"),
+        [
+            pytest.param(None, False, None, None, id="unset"),
+            pytest.param("false", False, None, None, id="false"),
+            pytest.param("true", False, None, "succeeded", id="true"),
+            pytest.param("true", True, None, None, id="test-mode"),
+            pytest.param(
+                "true",
+                False,
+                RuntimeError("synthetic async warm-up failure"),
+                "skipped or failed",
+                id="async-failure",
+            ),
+        ],
+    )
+    def test_lifespan_prewarm_flag_executes_extracted_statement(
+        self, monkeypatch, env_value, is_test_mode, prewarm_error, expected_log
+    ):
+        """The actual lifespan branch gates warm-up and swallows async failures."""
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        if env_value is None:
+            monkeypatch.delenv("ATOM_PREWARM_WORKBOOK_FORMULAS", raising=False)
+        else:
+            monkeypatch.setenv("ATOM_PREWARM_WORKBOOK_FORMULAS", env_value)
+
+        prewarm = AsyncMock(return_value=True, side_effect=prewarm_error)
+        logger = MagicMock()
+
+        with patch("core.workbook_runtime.prewarm_workbook_formulas", new=prewarm):
+            asyncio.run(
+                _execute_extracted_lifespan_prewarm_branch(
+                    logger, is_test_mode=is_test_mode
+                )
+            )
+
+        if expected_log is None:
+            prewarm.assert_not_awaited()
+            logger.info.assert_not_called()
+        else:
+            prewarm.assert_awaited_once_with()
+            logger.info.assert_called_once_with(
+                "Workbook formulas warm-up %s (non-fatal)",
+                expected_log,
+            )
+
+    @pytest.mark.asyncio
+    async def test_prewarm_formulas_success_cleans_scratch(self):
+        """A formulas response with SUM 300 warms successfully and removes scratch."""
+        from unittest.mock import patch
+        from core.workbook_runtime import WorkbookRuntime, prewarm_workbook_formulas
+
+        runtime = WorkbookRuntime.__new__(WorkbookRuntime)
+        runtime._soffice = None
+        runtime._has_formulas = True
+        seen = {}
+
+        async def fake_get_evaluated_range(path, sheet_name, start_cell="A1", end_cell=None):
+            seen["path"] = Path(path)
+            seen["args"] = (sheet_name, start_cell, end_cell)
+            raw = load_workbook(path, data_only=False)
+            try:
+                assert raw["Prewarm"]["A1"].value == 100
+                assert raw["Prewarm"]["A2"].value == 200
+                assert raw["Prewarm"]["A3"].value == "=SUM(A1:A2)"
+            finally:
+                raw.close()
+            return {
+                "success": True,
+                "sheet": sheet_name,
+                "range": start_cell,
+                "values": [[{"cell": start_cell, "value": 300}]],
+                "engine": "formulas",
+            }
+
+        with patch.object(runtime, "get_evaluated_range", new=fake_get_evaluated_range):
+            assert await prewarm_workbook_formulas(runtime) is True
+
+        assert seen["args"] == ("Prewarm", "A3", None)
+        scratch = seen["path"]
+        assert scratch.parent.name.startswith("atom-workbook-prewarm-")
+        assert not scratch.exists()
+        assert not scratch.parent.exists()
+
+    @pytest.mark.asyncio
+    async def test_prewarm_formulas_failure_cleans_scratch(self):
+        """Failed, mismatched, or wrong-valued responses clean scratch and fail."""
+        from unittest.mock import patch
+        from core.workbook_runtime import WorkbookRuntime, prewarm_workbook_formulas
+
+        runtime = WorkbookRuntime.__new__(WorkbookRuntime)
+        runtime._soffice = None
+        runtime._has_formulas = True
+        seen = {}
+
+        async def raising(path, *args, **kwargs):
+            seen["path"] = Path(path)
+            raise RuntimeError("synthetic evaluation failure")
+
+        def respond_with(payload):
+            async def fake(path, *args, **kwargs):
+                seen["path"] = Path(path)
+                return payload
+            return fake
+
+        cases = (
+            raising,
+            respond_with({"success": False, "error": "Formula evaluation unavailable"}),
+            respond_with({"success": True,
+                          "values": [[{"cell": "A3", "value": 300}]]}),
+            respond_with({"success": True, "engine": "openpyxl",
+                          "values": [[{"cell": "A3", "value": 300}]]}),
+            respond_with({"success": True, "engine": "none",
+                          "values": [[{"cell": "A3", "value": 300}]]}),
+            respond_with({"success": True, "engine": "formulas",
+                          "values": [[{"cell": "A3", "value": 299}]]}),
+            respond_with({"success": True, "engine": "formulas", "values": []}),
+        )
+        for stub in cases:
+            with patch.object(runtime, "get_evaluated_range", new=stub):
+                assert await prewarm_workbook_formulas(runtime) is False
+            assert seen["path"].parent.name.startswith("atom-workbook-prewarm-")
+            assert not seen["path"].exists()
+            assert not seen["path"].parent.exists()
 
     @pytest.mark.asyncio
     async def test_formula_read_refuses_cached_value_without_engine(self, sample_workbook):

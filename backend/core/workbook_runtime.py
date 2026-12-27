@@ -905,3 +905,54 @@ def get_workbook_runtime() -> WorkbookRuntime:
         _workbook_runtime = WorkbookRuntime()
         logger.info(f"WorkbookRuntime initialized: engine={_workbook_runtime.engine}")
     return _workbook_runtime
+
+
+async def prewarm_workbook_formulas(
+    runtime: Optional[WorkbookRuntime] = None,
+) -> bool:
+    """Warm the Python ``formulas`` engine on a throwaway SUM workbook.
+
+    Only runs when the runtime's active engine is exactly ``"formulas"``;
+    LibreOffice and no-engine runtimes are skipped without creating scratch
+    files. The synthetic workbook lives in an isolated temporary directory
+    and is evaluated through ``get_evaluated_range`` on its single formula
+    cell. Warm-up succeeds only when that response reports success, names
+    ``"formulas"`` as the producer, and returns exactly 300. Any failure
+    returns False after scratch cleanup; the caller decides how to log it.
+    """
+    runtime = runtime or get_workbook_runtime()
+    if runtime.engine != "formulas":
+        return False
+
+    try:
+        from openpyxl import Workbook
+
+        with tempfile.TemporaryDirectory(
+            prefix="atom-workbook-prewarm-"
+        ) as scratch_dir:
+            workbook_path = Path(scratch_dir) / "prewarm.xlsx"
+            workbook = Workbook()
+            try:
+                sheet = workbook.active
+                sheet.title = "Prewarm"
+                sheet["A1"] = 100
+                sheet["A2"] = 200
+                sheet["A3"] = "=SUM(A1:A2)"
+                workbook.save(workbook_path)
+            finally:
+                workbook.close()
+
+            response = await runtime.get_evaluated_range(
+                workbook_path, "Prewarm", "A3"
+            )
+            if not isinstance(response, dict) or response.get("success") is not True:
+                return False
+            if response.get("engine") != "formulas":
+                return False
+            try:
+                value = response["values"][0][0]["value"]
+            except (KeyError, IndexError, TypeError):
+                return False
+            return value == 300
+    except Exception:  # noqa: BLE001 — warm-up failure must not prevent startup
+        return False

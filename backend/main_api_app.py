@@ -1448,6 +1448,24 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"Could not start exchange memory maintenance (non-fatal): {e}")
 
+    # 13. Opt-in workbook formulas evaluator warm-up. Off by default and
+    # skipped in test mode. Runs before readiness; the helper alone checks
+    # that the active engine is exactly the pure-Python `formulas` one.
+    # Failure does not prevent startup.
+    if not is_test_mode and os.getenv(
+        "ATOM_PREWARM_WORKBOOK_FORMULAS", ""
+    ).strip().lower() in ("1", "true", "yes", "on"):
+        try:
+            from core.workbook_runtime import prewarm_workbook_formulas
+
+            formulas_warmed = await prewarm_workbook_formulas()
+        except Exception:
+            formulas_warmed = False
+        logger.info(
+            "Workbook formulas warm-up %s (non-fatal)",
+            "succeeded" if formulas_warmed else "skipped or failed",
+        )
+
     logger.info("=" * 60)
     logger.info("✓ Server Ready")
 

@@ -1,6 +1,6 @@
 # Workbook Runtime
 
-> **Last Updated**: July 14, 2026
+> **Last Updated**: December 27, 2026
 >
 > **Status**: Fully implemented and wired. LibreOffice headless when available
 > (Docker image installs `libreoffice-calc`); `formulas` library fallback for
@@ -93,6 +93,26 @@ and charts) or basic openpyxl table fallback.
 ### Structural operations
 `insert_rows`/`insert_columns` → openpyxl shifts cells → `recalculate()` fixes
 all formula references automatically.
+
+### Opt-in formula warm-up at startup
+The API lifespan can optionally call `prewarm_workbook_formulas()` before the
+server reports ready. The switch is the
+`ATOM_PREWARM_WORKBOOK_FORMULAS` environment variable:
+
+- **Off by default**: unset, empty, or unrecognized values disable warm-up.
+- **Explicit opt-in**: `1`, `true`, `yes`, or `on` enable it, case-insensitively
+  and with surrounding whitespace ignored. Values such as `false` or `0` keep
+  it off.
+- **Test mode**: skipped even when the variable is set.
+- **Engine scope**: the helper only warms the evaluator when the active engine
+  is exactly the pure-Python `formulas` tier; LibreOffice and no-engine setups
+  are left untouched.
+- **Non-fatal**: exceptions are caught and logged, and startup continues. The
+  log reports either `Workbook formulas warm-up succeeded (non-fatal)` or
+  `Workbook formulas warm-up skipped or failed (non-fatal)`.
+
+This warm-up is an opt-in startup check only; it does not change the normal
+recalculation, read, or render paths.
 
 ### Agent tools
 - `get_excel_formula_result` — forces recalc, returns computed value
