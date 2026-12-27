@@ -13982,10 +13982,10 @@ def _paired_quote_no_tax_sentence(result: Dict[str, Any]) -> Optional[str]:
     return "No tax has been added to this total."
 
 
-def _compose_paired_reply_quote_content(
+def _render_paired_reply_quote_with_items(
     inputs: Dict[str, Any], context: Dict[str, Any],
-) -> Optional[str]:
-    """Render the exact calculated receipt for a paired quote reply."""
+) -> Optional[Tuple[str, List[str]]]:
+    """Render the paired quote reply and return its structured item IDs."""
     calculation = _paired_reply_quote_step(context)
     if calculation is None:
         return None
@@ -14091,6 +14091,12 @@ def _compose_paired_reply_quote_content(
     except DecimalException:
         refuse("a calculated quote line has an invalid amount")
 
+    item_ids: List[str] = []
+    for item in parsed_rows:
+        identity = str(item["item_id"]).strip()
+        if identity and identity not in item_ids:
+            item_ids.append(identity)
+
     show_discount = any(item["rate"] != 0 for item in parsed_rows)
     rendered_rows: List[str] = []
     for item in parsed_rows:
@@ -14145,7 +14151,15 @@ def _compose_paired_reply_quote_content(
     payment_line = _verified_payment_option_line(result)
     if payment_line is not None:
         lines.extend(["", payment_line])
-    return "\n".join(lines)
+    return "\n".join(lines), item_ids
+
+
+def _compose_paired_reply_quote_content(
+    inputs: Dict[str, Any], context: Dict[str, Any],
+) -> Optional[str]:
+    """Render the exact calculated receipt for a paired quote reply."""
+    rendered = _render_paired_reply_quote_with_items(inputs, context)
+    return rendered[0] if rendered is not None else None
 
 
 @register_assignment_adapter(
@@ -14703,6 +14717,60 @@ def _validated_reply_count(result: Dict[str, Any]) -> Tuple[str, str]:
     return str(selected), "rows"
 
 
+def _paired_reply_quote_item_sentence(
+    calculation_step: str, context: Dict[str, Any],
+    inputs: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Name grounded reviewed items when the validated paired projection exists.
+
+    Reuse the same customer-facing, validated line projection as the paired
+    quote document, without calling back into the body composer. If that
+    projection is unavailable (for example a legacy result or missing
+    receipt), the existing total-only body is left unchanged. An explicit
+    paired document step in the reply inputs scopes the lookup to that step;
+    legacy replies without it keep the existing unambiguous fallback.
+    """
+    assignment = context.get("assignment")
+    if not isinstance(assignment, dict):
+        return ""
+    explicit_document_step = ""
+    if isinstance(inputs, dict):
+        explicit_document_step = str(
+            inputs.get("reply_document_step") or "").strip()
+    paired_document = None
+    for step in assignment.get("steps") or []:
+        if (not isinstance(step, dict)
+                or str(step.get("adapter") or "") != "artifact.document"):
+            continue
+        if (explicit_document_step and str(
+                step.get("step_id") or "").strip() != explicit_document_step):
+            continue
+        paired = _paired_reply_quote_step({**context, "step": step})
+        if (paired is not None
+                and str(paired.get("step_id") or "") == calculation_step):
+            paired_document = step
+            break
+    if paired_document is None:
+        return ""
+    try:
+        rendered = _render_paired_reply_quote_with_items(
+            {}, {**context, "step": paired_document})
+    except NeedsContext:
+        return ""
+    if rendered is None:
+        return ""
+    _, items = rendered
+    if not items:
+        return ""
+    if len(items) == 1:
+        return f"This quote covers item {items[0]}."
+    if len(items) == 2:
+        listed = f"{items[0]} and {items[1]}"
+    else:
+        listed = ", ".join(items[:-1]) + f", and {items[-1]}"
+    return f"This quote covers items {listed}."
+
+
 def _compose_reply_total_body(
     inputs: Dict[str, Any], context: Dict[str, Any],
 ) -> str:
@@ -14744,6 +14812,10 @@ def _compose_reply_total_body(
             no_tax_sentence = _paired_quote_no_tax_sentence(result)
             if no_tax_sentence is not None:
                 total_line = f"{total_line} {no_tax_sentence}"
+            item_sentence = _paired_reply_quote_item_sentence(
+                calculation_step, context, inputs=inputs)
+            if item_sentence:
+                total_line = f"{total_line} {item_sentence}"
     else:
         total_line = f"The requested total is {total} {currency}."
     return (

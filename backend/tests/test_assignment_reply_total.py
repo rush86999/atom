@@ -499,6 +499,50 @@ def _paired_quote_context(receipt=True):
     }
 
 
+def _dake_cad_paired_context():
+    context = _paired_quote_context()
+    result = context["previous_results"]["calculate"]
+    result["unit"] = "CAD"
+    result["currency"] = "CAD"
+    result["value"] = "2786.00"
+    result["rows"] = [{
+        "item_id": "DAKE-TEST-A",
+        "description": "Reviewed item",
+        "quantity": "4",
+        "unit": "ea",
+        "pack_size": "1",
+        "unit_price": "650.00",
+        "price_basis": "list",
+        "currency": "CAD",
+        "gross": "2600.00",
+        "discount_rate": "0",
+        "discount_amount": "0.00",
+        "net": "2600.00",
+    }]
+    result["subtotals"] = {"CAD": {"value": "2600.00", "rows": 1}}
+    result["values"] = [{"currency": "CAD", "value": "2786.00"}]
+    result["evidence"] = [{
+        "kind": "calculation_receipt",
+        "currency": "CAD",
+        "total": "2786.00",
+    }]
+    result["calculation_receipt"] = {
+        "currency": "CAD",
+        "scale": 2,
+        "subtotal": "2600.00",
+        "freight": "86.00",
+        "tax": {"basis": "amount", "amount": "100.00"},
+        "total": "2786.00",
+    }
+    context["assignment"]["steps"][0]["inputs"] = {
+        "currency": "CAD",
+        "freight": "86.00",
+        "tax": {"basis": "amount", "amount": "100.00"},
+    }
+    context["assignment"]["steps"][0]["result"] = result
+    return context
+
+
 @pytest.mark.parametrize(
     "unit_price, scale, expected_unit_price, total",
     [
@@ -809,6 +853,119 @@ def test_total_body_rejects_malformed_total(value):
 def test_reply_body_accepts_consistent_calculation_receipt():
     body = _compose_reply_total_body(_reply_inputs(), _paired_quote_context())
     assert "The total for your quote is 788.40 USD." in body
+
+
+def test_paired_reply_body_identifies_reviewed_item_without_internal_evidence():
+    body = _compose_reply_total_body(_reply_inputs(), _paired_quote_context())
+    assert "The total for your quote is 788.40 USD." in body
+    assert "This quote covers item A-1." in body
+    for forbidden in (
+            "Reviewed widget", "price_basis", "list", "gross",
+            "discount_rate", "Unrelated catalog item", "999.00",
+            "source_ref", "cost", "margin"):
+        assert forbidden not in body
+
+
+def test_paired_reply_body_lists_multiple_items_without_singular_wording():
+    context = _paired_quote_context()
+    result = context["previous_results"]["calculate"]
+    result["rows"].append({
+        **result["rows"][0],
+        "item_id": "B-2",
+        "description": "Second widget",
+        "unit_price": "110.00",
+        "gross": "220.00",
+        "net": "220.00",
+    })
+    result["value"] = "1008.40"
+    result["subtotals"] = {"USD": {"value": "900.00", "rows": 2}}
+    result["values"] = [{"currency": "USD", "value": "1008.40"}]
+    result["evidence"] = [{
+        "kind": "calculation_receipt",
+        "currency": "USD",
+        "total": "1008.40",
+    }]
+    result["calculation_receipt"].update(subtotal="900.00", total="1008.40")
+    context["assignment"]["steps"][0]["result"] = result
+
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "The total for your quote is 1008.40 USD." in body
+    assert "This quote covers items A-1 and B-2." in body
+    assert "This quote covers item A-1." not in body
+
+
+def test_paired_reply_body_uses_structured_item_ids_before_markdown_formatting():
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"]["rows"][0]["item_id"] = "A|1"
+    content = _compose_paired_reply_quote_content({}, context)
+    assert "| A/1 |" in content
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "This quote covers item A|1." in body
+
+
+def test_paired_reply_item_sentence_scopes_to_explicit_document_id():
+    context = _paired_quote_context()
+    context["assignment"]["steps"].append({
+        "step_id": "deliverable-other",
+        "adapter": "artifact.document",
+        "status": "pending",
+        "depends_on": ["calculate"],
+        "inputs": {
+            "path": "other.docx",
+            "content": "",
+            "compose_from_results": True,
+        },
+    })
+    inputs = _reply_inputs()
+    inputs["reply_document_step"] = "deliverable-other"
+    body = _compose_reply_total_body(inputs, context)
+    assert "The total for your quote is 788.40 USD." in body
+    assert "This quote covers" not in body
+
+
+def test_paired_reply_body_identifies_dake_test_a_cad_total():
+    body = _compose_reply_total_body(_reply_inputs(), _dake_cad_paired_context())
+    assert "The total for your quote is 2786.00 CAD." in body
+    assert "This quote covers item DAKE-TEST-A." in body
+    for forbidden in ("USD", "Reviewed item", "price_basis", "cost", "margin"):
+        assert forbidden not in body
+
+
+def test_paired_reply_draft_preserves_subject_and_recipient_free_boundaries():
+    inputs = _reply_inputs()
+    inputs["subject"] = "Reviewed quote for DAKE-TEST-A"
+    draft = _compose_email_draft(inputs, _dake_cad_paired_context())
+    assert draft["subject"] == "Reviewed quote for DAKE-TEST-A"
+    assert "This quote covers item DAKE-TEST-A." in draft["body"]
+    assert "The total for your quote is 2786.00 CAD." in draft["body"]
+    assert draft["to"] == [] and draft["cc"] == []
+    assert draft["attachments"] == []
+    assert draft["draft_only"] is True
+    assert draft["send_performed"] is False
+
+
+def test_paired_reply_body_omits_items_when_validated_projection_refuses():
+    context = _paired_quote_context()
+    context["previous_results"]["calculate"]["rows"][0]["gross"] = "681.00"
+    body = _compose_reply_total_body(_reply_inputs(), context)
+    assert "The total for your quote is 788.40 USD." in body
+    assert "A-1" not in body
+    assert "This quote covers" not in body
+
+
+def test_legacy_bare_and_sum_replies_keep_total_only_body():
+    legacy = _compose_reply_total_body(
+        _reply_inputs(), _context("quote.calculate", _quote_result()))
+    assert legacy == (
+        "Hello,\n\n"
+        "The total for your quote is 110.00 USD.\n\n"
+        "Please let me know if you have any questions.\n\n"
+        "Best regards,"
+    )
+    summed = _compose_reply_total_body(
+        _reply_inputs(), _context("dataset.aggregate", _sum_result()))
+    assert "The requested total is 75.00 USD." in summed
+    assert "This quote covers" not in summed
 
 
 def test_paired_quote_document_labels_estimate_with_matching_guidance():
