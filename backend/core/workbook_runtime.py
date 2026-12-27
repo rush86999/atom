@@ -724,6 +724,90 @@ class WorkbookRuntime:
     # Evaluated reads
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _range_bounds(
+        range_ref: Any, *, requested: bool = False
+    ) -> Optional[Tuple[int, int, int, int]]:
+        """Parse A1 bounds; requested whole rows/columns span Excel's full size."""
+        if not isinstance(range_ref, str):
+            return None
+        from openpyxl.utils import range_boundaries
+        from openpyxl.xml.constants import MAX_COLUMN, MAX_ROW
+
+        try:
+            bounds = range_boundaries(range_ref)
+        except ValueError:
+            return None
+        if requested:
+            bounds = (
+                bounds[0] if bounds[0] is not None else 1,
+                bounds[1] if bounds[1] is not None else 1,
+                bounds[2] if bounds[2] is not None else MAX_COLUMN,
+                bounds[3] if bounds[3] is not None else MAX_ROW,
+            )
+        elif None in bounds:
+            return None
+        min_col, min_row, max_col, max_row = bounds
+        if min_col > max_col:
+            min_col, max_col = max_col, min_col
+        if min_row > max_row:
+            min_row, max_row = max_row, min_row
+        return min_col, min_row, max_col, max_row
+
+    @staticmethod
+    def _bounds_intersect(
+        first: Tuple[int, int, int, int],
+        second: Tuple[int, int, int, int],
+    ) -> bool:
+        """Whether two openpyxl bounds tuples overlap."""
+        return not (
+            first[2] < second[0]
+            or second[2] < first[0]
+            or first[3] < second[1]
+            or second[3] < first[1]
+        )
+
+    @staticmethod
+    def _range_has_formula_result(ws: Any, cell_range: str) -> bool:
+        """True when a requested range contains a formula or owned result.
+
+        ArrayFormula and DataTableFormula descriptors live only on their
+        anchor cell, while the other cells in their declared result bounds
+        may carry stale cached values. Check the requested bounds against
+        each descriptor's bounds, and inspect only already-populated cells
+        so a large requested rectangle is never materialized just to look
+        for formulas.
+        """
+        from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
+
+        requested = WorkbookRuntime._range_bounds(cell_range, requested=True)
+        if requested is None:
+            # An unparseable request cannot be proven literal; refuse it
+            # rather than risk returning a stale cached formula result.
+            return True
+
+        for (row, col), cell in getattr(ws, "_cells", {}).items():
+            value = cell.value
+            if isinstance(value, (ArrayFormula, DataTableFormula)):
+                anchor = (col, row, col, row)
+                owned = WorkbookRuntime._range_bounds(getattr(value, "ref", None))
+                if owned is None:
+                    # Malformed range metadata still owns the anchor cell,
+                    # but must not hide unrelated literals elsewhere.
+                    owned = anchor
+                if (
+                    WorkbookRuntime._bounds_intersect(requested, owned)
+                    or WorkbookRuntime._bounds_intersect(requested, anchor)
+                ):
+                    return True
+                continue
+            if cell.data_type == "f" and (
+                requested[0] <= col <= requested[2]
+                and requested[1] <= row <= requested[3]
+            ):
+                return True
+        return False
+
     async def get_evaluated_range(
         self, file_path: str | Path, sheet_name: str,
         start_cell: str = "A1", end_cell: Optional[str] = None,
@@ -736,39 +820,73 @@ class WorkbookRuntime:
         from openpyxl import load_workbook
 
         file_path = Path(file_path)
-        await self.recalculate(file_path)
+        engine_info: Dict[str, str] = {}
+        await self.recalculate(file_path, engine_out=engine_info)
+        reported_engine = engine_info.get("engine")
+        engine = reported_engine or self.engine
 
-        wb = load_workbook(file_path, data_only=True)
-        if sheet_name not in wb.sheetnames:
-            return {"success": False, "error": f"Sheet '{sheet_name}' not found"}
+        wb = None
+        raw_wb = None
+        with open(file_path, "rb") as workbook_stream:
+            try:
+                wb = load_workbook(workbook_stream, data_only=True)
+                if sheet_name not in wb.sheetnames:
+                    return {"success": False, "error": f"Sheet '{sheet_name}' not found"}
 
-        ws = wb[sheet_name]
-        cell_range = f"{start_cell}:{end_cell}" if end_cell else start_cell
-        cells = ws[cell_range]
+                ws = wb[sheet_name]
+                cell_range = f"{start_cell}:{end_cell}" if end_cell else start_cell
 
-        values = []
-        if isinstance(cells, tuple):  # range
-            for row in cells:
-                row_vals = []
-                for cell in row:
-                    row_vals.append({
-                        "cell": cell.coordinate,
-                        "value": cell.value,
-                    })
-                values.append(row_vals)
-        else:  # single cell
-            values.append([{
-                "cell": cells.coordinate,
-                "value": cells.value,
-            }])
+                if reported_engine in ("none", "openpyxl"):
+                    raw_wb = load_workbook(workbook_stream, data_only=False)
+                    raw_ws = raw_wb[sheet_name]
+                    if self._range_has_formula_result(raw_ws, cell_range):
+                        return {
+                            "success": False,
+                            "error": "Formula evaluation unavailable; refusing cached values",
+                        }
 
-        return {
-            "success": True,
-            "sheet": sheet_name,
-            "range": cell_range,
-            "values": values,
-            "engine": self.engine,
-        }
+                cells = ws[cell_range]
+                if (
+                    isinstance(cells, tuple)
+                    and cells
+                    and not isinstance(cells[0], tuple)
+                ):
+                    # Single whole-column/row indexing returns a flat cell tuple.
+                    if cells[0].column == cells[-1].column:
+                        cells = tuple((cell,) for cell in cells)
+                    else:
+                        cells = (cells,)
+
+                values = []
+                if isinstance(cells, tuple):  # range
+                    for row in cells:
+                        row_vals = []
+                        for cell in row:
+                            row_vals.append({
+                                "cell": cell.coordinate,
+                                "value": cell.value,
+                            })
+                        values.append(row_vals)
+                else:  # single cell
+                    values.append([{
+                        "cell": cells.coordinate,
+                        "value": cells.value,
+                    }])
+
+                return {
+                    "success": True,
+                    "sheet": sheet_name,
+                    "range": cell_range,
+                    "values": values,
+                    "engine": engine,
+                }
+            finally:
+                try:
+                    if wb is not None:
+                        wb.close()
+                finally:
+                    if raw_wb is not None:
+                        raw_wb.close()
 
     async def get_formula_result(
         self, file_path: str | Path, sheet_name: str, cell: str
