@@ -650,16 +650,40 @@ describe('useChatInterface', () => {
     expect(result.current.isEditingTitle).toBe(false);
   });
 
-  // Test 20: no_llm_provider surfaces a recovery banner (P1.1)
-  test('surfaces no_llm_provider errors as a provider banner', async () => {
+  // Test 20: known provider/model recovery codes surface the provider banner
+  test.each([
+    {
+      errorCode: 'no_llm_provider',
+      recoveryUrl: '/settings/billing?reason=credits',
+      message: 'You need an AI provider to do this.',
+      expectedRecoveryUrl: '/settings/billing?reason=credits',
+      expectedMessage: 'You need an AI provider to do this.',
+      expectedMessageId: 'no-provider',
+    },
+    {
+      errorCode: 'no_suitable_configured_model',
+      recoveryUrl: '/settings/providers',
+      message: undefined,
+      expectedRecoveryUrl: '/settings/ai',
+      expectedMessage: 'No enabled model can handle chat replies. Choose a chat-capable model in AI settings.',
+      expectedMessageId: 'no-suitable-configured-model',
+    },
+  ])('surfaces $errorCode errors as a provider banner', async ({
+    errorCode,
+    recoveryUrl,
+    message,
+    expectedRecoveryUrl,
+    expectedMessage,
+    expectedMessageId,
+  }) => {
     const onSessionCreated = jest.fn();
     mockPost.mockImplementation((url: string) => {
       if (url === '/api/chat/message') {
         return Promise.resolve({
           data: {
-            error_code: 'no_llm_provider',
-            message: 'You need an AI provider to do this.',
-            recovery_url: '/settings/ai',
+            error_code: errorCode,
+            ...(message ? { message } : {}),
+            recovery_url: recoveryUrl,
             session_id: 'sess-9',
           },
         });
@@ -674,17 +698,70 @@ describe('useChatInterface', () => {
     await act(async () => {
       result.current.setInput('Write a plan');
     });
+    let sendResult = true;
+    await act(async () => {
+      sendResult = await result.current.handleSend();
+    });
+
+    expect(sendResult).toBe(false);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(result.current.providerError).toEqual({
+      message: expectedMessage,
+      recovery_url: expectedRecoveryUrl,
+      error_code: errorCode,
+    });
+    expect(onSessionCreated).toHaveBeenCalledWith('sess-9');
+    const refusal = result.current.messages.find(
+      m => m.type === 'system' && m.content === expectedMessage
+    );
+    expect(refusal).toBeDefined();
+    expect(refusal?.id.startsWith(`${expectedMessageId}-`)).toBe(true);
+    expect(result.current.isProcessing).toBe(false);
+  });
+
+  // Test 20b: repeated refused submissions get distinct per-turn message ids
+  test('gives repeated provider banner refusals distinct message ids', async () => {
+    mockPost.mockImplementation((url: string) => {
+      if (url === '/api/chat/message') {
+        return Promise.resolve({
+          data: {
+            error_code: 'no_llm_provider',
+            message: 'You need an AI provider to do this.',
+            recovery_url: '/settings/billing?reason=credits',
+            session_id: 'sess-refused',
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: { success: true } });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+
+    await act(async () => {
+      result.current.setInput('Write a plan');
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+    await act(async () => {
+      result.current.setInput('Write a plan');
+    });
     await act(async () => {
       await result.current.handleSend();
     });
 
+    const refusals = result.current.messages.filter(
+      m => m.type === 'system' && m.content === 'You need an AI provider to do this.'
+    );
+    expect(refusals).toHaveLength(2);
+    expect(new Set(refusals.map(m => m.id)).size).toBe(2);
     expect(result.current.providerError).toEqual({
       message: 'You need an AI provider to do this.',
-      recovery_url: '/settings/ai',
+      recovery_url: '/settings/billing?reason=credits',
       error_code: 'no_llm_provider',
     });
-    expect(onSessionCreated).toHaveBeenCalledWith('sess-9');
-    expect(result.current.messages.some(m => m.type === 'system' && m.content.includes('AI provider'))).toBe(true);
     expect(result.current.isProcessing).toBe(false);
   });
 

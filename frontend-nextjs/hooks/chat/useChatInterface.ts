@@ -134,6 +134,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     // authoritative structured-failure response. A late token/done/step frame
     // for that execution must not re-create the bubble the failure removed.
     const _discardedExecutionsRef = useRef<Set<string>>(new Set());
+    // Monotonic per-panel sequence for local, non-execution-bound messages.
+    // A fixed id (or Date.now() alone) repeats when the same refusal is
+    // submitted twice, giving React duplicate message keys.
+    const _localMessageSeqRef = useRef(0);
 
     // Turn ownership (which execution this panel's POST is waiting on, which
     // session it is showing, how many frames it declined to bind) lives in
@@ -455,12 +459,19 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 return false;
             }
 
-            // P1.1: detect the actionable "no LLM provider" structured error and
-            // surface it as a recovery banner rather than an opaque error toast.
-            if (data && data.error_code === "no_llm_provider") {
+            // P1.1: detect actionable structured provider/model failures and
+            // surface them as a recovery banner rather than an opaque error
+            // toast. Both codes persist a session before failing.
+            if (data && (data.error_code === "no_llm_provider" || data.error_code === "no_suitable_configured_model")) {
+                const noSuitableModel = data.error_code === "no_suitable_configured_model";
+                const fallbackCopy = noSuitableModel
+                    ? "No enabled model can handle chat replies. Choose a chat-capable model in AI settings."
+                    : "No AI provider configured.";
                 setProviderError({
-                    message: data.message || "You need an AI provider to do this.",
-                    recovery_url: data.recovery_url || "/settings/ai",
+                    message: data.message || (noSuitableModel
+                        ? fallbackCopy
+                        : "You need an AI provider to do this."),
+                    recovery_url: noSuitableModel ? "/settings/ai" : (data.recovery_url || "/settings/ai"),
                     error_code: data.error_code,
                 });
                 // The backend still created/persisted a session for this turn
@@ -470,10 +481,14 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 if (data.session_id && data.session_id !== "unknown") {
                     onSessionCreated?.(data.session_id);
                 }
+                const refusalPrefix = noSuitableModel
+                    ? "no-suitable-configured-model"
+                    : "no-provider";
+                const refusalId = `${refusalPrefix}-${++_localMessageSeqRef.current}`;
                 setMessages(prev => [...prev, {
-                    id: "no-provider",
+                    id: refusalId,
                     type: "system",
-                    content: data.message || "No AI provider configured.",
+                    content: data.message || fallbackCopy,
                     timestamp: new Date(),
                 }]);
                 return false;
