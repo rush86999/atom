@@ -128,7 +128,7 @@ class TestWorkbookRuntime:
         assert "values" not in result
 
     @pytest.mark.asyncio
-    async def test_literal_reads_preserved_without_engine(self, sample_workbook):
+    async def test_literal_reads_preserved_without_engine(self, sample_workbook, tmp_path):
         """Literal cells and ranges still read with no evaluation engine."""
         from unittest.mock import AsyncMock, patch
         from core.workbook_runtime import WorkbookRuntime
@@ -140,6 +140,28 @@ class TestWorkbookRuntime:
         assert result["success"] is True
         assert result["engine"] == "openpyxl"
         assert [[c["value"] for c in row] for row in result["values"]] == [[10], [20], [30]]
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Sheet1"
+        ws["A1"] = 10
+        ws["A2"] = 20
+        ws["B1"] = 30
+        literal_path = tmp_path / "literal_ranges.xlsx"
+        wb.save(literal_path)
+        wb.close()
+
+        result = await runtime.get_evaluated_range(
+            literal_path, "Sheet1", "A:A")
+        assert result["success"] is True
+        assert result["engine"] == "openpyxl"
+        assert [[c["value"] for c in row] for row in result["values"]] == [[10], [20]]
+
+        result = await runtime.get_evaluated_range(
+            literal_path, "Sheet1", "1:1")
+        assert result["success"] is True
+        assert result["engine"] == "openpyxl"
+        assert [[c["value"] for c in row] for row in result["values"]] == [[10, 30]]
 
         runtime._soffice = "/usr/bin/soffice"
         with patch.object(runtime, "_recalc_with_soffice",
@@ -173,13 +195,15 @@ class TestWorkbookRuntime:
 
     @pytest.mark.asyncio
     async def test_array_formula_refused_without_engine(self, tmp_path):
-        """ArrayFormula descriptors are formulas and need an evaluation engine."""
+        """ArrayFormula descriptors own their whole result range, not just the anchor."""
         from openpyxl.worksheet.formula import ArrayFormula
         from core.workbook_runtime import WorkbookRuntime
         wb = Workbook()
         ws = wb.active
         ws.title = "Sheet1"
-        ws["A1"] = ArrayFormula(ref="A1", text="=SUM(1, 2)")
+        ws["A1"] = ArrayFormula(ref="A1:B1", text="=COLUMN(A1:B1)")
+        ws["B1"] = 42  # stale cached spill result
+        ws["C1"] = 100
         path = tmp_path / "array_formula.xlsx"
         wb.save(path)
         wb.close()
@@ -187,10 +211,61 @@ class TestWorkbookRuntime:
         runtime = WorkbookRuntime.__new__(WorkbookRuntime)
         runtime._soffice = None
         runtime._has_formulas = False
-        result = await runtime.get_evaluated_range(path, "Sheet1", "A1")
-        assert result["success"] is False
-        assert result["error"]
-        assert "values" not in result
+
+        # Anchor, spill-only cell, and any range intersecting the spill are refused.
+        for start, end in (
+            ("A1", None),
+            ("B1", None),
+            ("A1", "B1"),
+            ("B1", "C1"),
+        ):
+            result = await runtime.get_evaluated_range(
+                path, "Sheet1", start, end)
+            assert result["success"] is False
+            assert result["error"]
+            assert "values" not in result
+
+        # An unrelated literal remains readable.
+        result = await runtime.get_evaluated_range(path, "Sheet1", "C1")
+        assert result["success"] is True
+        assert result["engine"] == "openpyxl"
+        assert result["values"] == [[{"cell": "C1", "value": 100}]]
+
+    @pytest.mark.asyncio
+    async def test_data_table_formula_refused_without_engine(self, tmp_path):
+        """DataTableFormula descriptors own their result range too."""
+        from openpyxl.worksheet.formula import DataTableFormula
+        from core.workbook_runtime import WorkbookRuntime
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Sheet1"
+        ws["A1"] = DataTableFormula(ref="A1:B1")
+        ws["B1"] = 42  # stale cached data-table result
+        ws["C1"] = 100
+        path = tmp_path / "data_table_formula.xlsx"
+        wb.save(path)
+        wb.close()
+
+        runtime = WorkbookRuntime.__new__(WorkbookRuntime)
+        runtime._soffice = None
+        runtime._has_formulas = False
+
+        for start, end in (
+            ("A1", None),
+            ("B1", None),
+            ("A1", "B1"),
+            ("B1", "C1"),
+        ):
+            result = await runtime.get_evaluated_range(
+                path, "Sheet1", start, end)
+            assert result["success"] is False
+            assert result["error"]
+            assert "values" not in result
+
+        result = await runtime.get_evaluated_range(path, "Sheet1", "C1")
+        assert result["success"] is True
+        assert result["engine"] == "openpyxl"
+        assert result["values"] == [[{"cell": "C1", "value": 100}]]
 
     @pytest.mark.asyncio
     async def test_insert_rows(self, sample_workbook):
