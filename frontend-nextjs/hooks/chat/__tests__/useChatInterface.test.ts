@@ -650,16 +650,40 @@ describe('useChatInterface', () => {
     expect(result.current.isEditingTitle).toBe(false);
   });
 
-  // Test 20: no_llm_provider surfaces a recovery banner (P1.1)
-  test('surfaces no_llm_provider errors as a provider banner', async () => {
+  // Test 20: known provider/model recovery codes surface the provider banner
+  test.each([
+    {
+      errorCode: 'no_llm_provider',
+      recoveryUrl: '/settings/billing?reason=credits',
+      message: 'You need an AI provider to do this.',
+      expectedRecoveryUrl: '/settings/billing?reason=credits',
+      expectedMessage: 'You need an AI provider to do this.',
+      expectedMessageId: 'no-provider',
+    },
+    {
+      errorCode: 'no_suitable_configured_model',
+      recoveryUrl: '/settings/providers',
+      message: undefined,
+      expectedRecoveryUrl: '/settings/ai',
+      expectedMessage: 'No enabled model can handle chat replies. Choose a chat-capable model in AI settings.',
+      expectedMessageId: 'no-suitable-configured-model',
+    },
+  ])('surfaces $errorCode errors as a provider banner', async ({
+    errorCode,
+    recoveryUrl,
+    message,
+    expectedRecoveryUrl,
+    expectedMessage,
+    expectedMessageId,
+  }) => {
     const onSessionCreated = jest.fn();
     mockPost.mockImplementation((url: string) => {
       if (url === '/api/chat/message') {
         return Promise.resolve({
           data: {
-            error_code: 'no_llm_provider',
-            message: 'You need an AI provider to do this.',
-            recovery_url: '/settings/ai',
+            error_code: errorCode,
+            ...(message ? { message } : {}),
+            recovery_url: recoveryUrl,
             session_id: 'sess-9',
           },
         });
@@ -674,17 +698,22 @@ describe('useChatInterface', () => {
     await act(async () => {
       result.current.setInput('Write a plan');
     });
+    let sendResult = true;
     await act(async () => {
-      await result.current.handleSend();
+      sendResult = await result.current.handleSend();
     });
 
+    expect(sendResult).toBe(false);
+    expect(mockPost).toHaveBeenCalledTimes(1);
     expect(result.current.providerError).toEqual({
-      message: 'You need an AI provider to do this.',
-      recovery_url: '/settings/ai',
-      error_code: 'no_llm_provider',
+      message: expectedMessage,
+      recovery_url: expectedRecoveryUrl,
+      error_code: errorCode,
     });
     expect(onSessionCreated).toHaveBeenCalledWith('sess-9');
-    expect(result.current.messages.some(m => m.type === 'system' && m.content.includes('AI provider'))).toBe(true);
+    expect(result.current.messages.some(
+      m => m.type === 'system' && m.id === expectedMessageId && m.content === expectedMessage
+    )).toBe(true);
     expect(result.current.isProcessing).toBe(false);
   });
 
