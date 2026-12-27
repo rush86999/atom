@@ -134,6 +134,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     // authoritative structured-failure response. A late token/done/step frame
     // for that execution must not re-create the bubble the failure removed.
     const _discardedExecutionsRef = useRef<Set<string>>(new Set());
+    // Monotonic per-panel sequence for local, non-execution-bound messages.
+    // A fixed id (or Date.now() alone) repeats when the same refusal is
+    // submitted twice, giving React duplicate message keys.
+    const _localMessageSeqRef = useRef(0);
 
     // Turn ownership (which execution this panel's POST is waiting on, which
     // session it is showing, how many frames it declined to bind) lives in
@@ -477,8 +481,12 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 if (data.session_id && data.session_id !== "unknown") {
                     onSessionCreated?.(data.session_id);
                 }
+                const refusalPrefix = noSuitableModel
+                    ? "no-suitable-configured-model"
+                    : "no-provider";
+                const refusalId = `${refusalPrefix}-${++_localMessageSeqRef.current}`;
                 setMessages(prev => [...prev, {
-                    id: noSuitableModel ? "no-suitable-configured-model" : "no-provider",
+                    id: refusalId,
                     type: "system",
                     content: data.message || fallbackCopy,
                     timestamp: new Date(),

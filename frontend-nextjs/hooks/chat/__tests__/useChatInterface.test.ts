@@ -711,9 +711,57 @@ describe('useChatInterface', () => {
       error_code: errorCode,
     });
     expect(onSessionCreated).toHaveBeenCalledWith('sess-9');
-    expect(result.current.messages.some(
-      m => m.type === 'system' && m.id === expectedMessageId && m.content === expectedMessage
-    )).toBe(true);
+    const refusal = result.current.messages.find(
+      m => m.type === 'system' && m.content === expectedMessage
+    );
+    expect(refusal).toBeDefined();
+    expect(refusal?.id.startsWith(`${expectedMessageId}-`)).toBe(true);
+    expect(result.current.isProcessing).toBe(false);
+  });
+
+  // Test 20b: repeated refused submissions get distinct per-turn message ids
+  test('gives repeated provider banner refusals distinct message ids', async () => {
+    mockPost.mockImplementation((url: string) => {
+      if (url === '/api/chat/message') {
+        return Promise.resolve({
+          data: {
+            error_code: 'no_llm_provider',
+            message: 'You need an AI provider to do this.',
+            recovery_url: '/settings/billing?reason=credits',
+            session_id: 'sess-refused',
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: { success: true } });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+
+    await act(async () => {
+      result.current.setInput('Write a plan');
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+    await act(async () => {
+      result.current.setInput('Write a plan');
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+
+    const refusals = result.current.messages.filter(
+      m => m.type === 'system' && m.content === 'You need an AI provider to do this.'
+    );
+    expect(refusals).toHaveLength(2);
+    expect(new Set(refusals.map(m => m.id)).size).toBe(2);
+    expect(result.current.providerError).toEqual({
+      message: 'You need an AI provider to do this.',
+      recovery_url: '/settings/billing?reason=credits',
+      error_code: 'no_llm_provider',
+    });
     expect(result.current.isProcessing).toBe(false);
   });
 
