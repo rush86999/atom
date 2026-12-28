@@ -2168,6 +2168,7 @@ export function AssignmentPanel({
   const selectedSourceKeysInitialized = useRef(false);
   const guidedSourceChanged = useRef(false);
   const newAssignmentSourceRef = useRef<HTMLSelectElement>(null);
+  const formulaSetupRef = useRef<HTMLDetailsElement>(null);
   const focusNewAssignmentSourceRef = useRef(false);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [measure, setMeasure] = useState("");
@@ -2696,6 +2697,7 @@ export function AssignmentPanel({
     && formulaFieldsTouched
     && (!formulaReady
       || (manualInventoryQuantityChosen && !formulaScopeOutputUnit));
+  const quoteFormulaIncomplete = formulaIncomplete && !inventoryQuantityChosen;
   const catalogQuoteActive = startDraft.employeeDecides
     && !startDraft.discover
     && !employeeInventoryQuantityChosen
@@ -4007,6 +4009,8 @@ export function AssignmentPanel({
         ) : null}
         {formulaSource ? (
           <details
+            ref={formulaSetupRef}
+            tabIndex={-1}
             className="rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             data-testid="assignment-formula-setup"
             aria-label="Quote freight workbook formula"
@@ -5224,27 +5228,46 @@ export function AssignmentPanel({
               </p>
             </div>
           )}
-        <Button
-          size="sm"
-          disabled={
-            busy ||
-            (!launchReady || pendingLaunch !== null) ||
-            !startDraft.objective.trim() ||
-            (!startDraft.discover && !startDraft.employeeDecides
-              && !selectedSource) ||
-            (startDraft.employeeDecides && !startDraft.discover
-              && hasStaleSelectedSources) ||
-            (startDraft.discover && !startDraft.scopeQuery.trim()) ||
-            (isDocumentReply && !documentReplyCalculationReady) ||
-            (catalogQuoteActive && !catalogQuoteReady) ||
-            rowScopeIncomplete ||
-            formulaIncomplete
-          }
-          onClick={start}
-          data-testid="assignment-start-button"
-        >
-          <Play className="h-3 w-3" /> Start assignment
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            disabled={
+              busy ||
+              (!launchReady || pendingLaunch !== null) ||
+              !startDraft.objective.trim() ||
+              (!startDraft.discover && !startDraft.employeeDecides
+                && !selectedSource) ||
+              (startDraft.employeeDecides && !startDraft.discover
+                && hasStaleSelectedSources) ||
+              (startDraft.discover && !startDraft.scopeQuery.trim()) ||
+              (isDocumentReply && !documentReplyCalculationReady) ||
+              (catalogQuoteActive && !catalogQuoteReady) ||
+              rowScopeIncomplete ||
+              formulaIncomplete
+            }
+            onClick={start}
+            data-testid="assignment-start-button"
+          >
+            <Play className="h-3 w-3" /> Start assignment
+          </Button>
+          {quoteFormulaIncomplete ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const setup = formulaSetupRef.current;
+                if (!setup) return;
+                setup.open = true;
+                setup.focus();
+                setup.scrollIntoView?.({ block: "nearest" });
+              }}
+              data-testid="assignment-formula-incomplete-action"
+            >
+              Complete or clear optional formula
+            </Button>
+          ) : null}
+        </div>
       </div>
       </ComposerContainer>
 

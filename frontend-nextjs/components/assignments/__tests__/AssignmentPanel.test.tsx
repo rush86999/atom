@@ -8902,6 +8902,61 @@ test("quote launch pins the exact WorkDrive formula cell and supplied scope", as
   ));
 });
 
+test("quote formula details can be reopened from Start after collapsing a partial column selection", async () => {
+  const source = {
+    dataset_name: "rates",
+    sheet: "Rates",
+    kind: "workbook",
+    file_name: "Rates.xlsx",
+    source: "zoho_workdrive",
+    external_id: "workbook-1",
+    source_version: "v1",
+    columns: ["Item", "Freight", "__sheet_row"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([source]);
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  const sourceSelect = screen.getByTestId("assignment-source-select");
+  await waitFor(() => expect(sourceSelect).toHaveValue(sourceOptionKey(
+    "rates", "Rates", "zoho_workdrive", "workbook-1",
+  )));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote with an optional formula column" },
+  });
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+
+  const setup = screen.getByTestId(
+    "assignment-formula-setup",
+  ) as HTMLDetailsElement;
+  fireEvent.click(within(setup).getByText("Workbook formula (optional)"));
+  fireEvent.change(within(setup).getByLabelText("Formula column"), {
+    target: { value: "Freight" },
+  });
+  fireEvent.click(within(setup).getByText("Workbook formula (optional)"));
+  expect(setup.open).toBe(false);
+  expect(start).toBeDisabled();
+  expect(screen.queryByTestId("assignment-formula-incomplete-action"))
+    .toBeInTheDocument();
+
+  const action = screen.getByRole("button", {
+    name: "Complete or clear optional formula",
+  });
+  expect(action).toBeVisible();
+  expect(action.parentElement).toBe(start.parentElement);
+  fireEvent.click(action);
+
+  expect(setup.open).toBe(true);
+  expect(setup).toHaveFocus();
+  fireEvent.change(within(setup).getByLabelText("Formula column"), {
+    target: { value: "" },
+  });
+  expect(start).toBeEnabled();
+  expect(screen.queryByTestId("assignment-formula-incomplete-action"))
+    .not.toBeInTheDocument();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
 test("the resulting quote identifies the saved mentor guidance", async () => {
   const reviewed = JSON.parse(JSON.stringify(detail));
   const step = reviewed.assignment.steps[0];
