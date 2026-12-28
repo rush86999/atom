@@ -2,9 +2,14 @@
 
 > **Last Updated**: December 27, 2026
 >
-> **Status**: Fully implemented and wired. LibreOffice headless when available
-> (Docker image installs `libreoffice-calc`); `formulas` library fallback for
-> pure-Python evaluation; openpyxl cached-values as last resort.
+> **Status**: Implemented and wired. Recalculation uses LibreOffice headless
+> when `soffice` is available, with the `formulas` library as a fallback when
+> available. Evaluated read APIs report the actual producer, open literal cells
+> with openpyxl, and refuse cached-only formula results when no evaluation
+> engine produced a recalculation. The root `Dockerfile` installs
+> `libreoffice-calc`; `backend/Dockerfile` and `backend/Dockerfile.api` do not.
+> This behavior applies to evaluated read APIs, not to ordinary stored/cached
+> previews or all Excel reads.
 
 ## The Problem
 
@@ -14,8 +19,8 @@ as a literal string until Excel or LibreOffice opens and recalculates the
 file. This means:
 
 - **Agents write formulas blind** — they write `=SUM(A1:A10)` but can't see
-  that it evaluates to 60 until the next read (which returns stale/None
-  cached values).
+  that it evaluates to 60 until something recalculates the workbook; a plain
+  stored/cached read may return stale or `None` cached values.
 - **No structural operations** — inserting a row/column wasn't implemented at
   all. And even if it were, formula references (`A1:A10`) wouldn't update.
 - **Rendering is stale** — `xlsx2html` rendered whatever cached values
@@ -28,71 +33,133 @@ workbook like Excel would."*
 
 ## The Fix
 
-A three-tier workbook runtime (`core/workbook_runtime.py`) that every Excel
-write/render/read flows through:
+The workbook runtime (`core/workbook_runtime.py`) provides recalculation,
+rendering, and structural operations using a three-tier fallback chain.
+Evaluated read APIs go through this runtime; ordinary stored/cached previews
+and generic Excel reads are separate paths that may still surface cached
+values.
 
 ```
-Agent writes formula                     Agent reads cell
-        │                                       │
-        ▼                                       ▼
-┌─────────────────┐                  ┌──────────────────┐
-│  write_cell()   │                  │ read_range()     │
-│  saves to disk  │                  │ (data_only=True) │
-└────────┬────────┘                  └────────┬─────────┘
-         │                                    │
-         ▼                                    │
-┌─────────────────────────────────┐           │
-│  WorkbookRuntime.recalculate()  │           │
-│                                 │           │
-│  Tier 1: LibreOffice headless   │           │
-│    soffice --calc --convert-to  │           │
-│    (evaluates ALL formulas)     │           │
-│                                 │           │
-│  Tier 2: formulas library       │           │
-│    (pure Python, ~80% funcs)    │           │
-│                                 │           │
-│  Tier 3: openpyxl cached values │           │
-│    (stale/None — last resort)   │           │
-└────────────────┬────────────────┘           │
-                  │                            │
-                  ▼                            ▼
-         Computed values in the file ──→ Agent sees "60", not "=SUM(A1:A10)"
+                    CALCULATED / EVALUATED READS                         CACHED / FILE OPERATIONS
+┌────────────────────────────────────────────────────────────┐   ┌────────────────────────────────────────────┐
+│ write_cell() saves formulas; recalculate() runs on writes  │   │ ordinary preview, render fallback, or      │
+│ get_evaluated_range() / get_formula_result() calls         │   │ direct workbook read outside evaluated-    │
+│   recalculate(engine_out=...)                              │   │ read APIs                                  │
+│                                                            │   │                                            │
+│  1. LibreOffice headless (when available)                  │   │ openpyxl data_only=True reads stored or    │
+│  2. formulas library fallback (when available)             │   │ cached values, which may be stale/None for │
+│  3. no evaluator → producer openpyxl/none                  │   │ agent-written formulas                     │
+└───────────────────────────┬────────────────────────────────┘   └───────────────────────┬────────────────────┘
+                            │                                                            │
+                            ▼                                                            ▼
+      actual producer recorded from engine_out                     displays a stored/cached value;
+      (libreoffice / formulas / openpyxl / none)                   not a calculated read
+                            │
+                            ▼
+      openpyxl opens the recalculated file with data_only=True
+                            │
+             ┌──────────────┴───────────────┐
+             │ producer is openpyxl or none? │
+             └──────┬─────────────────┬─────┘
+                   yes               no
+                    │                 │
+                    ▼                 │
+      requested range contains a      │
+      formula or intersects owned     │
+      ArrayFormula / DataTableFormula │
+      result bounds?                  │
+          ┌─────────┴─────────┐       │
+         yes                 no       │
+          │                   │       │
+          ▼                   ▼       ▼
+   refuse cached-only   return literal cells   return calculated values
+   formula values       + actual producer      + actual producer
 ```
 
-### Tier 1: LibreOffice headless (full runtime)
-When `soffice` is on the PATH (the Docker image installs `libreoffice-calc`):
-- **Recalculate**: `soffice --headless --calc --convert-to xlsx` — opens the
-  workbook in Calc's real engine, evaluates every formula, saves with cached values.
-- **Render to HTML**: `soffice --headless --convert-to html` — pixel-accurate
-  output with conditional formatting, charts, and evaluated values.
-- **Structural edits**: `insert_rows`/`insert_cols` via openpyxl, then recalc
-  to fix all formula references.
+### Tier 1: LibreOffice headless (full runtime when available)
+When `soffice` is on the PATH — the root `Dockerfile` installs
+`libreoffice-calc`; `backend/Dockerfile` and `backend/Dockerfile.api` do not:
+- **Recalculate**: `soffice --headless --calc --convert-to xlsx` opens the
+  workbook in Calc, recalculates formulas Calc can evaluate, and saves the
+  result when usable output is produced. If native recalc fails or produces no
+  usable workbook for an ordinary `.xlsx`, the runtime can fall back to
+  `formulas`.
+- **Render to HTML**: `soffice --headless --convert-to html` — LibreOffice
+  HTML rendering with evaluated values and supported conditional formatting
+  and charts. Rendering can differ from Excel.
+- **Structural edits**: `insert_rows`/`insert_cols` via openpyxl, then
+  recalculation so formula references and results can be updated where the
+  active engine supports it.
 
-### Tier 2: `formulas` library (pure Python)
-When `soffice` is not installed but `formulas>=1.2.0` is (in requirements.txt):
-- Evaluates ~80% of common Excel functions in-process.
-- No rendering (falls back to basic openpyxl HTML table).
-- Formula references maintained on structural edits via recalc.
+The engine that actually handled recalculation is recorded separately from the
+configured/preferred engine via `engine_out` (`libreoffice`, `formulas`,
+`openpyxl`, or `none`). Callers exposing the engine must report that actual
+producer.
 
-### Tier 3: openpyxl (always available, last resort)
-- Reads cached values from the file (may be stale or None for agent-written files).
-- No evaluation. The previous behavior.
+### Tier 2: `formulas` library (pure Python fallback)
+When `soffice` is unavailable, or native recalc fails for an ordinary `.xlsx`,
+and `formulas` is installed:
+- Evaluates a subset of Excel functions in-process; coverage is not complete
+  Excel parity.
+- No rendering (falls back to basic openpyxl HTML table, which uses
+  stored/cached values).
+- Participates in recalculation after structural edits under the same fallback
+  rules.
+- If evaluation, save, or cached-value injection fails, the actual producer is
+  reported as `none`, not `formulas`.
+
+### Tier 3: openpyxl (file I/O, not an evaluation engine)
+openpyxl handles file I/O but does not calculate formulas. Evaluated reads open
+the workbook with openpyxl after the recalc attempt; literal cells can still be
+read with openpyxl when no evaluation engine is installed.
+
+If the actual producer is `openpyxl` or `none` and the requested range contains
+a formula or intersects an owned `ArrayFormula` or `DataTableFormula` result
+range, the evaluated read is refused with `Formula evaluation unavailable;
+refusing cached values` instead of returning stale cached results. This also
+covers cells whose cached values live under an array/data-table descriptor
+anchored elsewhere. Literal-only ranges are returned with the actual producer
+identified in `engine`.
 
 ## Architecture
+
+### Evaluated reads
+`WorkbookRuntime.get_evaluated_range()` (and `get_formula_result()`, which
+delegates to it) is the evaluated-read path:
+
+1. Call `recalculate(file_path, engine_out=...)` and capture the **actual**
+   producer from `engine_out` rather than assuming the preferred engine ran.
+2. Open the file with openpyxl using `data_only=True` to read the requested
+   range.
+3. If the actual producer is `openpyxl` or `none`, inspect raw cells
+   (`data_only=False`). Refuse the read when the range contains a formula or
+   intersects the owned bounds of an `ArrayFormula`/`DataTableFormula`
+   descriptor; unparseable requested bounds are refused conservatively. Only
+   populated cells are inspected, so large requested rectangles are not
+   materialized merely to look for formulas.
+4. On success, return the values together with the actual producer in
+   `engine`. Literal-only cells succeed even without a formula engine; formula
+   results succeed only when an actual evaluation engine produced them.
+
+This behavior is specific to evaluated read APIs, including the agent tool and
+HTTP endpoint below. It does not apply to ordinary stored/cached previews or
+all Excel reads, which may still display cached values from the file.
 
 ### Write path (with auto-recalc)
 `ExcelManager.write_cell()` → saves the formula → calls
 `WorkbookRuntime.recalculate()` → reads back with `data_only=True` → returns
-both `value` (computed result) and `formula` (the expression string).
+both `value` (computed result when an engine produced one) and `formula` (the
+expression string).
 
 ### Render path
 `DocumentRenderer.render_to_html()` for `.xlsx` → calls
-`WorkbookRuntime.render_to_html()` → LibreOffice HTML (pixel-accurate with CF
-and charts) or basic openpyxl table fallback.
+`WorkbookRuntime.render_to_html()` → LibreOffice HTML when available (with
+supported conditional formatting and charts) or a basic openpyxl HTML table
+fallback using stored/cached values.
 
 ### Structural operations
-`insert_rows`/`insert_columns` → openpyxl shifts cells → `recalculate()` fixes
-all formula references automatically.
+`insert_rows`/`insert_columns` → openpyxl shifts cells → `recalculate()`
+attempts to update formula references and results through the active engine.
 
 ### Opt-in formula warm-up at startup
 The API lifespan can optionally call `prewarm_workbook_formulas()` before the
@@ -115,15 +182,20 @@ This warm-up is an opt-in startup check only; it does not change the normal
 recalculation, read, or render paths.
 
 ### Agent tools
-- `get_excel_formula_result` — forces recalc, returns computed value
-- `insert_excel_rows` / `insert_excel_columns` — structural ops + recalc
-- `recalculate_excel` — force full workbook recalculation
+- `get_excel_formula_result` — evaluated read path: recalculates with the
+  available engine, reports the actual producer, and refuses cached-only
+  formula results when no evaluator produced them.
+- `insert_excel_rows` / `insert_excel_columns` — structural ops + recalculation
+  attempt.
+- `recalculate_excel` — attempts full workbook recalculation; the reported
+  producer reflects what actually ran.
 
 ### API endpoints
 - `POST /api/v1/office/excel/recalculate`
 - `POST /api/v1/office/excel/insert-rows`
 - `POST /api/v1/office/excel/insert-columns`
-- `GET /api/v1/office/excel/formula-result`
+- `GET /api/v1/office/excel/formula-result` — evaluated read path with the same
+  recalculation, actual-producer reporting, and cached-only refusal behavior.
 
 ## Key files
 
@@ -134,19 +206,28 @@ recalculation, read, or render paths.
 | `backend/core/office_sync_service.py` | Canvas sync (renders after recalc) |
 | `backend/tools/office_tool.py` | Agent-callable tools |
 | `backend/api/office_routes.py` | HTTP API endpoints |
-| `Dockerfile` | Installs `libreoffice-calc` |
+| `Dockerfile` | Installs `libreoffice-calc` in the root production image; `backend/Dockerfile` and `backend/Dockerfile.api` do not install LibreOffice |
 
 ## Limitations (honest)
 
-- **Not 100% Excel-identical rendering**: LibreOffice Calc is very close but
-  not pixel-perfect vs. Excel. Some advanced conditional formatting rules or
-  chart types may render slightly differently.
-- **Chart/table/defined-name mutation**: structural inserts work (references
-  are maintained), but programmatically creating or editing charts, pivot
-  tables, or defined names is not yet exposed. Recalc maintains existing ones.
-- **Recalc latency**: LibreOffice headless takes ~1-3s per recalc. For
-  high-frequency cell writes (e.g. bulk import), use batch writes + a single
-  recalc at the end rather than per-cell recalc.
+- **Rendering differences**: LibreOffice Calc rendering can differ from Excel
+  for advanced conditional formatting rules or chart types.
+- **Engine coverage**: `formulas` supports a subset of Excel functions; formula
+  results are only as complete as the active engine. Without a working
+  evaluation engine, evaluated reads refuse formula cells (including owned
+  array/table result ranges) rather than return cached values.
+- **Scope of evaluated reads**: The recalculation and refusal behavior applies
+  to evaluated read APIs. Ordinary stored/cached previews, the basic render
+  fallback, and other direct reads may still display stored or cached values,
+  which can be stale or `None`.
+- **Chart/table/defined-name mutation**: structural inserts work and trigger
+  recalculation, but programmatically creating or editing charts, pivot
+  tables, or defined names is not exposed. Recalculation of existing objects
+  is best-effort and engine-dependent.
+- **Recalc latency**: LibreOffice headless runs out of process and can add
+  noticeable latency per recalculation. For high-frequency cell writes (e.g.
+  bulk import), use batch writes + a single recalc at the end rather than
+  per-cell recalc.
 - **No real-time collaborative recalc**: the canvas shows a snapshot after
   each recalc, not a live Google-Sheets-style updating view.
 
