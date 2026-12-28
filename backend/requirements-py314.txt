@@ -16,7 +16,7 @@
 #     resolve. 2.2.366 is the verified 3.14-compatible analyzer line; its
 #     numpy<2.5.0 requirement is what moves numpy above.
 #   - fastembed IS included (onnxruntime ships cp314 arm64-mac wheels); on x86_64 3.14 it must be dropped.
-#   - lancedb 0.38.0 (3.11 pins 0.24.3) with pylance==13.0.0 and lance-namespace /
+#   - lancedb 0.38.0 (3.11 pins 0.25.3) with pylance==13.0.0 and lance-namespace /
 #     lance-namespace-urllib3-client==0.11.1: lancedb leaves pylance optional, but the
 #     document-list page scanner imports lance.dataset.ColumnOrdering, so a missing
 #     pylance is a typed 503 on GET /api/documents. The pins are whole-lock coherent,
