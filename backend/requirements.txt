@@ -22,12 +22,12 @@ alembic>=1.14.0,<2.0.0
 psycopg2-binary>=2.9.0,<3.0.0
 asyncpg>=0.30.0,<1.0.0
 aiosqlite>=0.19.0,<1.0.0
-# Pin the last line with a cp311 macOS x86_64 wheel. The open-ended bound
-# resolved lancedb 0.41.0, which has no wheel for this platform and tried to
-# compile Rust through a broken local LLVM/z3 toolchain. 0.24.3 is the
-# version the packaged acceptance environment ran.
-lancedb==0.24.3
-# lancedb 0.24.3 intentionally leaves its Lance Python SDK optional, but the
+# Issue 1827 ranking fix: on 300 SQuAD examples 0.24.3 returned 222/160/67
+# top-five hits with limits 5/10/50 while 0.25.3 returned 278 at every limit.
+# PyPI ships 0.25.3 as a macOS x86_64 abi3 wheel, and the existing
+# version-triggered FTS rebuild refreshes the index after the upgrade.
+lancedb==0.25.3
+# lancedb 0.25.3 intentionally leaves its Lance Python SDK optional, but the
 # document-list path needs the native ordered scan: table.to_lance() imports
 # `lance` and `_ordered_documents_frame` imports `lance.dataset.ColumnOrdering`.
 # Without this normal-install dependency, the real library returns 503
