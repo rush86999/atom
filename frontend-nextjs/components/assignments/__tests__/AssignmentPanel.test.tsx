@@ -5899,6 +5899,8 @@ test("review evidence shows full current identifiers without sensitive extras", 
   expect(content.getByText("teach-revision-2026-07-14")).toBeInTheDocument();
   expect(content.getByText(
     "fingerprint-0123456789abcdef0123456789abcdef")).toBeInTheDocument();
+  expect(content.getByText("Run-level effective lessons"))
+    .toBeInTheDocument();
   expect(content.getByText(/lesson-alpha/)).toHaveTextContent("revision 3");
   expect(content.getByText(/lesson-beta/)).toHaveTextContent("revision 12");
   expect(content.getByText("supplier-prices.xlsx")).toBeInTheDocument();
@@ -6124,7 +6126,9 @@ test("review evidence skips malformed values and states what is missing", async 
   const review = await screen.findByTestId("assignment-review-evidence");
   const content = within(review);
 
-  expect(content.getByText("No effective lessons recorded."))
+  expect(content.getByText("Run-level effective lessons"))
+    .toBeInTheDocument();
+  expect(content.getByText("No run-level effective lessons recorded."))
     .toBeInTheDocument();
   expect(content.getByText("No sources recorded.")).toBeInTheDocument();
   expect(content.getByText("keep-doc")).toBeInTheDocument();
@@ -8846,6 +8850,50 @@ test("legacy freight receipt keeps its compact summary without overlap fields", 
   expect(within(audit).queryByText("Decision")).not.toBeInTheDocument();
   expect(within(audit).queryByText("Actor")).not.toBeInTheDocument();
   expect(within(audit).getByText(/mentor-lesson-1/)).toBeVisible();
+});
+
+test("completed quote review evidence separates run-level lessons from a current quote-specific freight receipt", async () => {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  reviewed.run_id = "run-freight-lesson";
+  reviewed.assignment.status = "completed";
+  reviewed.assignment.effective_lesson_ids = [];
+  const step = reviewed.assignment.steps[0];
+  step.status = "applied";
+  step.result_value = "159.00";
+  step.result_unit = "USD";
+  step.reviewed_freight = {
+    amount: "99.00",
+    currency: "USD",
+    lesson_id: "freight-lesson-9",
+    lesson_revision: "4",
+    source_step_id: "source-1",
+    resource_id: "workbook-1",
+    workbook_revision: "revision-1",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-freight-lesson" />);
+
+  const review = await screen.findByTestId("assignment-review-evidence");
+  const content = within(review);
+  expect(content.getByText("Run-level effective lessons")).toBeInTheDocument();
+  expect(content.getByText("No run-level effective lessons recorded."))
+    .toBeInTheDocument();
+  expect(content.getByText(
+    "See Applied freight guidance for quote-specific lesson evidence.",
+  )).toBeInTheDocument();
+  expect(content.queryByText("No effective lessons recorded."))
+    .not.toBeInTheDocument();
+
+  const result = within(screen.getByTestId("assignment-detail"))
+    .getByTestId("assignment-result-doc");
+  const freightAudit = within(result).getByTestId(
+    "assignment-freight-guidance-doc",
+  );
+  expect(freightAudit).toHaveAttribute(
+    "aria-label", "Applied freight guidance",
+  );
+  expect(freightAudit).toHaveTextContent("freight-lesson-9");
+  expect(freightAudit).toHaveTextContent("revision 4");
 });
 
 test("manual freight decision history shows zero added amount, actor, cells, and source evidence without lessons", async () => {
