@@ -447,6 +447,61 @@ def _scotch_catalog(route_env, tmp_path, monkeypatch):
     return entry
 
 
+def _scoped_quote_catalog(route_env, tmp_path, monkeypatch):
+    """A Parquet price source with one valid target and one invalid marker row."""
+    import pandas as pd
+
+    monkeypatch.setenv("ATOM_DATA_DIR", str(tmp_path))
+    root = tmp_path / "sheet_datasets"
+    root.mkdir(parents=True, exist_ok=True)
+    parquet = root / "scoped-quote-parts.parquet"
+    frame = pd.DataFrame({
+        "Item Number": ["SC-1", "SC-2"],
+        "Description": ["Valid target part", "Invalid marker row"],
+        "Quantity": [2, 1],
+        "Unit Price": [10.0, 999.0],
+        "Currency": ["USD", "USD"],
+        "__sheet_row": [2, 1],
+    })
+    frame.to_parquet(parquet, index=False)
+    columns = [
+        {"name": column,
+         "samples": [value.item() if hasattr(value, "item") else value
+                     for value in frame[column].head(2).tolist()]}
+        for column in frame.columns
+    ]
+    coverage = {
+        "known": True, "source_row_count": len(frame),
+        "materialized_row_count": len(frame), "truncated": False,
+    }
+    entry = DatasetEntry(
+        id="scoped-quote-entry",
+        workspace_id="ws-1", tenant_id="tenant-1", created_by="lead-1",
+        source_kind="file", source="onedrive",
+        external_id="scoped-quote-drive-1",
+        file_name="scoped-parts.xlsx", content_hash="d" * 40,
+        entity_name="Scoped Parts", dataset_name="scoped_quote_parts",
+        parquet_path=str(parquet), row_count=len(frame),
+        column_count=len(frame.columns),
+        columns_json={"columns": columns, "coverage": coverage},
+        ingested_at=datetime.now() + timedelta(minutes=5),
+        status="active",
+    )
+    route_env["db"].add(entry)
+    existing = route_env["db"].query(IntegrationToken).filter(
+        IntegrationToken.user_id == "lead-1",
+        IntegrationToken.provider == "onedrive",
+    ).first()
+    if existing is None:
+        route_env["db"].add(IntegrationToken(
+            id="token-scoped-quote", tenant_id="tenant-1",
+            user_id="lead-1", workspace_id="ws-1", provider="onedrive",
+            access_token="controlled-acceptance-not-a-secret",
+            status="active"))
+    route_env["db"].commit()
+    return entry
+
+
 def _add_distractor(route_env, tmp_path):
     import pandas as pd
 
@@ -5919,6 +5974,129 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
     assert client.post(url, json={"resolution": "12.00 USD"}).status_code == 409
     assert len(calls) == calls_after_answer
     assert lifecycle.get_assignment(run_id) == completed
+
+
+@pytest.mark.parametrize(
+    "requested_ids, expect_verified_read, expect_completed_quote",
+    [
+        (["SC-1"], True, True),
+        (["SC-2"], False, False),
+        (["SC-1", "SC-3"], None, False),
+    ],
+    ids=["valid-target", "invalid-marker", "missing-requested-id"],
+)
+def test_quote_item_column_filters_unrelated_invalid_marker_row(
+        route_env, tmp_path, monkeypatch, requested_ids,
+        expect_verified_read, expect_completed_quote):
+    from core.employee_adaptation import WorkAdaptationProposal
+    from core.employee_work_requests import (
+        MoneyTerm, QuoteCalculationRequest, TaxTerm,
+    )
+
+    _scoped_quote_catalog(route_env, tmp_path, monkeypatch)
+
+    async def discovery(context, **kwargs):
+        return {
+            "proposal": {
+                "proposal_kind": "evidence_read",
+                "reason": "Read the single authorized scoped price source.",
+                "evidence_reads": [{
+                    "step_id": "evidence-1",
+                    "title": "Read the scoped price list",
+                    "source_id": context["sources"][0]["source_id"],
+                }],
+            },
+            "source": "model", "technical_fallback": False, "errors": [],
+        }
+
+    async def adaptation(context, observations, *, assignment, **kwargs):
+        return {
+            "proposal": WorkAdaptationProposal(
+                decision="replan",
+                reason="calculate the exact accepted quote lines",
+                observation_ids=[
+                    item["observation_id"] for item in observations],
+                work_request=QuoteCalculationRequest(
+                    operation="quote_calculation",
+                    mode="catalog",
+                    source_step_id="source-1",
+                    price_lookup={
+                        "item_column": "Item Number",
+                        "price_column": "Unit Price",
+                        "currency_column": "Currency",
+                    },
+                    currency="USD",
+                    freight=MoneyTerm(value="20.00", authority_ref="freight"),
+                    tax=TaxTerm(basis="none", authority_ref="tax_basis"),
+                )).model_dump(),
+            "source": "model", "technical_fallback": False, "errors": [],
+        }
+
+    monkeypatch.setattr(
+        "api.assignment_routes.propose_employee_work", discovery)
+    monkeypatch.setattr(
+        "api.assignment_routes.propose_adaptation", adaptation)
+    monkeypatch.setattr(
+        "api.assignment_routes._employee_llm",
+        lambda *_args, **_kwargs: object())
+    response = route_env["client"].post(
+        "/api/assignments/from-objective",
+        json={
+            "objective": "Quote the reviewed customer request",
+            "sources": [{
+                "kind": "workbook",
+                "dataset_name": "scoped_quote_parts",
+                "sheet": "Scoped Parts",
+            }],
+            "teaching_terms": {
+                "currency": "USD", "freight": "20.00",
+                "tax_basis": "none",
+            },
+            "authorized_actions": ["retrieve", "calculate"],
+            "use_model": True,
+            "quote_lines": [{
+                "item_id": item_id, "quantity": "2", "unit": "each",
+                "price_basis": "contract", "pack_size": 1,
+                "currency": "USD",
+            } for item_id in requested_ids],
+            "quote_item_column": "Item Number",
+        })
+    assert response.status_code == 200, response.text
+    assignment = route_env["lifecycle"].get_assignment(
+        response.json()["run_id"])
+    assert assignment["provenance"]["quote_item_column"] == "Item Number"
+    source_step = next(
+        step for step in assignment["steps"]
+        if step["adapter"] == "dataset.read")
+    assert source_step["inputs"]["filters"] == [{
+        "column": "Item Number",
+        "operator": "in",
+        "value": requested_ids,
+    }]
+    verification = (
+        (source_step.get("result") or {}).get("verification") or {})
+    if expect_verified_read is True:
+        assert verification.get("status") == "verified", source_step
+    elif expect_verified_read is False:
+        assert verification.get("status") != "verified", source_step
+    calculations = [
+        step for step in assignment["steps"]
+        if step["adapter"] == "quote.calculate"]
+    if expect_completed_quote:
+        assert assignment["status"] == "completed", assignment
+        assert [row["Item Number"]
+                for row in source_step["result"]["rows"]] == ["SC-1"]
+        calculation, = calculations
+        assert calculation["status"] == "applied"
+        assert calculation["result"]["value"] == "40.00"
+    else:
+        assert assignment["status"] != "completed", assignment
+        assert all(
+            step["status"] != "applied" for step in calculations)
+        assert all(
+            not step.get("result")
+            or step["result"].get("value") is None
+            for step in calculations)
 
 
 def test_catalog_quote_missing_tax_persists_actionable_clarification(

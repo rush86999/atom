@@ -11897,6 +11897,57 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
         "expected_count": expected_count if expected_count is not None else matched,
         "observed_count": matched,
     })
+    provenance = context.get("provenance")
+    provenance = provenance if isinstance(provenance, dict) else {}
+    quote_column = provenance.get("quote_item_column")
+    requested_lines = provenance.get("requested_quote_lines")
+    requested_ids = []
+    if (isinstance(quote_column, str) and quote_column.strip()
+            and isinstance(requested_lines, dict)
+            and isinstance(requested_lines.get("lines"), list)
+            and requested_lines.get("lines")):
+        for line in requested_lines["lines"]:
+            if not isinstance(line, dict) or "item_id" not in line:
+                requested_ids = []
+                break
+            item_id = line["item_id"]
+            if item_id not in requested_ids:
+                requested_ids.append(item_id)
+    quote_filter_authorized = False
+    if quote_column and requested_ids:
+        for predicate in inputs.get("filters") or []:
+            if not isinstance(predicate, dict):
+                continue
+            if str(predicate.get("column") or "") != quote_column:
+                continue
+            if str(predicate.get("operator") or "eq") != "in":
+                continue
+            predicate_ids = predicate.get("value")
+            if not isinstance(predicate_ids, (list, tuple)):
+                continue
+            if (all(item_id in predicate_ids for item_id in requested_ids)
+                    and all(item_id in requested_ids for item_id in predicate_ids)):
+                quote_filter_authorized = True
+                break
+    if quote_filter_authorized:
+        selected_quote_records = _filter_records(
+            records,
+            [{"column": quote_column, "operator": "in", "value": requested_ids}],
+        )
+        represented_ids = []
+        for record in selected_quote_records:
+            actual = record.get(quote_column)
+            if actual in requested_ids and actual not in represented_ids:
+                represented_ids.append(actual)
+        missing_requested_ids = any(
+            item_id not in represented_ids for item_id in requested_ids)
+        coverage.update({
+            "complete": not truncated and not missing_requested_ids,
+            "known": True,
+            "truncated": truncated,
+            "expected_count": len(requested_ids),
+            "observed_count": len(represented_ids),
+        })
     if formula_proof and matched == 1 and any(
             predicate == {"column": "__sheet_row", "operator": "eq", "value": inputs["formula_row"]}
             for predicate in inputs.get("filters") or []):

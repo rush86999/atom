@@ -2174,6 +2174,7 @@ export function AssignmentPanel({
   const [requesterQuoteLines, setRequesterQuoteLines] = useState<
     QuoteLineDraft[]
   >([emptyQuoteLine()]);
+  const [requesterQuoteItemColumn, setRequesterQuoteItemColumn] = useState("");
   const [requesterQuoteCurrency, setRequesterQuoteCurrency] = useState("");
   const [requesterQuoteCurrencyConfirmed, setRequesterQuoteCurrencyConfirmed] =
     useState(false);
@@ -2681,6 +2682,9 @@ export function AssignmentPanel({
   const catalogQuoteSourceColumns = realSourceColumns(
     catalogQuotePriceSource,
   );
+  const catalogQuoteItemColumnReady = catalogQuoteSourceColumns.includes(
+    requesterQuoteItemColumn,
+  );
   const catalogQuoteHasClearCurrencyColumn = catalogQuoteSourceColumns.some(
     isClearCurrencyColumn,
   );
@@ -2735,6 +2739,7 @@ export function AssignmentPanel({
     && catalogQuoteLinesUnique
     && catalogQuoteCurrencyReady;
   const catalogQuoteReady = catalogQuoteHasOneSource
+    && catalogQuoteItemColumnReady
     && catalogQuoteLinesReady
     && catalogQuoteFreightReady
     && catalogQuoteTaxReady
@@ -2750,6 +2755,14 @@ export function AssignmentPanel({
     )
       ? startDraft.deliverableKind
       : undefined;
+
+  useEffect(() => {
+    setRequesterQuoteItemColumn("");
+  }, [
+    catalogQuotePriceSourceKey,
+    catalogQuoteSelectedSourceKeys,
+    catalogQuoteSourceColumns.join("|"),
+  ]);
 
   useEffect(() => {
     setRequesterQuoteCurrencyConfirmed(false);
@@ -2847,8 +2860,11 @@ export function AssignmentPanel({
         setError(
           !catalogQuoteHasOneSource
             ? "Select exactly one source for a catalog quote."
-            : !catalogQuoteLinesUnique
-              ? "Use a unique item ID for each requester quote line."
+            : !catalogQuoteItemColumnReady
+              ? "Choose an Item ID column from the selected source for a "
+                + "catalog quote."
+              : !catalogQuoteLinesUnique
+                ? "Use a unique item ID for each requester quote line."
               : !catalogQuoteLinesComplete || !catalogQuoteCurrencyReady
                 ? "Complete item ID, quantity, unit, and price basis for every "
                   + "requester quote line, and enter a three-letter currency."
@@ -2970,6 +2986,7 @@ export function AssignmentPanel({
             : {}),
           ...(catalogQuoteActive
             ? {
+                quote_item_column: requesterQuoteItemColumn,
                 quote_lines: requesterQuoteLines.map((line) => ({
                   item_id: line.item_id.trim(),
                   quantity: line.quantity.trim(),
@@ -3051,6 +3068,7 @@ export function AssignmentPanel({
         setQuotePriceCurrencyConfirmed(false);
         setCatalogQuoteEnabled(false);
         setRequesterQuoteLines([emptyQuoteLine()]);
+        setRequesterQuoteItemColumn("");
         setRequesterQuoteCurrency("");
         setRequesterQuoteCurrencyConfirmed(false);
         setRequesterQuoteFreight("");
@@ -3322,6 +3340,7 @@ export function AssignmentPanel({
       setQuoteCurrency("");
       setCatalogQuoteEnabled(false);
       setRequesterQuoteLines([emptyQuoteLine()]);
+      setRequesterQuoteItemColumn("");
       setRequesterQuoteCurrency("");
       setRequesterQuoteCurrencyConfirmed(false);
       setRequesterQuoteFreightCurrencyAuthorized(false);
@@ -4640,11 +4659,40 @@ export function AssignmentPanel({
               >
                 <p className="font-medium">Exact requester line entries</p>
                 <p>
-                  Select exactly one source and complete every line with item
-                  ID, quantity, unit, price basis, and a three-letter currency.
-                  Item IDs must be unique. Enter quantity, unit, and price basis
-                  explicitly for every line; no price is requested or sent.
+                  Select exactly one source, choose its Item ID column, and
+                  complete every line with item ID, quantity, unit, price basis,
+                  and a three-letter currency. Item IDs must be unique. Enter
+                  quantity, unit, and price basis explicitly for every line; no
+                  price is requested or sent.
                 </p>
+                <label className="block">
+                  <span>Item ID column</span>
+                  <select
+                    required
+                    value={requesterQuoteItemColumn}
+                    onChange={(e) =>
+                      setRequesterQuoteItemColumn(e.target.value)}
+                    className="w-full min-w-0 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                    aria-label="Item ID column"
+                    aria-invalid={!catalogQuoteItemColumnReady}
+                    data-testid="assignment-catalog-quote-item-column"
+                  >
+                    <option value="">Select Item ID column</option>
+                    {catalogQuoteSourceColumns.map((column) => (
+                      <option key={column} value={column}>
+                        {column}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!catalogQuoteItemColumnReady ? (
+                  <p
+                    className="text-rose-700 dark:text-rose-300"
+                    data-testid="assignment-catalog-quote-item-column-error"
+                  >
+                    Choose an Item ID column from the selected source.
+                  </p>
+                ) : null}
                 <QuoteLinesEditor
                   lines={requesterQuoteLines}
                   setLines={setRequesterQuoteLines}
