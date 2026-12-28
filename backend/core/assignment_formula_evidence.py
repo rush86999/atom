@@ -6,6 +6,7 @@ import hashlib
 import math
 import re
 import sys
+from collections.abc import Mapping as MappingABC
 from decimal import Decimal, DecimalException
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -22,6 +23,7 @@ class FormulaEvidenceError(ValueError):
 _APPROXIMATE_TOLERANCE = Decimal("1e-12")
 _MAX_REFERENCED_SHEETS = 32
 _MAX_SAME_ROW_DEPENDENT_FORMULAS = 32
+_MAX_WORKBOOK_FORMULA_REVIEW_CANDIDATES = 8
 _CELL_COORDINATE_RE = re.compile(r"^\$?([A-Za-z]{1,3})\$?(\d+)$")
 
 
@@ -106,6 +108,222 @@ def _same_row_formula_dependents(
             "status": status,
         })
     return entries
+
+
+def _unquote_sheet_name(value: Any) -> str:
+    text = str(value or "").strip()
+    if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
+        text = text[1:-1].replace("''", "'")
+    return text.strip()
+
+
+def _sheet_key(value: Any) -> str:
+    return " ".join(
+        str(value or "").strip().strip("'").lower().split())
+
+
+def _split_qualified_cell(value: Any) -> Tuple[str, str]:
+    text = str(value or "").strip()
+    sheet = ""
+    cell = text
+    if "!" in text:
+        sheet_text, cell_text = text.rsplit("!", 1)
+        sheet = _unquote_sheet_name(sheet_text)
+        cell = cell_text
+    return sheet, str(cell or "").strip().replace("$", "").upper()
+
+
+def _column_index(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.isdigit():
+        number = int(text)
+        return number if number > 0 else None
+    if re.fullmatch(r"[A-Za-z]{1,3}", text):
+        index = 0
+        for character in text.upper():
+            index = index * 26 + (ord(character) - 64)
+        return index
+    return None
+
+
+def _review_header(entry: Any) -> Optional[str]:
+    if not isinstance(entry, str):
+        return None
+    text = entry.strip()
+    if not text or text.startswith("_"):
+        return None
+    if " ".join(text.casefold().split()) in {
+        "unknown", "internal", "none", "null", "n/a", "na",
+    }:
+        return None
+    return text
+
+
+def _review_headers(sheet_columns: Any) -> Dict[int, str]:
+    if not isinstance(sheet_columns, (list, tuple)):
+        return {}
+    headers: Dict[int, str] = {}
+    for offset, entry in enumerate(sheet_columns):
+        header = _review_header(entry)
+        if header is not None:
+            headers[offset + 1] = header
+    counts: Dict[str, int] = {}
+    for header in headers.values():
+        key = " ".join(header.casefold().split())
+        counts[key] = counts.get(key, 0) + 1
+    return {
+        index: header for index, header in headers.items()
+        if counts[" ".join(header.casefold().split())] == 1
+    }
+
+
+def workbook_formula_review_candidates(
+    price_proof: Any, sheet_columns: Any,
+) -> List[Dict[str, str]]:
+    """Return bounded same-row formula candidates from a verified price proof.
+
+    Only the trusted positional header, exact sheet/cell coordinates and the
+    proven relationship are exposed. Values, formulas, inferred roles,
+    amounts and approval never enter this evidence.
+    """
+    if not isinstance(price_proof, MappingABC):
+        return []
+    proof = price_proof
+    price_sheet, price_cell = _split_qualified_cell(proof.get("cell"))
+    price_match = _CELL_COORDINATE_RE.match(price_cell)
+    if not price_sheet or not price_match:
+        return []
+    price_row = int(price_match.group(2))
+    price_sheet_key = _sheet_key(price_sheet)
+
+    candidates: Dict[str, Dict[str, bool]] = {}
+
+    def note(raw_sheet: Any, raw_cell: Any, *,
+             used_by: bool = False, uses: bool = False) -> None:
+        cell_sheet, cell = _split_qualified_cell(raw_cell)
+        if cell_sheet:
+            if _sheet_key(cell_sheet) != price_sheet_key:
+                return
+        elif raw_sheet is not None and str(raw_sheet).strip():
+            if _sheet_key(raw_sheet) != price_sheet_key:
+                return
+        else:
+            return
+        match = _CELL_COORDINATE_RE.match(cell)
+        if not match or int(match.group(2)) != price_row:
+            return
+        if cell == price_cell:
+            return
+        entry = candidates.setdefault(
+            cell, {"used_by": False, "uses": False})
+        if used_by:
+            entry["used_by"] = True
+        if uses:
+            entry["uses"] = True
+
+    dependencies = proof.get("dependencies")
+    if isinstance(dependencies, (list, tuple)):
+        for item in dependencies:
+            if not isinstance(item, MappingABC):
+                continue
+            if item.get("role") != "intermediate":
+                continue
+            note(item.get("sheet"), item.get("cell"), used_by=True)
+
+    dependents = proof.get("same_row_formula_dependents")
+    if isinstance(dependents, (list, tuple)):
+        for item in dependents:
+            if not isinstance(item, MappingABC):
+                continue
+            status = str(item.get("status") or "").strip().lower()
+            note(
+                item.get("sheet"), item.get("cell"),
+                uses=status == "dependent",
+            )
+
+    ordered = sorted(
+        candidates.items(),
+        key=lambda pair: (
+            0 if pair[1]["used_by"] else 1,
+            _cell_sort_key(pair[0]),
+        ),
+    )
+    headers = _review_headers(sheet_columns)
+    review: List[Dict[str, str]] = []
+    for cell, relations in ordered:
+        if len(review) >= _MAX_WORKBOOK_FORMULA_REVIEW_CANDIDATES:
+            break
+        match = _CELL_COORDINATE_RE.match(cell)
+        if not match:
+            continue
+        column_index = 0
+        for character in match.group(1).upper():
+            column_index = column_index * 26 + (ord(character) - 64)
+        header = headers.get(column_index)
+        if header is None:
+            continue
+        relationship = (
+            "used_by_price" if relations["used_by"]
+            else "uses_price" if relations["uses"]
+            else "unresolved"
+        )
+        review.append({
+            "header": header,
+            "sheet": price_sheet,
+            "cell": cell,
+            "relationship": relationship,
+        })
+    return review
+
+
+def row_formula_review_candidates(
+    formulas: Any, sheet: Any, row: Any, sheet_columns: Any,
+) -> List[Dict[str, str]]:
+    """Return bounded same-row formula positions from an authorized sheet read.
+
+    ``formulas`` maps cell coordinates to expressions in the pinned sidecar;
+    ``sheet`` and ``row`` have already been verified by the caller. Only
+    positions with a unique valid positional header are published, in physical
+    order, with an unresolved relationship. Values and expressions never enter
+    this evidence.
+    """
+    if not isinstance(formulas, MappingABC):
+        return []
+    try:
+        target_row = int(row)
+    except (TypeError, ValueError, OverflowError):
+        return []
+    cells: Dict[str, int] = {}
+    for key in formulas:
+        cell = str(key or "").replace("$", "").upper()
+        match = _CELL_COORDINATE_RE.match(cell)
+        if not match or int(match.group(2)) != target_row:
+            continue
+        column_index = _column_index(match.group(1))
+        if column_index is not None:
+            cells[cell] = column_index
+    headers = _review_headers(sheet_columns)
+    sheet_name = _unquote_sheet_name(sheet)
+    review: List[Dict[str, str]] = []
+    for cell in sorted(cells, key=_cell_sort_key):
+        if len(review) >= _MAX_WORKBOOK_FORMULA_REVIEW_CANDIDATES:
+            break
+        header = headers.get(cells[cell])
+        if header is None:
+            continue
+        review.append({
+            "header": header,
+            "sheet": sheet_name,
+            "cell": cell,
+            "relationship": "unresolved",
+        })
+    return review
 
 
 def _referenced_sheet_provider(content: bytes):

@@ -682,6 +682,25 @@ export async function approveFormulaGuidance(
   return data;
 }
 
+export type FormulaCandidateSelectionPayload = {
+  question_id: string;
+  source_step_id: string;
+  cell: string;
+  expected_task_version: number;
+};
+
+export async function selectFormulaCandidate(
+  runId: string,
+  payload: FormulaCandidateSelectionPayload
+): Promise<Record<string, any>> {
+  const { data } = await apiClient.post<Record<string, any>>(
+    `/api/assignments/${encodeURIComponent(runId)}/formula-candidate`,
+    payload,
+    { retry: false }
+  );
+  return data;
+}
+
 export async function reconcileAssignmentStep(
   runId: string,
   stepId: string,

@@ -140,6 +140,15 @@ class AssignmentFormulaGuidance(BaseModel):
     expected_task_version: int = Field(strict=True, ge=1)
 
 
+class AssignmentFormulaCandidate(BaseModel):
+    """Select one same-row workbook formula candidate for review."""
+
+    question_id: str = Field(min_length=1, max_length=255)
+    source_step_id: str = Field(min_length=1, max_length=255)
+    cell: str = Field(min_length=1, max_length=128)
+    expected_task_version: int = Field(strict=True, ge=1)
+
+
 class AssignmentRetry(BaseModel):
     reason: str = "retry a failed step after the cause was repaired"
     expected_operation_id: Optional[str] = None
@@ -2920,26 +2929,234 @@ async def _record_information_wait(
     return added
 
 
+_QUOTE_FREIGHT_CANDIDATE_FIELDS = (
+    "header", "sheet", "cell", "relationship",
+)
+_QUOTE_FREIGHT_CANDIDATE_LIMIT = 8
+
+
+def _quote_freight_formula_candidates(
+    assignment: Optional[Mapping[str, Any]],
+    projection: Optional[Mapping[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Bounded same-row formula candidates for the manual freight question.
+
+    Only the exact current applied quote-item read produced from the sealed
+    request provenance can contribute. Missing, stale, ambiguous, incomplete,
+    multi-source or owner-less receipts return no candidates; no new read or
+    download is performed and the manual amount contract is unchanged.
+    """
+    if not isinstance(assignment, Mapping):
+        return None
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return None
+    requester_id = provenance.get("requester_id")
+    requested = provenance.get("requested_quote_lines")
+    item_column = provenance.get("quote_item_column")
+    if (not isinstance(requester_id, str) or not requester_id.strip()
+            or not isinstance(requested, Mapping)
+            or requested.get("requester_id") != requester_id
+            or not isinstance(item_column, str) or not item_column.strip()
+            or _is_internal_quote_column(item_column)):
+        return None
+    lines = requested.get("lines")
+    if not isinstance(lines, list) or len(lines) != 1:
+        return None
+    line = lines[0]
+    if not isinstance(line, Mapping):
+        return None
+    item_id = line.get("item_id")
+    if not isinstance(item_id, str) or not item_id.strip():
+        return None
+
+    sources = assignment.get("sources")
+    if not isinstance(sources, list) or len(sources) != 1:
+        return None
+    raw_source = sources[0]
+    if not isinstance(raw_source, Mapping):
+        return None
+    source_binding = raw_source.get("binding")
+    if not isinstance(source_binding, Mapping):
+        return None
+    source_identity = _source_identity(source_binding)
+    if (source_identity is None
+            or not source_identity.get("resource_id")
+            or not source_identity.get("source_version")
+            or not source_identity.get("sheet")):
+        return None
+    resource_id = source_identity["resource_id"]
+    source_version = source_identity["source_version"]
+    sheet = source_identity["sheet"]
+
+    steps = assignment.get("steps")
+    if not isinstance(steps, list):
+        return None
+    reads = [
+        step for step in steps
+        if isinstance(step, Mapping)
+        and str(step.get("adapter") or "") == "dataset.read"
+    ]
+    if len(reads) != 1:
+        return None
+    step = reads[0]
+    step_id = step.get("step_id")
+    if (not isinstance(step_id, str) or not step_id.strip()
+            or step.get("historical_result")
+            or step.get("status") != "applied"):
+        return None
+    if isinstance(projection, Mapping):
+        visible = [
+            item for item in projection.get("steps") or []
+            if isinstance(item, Mapping) and item.get("step_id") == step_id
+        ]
+        if len(visible) != 1 or visible[0].get("historical_result"):
+            return None
+    inputs = step.get("inputs")
+    if not isinstance(inputs, Mapping):
+        return None
+    binding = inputs.get("resource_binding")
+    if _source_identity(binding) != source_identity:
+        return None
+    filters = inputs.get("filters")
+    if (not isinstance(filters, list) or len(filters) != 1
+            or not isinstance(filters[0], Mapping)
+            or dict(filters[0]) != {
+                "column": item_column,
+                "operator": "in",
+                "value": [item_id],
+            }):
+        return None
+
+    result = step.get("result")
+    if not isinstance(result, Mapping):
+        return None
+    coverage = result.get("coverage")
+    if (not isinstance(coverage, Mapping)
+            or coverage.get("truncated") is not False
+            or coverage.get("complete") is False
+            or coverage.get("known") is False):
+        return None
+    rows = result.get("rows")
+    if (not isinstance(rows, list) or len(rows) != 1
+            or result.get("matched_count") != 1):
+        return None
+    row = rows[0]
+    if not isinstance(row, Mapping):
+        return None
+    row_number = row.get("__sheet_row")
+    if type(row_number) is not int or row_number < 1:
+        return None
+    if row.get(item_column) != item_id:
+        return None
+    verification = result.get("verification")
+    if not isinstance(verification, Mapping):
+        return None
+    if (verification.get("status") != "verified"
+            or verification.get("resource_id") != resource_id
+            or verification.get("version") != source_version):
+        return None
+    schema = result.get("schema")
+    if not isinstance(schema, (list, tuple)) or not schema:
+        return None
+    sheet_columns: List[str] = []
+    for entry in schema:
+        if isinstance(entry, Mapping):
+            column = entry.get("column")
+            if column is None:
+                column = entry.get("name")
+        elif isinstance(entry, str):
+            column = entry
+        else:
+            column = None
+        if not isinstance(column, str) or not column:
+            return None
+        if column == "__sheet_row":
+            continue
+        sheet_columns.append(column)
+    if (not sheet_columns
+            or len(set(sheet_columns)) != len(sheet_columns)):
+        return None
+    formulas = result.get("formulas")
+    if not isinstance(formulas, Mapping) or not formulas:
+        return None
+    try:
+        from core.assignment_formula_evidence import (
+            row_formula_review_candidates,
+        )
+
+        raw_candidates = row_formula_review_candidates(
+            formulas, sheet, row_number, sheet_columns)
+    except Exception:  # noqa: BLE001 - no helper means no candidate proof
+        return None
+    if not isinstance(raw_candidates, (list, tuple)) or not raw_candidates:
+        return None
+    candidates: List[Dict[str, Any]] = []
+    for item in raw_candidates[:_QUOTE_FREIGHT_CANDIDATE_LIMIT]:
+        if not isinstance(item, Mapping):
+            return None
+        projected: Dict[str, Any] = {}
+        for key in _QUOTE_FREIGHT_CANDIDATE_FIELDS:
+            value = item.get(key)
+            if value in (None, ""):
+                return None
+            projected[key] = value
+        candidates.append(projected)
+    if not candidates:
+        return None
+    return {
+        "source_step_id": step_id,
+        "source_version": source_version,
+        "formula_candidates": candidates,
+    }
+
+
 def _quote_freight_question(assignment: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from core.assignment_plan import assignment_projection
 
+    projection = assignment_projection(assignment or {})
+    steps = (
+        projection.get("steps", [])
+        if isinstance(projection, Mapping) else []
+    )
     proofs = [
-        step["formula_proof"] for step in assignment_projection(assignment or {}).get("steps", [])
-        if step.get("formula_proof") and not step.get("historical_result")
+        step["formula_proof"] for step in steps
+        if isinstance(step, Mapping)
+        and step.get("formula_proof") and not step.get("historical_result")
     ]
     selected = proofs[0] if len(proofs) == 1 else None
+    inputs: Dict[str, Any] = {
+        "answer_contract": "quote_freight_amount_v1",
+    }
+    next_action = (
+        "Enter an approved amount and currency such as 12.50 USD, "
+        "or 0 USD if freight does not apply.")
+    if selected:
+        question_text = (
+            f"Does the workbook formula at {selected['cell']} apply "
+            "to freight for this quote?"
+        )
+    else:
+        question_text = (
+            "What approved freight amount and currency apply to this quote?")
+        evidence = (
+            _quote_freight_formula_candidates(assignment, projection)
+            if not proofs else None
+        )
+        if evidence:
+            inputs.update(evidence)
+            next_action = (
+                "The formula candidates are same-row workbook calculations "
+                "shown for review only; none is asserted to be freight. "
+                "Enter an approved amount and currency such as 12.50 USD, "
+                "or 0 USD if freight does not apply.")
     return {
         "kind": "business_decision",
         "concept": "quote_freight",
-        "question": (
-            f"Does the workbook formula at {selected['cell']} apply to freight for this quote?"
-            if selected else "What approved freight amount and currency apply to this quote?"
-        ),
+        "question": question_text,
         "reason": "The quote has no authorized freight term.",
-        "next_action": (
-            "Enter an approved amount and currency such as 12.50 USD, "
-            "or 0 USD if freight does not apply."),
-        "inputs": {"answer_contract": "quote_freight_amount_v1"},
+        "next_action": next_action,
+        "inputs": inputs,
     }
 
 
@@ -6565,6 +6782,243 @@ async def approve_formula_guidance(
     if follow_through is not None:
         response["follow_through"] = follow_through
     return response
+
+
+class _FormulaCandidateRefused(Exception):
+    """The selected formula candidate no longer matches current task state."""
+
+
+def _formula_candidate_selection(record, assignment, body):
+    from core.assignment_plan import assignment_projection, step_by_id
+
+    if (record.get("task_version") != body.expected_task_version
+            or str(assignment.get("status") or "").lower() == "cancelled"
+            or str((record.get("task_revision") or {}).get("authorization")
+                   or "").lower() == "cancelled"):
+        raise _FormulaCandidateRefused()
+    questions = [
+        question for question in _open_quote_freight_questions(record)
+        if question.get("question_id") == body.question_id
+    ]
+    if len(questions) != 1:
+        raise _FormulaCandidateRefused()
+    inputs = questions[0].get("inputs")
+    if (not isinstance(inputs, Mapping)
+            or inputs.get("answer_contract") != "quote_freight_amount_v1"
+            or inputs.get("source_step_id") != body.source_step_id):
+        raise _FormulaCandidateRefused()
+    if _quote_freight_already_accepted(assignment):
+        raise _FormulaCandidateRefused()
+    projection = assignment_projection(assignment)
+    step = step_by_id(assignment, body.source_step_id) or {}
+    visible = step_by_id(projection, body.source_step_id) or {}
+    result = step.get("result")
+    if (step.get("status") != "applied"
+            or step.get("historical_result")
+            or not visible or visible.get("historical_result")
+            or not isinstance(result, Mapping)):
+        raise _FormulaCandidateRefused()
+    evidence = _quote_freight_formula_candidates(assignment, projection)
+    if (not isinstance(evidence, Mapping)
+            or evidence.get("source_step_id") != body.source_step_id
+            or evidence.get("source_version") != inputs.get("source_version")
+            or not isinstance(evidence.get("formula_candidates"), list)):
+        raise _FormulaCandidateRefused()
+    matches = [
+        dict(item) for item in evidence["formula_candidates"]
+        if isinstance(item, Mapping) and item.get("cell") == body.cell
+    ]
+    if len(matches) != 1:
+        raise _FormulaCandidateRefused()
+    candidate = matches[0]
+    persisted = [
+        dict(item) for item in inputs.get("formula_candidates") or []
+        if isinstance(item, Mapping)
+    ]
+    if candidate not in persisted:
+        raise _FormulaCandidateRefused()
+    step_inputs = step.get("inputs")
+    binding = (
+        step_inputs.get("resource_binding")
+        if isinstance(step_inputs, Mapping) else None
+    )
+    if not isinstance(binding, Mapping):
+        raise _FormulaCandidateRefused()
+    resource_id = str(binding.get("resource_id") or "")
+    version = str(binding.get("source_version") or "")
+    if (not resource_id or not version
+            or version != evidence.get("source_version")):
+        raise _FormulaCandidateRefused()
+    existing = result.get("formula_proof")
+    if existing:
+        provenance = (
+            existing.get("provenance") if isinstance(existing, Mapping) else None
+        )
+        if (not isinstance(provenance, Mapping)
+                or not provenance.get("selected_by")
+                or provenance.get("question_id") != body.question_id):
+            raise _FormulaCandidateRefused()
+    return {
+        "candidate": candidate,
+        "binding": binding,
+        "resource_id": resource_id,
+        "version": version,
+    }
+
+
+def _formula_candidate_cell_position(cell: Any) -> tuple[int, int]:
+    """Parse one strict Excel A1 reference as (row, one-based column)."""
+    from openpyxl.utils.cell import (
+        column_index_from_string,
+        coordinate_from_string,
+    )
+
+    if not isinstance(cell, str) or not cell:
+        raise ValueError("cell must be a strict Excel A1 reference")
+    try:
+        column_letters, row_value = coordinate_from_string(cell)
+    except (TypeError, ValueError):
+        raise ValueError("cell must be a strict Excel A1 reference") from None
+    row_text = str(row_value)
+    if (
+        not row_text.isdigit()
+        or row_text.startswith("0")
+        or cell != f"{column_letters}{row_text}"
+    ):
+        raise ValueError("cell must be a strict Excel A1 reference")
+    try:
+        row_number = int(row_text)
+        column_position = column_index_from_string(column_letters)
+    except (TypeError, ValueError):
+        raise ValueError("cell must be a strict Excel A1 reference") from None
+    if (not 1 <= row_number <= 1048576
+            or not 1 <= column_position <= 16384):
+        raise ValueError("cell must be a strict Excel A1 reference")
+    return row_number, column_position
+
+
+async def _connected_formula_proof(resolved, row_number, column_position):
+    from core.assignment_formula_evidence import (
+        connected_workbook_formula_evidence,
+    )
+    return await connected_workbook_formula_evidence(
+        resolved, row_number, column_position)
+
+
+@router.post("/{run_id}/formula-candidate")
+async def select_formula_candidate(
+    run_id: str,
+    body: AssignmentFormulaCandidate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Record one supervisor-selected same-row formula as independent proof."""
+    from core.assignment_executor import NeedsContext, _recheck_binding
+    from core.assignment_formula_evidence import FormulaEvidenceError
+    from core.assignment_plan import step_by_id
+    from core.audit_access import AuditAccessDenied, authoritative_actor
+
+    refused = HTTPException(
+        status_code=409,
+        detail="Refresh the assignment before selecting a formula candidate.",
+    )
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as exc:
+        raise HTTPException(
+            status_code=exc.status_code, detail=exc.message) from None
+    if not user_meets_role(actor, UserRole.TEAM_LEAD):
+        raise HTTPException(
+            status_code=403,
+            detail="Only a supervisor may select a formula candidate.",
+        )
+    run = _scoped_run(run_id, actor)
+    workspace_id = str(run.get("workspace_id") or "").strip()
+    tenant_id = str(run.get("tenant_id") or "").strip()
+    if not workspace_id or not tenant_id or (
+            workspace_id != (actor.workspace_id or "default")
+            or tenant_id != (actor.tenant_id or "default")):
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    executor = _executor(run)
+    lifecycle = executor.lifecycle
+    record = lifecycle.get_task(run_id) or {}
+    assignment = record.get("assignment") or {}
+    try:
+        selected = _formula_candidate_selection(record, assignment, body)
+    except _FormulaCandidateRefused:
+        raise refused from None
+    context = {
+        "workspace_id": workspace_id,
+        "tenant_id": tenant_id,
+        "employee_id": str(actor.id),
+        "actor_id": str(actor.id),
+    }
+    try:
+        row_number, column_position = _formula_candidate_cell_position(
+            selected["candidate"]["cell"])
+    except ValueError:
+        raise refused from None
+    try:
+        resolved = await run_in_threadpool(
+            _recheck_binding, selected["binding"], context)
+        independent = await _connected_formula_proof(
+            resolved, row_number, column_position)
+    except (FormulaEvidenceError, NeedsContext):
+        raise refused from None
+    qualified_cell = (
+        f"{selected['candidate']['sheet']}!{selected['candidate']['cell']}")
+    if (not isinstance(independent, Mapping)
+            or independent.get("cell") != qualified_cell
+            or independent.get("workbook_revision") != selected["version"]):
+        raise refused
+    stored_proof = copy.deepcopy(dict(independent))
+    provenance = (
+        dict(stored_proof.get("provenance"))
+        if isinstance(stored_proof.get("provenance"), Mapping) else {}
+    )
+    provenance.update({
+        "kind": "formula_candidate_selection",
+        "selected_by": str(actor.id),
+        "actor_id": str(actor.id),
+        "question_id": body.question_id,
+        "source_step_id": body.source_step_id,
+        "cell": selected["candidate"]["cell"],
+        "resource_id": selected["resource_id"],
+        "source_version": selected["version"],
+    })
+    stored_proof["provenance"] = provenance
+
+    def compute(record, assignment):
+        fresh = _formula_candidate_selection(record, assignment, body)
+        fresh_qualified_cell = (
+            f"{fresh['candidate']['sheet']}!{fresh['candidate']['cell']}")
+        if (stored_proof.get("cell") != fresh_qualified_cell
+                or stored_proof.get("workbook_revision") != fresh["version"]):
+            raise _FormulaCandidateRefused()
+        new_assignment = copy.deepcopy(assignment)
+        target = step_by_id(new_assignment, body.source_step_id)
+        result = copy.deepcopy(dict(target.get("result") or {}))
+        result["formula_proof"] = copy.deepcopy(stored_proof)
+        target["result"] = result
+        return new_assignment, {
+            "formula_proof": copy.deepcopy(stored_proof),
+            "question_id": body.question_id,
+            "cell": selected["candidate"]["cell"],
+        }
+
+    try:
+        receipt = lifecycle.mutate_assignment_and_task(
+            run_id, compute,
+            rationale="Record selected workbook formula candidate for review")
+    except (_FormulaCandidateRefused, TaskLifecycleError):
+        raise refused from None
+    return {
+        "status": "selected",
+        "formula_proof": receipt.get("formula_proof", stored_proof),
+        "question_id": receipt.get("question_id", body.question_id),
+        "cell": receipt.get("cell", selected["candidate"]["cell"]),
+        "assignment": executor.status(run_id),
+    }
 
 
 # ---------------------------------------------------------------------------
