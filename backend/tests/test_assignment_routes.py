@@ -6987,3 +6987,315 @@ def test_formula_guidance_retry_after_committed_lesson_settles_task(
         == "reviewed_workbook_formula_v1"
     ]
     assert len(reusable) == 1
+
+
+def _auto_formula_catalog(route_env, tmp_path, monkeypatch):
+    """Synthetic scoped catalog workbook with unique and duplicate items."""
+    import hashlib
+    from io import BytesIO
+    from unittest.mock import AsyncMock
+
+    import pandas as pd
+    from openpyxl import Workbook
+
+    from core.models import IntegrationToken
+
+    entry = _scotch_catalog(route_env, tmp_path, monkeypatch)
+    frame = pd.DataFrame({
+        "Item Number": ["AUTO-1", "AUTO-2", "AUTO-DUP", "AUTO-DUP", "AUTO-OTHER"],
+        "Weight": [350, 175, 150, 140, 100],
+        "Total": [210.0, 105.0, 90.0, 84.0, 60.0],
+        "__sheet_row": [2, 3, 4, 5, 6],
+    })
+    frame.to_parquet(entry.parquet_path, index=False)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Auto Rates"
+    sheet.append(["Item Number", "Weight", "Total"])
+    for row_index, (item, weight) in enumerate(zip(
+            frame["Item Number"].tolist(), frame["Weight"].tolist()), start=2):
+        sheet[f"A{row_index}"] = item
+        sheet[f"B{row_index}"] = weight
+        sheet[f"C{row_index}"] = f"=$H$1*B{row_index}"
+    sheet["H1"] = 0.6
+    with BytesIO() as stream:
+        workbook.save(stream)
+        content = stream.getvalue()
+    workbook.close()
+    content_hash = hashlib.sha1(content).hexdigest()
+    entry.source = "zoho_workdrive"
+    entry.content_hash = content_hash
+    entry.entity_name = "Auto Rates"
+    entry.dataset_name = "auto_formula_rates"
+    entry.file_name = "auto-formula-rates.xlsx"
+    entry.row_count = len(frame)
+    entry.column_count = len(frame.columns)
+    entry.columns_json = {
+        "columns": [
+            {"name": column, "samples": [
+                value.item() if hasattr(value, "item") else value
+                for value in frame[column].head(2).tolist()]}
+            for column in frame.columns
+        ],
+        "coverage": {
+            "known": True, "source_row_count": len(frame),
+            "materialized_row_count": len(frame), "truncated": False,
+        },
+    }
+    db = route_env["db"]
+    db.query(IntegrationToken).filter_by(
+        user_id="lead-1", provider="onedrive").one().provider = "zoho_workdrive"
+    db.commit()
+    monkeypatch.setattr(
+        "core.pricing_calculation._download_workbook_bytes",
+        AsyncMock(return_value=content))
+    return entry, content_hash
+
+
+def _stub_auto_formula_discovery(monkeypatch):
+    async def discovery(context, **kwargs):
+        return {
+            "proposal": {
+                "proposal_kind": "evidence_read",
+                "reason": "Read the authorized catalog price source.",
+                "evidence_reads": [{
+                    "step_id": "evidence-1",
+                    "title": "Read the catalog source",
+                    "source_id": context["sources"][0]["source_id"],
+                }],
+            },
+            "source": "model", "technical_fallback": False, "errors": [],
+        }
+
+    monkeypatch.setattr(
+        "api.assignment_routes.propose_employee_work", discovery)
+
+
+def _auto_formula_request(
+    entry, item_id="AUTO-2", *, quote_lines=None, quote_item_column="Item Number",
+    source_overrides=None,
+):
+    line = {
+        "item_id": item_id, "quantity": "1", "unit": "each",
+        "price_basis": "list", "pack_size": 1, "currency": "CAD",
+    }
+    source = {
+        "kind": "workbook",
+        "dataset_name": entry.dataset_name,
+        "sheet": entry.entity_name,
+        "formula_column": "Total",
+    }
+    for key, value in (source_overrides or {}).items():
+        if value is None:
+            source.pop(key, None)
+        else:
+            source[key] = value
+    return {
+        "objective": "Quote the selected catalog item with its workbook formula",
+        "sources": [source],
+        "quote_lines": [line] if quote_lines is None else quote_lines,
+        "quote_item_column": quote_item_column,
+        "task_context": {
+            "formula_scope": {
+                "task": "quote", "category": "machinery", "unit": "lb"}},
+        "authorized_actions": ["retrieve", "calculate"],
+        "use_model": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["missing_column", "internal_column", "multi_line", "no_item_column",
+     "no_quote_lines", "two_sources"],
+)
+def test_quote_item_formula_column_rejects_unsafe_request_shapes(
+        route_env, tmp_path, monkeypatch, case):
+    entry, _content_hash = _auto_formula_catalog(
+        route_env, tmp_path, monkeypatch)
+    _stub_auto_formula_discovery(monkeypatch)
+    second_line = {
+        "item_id": "AUTO-1", "quantity": "1", "unit": "each",
+        "price_basis": "list", "pack_size": 1, "currency": "CAD",
+    }
+    if case == "missing_column":
+        payload = _auto_formula_request(
+            entry, source_overrides={"formula_column": "Not A Column"})
+    elif case == "internal_column":
+        payload = _auto_formula_request(
+            entry, source_overrides={"formula_column": "__sheet_row"})
+    elif case == "multi_line":
+        payload = _auto_formula_request(entry, quote_lines=[second_line, {
+            **second_line, "item_id": "AUTO-2"}])
+    elif case == "no_item_column":
+        payload = _auto_formula_request(entry, quote_item_column=None)
+    elif case == "no_quote_lines":
+        payload = _auto_formula_request(entry, quote_lines=[])
+    else:
+        payload = _auto_formula_request(entry)
+        payload["sources"].append(dict(payload["sources"][0]))
+    response = route_env["client"].post(
+        "/api/assignments/from-objective", json=payload)
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"].get("error") == "invalid_formula_selection"
+
+
+def test_quote_item_formula_column_derives_original_row_from_catalog_read(
+        route_env, tmp_path, monkeypatch):
+    from decimal import Decimal
+
+    entry, content_hash = _auto_formula_catalog(
+        route_env, tmp_path, monkeypatch)
+    _stub_auto_formula_discovery(monkeypatch)
+    response = route_env["client"].post(
+        "/api/assignments/from-objective",
+        json=_auto_formula_request(entry, "AUTO-2"))
+    assert response.status_code == 200, response.text
+    assignment = route_env["lifecycle"].get_assignment(
+        response.json()["run_id"])
+    source_step = next(
+        step for step in assignment["steps"] if step["step_id"] == "source-1")
+    assert source_step["adapter"] == "dataset.read"
+    assert source_step["status"] == "applied", source_step
+    assert source_step["inputs"]["formula_column"] == "Total"
+    assert source_step["inputs"]["formula_row_from_quote_item"] is True
+    assert "formula_row" not in source_step["inputs"]
+    assert source_step["inputs"]["filters"] == [{
+        "column": "Item Number", "operator": "in", "value": ["AUTO-2"],
+    }]
+    assert "path" not in source_step["inputs"]["resource_binding"]
+    result = source_step["result"]
+    assert result["matched_count"] == 1
+    assert [row["Item Number"] for row in result["rows"]] == ["AUTO-2"]
+    assert result["rows"][0]["__sheet_row"] == 3
+    proof = result["formula_proof"]
+    assert proof["cell"] == "Auto Rates!C3"
+    assert proof["formula"] == "=$H$1*B3"
+    assert Decimal(proof["computation"]) == Decimal("105")
+    assert proof["workbook_revision"] == content_hash
+    provenance = assignment["provenance"]
+    assert provenance["quote_item_formula"] == {
+        "mode": "quote_item",
+        "step_id": "source-1",
+        "formula_column": "Total",
+        "quote_item_column": "Item Number",
+        "item_id": "AUTO-2",
+        "resource_id": str(entry.id),
+        "source_version": content_hash,
+        "sheet": entry.entity_name,
+    }
+    assert provenance["formula_scope"] == {
+        "task": "quote", "category": "machinery", "unit": "lb"}
+
+
+@pytest.mark.parametrize(
+    "item_id, expected_fragment",
+    [("AUTO-DUP", "matched=2"), ("AUTO-MISSING", "matched=0")],
+    ids=["duplicate-item-row", "missing-item-row"],
+)
+def test_quote_item_formula_column_pauses_without_unique_original_row(
+        route_env, tmp_path, monkeypatch, item_id, expected_fragment):
+    from core.task_lifecycle import open_unresolved_questions
+
+    entry, _content_hash = _auto_formula_catalog(
+        route_env, tmp_path, monkeypatch)
+    _stub_auto_formula_discovery(monkeypatch)
+    response = route_env["client"].post(
+        "/api/assignments/from-objective",
+        json=_auto_formula_request(entry, item_id))
+    assert response.status_code == 200, response.text
+    record = route_env["lifecycle"].get_task(response.json()["run_id"])
+    assignment = record["assignment"]
+    source_step = next(
+        step for step in assignment["steps"] if step["step_id"] == "source-1")
+    assert source_step["status"] == "waiting", source_step
+    assert not source_step.get("result")
+    assert assignment["status"] != "completed"
+    gaps = open_unresolved_questions(record)
+    gap = next(
+        item for item in gaps if item.get("concept") == "formula_result")
+    assert "exactly one unique selected source row" in gap["reason"]
+    assert expected_fragment in gap["reason"]
+
+
+def test_explicit_formula_row_behavior_is_unchanged_for_multi_line_quote(
+        route_env, tmp_path, monkeypatch):
+    from decimal import Decimal
+
+    entry, _content_hash = _auto_formula_catalog(
+        route_env, tmp_path, monkeypatch)
+    _stub_auto_formula_discovery(monkeypatch)
+    lines = [
+        {"item_id": "AUTO-1", "quantity": "1", "unit": "each",
+         "price_basis": "list", "pack_size": 1, "currency": "CAD"},
+        {"item_id": "AUTO-2", "quantity": "1", "unit": "each",
+         "price_basis": "list", "pack_size": 1, "currency": "CAD"},
+    ]
+    response = route_env["client"].post(
+        "/api/assignments/from-objective",
+        json=_auto_formula_request(
+            entry, quote_lines=lines, source_overrides={"formula_row": 2}))
+    assert response.status_code == 200, response.text
+    assignment = route_env["lifecycle"].get_assignment(
+        response.json()["run_id"])
+    source_step = next(
+        step for step in assignment["steps"] if step["step_id"] == "source-1")
+    assert source_step["status"] == "applied", source_step
+    assert source_step["inputs"]["formula_row"] == 2
+    assert "formula_row_from_quote_item" not in source_step["inputs"]
+    assert source_step["inputs"]["filters"] == [
+        {"column": "__sheet_row", "operator": "eq", "value": 2},
+        {"column": "Item Number", "operator": "in",
+         "value": ["AUTO-1", "AUTO-2"]},
+    ]
+    result = source_step["result"]
+    assert [row["Item Number"] for row in result["rows"]] == ["AUTO-1"]
+    assert result["formula_proof"]["cell"] == "Auto Rates!C2"
+    assert Decimal(result["formula_proof"]["computation"]) == Decimal("210")
+    assert "quote_item_formula" not in assignment["provenance"]
+
+
+def test_unsealed_derived_formula_selection_pauses_without_proof(
+        route_env, tmp_path, monkeypatch):
+    from core.assignment_planner import plan_assignment
+    from core.assignment_resources import resolve_assignment_source
+    from core.task_lifecycle import open_unresolved_questions
+
+    entry, _content_hash = _auto_formula_catalog(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    source = resolve_assignment_source(
+        route_env["db"], lead, {
+            "kind": "workbook",
+            "dataset_name": entry.dataset_name,
+            "sheet": entry.entity_name,
+        })
+    # Simulate a model/foreign step naming the same formula column and mode
+    # without the route's server-sealed source-step identity.
+    source["formula_column"] = "Total"
+    source["formula_row_from_quote_item"] = True
+    plan = plan_assignment(
+        objective="Unsealed model formula selection",
+        sources=[source],
+        authorized_actions=["retrieve"],
+        employee_id=lead.id,
+        workspace_id=lead.workspace_id,
+        tenant_id=lead.tenant_id,
+        provenance={
+            "quote_item_column": "Item Number",
+            "requested_quote_lines": {
+                "lines": [{"item_id": "AUTO-2"}]},
+        },
+    )
+    record = route_env["executor"].create_assignment(
+        "model-formula", plan["objective"], assignment=plan)
+    _run(route_env["executor"].execute(record["run_id"]))
+    step = route_env["lifecycle"].get_assignment(
+        record["run_id"])["steps"][0]
+    assert step["inputs"]["formula_column"] == "Total"
+    assert step["status"] == "waiting", step
+    assert not step.get("result")
+    gaps = open_unresolved_questions(route_env["lifecycle"].get_task(
+        record["run_id"]))
+    gap = next(
+        item for item in gaps if item.get("concept") == "formula_result")
+    assert "not bound to this authorized source step" in gap["reason"]

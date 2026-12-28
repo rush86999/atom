@@ -1091,17 +1091,33 @@ def _resolve_objective_sources(
                     "source access or a permitted discovery scope."),
             },
         )
+    quote_item_formula_column = _validated_quote_item_formula_column(
+        body, references)
     allow_internal = os.getenv("ATOM_ASSIGNMENT_ALLOW_INTERNAL_PATHS") == "1"
     resolved = []
-    for reference in references:
+    for index, reference in enumerate(references):
+        resolution_reference = reference
+        if quote_item_formula_column is not None and index == 0:
+            # Do not hand the unresolved formula column to the generic
+            # resolver: explicit-row validation remains strict for every
+            # other caller. The route binds the validated column to the same
+            # server-resolved catalog source below.
+            resolution_reference = {
+                key: value for key, value in reference.items()
+                if key != "formula_column"
+            }
         try:
-            resolved.append(resolve_assignment_source(
-                db, current_user, reference,
-                allow_internal=allow_internal))
+            resolved_source = resolve_assignment_source(
+                db, current_user, resolution_reference,
+                allow_internal=allow_internal)
         except AssignmentResourceError as exc:
             raise HTTPException(
                 status_code=exc.status,
                 detail={"error": exc.code, "message": str(exc)})
+        if quote_item_formula_column is not None and index == 0:
+            resolved_source = _bind_quote_item_formula_source(
+                resolved_source, quote_item_formula_column)
+        resolved.append(resolved_source)
     return resolved
 
 
@@ -1273,6 +1289,157 @@ def _validated_quote_item_column(
     return column
 
 
+def _validated_quote_item_formula_column(
+    body: "EmployeeObjectiveStart",
+    references: List[Dict[str, Any]],
+) -> Optional[str]:
+    """Return an opt-in formula column whose row must be read from one item.
+
+    A source reference with ``formula_column`` and no ``formula_row`` is a
+    request to derive the original row from the server-scoped catalog read
+    for one exact requested quote item. The row is never caller-supplied in
+    this mode. Explicit ``formula_column`` + ``formula_row`` requests keep
+    their existing behavior and return ``None`` here.
+    """
+    requests = [
+        (index, reference.get("formula_column"))
+        for index, reference in enumerate(references)
+        if reference.get("formula_column") is not None
+        and reference.get("formula_row") is None
+    ]
+    if not requests:
+        return None
+
+    def refused(message: str) -> HTTPException:
+        return HTTPException(
+            status_code=422,
+            detail={
+                "error": "invalid_formula_selection",
+                "message": message,
+            },
+        )
+
+    if len(references) != 1 or len(requests) != 1 or requests[0][0] != 0:
+        raise refused(
+            "formula_column without formula_row requires exactly one "
+            "authorized source and one exact requested item.")
+    formula_column = requests[0][1]
+    if (not isinstance(formula_column, str) or not formula_column
+            or _is_internal_quote_column(formula_column)):
+        raise refused(
+            "formula_column must name an exact non-internal physical source "
+            "column.")
+    quote_item_column = getattr(body, "quote_item_column", None)
+    if (not isinstance(quote_item_column, str)
+            or not quote_item_column.strip()
+            or _is_internal_quote_column(quote_item_column)):
+        raise refused(
+            "formula_column without formula_row requires quote_item_column "
+            "for one exact requested item.")
+    if len(list(getattr(body, "quote_lines", None) or [])) != 1:
+        raise refused(
+            "formula_column without formula_row requires exactly one "
+            "quote_lines item; multi-line requests need an explicit "
+            "formula_row.")
+    return formula_column
+
+
+def _bind_quote_item_formula_source(
+    resolved_source: Any,
+    formula_column: str,
+) -> Dict[str, Any]:
+    """Validate and mark one catalog source for item-derived formula rows."""
+    if (not isinstance(resolved_source, Mapping)
+            or str(resolved_source.get("kind") or "") != "workbook"
+            or str(resolved_source.get("representation") or "") != "parquet_frame"
+            or resolved_source.get("internal_fixture")):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "invalid_formula_selection",
+                "message": (
+                    "formula_column without formula_row requires a "
+                    "server-resolved catalog workbook Parquet source."),
+            },
+        )
+    raw_columns = resolved_source.get("columns")
+    columns = raw_columns if isinstance(raw_columns, (list, tuple)) else []
+    sheet_columns = [
+        str(column) for column in columns
+        if column is not None and str(column) != "__sheet_row"
+    ]
+    if sheet_columns.count(formula_column) != 1:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "invalid_formula_selection",
+                "message": (
+                    f"formula_column {formula_column!r} is missing or "
+                    "ambiguous for the authorized source schema."),
+            },
+        )
+    marked = dict(resolved_source)
+    marked["formula_column"] = formula_column
+    marked["formula_row_from_quote_item"] = True
+    return marked
+
+
+def _quote_item_formula_provenance(
+    resolved_sources: List[Dict[str, Any]],
+    quote_item_column: Optional[str],
+    requested_quote_lines: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    """Seal the server-authorized source identity for a derived formula row."""
+    marked = [
+        source for source in (resolved_sources or [])
+        if isinstance(source, Mapping)
+        and source.get("formula_row_from_quote_item") is True
+    ]
+    if not marked:
+        return None
+    lines = (
+        requested_quote_lines.get("lines")
+        if isinstance(requested_quote_lines, Mapping) else None
+    )
+    if (len(marked) != 1 or len(resolved_sources or []) != 1
+            or not isinstance(quote_item_column, str) or not quote_item_column
+            or not isinstance(lines, list) or len(lines) != 1
+            or not isinstance(lines[0], Mapping)):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "invalid_formula_selection",
+                "message": (
+                    "formula_column without formula_row requires exactly one "
+                    "authorized source and one exact requested quote item."),
+            },
+        )
+    source = marked[0]
+    item_id = lines[0].get("item_id")
+    formula_column = source.get("formula_column")
+    if (not isinstance(item_id, str) or not item_id
+            or not isinstance(formula_column, str) or not formula_column):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "invalid_formula_selection",
+                "message": (
+                    "formula_column without formula_row requires one exact "
+                    "requested item and one exact formula column."),
+            },
+        )
+    return {
+        "mode": "quote_item",
+        "step_id": "source-1",
+        "formula_column": formula_column,
+        "quote_item_column": quote_item_column,
+        "item_id": item_id,
+        "resource_id": str(source.get("resource_id") or ""),
+        "source_version": str(source.get("source_version") or ""),
+        "sheet": str(source.get("sheet") or ""),
+    }
+
+
 _SOURCE_IDENTITY_KEYS = (
     "resource_id", "source_version", "dataset_name", "sheet", "external_id",
 )
@@ -1369,6 +1536,47 @@ def _apply_quote_item_filter(
             inputs = dict(inputs)
             step["inputs"] = inputs
         inputs["filters"] = predicates
+
+
+def _apply_quote_item_formula_column(
+    plan: Dict[str, Any],
+    source: Mapping[str, Any],
+    formula_column: str,
+) -> None:
+    """Bind the auto-derived formula column to the matching source step."""
+    candidates = [
+        step for step in plan.get("steps") or []
+        if isinstance(step, Mapping)
+        and str(step.get("adapter") or "") == "dataset.read"
+    ]
+    matched = []
+    for step in candidates:
+        inputs = step.get("inputs")
+        if not isinstance(inputs, Mapping):
+            continue
+        binding = inputs.get("resource_binding")
+        if isinstance(binding, Mapping) and _same_resolved_source(binding, source):
+            matched.append(step)
+    if len(matched) != 1:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "formula_column without formula_row requires one matching "
+                "dataset.read source step"))
+    step = matched[0]
+    inputs = step.get("inputs")
+    if not isinstance(inputs, dict):
+        inputs = dict(inputs or {})
+        step["inputs"] = inputs
+    if inputs.get("formula_row") is not None or (
+            inputs.get("formula_column") not in (None, formula_column)):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "formula_column without formula_row cannot be combined with "
+                "an explicit formula selection"))
+    inputs["formula_column"] = formula_column
+    inputs["formula_row_from_quote_item"] = True
 
 
 @router.get("/connected-reads")
@@ -3757,6 +3965,8 @@ async def _prepare_employee_objective(body, current_user, db):
         resolved_sources,
         requested_quote_lines,
     )
+    quote_item_formula = _quote_item_formula_provenance(
+        resolved_sources, quote_item_column, requested_quote_lines)
     teaching_recipient = str(
         (body.task_context or {}).get("recipient") or "") or None
     teaching_scope = str(
@@ -3967,10 +4177,18 @@ async def _prepare_employee_objective(body, current_user, db):
                 **({"confirmed_price_currency": confirmed_price_currency}
                    if confirmed_price_currency else {}),
             } if requested_quote_lines else {}),
+            **({"quote_item_formula": quote_item_formula}
+               if quote_item_formula is not None else {}),
         },
         workload_scope=_registered_workload_scope(
             body.registered_task_id, body.objective),
     )
+    if quote_item_formula is not None:
+        _apply_quote_item_formula_column(
+            plan,
+            resolved_sources[0],
+            quote_item_formula["formula_column"],
+        )
     if quote_item_column is not None:
         _apply_quote_item_filter(
             plan,

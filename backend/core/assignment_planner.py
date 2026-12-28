@@ -183,12 +183,26 @@ def _source_step(
             if source.get(key) is not None:
                 inputs[key] = source[key]
     if adapter == "dataset.read" and source.get("formula_column"):
-        inputs.update(
-            formula_column=source["formula_column"], formula_row=source["formula_row"])
-        inputs["filters"] = [
-            *(inputs.get("filters") or []),
-            {"column": "__sheet_row", "operator": "eq", "value": source["formula_row"]},
-        ]
+        formula_column = source["formula_column"]
+        formula_row = source.get("formula_row")
+        if source.get("formula_row_from_quote_item") is True and formula_row is None:
+            # Server-selected single quote item mode: the executor derives the
+            # original row from the already-authorized catalog read after the
+            # route adds the exact quote-item predicate. No row is supplied or
+            # guessed here.
+            inputs["formula_column"] = formula_column
+            inputs["formula_row_from_quote_item"] = True
+        elif formula_row is not None:
+            inputs.update(formula_column=formula_column, formula_row=formula_row)
+            inputs["filters"] = [
+                *(inputs.get("filters") or []),
+                {"column": "__sheet_row", "operator": "eq", "value": formula_row},
+            ]
+        else:
+            # No caller-selected row: only the server-sealed route below may
+            # bind the item-derived mode. An unsealed step reaches the
+            # executor without formula_row and pauses instead of guessing.
+            inputs["formula_column"] = formula_column
     if aggregate:
         inputs["operation"] = str(
             aggregate.get("operation") or "sum").strip().lower()

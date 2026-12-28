@@ -8957,6 +8957,209 @@ test("quote formula details can be reopened from Start after collapsing a partia
   expect(apiClient.post).not.toHaveBeenCalled();
 });
 
+test("employee catalog quote with one line derives a blank formula row from the item and omits formula_row", async () => {
+  const source = {
+    dataset_name: "catalog-formula",
+    sheet: "Prices",
+    kind: "workbook",
+    file_name: "Catalog.xlsx",
+    source: "zoho_workdrive",
+    external_id: "catalog-formula-1",
+    source_version: "v7",
+    columns: ["Item", "Price", "Freight"],
+    numeric_columns: ["Price"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([source]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        "catalog-formula", "Prices", "zoho_workdrive", "catalog-formula-1",
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote one item using the catalog freight formula" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-item-column"), {
+    target: { value: "Item" },
+  });
+
+  const setup = await screen.findByTestId("assignment-formula-setup");
+  fireEvent.click(within(setup).getByText("Workbook formula (optional)"));
+  fireEvent.change(within(setup).getByLabelText("Formula column"), {
+    target: { value: "Freight" },
+  });
+  const row = within(setup).getByLabelText("Formula row") as HTMLInputElement;
+  const start = screen.getByTestId("assignment-start-button");
+  expect(within(setup).getByTestId("assignment-formula-row-derived-note"))
+    .toHaveTextContent("leave Formula row blank");
+  expect(row.value).toBe("");
+  expect(row.placeholder).toBe("Optional Excel row override (blank uses Item ID)");
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2.5" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "contract" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+  expect(start).toBeDisabled();
+  expect(within(setup).getByTestId("assignment-formula-incomplete"))
+    .toBeInTheDocument();
+  fireEvent.change(within(setup).getByLabelText("Formula category"), {
+    target: { value: "machinery" },
+  });
+  expect(start).toBeDisabled();
+  fireEvent.change(within(setup).getByLabelText("Formula measurement unit"), {
+    target: { value: "lb" },
+  });
+  await waitFor(() => expect(start).toBeEnabled());
+
+  fireEvent.change(row, { target: { value: "0" } });
+  expect(start).toBeDisabled();
+  expect(within(setup).getByTestId("assignment-formula-incomplete"))
+    .toBeInTheDocument();
+  fireEvent.change(row, { target: { value: "" } });
+  await waitFor(() => expect(start).toBeEnabled());
+
+  fireEvent.click(screen.getByTestId("assignment-quote-add-item"));
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-1"), {
+    target: { value: "WIDGET-2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-1"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-1"), {
+    target: { value: "box" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-1"), {
+    target: { value: "list" },
+  });
+  expect(start).toBeDisabled();
+  expect(within(setup).queryByTestId("assignment-formula-row-derived-note"))
+    .not.toBeInTheDocument();
+  expect(within(setup).getByTestId("assignment-formula-incomplete"))
+    .toBeInTheDocument();
+
+  fireEvent.click(screen.getByTestId("assignment-quote-remove-item-1"));
+  await waitFor(() =>
+    expect(within(setup).getByTestId("assignment-formula-row-derived-note"))
+      .toBeInTheDocument());
+  await waitFor(() => expect(start).toBeEnabled());
+
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.quote_item_column).toBe("Item");
+  expect(body.quote_lines).toHaveLength(1);
+  expect(body.sources).toEqual([
+    expect.objectContaining({
+      dataset_name: "catalog-formula",
+      sheet: "Prices",
+      source: "zoho_workdrive",
+      external_id: "catalog-formula-1",
+      formula_column: "Freight",
+    }),
+  ]);
+  expect(body.sources[0]).not.toHaveProperty("formula_row");
+  expect(body.task_context).toEqual({
+    formula_scope: { task: "quote", category: "machinery", unit: "lb" },
+  });
+});
+
+test("blank formula row stays invalid outside the one-line employee catalog quote", async () => {
+  const source = {
+    dataset_name: "manual-formula",
+    sheet: "Prices",
+    kind: "workbook",
+    file_name: "Manual.xlsx",
+    source: "zoho_workdrive",
+    external_id: "manual-formula-1",
+    source_version: "v3",
+    columns: ["Item", "Price", "Freight"],
+    numeric_columns: ["Price"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([source]);
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        "manual-formula", "Prices", "zoho_workdrive", "manual-formula-1",
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote with an explicit formula row outside catalog mode" },
+  });
+
+  const setup = await screen.findByTestId("assignment-formula-setup");
+  const start = screen.getByTestId("assignment-start-button");
+  fireEvent.click(within(setup).getByText("Workbook formula (optional)"));
+  fireEvent.change(within(setup).getByLabelText("Formula column"), {
+    target: { value: "Freight" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula category"), {
+    target: { value: "machinery" },
+  });
+  fireEvent.change(within(setup).getByLabelText("Formula measurement unit"), {
+    target: { value: "lb" },
+  });
+  expect(within(setup).queryByTestId("assignment-formula-row-derived-note"))
+    .not.toBeInTheDocument();
+  expect(within(setup).getByTestId("assignment-formula-incomplete"))
+    .toHaveTextContent("exact Excel row");
+  expect(start).toBeDisabled();
+  fireEvent.click(start);
+  expect(apiClient.post).not.toHaveBeenCalled();
+
+  fireEvent.change(within(setup).getByLabelText("Formula row"), {
+    target: { value: "180" },
+  });
+  expect(within(setup).queryByTestId("assignment-formula-incomplete"))
+    .not.toBeInTheDocument();
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments")![1];
+  expect(body.sources).toEqual([
+    expect.objectContaining({
+      dataset_name: "manual-formula",
+      formula_column: "Freight",
+      formula_row: 180,
+    }),
+  ]);
+  expect(body.task_context).toEqual({
+    formula_scope: { task: "quote", category: "machinery", unit: "lb" },
+  });
+});
+
 test("the resulting quote identifies the saved mentor guidance", async () => {
   const reviewed = JSON.parse(JSON.stringify(detail));
   const step = reviewed.assignment.steps[0];

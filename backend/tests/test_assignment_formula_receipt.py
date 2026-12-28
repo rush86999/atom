@@ -1728,3 +1728,108 @@ def test_methodless_calculation_still_fails(route_env, tmp_path, monkeypatch):
         assert "calculation requires" in str(exc)
     else:
         raise AssertionError("a methodless calculation was planned")
+
+
+def test_single_quote_item_formula_column_preserves_mentor_scope_and_freight(
+        route_env, tmp_path, monkeypatch):
+    from decimal import Decimal
+
+    from core.task_lifecycle import open_unresolved_questions
+
+    setup = _dake_quote_world(route_env, tmp_path, monkeypatch)
+    entry = setup["entry"]
+    agent_id = setup["agent_id"]
+    content_hash = setup["content_hash"]
+    client = route_env["client"]
+    lifecycle = route_env["lifecycle"]
+    response = client.post("/api/assignments/from-objective", json={
+        "objective": "Quote the selected Dake machinery item",
+        "agent_id": agent_id,
+        "sources": [{
+            "kind": "workbook",
+            "dataset_name": entry.dataset_name,
+            "sheet": entry.entity_name,
+            "formula_column": "Total",
+        }],
+        "quote_lines": [{
+            "item_id": "DAKE-50H",
+            "quantity": "1", "unit": "each",
+            "price_basis": "list", "pack_size": 1,
+            "currency": "CAD",
+        }],
+        "quote_item_column": "Item Number",
+        "task_context": {
+            "customer": "Dake",
+            "formula_scope": {
+                "task": "quote", "category": "machinery", "unit": "lb"},
+        },
+        "authorized_actions": ["retrieve", "calculate"],
+        "use_model": True,
+    })
+    assert response.status_code == 200, response.text
+    run_id = response.json()["run_id"]
+    original = lifecycle.get_task(run_id)
+    source = original["assignment"]["steps"][0]
+    assert source["adapter"] == "dataset.read"
+    assert source["status"] == "applied", source
+    assert source["inputs"]["formula_column"] == "Total"
+    assert source["inputs"]["formula_row_from_quote_item"] is True
+    assert "formula_row" not in source["inputs"]
+    assert source["inputs"]["filters"] == [{
+        "column": "Item Number", "operator": "in", "value": ["DAKE-50H"],
+    }]
+    proof = source["result"]["formula_proof"]
+    assert proof["cell"] == f"{entry.entity_name}!E3"
+    assert proof["formula"] == "=$H$1*G3"
+    assert Decimal(proof["computation"]) == Decimal("105")
+    assert proof["workbook_revision"] == content_hash
+    row, = source["result"]["rows"]
+    assert row["Item Number"] == "DAKE-50H"
+    assert row["__sheet_row"] == 3
+    provenance = original["assignment"]["provenance"]
+    assert provenance["formula_scope"] == {
+        "task": "quote", "category": "machinery", "unit": "lb"}
+    assert provenance["quote_item_formula"]["item_id"] == "DAKE-50H"
+    assert provenance["quote_item_formula"]["formula_column"] == "Total"
+    questions = [
+        item for item in open_unresolved_questions(original)
+        if item.get("concept") == "quote_freight"]
+    assert len(questions) == 1, questions
+    question = questions[0]
+    approval_request = {
+        "source_step_id": source["step_id"],
+        "task": "quote",
+        "category": "machinery",
+        "measurement_cell": "G3",
+        "unit": "lb",
+        "maximum": "500",
+        "output_currency": "CAD",
+        "output_role": "freight_amount",
+        "freight_status": "estimate",
+        "expected_task_version": original["task_version"],
+    }
+    approved = client.post(
+        f"/api/assignments/{run_id}/formula-guidance", json=approval_request)
+    assert approved.status_code == 200, approved.text
+    body = approved.json()
+    assert body["follow_through"]["status"] == "resolved", body
+    assert body["follow_through"]["question_id"] == question["question_id"]
+    fact = body["follow_through"]["fact"]
+    assert Decimal(fact["value"]) == Decimal("105.00")
+    assert fact["validity"] == {"currency": "CAD"}
+    source_ref, = fact["source_refs"]
+    assert source_ref["resource_id"] == entry.id
+    assert source_ref["source_version"] == content_hash
+    assert source_ref["step_id"] == source["step_id"]
+    assert source_ref["kind"] == "reviewed_workbook_formula_v1"
+    after = lifecycle.get_task(run_id)
+    assert [
+        item for item in open_unresolved_questions(after)
+        if item.get("concept") == "quote_freight"
+    ] == []
+    quote = next((
+        step for step in after["assignment"]["steps"]
+        if step.get("adapter") == "quote.calculate"), None)
+    if quote is not None and quote.get("status") == "applied":
+        assert quote["result"]["value"] == "1085.00"
+    assert route_env["calls"]["send"] == 0

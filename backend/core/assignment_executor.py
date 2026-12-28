@@ -11913,42 +11913,6 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
         load_formulas_for_parquet(path), row_numbers)
     source = _connected_source_block(resolved, binding)
     source_label = _source_label(source)
-    formula_proof = None
-    if inputs.get("formula_column") is not None or inputs.get("formula_row") is not None:
-        from core.assignment_formula_evidence import (
-            FormulaEvidenceError, connected_workbook_formula_evidence,
-        )
-
-        formula_column = inputs.get("formula_column")
-        formula_row = inputs.get("formula_row")
-        sheet_columns = [column for column in physical if column != "__sheet_row"]
-        try:
-            if (not isinstance(formula_column, str)
-                    or sheet_columns.count(formula_column) != 1
-                    or type(formula_row) is not int
-                    or sum(row["__sheet_row"] == formula_row for row in rows) != 1):
-                raise FormulaEvidenceError(
-                    "The formula must identify one selected source row and an exact column.")
-            formula_proof = await connected_workbook_formula_evidence(
-                resolved, formula_row, sheet_columns.index(formula_column) + 1)
-        except FormulaEvidenceError as exc:
-            raise NeedsContext({
-                "concept": "formula_result",
-                "reason": str(exc),
-                "question": "Which authorized workbook cell should supply the calculation?",
-                "kind": "missing_evidence",
-            }) from exc
-    truncated = matched > limit
-    coverage = dict(source.get("coverage") or {})
-    expected_count = coverage.get(
-        "source_row_count", coverage.get("expected_count"))
-    coverage.update({
-        "complete": not truncated,
-        "known": True,
-        "truncated": truncated,
-        "expected_count": expected_count if expected_count is not None else matched,
-        "observed_count": matched,
-    })
     provenance = context.get("provenance")
     provenance = provenance if isinstance(provenance, dict) else {}
     quote_column = provenance.get("quote_item_column")
@@ -11981,6 +11945,116 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
                     and all(item_id in requested_ids for item_id in predicate_ids)):
                 quote_filter_authorized = True
                 break
+    formula_proof = None
+    formula_column = inputs.get("formula_column")
+    formula_row = inputs.get("formula_row")
+    derived_formula_row = False
+    if formula_column is not None or formula_row is not None:
+        from core.assignment_formula_evidence import (
+            FormulaEvidenceError, connected_workbook_formula_evidence,
+        )
+
+        sheet_columns = [column for column in physical if column != "__sheet_row"]
+        try:
+            if inputs.get("formula_row_from_quote_item") is True:
+                # Derived row mode is valid only for the route-sealed source
+                # step reading one exact requested item from the authorized
+                # catalog source. It never guesses a row or column.
+                if formula_row is not None:
+                    raise FormulaEvidenceError(
+                        "A derived formula row cannot be combined with an "
+                        "explicit formula_row.")
+                seal = provenance.get("quote_item_formula")
+                current_step = context.get("step") or {}
+                expected_item = (
+                    seal.get("item_id") if isinstance(seal, Mapping) else None)
+                if (not isinstance(seal, Mapping)
+                        or not isinstance(current_step, Mapping)
+                        or seal.get("mode") != "quote_item"
+                        or seal.get("formula_column") != formula_column
+                        or seal.get("quote_item_column") != quote_column
+                        or not isinstance(quote_column, str) or not quote_column
+                        or not isinstance(expected_item, str) or not expected_item
+                        or not isinstance(requested_lines, Mapping)
+                        or not isinstance(requested_lines.get("lines"), list)
+                        or len(requested_lines.get("lines") or []) != 1
+                        or requested_ids != [expected_item]
+                        or current_step.get("step_id") != seal.get("step_id")
+                        or not str(seal.get("resource_id") or "").strip()
+                        or not str(seal.get("source_version") or "").strip()
+                        or str(seal.get("resource_id") or "") != str(
+                            source.get("resource_id")
+                            or resolved.get("resource_id")
+                            or binding.get("resource_id") or "")
+                        or str(seal.get("source_version") or "") != str(
+                            source.get("source_version")
+                            or resolved.get("source_version")
+                            or binding.get("source_version") or "")
+                        or str(seal.get("sheet") or "") != str(
+                            source.get("sheet") or resolved.get("sheet")
+                            or binding.get("sheet") or "")):
+                    raise FormulaEvidenceError(
+                        "The derived formula selection is not bound to this "
+                        "authorized source step and exact requested item.")
+                if (not isinstance(formula_column, str)
+                        or not formula_column
+                        or formula_column.startswith("__")
+                        or sheet_columns.count(formula_column) != 1):
+                    raise FormulaEvidenceError(
+                        "The derived formula column must name exactly one "
+                        "non-internal source column.")
+                if not quote_filter_authorized:
+                    raise FormulaEvidenceError(
+                        "The derived formula row requires the server-scoped "
+                        "read filtered to the exact requested item.")
+                matched_item_rows = _filter_records(
+                    records,
+                    [{"column": quote_column, "operator": "in",
+                      "value": [expected_item]}],
+                )
+                if len(matched_item_rows) != 1 or len(records) != 1:
+                    raise FormulaEvidenceError(
+                        "The derived formula row requires exactly one unique "
+                        "selected source row for the exact requested item; "
+                        f"matched={len(matched_item_rows)} "
+                        f"selected={len(records)}.")
+                candidate_row = matched_item_rows[0].get("__sheet_row")
+                if (type(candidate_row) is not int or candidate_row < 2
+                        or sum(
+                            1 for record in records
+                            if record.get("__sheet_row") == candidate_row) != 1):
+                    raise FormulaEvidenceError(
+                        "The derived formula row has no unique verified "
+                        "original sheet-row number.")
+                formula_row = candidate_row
+                derived_formula_row = True
+            else:
+                if (not isinstance(formula_column, str)
+                        or sheet_columns.count(formula_column) != 1
+                        or type(formula_row) is not int
+                        or sum(row["__sheet_row"] == formula_row for row in rows) != 1):
+                    raise FormulaEvidenceError(
+                        "The formula must identify one selected source row and an exact column.")
+            formula_proof = await connected_workbook_formula_evidence(
+                resolved, formula_row, sheet_columns.index(formula_column) + 1)
+        except FormulaEvidenceError as exc:
+            raise NeedsContext({
+                "concept": "formula_result",
+                "reason": str(exc),
+                "question": "Which authorized workbook cell should supply the calculation?",
+                "kind": "missing_evidence",
+            }) from exc
+    truncated = matched > limit
+    coverage = dict(source.get("coverage") or {})
+    expected_count = coverage.get(
+        "source_row_count", coverage.get("expected_count"))
+    coverage.update({
+        "complete": not truncated,
+        "known": True,
+        "truncated": truncated,
+        "expected_count": expected_count if expected_count is not None else matched,
+        "observed_count": matched,
+    })
     if quote_filter_authorized:
         selected_quote_records = _filter_records(
             records,
@@ -12000,11 +12074,15 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
             "expected_count": len(requested_ids),
             "observed_count": len(represented_ids),
         })
-    if formula_proof and matched == 1 and any(
-            predicate == {"column": "__sheet_row", "operator": "eq", "value": inputs["formula_row"]}
-            for predicate in inputs.get("filters") or []):
+    if formula_proof and matched == 1 and (
+            derived_formula_row
+            or any(
+                predicate == {"column": "__sheet_row", "operator": "eq",
+                              "value": formula_row}
+                for predicate in inputs.get("filters") or [])):
         # The catalog count still describes the full source. This assignment
-        # authorized one explicit row, so verify the selected population.
+        # authorized one explicit row or one exact selected quote item, so
+        # verify the selected population.
         coverage["expected_count"] = 1
     resource_id = str(source.get("resource_id") or "")
     version = str(source.get("source_version") or "")
