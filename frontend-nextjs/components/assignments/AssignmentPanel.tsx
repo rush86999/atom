@@ -2681,23 +2681,6 @@ export function AssignmentPanel({
     || formulaScopeUnit !== ""
     || formulaInventoryQuantity
     || formulaScopeOutputUnit !== "";
-  const formulaReady = Boolean(formulaSource)
-    && formulaColumnOptions.includes(formulaColumn)
-    && formulaRowNumber !== null
-    && Boolean(formulaScopeCategory)
-    && Boolean(formulaScopeUnit);
-  const reviewedQuantityReady = formulaReady
-    && manualInventoryQuantityChosen
-    && Boolean(formulaScopeOutputUnit);
-  const employeeInventoryQuantityReady = formulaReady
-    && employeeInventoryQuantityChosen;
-  const inventoryReplenishmentReady =
-    reviewedQuantityReady || employeeInventoryQuantityReady;
-  const formulaIncomplete = Boolean(formulaSource)
-    && formulaFieldsTouched
-    && (!formulaReady
-      || (manualInventoryQuantityChosen && !formulaScopeOutputUnit));
-  const quoteFormulaIncomplete = formulaIncomplete && !inventoryQuantityChosen;
   const catalogQuoteActive = startDraft.employeeDecides
     && !startDraft.discover
     && !employeeInventoryQuantityChosen
@@ -2780,6 +2763,33 @@ export function AssignmentPanel({
     && !catalogQuoteTermsMixed
     && (!catalogQuoteCurrencyConfirmationRequired
       || requesterQuoteCurrencyConfirmed);
+  const catalogQuoteFormulaRowOptional = Boolean(formulaSource)
+    && catalogQuoteActive
+    && catalogQuoteHasOneSource
+    && catalogQuotePriceSourceKey !== ""
+    && formulaSourceKey === catalogQuotePriceSourceKey
+    && catalogQuoteItemColumnReady
+    && requesterQuoteLines.length === 1
+    && formulaColumnOptions.includes(formulaColumn);
+  const formulaRowDerivedFromItem = catalogQuoteFormulaRowOptional
+    && formulaRow.trim() === "";
+  const formulaReady = Boolean(formulaSource)
+    && formulaColumnOptions.includes(formulaColumn)
+    && (formulaRowNumber !== null || formulaRowDerivedFromItem)
+    && Boolean(formulaScopeCategory)
+    && Boolean(formulaScopeUnit);
+  const reviewedQuantityReady = formulaReady
+    && manualInventoryQuantityChosen
+    && Boolean(formulaScopeOutputUnit);
+  const employeeInventoryQuantityReady = formulaReady
+    && employeeInventoryQuantityChosen;
+  const inventoryReplenishmentReady =
+    reviewedQuantityReady || employeeInventoryQuantityReady;
+  const formulaIncomplete = Boolean(formulaSource)
+    && formulaFieldsTouched
+    && (!formulaReady
+      || (manualInventoryQuantityChosen && !formulaScopeOutputUnit));
+  const quoteFormulaIncomplete = formulaIncomplete && !inventoryQuantityChosen;
   const requestedOutput = !employeeInventoryQuantityChosen
     && (
       startDraft.deliverableKind === "document"
@@ -2935,12 +2945,13 @@ export function AssignmentPanel({
             source_version: source.source_version,
             sheet: source.sheet,
             ...(formulaReady
-              && formulaRowNumber !== null
               && formulaSourceKey !== ""
               && sourceKey(source) === formulaSourceKey
               ? {
                   formula_column: formulaColumn,
-                  formula_row: formulaRowNumber,
+                  ...(formulaRowNumber !== null
+                    ? { formula_row: formulaRowNumber }
+                    : {}),
                 }
               : {}),
           }));
@@ -4020,8 +4031,12 @@ export function AssignmentPanel({
             </summary>
             <div className="mt-1 space-y-1">
               <p className="text-[10px] text-muted-foreground">
-                Enter the original Excel row and the category and measurement
-                unit that apply to this workbook formula.{" "}
+                {catalogQuoteFormulaRowOptional
+                  ? "Choose the formula column, enter the category and "
+                    + "measurement unit, and leave Formula row blank to use "
+                    + "the item ID's row unless you need an exact row override. "
+                  : "Enter the original Excel row and the category and "
+                    + "measurement unit that apply to this workbook formula. "}
                 {startDraft.employeeDecides
                   ? "For an inventory quantity, the approved mentor lesson "
                     + "supplies the output unit."
@@ -4050,11 +4065,22 @@ export function AssignmentPanel({
                 min={1}
                 max={EXCEL_MAX_ROW}
                 step={1}
-                placeholder="Original Excel row (1-1048576)"
+                placeholder={catalogQuoteFormulaRowOptional
+                  ? "Optional Excel row override (blank uses Item ID)"
+                  : "Original Excel row (1-1048576)"}
                 className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Formula row"
                 data-testid="assignment-formula-row-input"
               />
+              {catalogQuoteFormulaRowOptional ? (
+                <p
+                  className="text-[10px] text-muted-foreground"
+                  data-testid="assignment-formula-row-derived-note"
+                >
+                  Optional override: leave Formula row blank and the item ID
+                  determines its exact row, or enter a row to override it.
+                </p>
+              ) : null}
               <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                 <input
                   value={formulaCategory}
@@ -4140,9 +4166,14 @@ export function AssignmentPanel({
                       ? "Enter the formula column, exact Excel row, category "
                         + "and measurement unit, or clear the inventory "
                         + "quantity choice."
-                      : "Choose a formula column, enter an exact Excel row from 1 to "
-                        + "1048576, and enter the category and measurement unit. Or "
-                        + "clear all four fields."}
+                      : catalogQuoteFormulaRowOptional
+                        ? "Enter the formula category and measurement unit. "
+                          + "Leave Formula row blank to use the item ID's row, "
+                          + "or enter an exact Excel row from 1 to 1048576. Or "
+                          + "clear all the formula fields."
+                        : "Choose a formula column, enter an exact Excel row from 1 to "
+                          + "1048576, and enter the category and measurement unit. Or "
+                          + "clear all four fields."}
                 </p>
               ) : null}
             </div>
