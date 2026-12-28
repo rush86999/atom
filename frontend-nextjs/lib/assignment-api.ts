@@ -696,7 +696,7 @@ export async function selectFormulaCandidate(
   const { data } = await apiClient.post<Record<string, any>>(
     `/api/assignments/${encodeURIComponent(runId)}/formula-candidate`,
     payload,
-    { retry: false }
+    { timeout: 300000, retry: false }
   );
   return data;
 }
