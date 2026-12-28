@@ -3939,6 +3939,7 @@ export function AssignmentPanel({
       <MentorQuestionResearch
         key={`${detail.run_id}:${questionId}`}
         evidence={latestQuestionResearchEvidence(gap)}
+        earlierEvidence={gap.research_evidence?.slice(0, -1)}
         onSearch={(query, publisherDomain) =>
           researchQuestion(
             detail.run_id,

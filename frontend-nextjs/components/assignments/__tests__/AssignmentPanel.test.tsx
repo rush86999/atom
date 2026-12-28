@@ -12961,3 +12961,35 @@ test("mentor research sends only the explicit public query and reloads cited evi
   expect(resolveAssignmentGap).not.toHaveBeenCalled();
   expect(approveFormulaGuidance).not.toHaveBeenCalled();
 });
+
+test("mentor sees retained citations in place after the latest research attempt is unavailable", async () => {
+  const detail = reviewedFormulaDetail();
+  detail.can_research_questions = true;
+  detail.open_gaps = [{
+    question_id: "q-research",
+    question: "Which public guide applies?",
+    kind: "business_decision",
+    concept: "source_research",
+    research_evidence: [{
+      status: "sources_found",
+      sources: [{
+        url: "https://example.org/guide",
+        title: "Earlier public guide",
+        publisher_host: "example.org",
+        excerpt: "The earlier evidence still applies to the review.",
+      }],
+    }, { status: "unavailable", sources: [] }],
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(detail);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  fireEvent.click(await screen.findByText("Research with sources", { exact: true }));
+  expect(await screen.findByText(/Public research is unavailable/)).toBeVisible();
+  const earlier = screen.getByText("Earlier sources", { exact: true }).closest("details");
+  expect(earlier).not.toHaveAttribute("open");
+  earlier!.open = true;
+  expect(within(earlier!).getByRole("link", { name: "Earlier public guide" }))
+    .toHaveAttribute("href", "https://example.org/guide");
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  expect(approveFormulaGuidance).not.toHaveBeenCalled();
+});

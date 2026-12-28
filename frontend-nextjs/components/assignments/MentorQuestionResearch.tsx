@@ -21,6 +21,7 @@ export interface ResearchEvidence {
 export interface MentorQuestionResearchProps {
   onSearch: (query: string, publisherDomain?: string) => Promise<void>;
   evidence?: ResearchEvidence;
+  earlierEvidence?: ResearchEvidence[];
 }
 
 type SearchPhase = "idle" | "pending" | "searched" | "error";
@@ -71,9 +72,59 @@ function getSafeSources(evidence?: ResearchEvidence): SafeSource[] {
   return sources;
 }
 
+function SourceList({
+  sources,
+  keyPrefix,
+}: {
+  sources: SafeSource[];
+  keyPrefix: string;
+}) {
+  return (
+    <ul className="space-y-3">
+      {sources.map((source, index) => {
+        const title = text(source.title);
+        const host = text(source.publisher_host);
+        const excerpt = text(source.excerpt);
+        const date = text(source.published_date);
+        const linkLabel = title || host || source.safeUrl;
+
+        return (
+          <li key={`${keyPrefix}-${source.safeUrl}-${index}`} className="min-w-0">
+            <article className="min-w-0">
+              <a
+                href={source.safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block max-w-full break-words rounded-sm text-sm font-medium leading-5 text-blue-700 underline decoration-blue-700/50 underline-offset-2 hover:decoration-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:text-sky-400 dark:decoration-sky-400/50 dark:hover:decoration-sky-400 dark:focus-visible:ring-sky-300 dark:focus-visible:ring-offset-slate-900"
+              >
+                {linkLabel}
+              </a>
+
+              {(host || date) && (
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs leading-5 text-slate-600 dark:text-slate-300">
+                  {host && <span className="break-all">{host}</span>}
+                  {host && date && <span aria-hidden="true">&middot;</span>}
+                  {date && <time dateTime={date}>{date}</time>}
+                </p>
+              )}
+
+              {excerpt && (
+                <p className="mt-1 break-words text-sm leading-6 text-slate-700 dark:text-slate-300">
+                  {excerpt}
+                </p>
+              )}
+            </article>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function MentorQuestionResearch({
   onSearch,
   evidence,
+  earlierEvidence,
 }: MentorQuestionResearchProps) {
   const [query, setQuery] = React.useState("");
   const [publisherDomain, setPublisherDomain] = React.useState("");
@@ -81,6 +132,7 @@ export function MentorQuestionResearch({
   const requestRef = React.useRef(0);
   const inFlightRef = React.useRef(false);
   const publisherDomainHintId = React.useId();
+  const queryHintId = React.useId();
 
   React.useEffect(() => {
     return () => {
@@ -92,6 +144,10 @@ export function MentorQuestionResearch({
   const trimmedQuery = query.trim();
   const trimmedPublisherDomain = publisherDomain.trim();
   const sources = getSafeSources(evidence);
+  const earlierSources = (Array.isArray(earlierEvidence) ? earlierEvidence : []).flatMap(
+    (entry) => getSafeSources(entry),
+  );
+  const hasEarlierSources = earlierSources.length > 0;
 
   const handleSearch = async () => {
     if (inFlightRef.current || !trimmedQuery) return;
@@ -121,46 +177,7 @@ export function MentorQuestionResearch({
   let evidenceView: React.ReactNode;
 
   if (evidence && sources.length > 0) {
-    evidenceView = (
-      <ul className="space-y-3">
-        {sources.map((source, index) => {
-          const title = text(source.title);
-          const host = text(source.publisher_host);
-          const excerpt = text(source.excerpt);
-          const date = text(source.published_date);
-          const linkLabel = title || host || source.safeUrl;
-
-          return (
-            <li key={`${source.safeUrl}-${index}`} className="min-w-0">
-              <article className="min-w-0">
-                <a
-                  href={source.safeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-block max-w-full break-words rounded-sm text-sm font-medium leading-5 text-blue-700 underline decoration-blue-700/50 underline-offset-2 hover:decoration-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:text-sky-400 dark:decoration-sky-400/50 dark:hover:decoration-sky-400 dark:focus-visible:ring-sky-300 dark:focus-visible:ring-offset-slate-900"
-                >
-                  {linkLabel}
-                </a>
-
-                {(host || date) && (
-                  <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs leading-5 text-slate-600 dark:text-slate-300">
-                    {host && <span className="break-all">{host}</span>}
-                    {host && date && <span aria-hidden="true">&middot;</span>}
-                    {date && <time dateTime={date}>{date}</time>}
-                  </p>
-                )}
-
-                {excerpt && (
-                  <p className="mt-1 break-words text-sm leading-6 text-slate-700 dark:text-slate-300">
-                    {excerpt}
-                  </p>
-                )}
-              </article>
-            </li>
-          );
-        })}
-      </ul>
-    );
+    evidenceView = <SourceList sources={sources} keyPrefix="current" />;
   } else if (evidence?.status === "unavailable") {
     evidenceView = (
       <p role="status" className={notices.unavailable}>
@@ -185,7 +202,9 @@ export function MentorQuestionResearch({
   }
 
   const showEvidence =
-    Boolean(evidence) || (!isPending && phase !== "error");
+    Boolean(evidence) ||
+    hasEarlierSources ||
+    (!isPending && phase !== "error");
 
   return (
     <details className="w-full min-w-0 max-w-xl rounded-xl border border-slate-200 bg-white text-slate-900 shadow-sm [color-scheme:light] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:[color-scheme:dark]">
@@ -212,6 +231,7 @@ export function MentorQuestionResearch({
                 maxLength={MAX_QUERY_LENGTH}
                 disabled={isPending}
                 autoComplete="off"
+                aria-describedby={queryHintId}
                 className="block h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/25 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50 dark:focus:border-sky-400 dark:focus:ring-sky-400/30 dark:disabled:bg-slate-800 dark:disabled:text-slate-300 sm:text-sm"
               />
             </label>
@@ -246,6 +266,10 @@ export function MentorQuestionResearch({
               Optional, for example example.org
             </p>
           </div>
+
+          <p id={queryHintId} className="text-xs leading-5 text-slate-600 dark:text-slate-300">
+            Search terms are sent to a public search provider. Use public information only.
+          </p>
         </div>
 
         {(isPending || phase === "error" || showEvidence) && (
@@ -263,6 +287,17 @@ export function MentorQuestionResearch({
             )}
 
             {showEvidence && evidenceView}
+
+            {hasEarlierSources && (
+              <details className="rounded-lg border border-slate-200 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-950/30">
+                <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm font-medium leading-5 text-slate-800 marker:text-slate-500 hover:bg-slate-100/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 dark:text-slate-200 dark:marker:text-slate-400 dark:hover:bg-slate-800/60 dark:focus-visible:ring-sky-400">
+                  Earlier sources
+                </summary>
+                <div className="border-t border-slate-200 px-3 py-3 dark:border-slate-700">
+                  <SourceList sources={earlierSources} keyPrefix="earlier" />
+                </div>
+              </details>
+            )}
           </div>
         )}
       </div>
