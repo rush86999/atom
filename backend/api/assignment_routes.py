@@ -120,48 +120,6 @@ class AssignmentGapResolution(BaseModel):
     evidence: str = ""
 
 
-def _valid_dns_label(label: str) -> bool:
-    if not 1 <= len(label) <= 63:
-        return False
-    if label[0] == "-" or label[-1] == "-":
-        return False
-    return all(
-        "a" <= character <= "z"
-        or "0" <= character <= "9"
-        or character == "-"
-        for character in label)
-
-
-def _is_public_publisher_domain(value: Any) -> bool:
-    if (not isinstance(value, str) or not value
-            or len(value) > 253 or not value.isascii()):
-        return False
-    labels = value.split(".")
-    if len(labels) < 2 or not all(_valid_dns_label(label) for label in labels):
-        return False
-    tld = labels[-1]
-    if (len(tld) < 2
-            or not any("a" <= character <= "z" for character in tld)
-            or tld in ("localhost", "local", "internal")):
-        return False
-    return True
-
-
-def _publisher_host_in_domain(host: Any, domain: str) -> bool:
-    if not isinstance(host, str) or not host:
-        return False
-    normalized = host.lower()
-    if normalized == domain:
-        return True
-    suffix = "." + domain
-    if not normalized.endswith(suffix):
-        return False
-    prefix = normalized[:-len(suffix)]
-    if not prefix:
-        return False
-    return all(_valid_dns_label(label) for label in prefix.split("."))
-
-
 class AssignmentGapResearch(BaseModel):
     """Explicit user-initiated public web research for one open gap."""
 
@@ -182,7 +140,9 @@ class AssignmentGapResearch(BaseModel):
     def _valid_publisher_domain(cls, value: Optional[str]) -> Optional[str]:
         if value is None:
             return None
-        if not _is_public_publisher_domain(value):
+        from core.public_research import is_public_publisher_domain
+
+        if not is_public_publisher_domain(value):
             raise ValueError(
                 "publisher_domain must be a lowercase ASCII public DNS "
                 "domain name")
@@ -6166,7 +6126,7 @@ async def research_assignment_gap(
     informational and never resolves, retries, resumes or approves work.
     """
     from core.audit_access import AuditAccessDenied, authoritative_actor
-    from core.mentor_research import normalize_provider_response
+    from core.public_research import search_public_citations
     from integrations.mcp_service import mcp_service
 
     try:
@@ -6221,36 +6181,9 @@ async def research_assignment_gap(
                 "Research is only available for business_decision, "
                 "missing_evidence or external_research gaps."))
 
-    provider_response = None
-    publisher_domain = body.publisher_domain
-    try:
-        provider_response = await mcp_service.web_search(
-            query=body.public_query, tenant_id=actor.tenant_id,
-            include_domains=[publisher_domain] if publisher_domain else None,
-            evidence_only=True)
-    except Exception as exc:  # noqa: BLE001 — provider failure is expected
-        logger.warning(
-            "Gap research provider unavailable for run %s question %s: %s",
-            run_id, question_id, type(exc).__name__)
-
-    try:
-        result = normalize_provider_response(provider_response)
-    except Exception:  # noqa: BLE001 — malformed provider output
-        logger.warning(
-            "Gap research response could not be normalized for run %s "
-            "question %s", run_id, question_id)
-        result = normalize_provider_response(None)
-
-    if publisher_domain and result["status"] == "sources_found":
-        filtered_sources = [
-            source for source in result["sources"]
-            if _publisher_host_in_domain(
-                source.get("publisher_host"), publisher_domain)
-        ]
-        if filtered_sources:
-            result = {**result, "sources": filtered_sources}
-        else:
-            result = normalize_provider_response({"results": []})
+    result = await search_public_citations(
+        mcp_service, body.public_query, actor.tenant_id, body.publisher_domain,
+    )
 
     try:
         return lifecycle.attach_question_research_evidence(
