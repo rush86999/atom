@@ -9088,6 +9088,117 @@ test("employee catalog quote with one line derives a blank formula row from the 
   });
 });
 
+test("employee catalog quote sends scope-only freight guidance when formula column and row are blank", async () => {
+  const source = {
+    dataset_name: "catalog-scope-formula",
+    sheet: "Prices",
+    kind: "workbook",
+    file_name: "Catalog.xlsx",
+    source: "zoho_workdrive",
+    external_id: "catalog-scope-formula-1",
+    source_version: "v8",
+    columns: ["Item", "Price", "Freight"],
+    numeric_columns: ["Price"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([source]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        "catalog-scope-formula", "Prices", "zoho_workdrive",
+        "catalog-scope-formula-1",
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote one catalog item using matching freight guidance" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-item-column"), {
+    target: { value: "Item" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "contract" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+
+  const setup = await screen.findByTestId("assignment-formula-setup");
+  fireEvent.click(within(setup).getByText("Workbook formula (optional)"));
+  expect(within(setup).getByTestId("assignment-formula-reuse-help"))
+    .toHaveTextContent(
+      "Leave Formula column and Formula row blank so matching approved "
+      + "guidance can be tried. Unresolved freight still needs review.",
+    );
+  const column = within(setup).getByLabelText("Formula column") as HTMLSelectElement;
+  const row = within(setup).getByLabelText("Formula row") as HTMLInputElement;
+  expect(column).toHaveValue("");
+  expect(row.value).toBe("");
+  const start = screen.getByTestId("assignment-start-button");
+
+  fireEvent.change(within(setup).getByLabelText("Formula category"), {
+    target: { value: "machinery" },
+  });
+  expect(start).toBeDisabled();
+  expect(within(setup).getByTestId("assignment-formula-incomplete"))
+    .toBeInTheDocument();
+  fireEvent.change(within(setup).getByLabelText("Formula measurement unit"), {
+    target: { value: "lb" },
+  });
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(within(setup).queryByTestId("assignment-formula-incomplete"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(row, { target: { value: "180" } });
+  expect(start).toBeDisabled();
+  expect(within(setup).getByTestId("assignment-formula-incomplete"))
+    .toBeInTheDocument();
+  fireEvent.change(row, { target: { value: "" } });
+  await waitFor(() => expect(start).toBeEnabled());
+
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.quote_item_column).toBe("Item");
+  expect(body.quote_lines).toHaveLength(1);
+  expect(body.sources).toEqual([
+    expect.objectContaining({
+      dataset_name: "catalog-scope-formula",
+      sheet: "Prices",
+      source: "zoho_workdrive",
+      external_id: "catalog-scope-formula-1",
+      source_version: "v8",
+    }),
+  ]);
+  expect(body.sources[0]).not.toHaveProperty("formula_column");
+  expect(body.sources[0]).not.toHaveProperty("formula_row");
+  expect(body.task_context).toEqual({
+    formula_scope: { task: "quote", category: "machinery", unit: "lb" },
+  });
+});
+
 test("blank formula row stays invalid outside the one-line employee catalog quote", async () => {
   const source = {
     dataset_name: "manual-formula",
