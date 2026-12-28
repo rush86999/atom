@@ -919,12 +919,17 @@ function SavedPriceWarning({ steps }: { steps: AssignmentStep[] }) {
 
 function reviewLessons(value: unknown): ReviewLesson[] {
   if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
   return value.flatMap((item) => {
     const lesson = recordValue(item);
     if (!lesson) return [];
     const id = textValue(lesson.id);
     const revision = revisionValue(lesson.revision);
-    return id !== null && revision !== null ? [{ id, revision }] : [];
+    if (id === null || revision === null) return [];
+    const key = `${id}:${revision}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ id, revision }];
   });
 }
 
@@ -1150,6 +1155,26 @@ function isCompleteReviewedFreight(
 function hasCurrentAppliedReviewedFreight(detail: AssignmentDetail): boolean {
   return detail.assignment.steps.some((step) => (
     step.status === "applied"
+    && step.historical_result !== true
+    && isCompleteReviewedFreight(step.reviewed_freight)
+  ));
+}
+
+function isDisplayedResultStep(step: AssignmentStep): boolean {
+  return step.status === "applied"
+    && Boolean(
+      step.result_value
+      || step.formula_proof
+      || step.reviewed_quantity
+      || step.manual_freight
+    );
+}
+
+function hasCurrentDisplayedFreightLessonReceipt(
+  detail: AssignmentDetail,
+): boolean {
+  return detail.assignment.steps.some((step) => (
+    isDisplayedResultStep(step)
     && step.historical_result !== true
     && isCompleteReviewedFreight(step.reviewed_freight)
   ));
@@ -1523,6 +1548,8 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
   const teachingRevision = textValue(assignment.teaching_revision);
   const teachingFingerprint = textValue(assignment.teaching_fingerprint);
   const lessons = reviewLessons(assignment.effective_lesson_ids);
+  const hasFreightLessonReceipt =
+    hasCurrentDisplayedFreightLessonReceipt(detail);
   const sources = reviewSources(assignment.sources);
   const deliverables = reviewDeliverables(assignment.deliverables);
   const modelDecisions = modelReviewRecords(detail.model_review);
@@ -1606,7 +1633,7 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
         ) : null}
 
         <div>
-          <p className="font-medium">Effective lessons</p>
+          <p className="font-medium">Run-level effective lessons</p>
           {lessons.length ? (
             <ul className="space-y-0.5">
               {lessons.map((lesson) => (
@@ -1620,9 +1647,14 @@ function ReviewEvidence({ detail }: { detail: AssignmentDetail }) {
             </ul>
           ) : (
             <p className="text-muted-foreground">
-              No effective lessons recorded.
+              No run-level effective lessons recorded.
             </p>
           )}
+          {hasFreightLessonReceipt ? (
+            <p className="text-muted-foreground">
+              See Applied freight guidance for quote-specific lesson evidence.
+            </p>
+          ) : null}
         </div>
 
         <div>
@@ -6496,16 +6528,10 @@ export function AssignmentPanel({
                 <li className="text-muted-foreground">Nothing completed yet.</li>
               ) : null}
             </ul>
-            {detail.assignment.steps.some(
-              (s) => s.status === "applied"
-                && (s.result_value || s.formula_proof || s.reviewed_quantity
-                  || s.manual_freight)
-            ) ? (
+            {detail.assignment.steps.some(isDisplayedResultStep) ? (
               <ul className="mt-3 space-y-4" data-testid="assignment-results">
                 {detail.assignment.steps
-                  .filter((s) => s.status === "applied"
-                    && (s.result_value || s.formula_proof || s.reviewed_quantity
-                      || s.manual_freight))
+                  .filter(isDisplayedResultStep)
                   .map((s) => (
                     <li
                       key={`${s.step_id}-result`}
