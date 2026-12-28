@@ -1762,12 +1762,13 @@ function formulaGuidanceNotice(result: Record<string, any> | null | undefined) {
 }
 
 function FormulaGuidanceControl({
-  step, taskVersion, canReview, completed, onSubmit,
+  step, taskVersion, canReview, completed, onSubmit, focusable = false,
 }: {
   step: AssignmentStep;
   taskVersion: number;
   canReview?: boolean;
   completed?: boolean;
+  focusable?: boolean;
   onSubmit: (
     payload: Parameters<typeof approveFormulaGuidance>[1]
   ) => Promise<unknown>;
@@ -1868,6 +1869,8 @@ function FormulaGuidanceControl({
   const estimateHelpId = `formula-guidance-${id}-estimate-help`;
   return (
     <details
+      id={focusable ? `assignment-formula-guidance-${id}` : undefined}
+      tabIndex={focusable ? -1 : undefined}
       className="mt-2 rounded-lg border border-indigo-200 bg-indigo-50/80 p-4 text-base leading-6 text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-50"
       data-testid={`assignment-formula-guidance-${id}`}
       aria-label="Formula guidance"
@@ -2190,6 +2193,29 @@ function QuoteFreightFormulaCandidates({
         </p>
       ) : null}
     </section>
+  );
+}
+
+function FormulaAnswerInputsDisclosure({
+  secondary,
+  questionId,
+  children,
+}: {
+  secondary: boolean;
+  questionId: string;
+  children: React.ReactNode;
+}) {
+  if (!secondary) return <>{children}</>;
+  return (
+    <details
+      className="rounded-md border border-border bg-muted/30 p-3 text-sm leading-6 text-muted-foreground"
+      data-testid={`assignment-formula-secondary-${testIdPart(questionId)}`}
+    >
+      <summary className="flex min-h-[44px] cursor-pointer items-center font-semibold text-foreground">
+        Other ways to answer (secondary)
+      </summary>
+      <div className="mt-2 space-y-3">{children}</div>
+    </details>
   );
 }
 
@@ -2628,11 +2654,6 @@ export function AssignmentPanel({
   useEffect(() => {
     if (selected) refreshDetail(selected);
   }, [selected, refreshDetail]);
-
-  useEffect(() => {
-    if (!linkedRunId || !linkedQuestionId || detail?.run_id !== linkedRunId) return;
-    document.getElementById(`assignment-question-${linkedQuestionId}`)?.focus();
-  }, [detail, linkedRunId, linkedQuestionId]);
 
   const act = async (fn: () => Promise<unknown>, runId: string) => {
     setBusy(true);
@@ -3769,6 +3790,47 @@ export function AssignmentPanel({
     && eligibleFormulaProofSteps.length === 1
       ? eligibleFormulaProofSteps[0]
       : null;
+  const quoteFreightFormulaReviewGap =
+    quoteFreightFormulaReviewStep ? openGaps[0] ?? null : null;
+  const quoteFreightFormulaReviewLinked = Boolean(
+    quoteFreightFormulaReviewGap
+    && quoteFreightFormulaReviewStep
+    && quoteFreightFormulaReviewStep.formula_proof?.selected_for_question_id
+      === String(quoteFreightFormulaReviewGap.question_id),
+  );
+  const quoteFreightFormulaReviewPrimaryInOpenQuestion = Boolean(
+    quoteFreightFormulaReviewLinked
+    && primaryOpenGap
+    && quoteFreightFormulaReviewStep?.formula_proof?.selected_for_question_id
+      === String(primaryOpenGap.question_id)
+    && detail?.employee_job?.open_obligations?.length,
+  );
+  useEffect(() => {
+    if (!linkedRunId || !linkedQuestionId || detail?.run_id !== linkedRunId) return;
+    if (
+      quoteFreightFormulaReviewLinked
+      && quoteFreightFormulaReviewStep
+      && quoteFreightFormulaReviewGap
+      && String(quoteFreightFormulaReviewGap.question_id)
+        === String(linkedQuestionId)
+    ) {
+      const guidance = document.getElementById(
+        `assignment-formula-guidance-${quoteFreightFormulaReviewStep.step_id}`,
+      );
+      if (guidance) {
+        guidance.focus();
+        return;
+      }
+    }
+    document.getElementById(`assignment-question-${linkedQuestionId}`)?.focus();
+  }, [
+    detail,
+    linkedRunId,
+    linkedQuestionId,
+    quoteFreightFormulaReviewGap,
+    quoteFreightFormulaReviewLinked,
+    quoteFreightFormulaReviewStep,
+  ]);
   const formulaCandidateTaskVersion =
     detail
     && detail.can_review_formula === true
@@ -3778,7 +3840,8 @@ export function AssignmentPanel({
       ? detail.task_version
       : null;
   const renderFormulaGuidance = (
-    s: NonNullable<typeof detail>["assignment"]["steps"][number]
+    s: NonNullable<typeof detail>["assignment"]["steps"][number],
+    focusable = false,
   ) =>
     detail && s.formula_proof && detail.task_version ? (
       <FormulaGuidanceControl
@@ -3787,6 +3850,7 @@ export function AssignmentPanel({
         taskVersion={detail.task_version}
         canReview={detail.can_review_formula}
         completed={detail.assignment.status === "completed"}
+        focusable={focusable}
         onSubmit={(payload) =>
           act(
             async () => {
@@ -3842,6 +3906,14 @@ export function AssignmentPanel({
       }
       if (pricePinnedGap) {
         return "Choose a source for a new quote, then check its items and terms.";
+      }
+      if (
+        quoteFreightFormulaReviewLinked
+        && primaryOpenGap
+        && quoteFreightFormulaReviewStep?.formula_proof
+          ?.selected_for_question_id === String(primaryOpenGap.question_id)
+      ) {
+        return "Review and approve the freight estimate.";
       }
       if (businessDecisionGap) {
         return "Open the question and choose the business decision.";
@@ -5683,7 +5755,7 @@ export function AssignmentPanel({
               </div>
             ) : null}
           </section>
-          {quoteFreightFormulaReviewStep
+          {quoteFreightFormulaReviewStep && !quoteFreightFormulaReviewLinked
             ? renderFormulaGuidance(quoteFreightFormulaReviewStep)
             : null}
           {budgetStopped ? (
@@ -5887,7 +5959,10 @@ export function AssignmentPanel({
                         </span>
                       ) : null}
                     </div>
-                    {businessDecisionGap ? (
+                    {quoteFreightFormulaReviewPrimaryInOpenQuestion
+                    && quoteFreightFormulaReviewStep ? (
+                      renderFormulaGuidance(quoteFreightFormulaReviewStep, true)
+                    ) : businessDecisionGap ? (
                       <Button
                         size="sm"
                         variant="outline"
@@ -5905,7 +5980,8 @@ export function AssignmentPanel({
                         Review question
                       </Button>
                     ) : null}
-                    {businessDecisionGap ? null : (
+                    {quoteFreightFormulaReviewPrimaryInOpenQuestion
+                    || businessDecisionGap ? null : (
                     <>
                     <select
                       value={answerSource ? answerSourceKey : ""}
@@ -7647,6 +7723,11 @@ export function AssignmentPanel({
                 })();
                 const formulaCandidateReview =
                   quoteFreightFormulaCandidateReview(gap);
+                const linkedFormulaGuidance = Boolean(
+                  quoteFreightFormulaReviewStep
+                  && quoteFreightFormulaReviewStep.formula_proof
+                    ?.selected_for_question_id === String(gap.question_id),
+                );
                 return (
                 <div
                   key={gap.question_id}
@@ -7761,6 +7842,15 @@ export function AssignmentPanel({
                       replySourceBound={gap.verified_reply_source_bound}
                     />
                   ) : null}
+                  {linkedFormulaGuidance
+                  && !quoteFreightFormulaReviewPrimaryInOpenQuestion
+                  && quoteFreightFormulaReviewStep
+                    ? renderFormulaGuidance(quoteFreightFormulaReviewStep, true)
+                    : null}
+                  <FormulaAnswerInputsDisclosure
+                    secondary={linkedFormulaGuidance}
+                    questionId={String(gap.question_id)}
+                  >
                   {formulaCandidateReview && formulaCandidateTaskVersion ? (
                     <QuoteFreightFormulaCandidates
                       key={`${detail.run_id}:${gap.question_id}:${formulaCandidateReview.sourceStepId}:${formulaCandidateReview.sourceVersion}`}
@@ -8033,6 +8123,7 @@ export function AssignmentPanel({
                       </Button>
                     </div>
                   )}
+                  </FormulaAnswerInputsDisclosure>
                 </div>
                 );
               })}

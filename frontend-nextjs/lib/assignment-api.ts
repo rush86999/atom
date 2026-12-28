@@ -80,6 +80,7 @@ export interface AssignmentStep {
       formula: string;
       source: string;
     }>;
+    selected_for_question_id?: string;
   };
   reviewed_freight?: {
     amount: string;
