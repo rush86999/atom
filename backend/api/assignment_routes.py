@@ -67,6 +67,7 @@ from core.assignment_resources import (
     allocate_output_path,
     derive_aggregate_spec,
     resolve_assignment_source,
+    resource_binding,
     select_resource_candidates,
     source_fingerprint,
 )
@@ -1272,23 +1273,33 @@ def _validated_quote_item_column(
     return column
 
 
+_SOURCE_IDENTITY_KEYS = (
+    "resource_id", "source_version", "dataset_name", "sheet", "external_id",
+)
+
+
+def _source_identity(binding: Any) -> Optional[Dict[str, str]]:
+    if not isinstance(binding, Mapping):
+        return None
+    return {
+        key: "" if binding.get(key) in (None, "") else str(binding.get(key))
+        for key in _SOURCE_IDENTITY_KEYS
+    }
+
+
 def _same_resolved_source(
         binding: Mapping[str, Any], source: Mapping[str, Any]) -> bool:
-    expected = {
-        key: str(_source_field(source, key))
-        for key in ("resource_id", "source_version", "dataset_name", "sheet",
-                    "external_id")
-        if _source_field(source, key) not in (None, "")
-    }
-    if not expected:
-        return True
-    for key, value in expected.items():
-        actual = binding.get(key)
-        if actual in (None, "") and key == "source_version":
-            actual = binding.get("version")
-        if str(actual or "") != value:
-            return False
-    return True
+    if not isinstance(binding, Mapping) or not isinstance(source, Mapping):
+        return False
+    try:
+        canonical = resource_binding(source)
+    except Exception:  # noqa: BLE001 - unresolvable source has no identity
+        return False
+    expected = _source_identity(canonical)
+    actual = _source_identity(binding)
+    if expected is None or actual is None or not any(expected.values()):
+        return False
+    return expected == actual
 
 
 def _apply_quote_item_filter(
@@ -1308,32 +1319,32 @@ def _apply_quote_item_filter(
             detail=(
                 "quote_item_column requires a corresponding dataset.read "
                 "source step"))
-    if len(candidates) > 1:
-        matched = []
-        for step in candidates:
-            inputs = step.get("inputs")
-            inputs = inputs if isinstance(inputs, Mapping) else {}
-            binding = inputs.get("resource_binding")
-            binding = binding if isinstance(binding, Mapping) else inputs
-            if _same_resolved_source(binding, source):
-                matched.append(step)
-        if not matched:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "quote_item_column requires a corresponding dataset.read "
-                    "source step"))
-        candidates = matched
+    matched = []
     for step in candidates:
         inputs = step.get("inputs")
-        if not isinstance(inputs, dict):
-            inputs = {}
-            step["inputs"] = inputs
-        predicate = {
-            "column": column,
-            "operator": "in",
-            "value": list(item_ids),
-        }
+        if not isinstance(inputs, Mapping):
+            continue
+        binding = inputs.get("resource_binding")
+        if not isinstance(binding, Mapping):
+            continue
+        if _same_resolved_source(binding, source):
+            matched.append(step)
+    if not matched:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "quote_item_column requires a corresponding dataset.read "
+                "source step"))
+    predicate = {
+        "column": column,
+        "operator": "in",
+        "value": list(item_ids),
+    }
+    prepared = []
+    for step in matched:
+        inputs = step.get("inputs")
+        if not isinstance(inputs, Mapping):
+            continue
         existing = inputs.get("filters")
         if existing is None:
             predicates: List[Any] = []
@@ -1344,9 +1355,19 @@ def _apply_quote_item_filter(
         elif isinstance(existing, (tuple, set)):
             predicates = list(existing)
         else:
-            predicates = [existing]
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "quote_item_column requires dataset.read filters "
+                    "to be a list, mapping, tuple or set"))
         if predicate not in predicates:
             predicates.append(predicate)
+        prepared.append((step, predicates))
+    for step, predicates in prepared:
+        inputs = step.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = dict(inputs)
+            step["inputs"] = inputs
         inputs["filters"] = predicates
 
 
