@@ -57,6 +57,211 @@ def _executed_formula_review(route_env, tmp_path, monkeypatch):
     return run_id, record, agent.id
 
 
+def test_formula_review_candidates_are_bounded_same_row_same_sheet():
+    from core.assignment_formula_evidence import workbook_formula_review_candidates
+
+    columns = ["Item", "Weight", "Price", "Freight", "Fee", "Total"]
+    proof = {
+        "cell": "Rates!C2",
+        "formula": "=D2*2",
+        "computation": "500.25",
+        "dependencies": [
+            {"sheet": "Rates", "cell": "D2", "role": "intermediate",
+             "formula": "=B2*1.1", "value": "123.45"},
+            {"sheet": "Rates", "cell": "D2", "role": "intermediate",
+             "formula": "=B2*1.1", "value": "123.45"},
+            {"sheet": "Rates", "cell": "C2", "role": "intermediate",
+             "formula": "=D2*2", "value": "500.25"},
+            {"sheet": "Other", "cell": "E2", "role": "intermediate",
+             "formula": "=1", "value": "7"},
+            {"sheet": "Rates", "cell": "A3", "role": "intermediate",
+             "formula": "=1", "value": "8"},
+            {"sheet": "Rates", "cell": "B2", "role": "input", "value": "350"},
+            {"sheet": "Rates", "cell": "E2", "role": "reference", "value": "5"},
+            {"sheet": "Rates", "cell": "F2", "role": "unknown", "value": "9"},
+        ],
+        "same_row_formula_dependents": [
+            {"sheet": "Rates", "cell": "C2", "status": "dependent"},
+            {"sheet": "Rates", "cell": "D2", "status": "independent"},
+            {"sheet": "Rates", "cell": "B2", "status": "dependent"},
+            {"sheet": "Rates", "cell": "E2", "status": "dependent"},
+            {"sheet": "Rates", "cell": "A2", "status": "independent"},
+            {"sheet": "Rates", "cell": "F2", "status": "unresolved"},
+            {"sheet": "Other", "cell": "G2", "status": "dependent"},
+            {"sheet": "Rates", "cell": "H3", "status": "dependent"},
+        ],
+    }
+    candidates = workbook_formula_review_candidates(proof, columns)
+    assert [
+        (candidate["header"], candidate["sheet"], candidate["cell"],
+         candidate["relationship"])
+        for candidate in candidates
+    ] == [
+        ("Freight", "Rates", "D2", "used_by_price"),
+        ("Item", "Rates", "A2", "unresolved"),
+        ("Weight", "Rates", "B2", "uses_price"),
+        ("Fee", "Rates", "E2", "uses_price"),
+        ("Total", "Rates", "F2", "unresolved"),
+    ]
+    assert all(
+        set(candidate) == {"header", "sheet", "cell", "relationship"}
+        for candidate in candidates
+    )
+    serialized = repr(candidates)
+    for amount in ("123.45", "500.25", "7", "8", "350", "5", "9"):
+        assert amount not in serialized
+
+
+def test_row_formula_review_candidates_use_only_same_row_formulas():
+    from core.assignment_formula_evidence import row_formula_review_candidates
+
+    columns = ["Item", "Weight", None, "Freight", "Total"]
+    formulas = {
+        "D2": "=B2*$F$4",
+        "$A$2": "=SUM(B2:C2)",
+        "b2": "=A2+1",
+        "C2": "=B2*2",
+        "F2": "=E2/2",
+        "A3": "=1+1",
+        "B2:C2": "=SUM(B2:C2)",
+        "Other!A2": "=7",
+        "B": "=8",
+        "2": "=9",
+        None: "=10",
+    }
+    candidates = row_formula_review_candidates(formulas, "Rates", 2, columns)
+    assert candidates == [
+        {"header": "Item", "sheet": "Rates", "cell": "A2",
+         "relationship": "unresolved"},
+        {"header": "Weight", "sheet": "Rates", "cell": "B2",
+         "relationship": "unresolved"},
+        {"header": "Freight", "sheet": "Rates", "cell": "D2",
+         "relationship": "unresolved"},
+    ]
+    serialized = repr(candidates)
+    for expression in formulas.values():
+        assert expression not in serialized
+
+
+def test_formula_review_candidates_select_only_intermediate_dependencies():
+    from core.assignment_formula_evidence import workbook_formula_review_candidates
+
+    columns = ["Weight", "Rate", "Price", "Freight", "Fee"]
+    proof = {
+        "cell": "'Shipping Rates'!C2",
+        "dependencies": [
+            {"sheet": "Shipping Rates", "cell": "A2", "role": "input",
+             "value": "350"},
+            {"sheet": "Shipping Rates", "cell": "B2", "role": "reference",
+             "value": "0.6"},
+            {"sheet": "Shipping Rates", "cell": "D2", "role": "intermediate",
+             "formula": "=A2*B2"},
+            {"sheet": "Shipping Rates", "cell": "E2", "role": "unknown",
+             "value": "45"},
+            {"sheet": "Other Rates", "cell": "D2", "role": "intermediate"},
+            {"sheet": "Shipping Rates", "cell": "Other Rates!D2",
+             "role": "intermediate"},
+            {"sheet": "Shipping Rates", "cell": "D3", "role": "intermediate"},
+        ],
+        "same_row_formula_dependents": [],
+    }
+    candidates = workbook_formula_review_candidates(proof, columns)
+    assert [
+        (candidate["header"], candidate["sheet"], candidate["cell"],
+         candidate["relationship"])
+        for candidate in candidates
+    ] == [("Freight", "Shipping Rates", "D2", "used_by_price")]
+    assert all(
+        set(candidate) == {"header", "sheet", "cell", "relationship"}
+        for candidate in candidates
+    )
+    serialized = repr(candidates)
+    for value in ("350", "0.6", "45", "=A2*B2"):
+        assert value not in serialized
+
+
+def test_formula_review_candidates_keep_dependents_outside_intermediate_roles():
+    from core.assignment_formula_evidence import workbook_formula_review_candidates
+
+    columns = ["Weight", "Rate", "Price", "Fee"]
+    proof = {
+        "cell": "'Shipping Rates'!C2",
+        "dependencies": [
+            {"sheet": "Shipping Rates", "cell": "A2", "role": "input"},
+            {"sheet": "Shipping Rates", "cell": "B2", "role": "reference"},
+            {"sheet": "Shipping Rates", "cell": "D2", "role": "unknown"},
+        ],
+        "same_row_formula_dependents": [
+            {"sheet": "Shipping Rates", "cell": "A2", "status": "independent"},
+            {"sheet": "Shipping Rates", "cell": "B2", "status": "dependent"},
+            {"sheet": "Shipping Rates", "cell": "D2", "status": "unresolved"},
+            {"sheet": "Other Rates", "cell": "E2", "status": "dependent"},
+        ],
+    }
+    candidates = workbook_formula_review_candidates(proof, columns)
+    assert [
+        (candidate["header"], candidate["sheet"], candidate["cell"],
+         candidate["relationship"])
+        for candidate in candidates
+    ] == [
+        ("Weight", "Shipping Rates", "A2", "unresolved"),
+        ("Rate", "Shipping Rates", "B2", "uses_price"),
+        ("Fee", "Shipping Rates", "D2", "unresolved"),
+    ]
+
+
+def test_formula_review_candidates_skip_untrusted_headers():
+    from core.assignment_formula_evidence import workbook_formula_review_candidates
+
+    columns = ["Item", None, "Price", "_Internal", "Notes", "Notes"]
+    proof = {
+        "cell": "Rates!C2",
+        "dependencies": [],
+        "same_row_formula_dependents": [
+            {"sheet": "Rates", "cell": cell, "status": "independent"}
+            for cell in ("A2", "B2", "D2", "E2", "F2", "G2")
+        ],
+    }
+    candidates = workbook_formula_review_candidates(proof, columns)
+    assert [
+        (candidate["header"], candidate["cell"], candidate["relationship"])
+        for candidate in candidates
+    ] == [("Item", "A2", "unresolved")]
+
+
+def test_formula_review_candidates_order_dedup_and_cap():
+    from core.assignment_formula_evidence import workbook_formula_review_candidates
+
+    columns = [f"Column {index}" for index in range(1, 13)]
+    proof = {
+        "cell": "Rates!C2",
+        "dependencies": [
+            {"sheet": "Rates", "cell": "H2", "role": "intermediate",
+             "formula": "=1"},
+            {"sheet": "Rates", "cell": "E2", "role": "intermediate",
+             "formula": "=2"},
+            {"sheet": "Rates", "cell": "E2", "role": "intermediate",
+             "formula": "=2"},
+        ],
+        "same_row_formula_dependents": [
+            {"sheet": "Rates", "cell": "E2", "status": "independent"},
+            {"sheet": "Rates", "cell": "H2", "status": "dependent"},
+            *[
+                {"sheet": "Rates", "cell": cell, "status": "independent"}
+                for cell in ("K2", "A2", "B2", "D2", "F2", "G2", "I2", "J2")
+            ],
+        ],
+    }
+    candidates = workbook_formula_review_candidates(proof, columns)
+    assert [candidate["cell"] for candidate in candidates] == [
+        "E2", "H2", "A2", "B2", "D2", "F2", "G2", "I2",
+    ]
+    assert [candidate["relationship"] for candidate in candidates[:2]] == [
+        "used_by_price", "used_by_price",
+    ]
+    assert len(candidates) == 8
+
+
 def test_workbook_formula_evidence_survives_execution(route_env, tmp_path, monkeypatch):
     run_id, _record, _agent_id = _executed_formula_review(route_env, tmp_path, monkeypatch)
     detail = route_env["client"].get(f"/api/assignments/{run_id}")

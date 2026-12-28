@@ -22,6 +22,7 @@ jest.mock("@/lib/assignment-api", () => ({
   recordAssignmentResponse: jest.fn(),
   approveAssignmentStep: jest.fn(),
   approveFormulaGuidance: jest.fn(),
+  selectFormulaCandidate: jest.fn(),
   reconcileAssignmentStep: jest.fn(),
   reassessAssignment: jest.fn(),
   uploadAssignmentSource: jest.fn(),
@@ -46,6 +47,7 @@ import {
   recordAssignmentResponse,
   resolveAssignmentGap,
   resumeAssignment,
+  selectFormulaCandidate,
   uploadAssignmentSource,
   recheckAssignmentRead,
 } from "@/lib/assignment-api";
@@ -12789,4 +12791,95 @@ test("historical failed bill shows the recorded review without duplicate control
   expect(disposition).toHaveTextContent("2026-12-14T10:00:00Z");
   expect(recordAssignmentDisposition).not.toHaveBeenCalled();
   expect(recheckAssignmentRead).not.toHaveBeenCalled();
+});
+
+test("quote freight formula candidate review sends the selected cell and keeps manual freight available", async () => {
+  const gapped = JSON.parse(JSON.stringify(detail));
+  gapped.can_review_formula = true;
+  gapped.task_version = 7;
+  gapped.open_gaps = [{
+    question_id: "q-freight",
+    question: "Which workbook formula supplies freight?",
+    reason: "quote_freight formula candidates",
+    concept: "quote_freight",
+    inputs: {
+      source_step_id: "source-1",
+      source_version: "revision-1",
+      formula_candidates: [
+        {
+          header: "Freight",
+          sheet: "Rates",
+          cell: "R4",
+          relationship: "input",
+          formula: "=B2*M4",
+          amount: "99.00",
+        },
+        {
+          header: "Handling",
+          sheet: "Rates",
+          cell: "R5",
+          relationship: "",
+        },
+      ],
+    },
+  }];
+  const reviewed = reviewedFormulaDetail();
+  reviewed.open_gaps = [];
+  let resolveSelection!: (value: any) => void;
+  (getAssignment as jest.Mock)
+    .mockResolvedValueOnce(gapped)
+    .mockResolvedValue(reviewed);
+  (selectFormulaCandidate as jest.Mock).mockReturnValue(
+    new Promise((resolve) => { resolveSelection = resolve; }),
+  );
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const candidates = await screen.findByTestId(
+    "assignment-formula-candidates-q-freight",
+  );
+  expect(candidates).toHaveTextContent("Freight");
+  expect(candidates).toHaveTextContent("Rates!R4");
+  expect(candidates).toHaveTextContent("input");
+  expect(candidates).not.toHaveTextContent("=B2*M4");
+  expect(candidates).not.toHaveTextContent("99.00");
+  expect(candidates).toHaveTextContent("Handling");
+  expect(candidates).toHaveTextContent("Rates!R5");
+
+  const gap = document.getElementById(
+    "assignment-question-q-freight",
+  ) as HTMLElement;
+  const manualAnswer = within(gap).getByLabelText("Gap answer");
+  expect(manualAnswer).toBeVisible();
+  fireEvent.change(manualAnswer, { target: { value: "15.00" } });
+  expect(within(gap).getByRole("button", {
+    name: "Resolve gap: Which workbook formula supplies freight?",
+  })).toBeEnabled();
+
+  const reviews = within(candidates).getAllByRole("button", {
+    name: "Review formula",
+  });
+  expect(reviews).toHaveLength(2);
+  fireEvent.click(reviews[0]);
+  await waitFor(() => expect(selectFormulaCandidate).toHaveBeenCalledWith(
+    "run-1",
+    {
+      question_id: "q-freight",
+      source_step_id: "source-1",
+      cell: "R4",
+      expected_task_version: 7,
+    },
+  ));
+  expect(selectFormulaCandidate).toHaveBeenCalledTimes(1);
+  expect(reviews[0]).toBeDisabled();
+  expect(within(candidates).getByRole("status")).toHaveTextContent(
+    "Reviewing formula",
+  );
+  expect(approveFormulaGuidance).not.toHaveBeenCalled();
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+
+  await act(async () => { resolveSelection({ status: "selected" }); });
+  expect(await screen.findByTestId("assignment-formula-guidance-doc"))
+    .toBeInTheDocument();
+  expect(approveFormulaGuidance).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
 });

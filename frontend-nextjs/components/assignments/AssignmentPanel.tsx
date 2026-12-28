@@ -54,6 +54,7 @@ import {
   resolveAssignmentGap,
   recheckAssignmentRead,
   resumeAssignment,
+  selectFormulaCandidate,
   uploadAssignmentSource,
 } from "@/lib/assignment-api";
 
@@ -2048,6 +2049,150 @@ function FormulaGuidanceControl({
   );
 }
 
+type QuoteFreightFormulaCandidate = {
+  header: string;
+  sheet: string;
+  cell: string;
+  relationship: string | null;
+};
+
+type QuoteFreightFormulaCandidateReview = {
+  sourceStepId: string;
+  sourceVersion: string;
+  candidates: QuoteFreightFormulaCandidate[];
+};
+
+function quoteFreightFormulaCandidateReview(
+  gap: any,
+): QuoteFreightFormulaCandidateReview | null {
+  if (!gap || gap.concept !== "quote_freight") return null;
+  const inputs = recordValue(gap.inputs);
+  if (!inputs) return null;
+  const sourceStepId = textValue(inputs.source_step_id);
+  const sourceVersion = textValue(inputs.source_version);
+  if (!sourceStepId || !sourceVersion) return null;
+  if (!Array.isArray(inputs.formula_candidates)) return null;
+  const candidates = inputs.formula_candidates
+    .flatMap((item: unknown) => {
+      const candidate = recordValue(item);
+      if (!candidate) return [];
+      const header = textValue(candidate.header);
+      const sheet = textValue(candidate.sheet);
+      const cell = textValue(candidate.cell);
+      if (!header || !sheet || !cell) return [];
+      const rawRelationship = textValue(candidate.relationship);
+      const relationship = rawRelationship
+        && rawRelationship.length <= 160
+        && !/[\r\n\t]/.test(rawRelationship)
+        && !rawRelationship.startsWith("=")
+        ? rawRelationship
+        : null;
+      return [{ header, sheet, cell, relationship }];
+    })
+    .slice(0, 8);
+  if (!candidates.length) return null;
+  return { sourceStepId, sourceVersion, candidates };
+}
+
+function QuoteFreightFormulaCandidates({
+  questionId,
+  candidates,
+  disabled,
+  onReview,
+}: {
+  questionId: string;
+  candidates: QuoteFreightFormulaCandidate[];
+  disabled: boolean;
+  onReview: (cell: string) => Promise<void>;
+}) {
+  const [pendingIndex, setPendingIndex] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  const pending = pendingIndex !== null;
+  const review = async (index: number, cell: string) => {
+    if (pending || disabled) return;
+    setPendingIndex(index);
+    setFailed(false);
+    try {
+      await onReview(cell);
+    } catch {
+      setFailed(true);
+    } finally {
+      setPendingIndex(null);
+    }
+  };
+  return (
+    <section
+      aria-label="Workbook formula candidates"
+      aria-busy={pending}
+      className="min-w-0 space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-900 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-100"
+      data-testid={`assignment-formula-candidates-${testIdPart(questionId)}`}
+    >
+      <h5 className="font-semibold leading-6 text-slate-900 dark:text-slate-100">
+        Formula candidates
+      </h5>
+      <ul className="min-w-0 space-y-2">
+        {candidates.map((candidate, index) => (
+          <li
+            key={`${candidate.sheet}:${candidate.cell}:${index}`}
+            className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"
+          >
+            <div className="min-w-0 space-y-0.5">
+              <p className="break-words font-medium [overflow-wrap:anywhere]">
+                {candidate.header}
+              </p>
+              <p className="break-all font-mono text-xs leading-5 text-slate-700 dark:text-slate-200 [overflow-wrap:anywhere]">
+                <span>{candidate.sheet}</span>
+                <span aria-hidden="true">!</span>
+                <span>{candidate.cell}</span>
+              </p>
+              {candidate.relationship ? (
+                <p className="break-words text-xs leading-5 text-slate-600 dark:text-slate-300 [overflow-wrap:anywhere]">
+                  <span className="font-medium">Relation:</span>{" "}
+                  <span>{candidate.relationship}</span>
+                </p>
+              ) : null}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-[44px] w-full shrink-0 whitespace-normal border-slate-300 bg-white text-sm text-slate-900 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800 sm:w-auto"
+              disabled={disabled || pending}
+              aria-busy={pendingIndex === index}
+              onClick={() => void review(index, candidate.cell)}
+            >
+              {pendingIndex === index ? (
+                <RefreshCw
+                  className="h-4 w-4 animate-spin"
+                  aria-hidden="true"
+                />
+              ) : null}
+              Review formula
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {pending ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="text-xs leading-5 text-slate-600 dark:text-slate-300"
+        >
+          Reviewing formula…
+        </p>
+      ) : null}
+      {failed ? (
+        <p
+          role="alert"
+          className="break-words text-xs leading-5 text-rose-700 dark:text-rose-300"
+        >
+          Could not review that formula. Try again.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 type QuoteComponentOverlapDetails = {
   itemId: string;
   priceCell: string;
@@ -2499,6 +2644,31 @@ export function AssignmentPanel({
       await refreshList();
     } catch (err) {
       setError(userFacingError(err, "Action failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reviewQuoteFreightFormula = async (
+    runId: string,
+    questionId: string,
+    sourceStepId: string,
+    cell: string,
+    expectedTaskVersion: number,
+  ) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await selectFormulaCandidate(runId, {
+        question_id: questionId,
+        source_step_id: sourceStepId,
+        cell,
+        expected_task_version: expectedTaskVersion,
+      });
+      await refreshDetail(runId);
+      await refreshList();
+      setNotice("Formula selected. Review the proof and approve mentor guidance.");
     } finally {
       setBusy(false);
     }
@@ -3598,6 +3768,14 @@ export function AssignmentPanel({
     && openGaps[0].concept === "quote_freight"
     && eligibleFormulaProofSteps.length === 1
       ? eligibleFormulaProofSteps[0]
+      : null;
+  const formulaCandidateTaskVersion =
+    detail
+    && detail.can_review_formula === true
+    && typeof detail.task_version === "number"
+    && Number.isInteger(detail.task_version)
+    && detail.task_version > 0
+      ? detail.task_version
       : null;
   const renderFormulaGuidance = (
     s: NonNullable<typeof detail>["assignment"]["steps"][number]
@@ -7467,6 +7645,8 @@ export function AssignmentPanel({
                     date.toISOString().slice(0, 10) === draft
                   );
                 })();
+                const formulaCandidateReview =
+                  quoteFreightFormulaCandidateReview(gap);
                 return (
                 <div
                   key={gap.question_id}
@@ -7579,6 +7759,23 @@ export function AssignmentPanel({
                       questionId={gap.question_id}
                       taskVersion={detail.task_version}
                       replySourceBound={gap.verified_reply_source_bound}
+                    />
+                  ) : null}
+                  {formulaCandidateReview && formulaCandidateTaskVersion ? (
+                    <QuoteFreightFormulaCandidates
+                      key={`${detail.run_id}:${gap.question_id}:${formulaCandidateReview.sourceStepId}:${formulaCandidateReview.sourceVersion}`}
+                      questionId={String(gap.question_id)}
+                      candidates={formulaCandidateReview.candidates}
+                      disabled={busy}
+                      onReview={(cell) =>
+                        reviewQuoteFreightFormula(
+                          detail.run_id,
+                          String(gap.question_id),
+                          formulaCandidateReview.sourceStepId,
+                          cell,
+                          formulaCandidateTaskVersion,
+                        )
+                      }
                     />
                   ) : null}
                   {pinnedPriceGap ? null : overlapChoiceGap ? (

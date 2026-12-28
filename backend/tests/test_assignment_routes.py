@@ -7370,3 +7370,350 @@ def test_unsealed_derived_formula_selection_pauses_without_proof(
     gap = next(
         item for item in gaps if item.get("concept") == "formula_result")
     assert "not bound to this authorized source step" in gap["reason"]
+
+
+def _freight_candidate_plan():
+    binding = {
+        "resource_id": "auto-formula-entry",
+        "source_version": "hash-auto-1",
+        "dataset_name": "auto_formula_rates",
+        "sheet": "Auto Rates",
+        "external_id": "auto-drive-1",
+    }
+    formulas = {"C3": "=$H$1*B3", "D3": "=C3*0.1"}
+    step = new_step(
+        step_id="source-1", title="Read the quoted item",
+        operation_type="retrieve", adapter="dataset.read", effect="read_only",
+        inputs={
+            "resource_binding": binding,
+            "filters": [{
+                "column": "Item Number", "operator": "in",
+                "value": ["AUTO-2"],
+            }],
+        })
+    step.update(
+        status="applied", operation_id="op-auto-read",
+        result={
+            "matched_count": 1,
+            "rows": [{
+                "Item Number": "AUTO-2", "Weight": 175,
+                "Total": 105.0, "__sheet_row": 3,
+            }],
+            "schema": [
+                {"column": "Item Number"}, {"column": "Weight"},
+                {"column": "Total"}, {"column": "__sheet_row"},
+            ],
+            "formulas": formulas,
+            "coverage": {
+                "known": True, "complete": True, "truncated": False,
+            },
+            "verification": {
+                "status": "verified",
+                "resource_id": "auto-formula-entry",
+                "version": "hash-auto-1",
+            },
+        })
+    plan = new_assignment(
+        objective="Quote the selected item",
+        employee_id="lead-1", workspace_id="ws-1", tenant_id="tenant-1",
+        teaching_snapshot=new_teaching_snapshot(
+            revision="freight-candidates-1"),
+        sources=[{"kind": "workbook", "binding": binding}],
+        steps=[step],
+        authorized_actions=["retrieve", "calculate"],
+        completion_criteria=[{"kind": "required_work_complete"}],
+        provenance={
+            "started_from": "employee_objective",
+            "requester_id": "lead-1",
+            "requested_quote_lines": {
+                "requester_id": "lead-1",
+                "lines": [{
+                    "item_id": "AUTO-2", "quantity": "1", "unit": "each",
+                    "price_basis": "list", "pack_size": 1, "currency": "CAD",
+                }],
+            },
+            "quote_item_column": "Item Number",
+        })
+    return plan, formulas
+
+
+def test_quote_freight_question_projects_same_row_formula_candidates(
+        monkeypatch):
+    from api import assignment_routes as routes
+    from core import assignment_formula_evidence
+
+    plan, formulas = _freight_candidate_plan()
+    calls = []
+
+    def fake_candidates(sidecar, sheet, row, columns):
+        calls.append((sidecar, sheet, row, columns))
+        return [{
+            "header": "Weight", "sheet": "Auto Rates",
+            "cell": "B3", "relationship": "same_row",
+            "expression": "=B3", "amount": "175",
+        }]
+
+    monkeypatch.setattr(
+        assignment_formula_evidence, "row_formula_review_candidates",
+        fake_candidates)
+    question = routes._quote_freight_question(plan)
+    assert calls == [(
+        formulas, "Auto Rates", 3, ["Item Number", "Weight", "Total"])]
+    assert question["concept"] == "quote_freight"
+    assert question["inputs"] == {
+        "answer_contract": "quote_freight_amount_v1",
+        "source_step_id": "source-1",
+        "source_version": "hash-auto-1",
+        "formula_candidates": [{
+            "header": "Weight", "sheet": "Auto Rates",
+            "cell": "B3", "relationship": "same_row",
+        }],
+    }
+    assert "none is asserted to be freight" in question["next_action"]
+    assert "12.50 USD" in question["next_action"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["truncated", "stale", "ambiguous", "multiple_source", "ownerless",
+     "binding_mismatch", "item_mismatch", "predicate_mismatch"])
+def test_quote_freight_question_refuses_unsafe_candidate_receipts(
+        monkeypatch, case):
+    from api import assignment_routes as routes
+    from core import assignment_formula_evidence
+
+    plan, _formulas = _freight_candidate_plan()
+    if case == "truncated":
+        plan["steps"][0]["result"]["coverage"]["truncated"] = True
+    elif case == "stale":
+        plan["steps"][0]["result"]["verification"]["version"] = "hash-old"
+    elif case == "ambiguous":
+        duplicate = copy.deepcopy(plan["steps"][0])
+        duplicate["step_id"] = "source-2"
+        plan["steps"].append(duplicate)
+    elif case == "multiple_source":
+        plan["sources"] = [
+            *(plan.get("sources") or []),
+            copy.deepcopy(plan["sources"][0]),
+        ]
+    elif case == "binding_mismatch":
+        plan["steps"][0]["inputs"]["resource_binding"]["resource_id"] = (
+            "other-entry")
+    elif case == "item_mismatch":
+        plan["steps"][0]["result"]["rows"][0]["Item Number"] = "AUTO-9"
+    elif case == "predicate_mismatch":
+        plan["steps"][0]["inputs"]["filters"][0]["value"] = ["AUTO-9"]
+    else:
+        plan["provenance"].pop("requester_id")
+    calls = []
+
+    def fake_candidates(*args):
+        calls.append(args)
+        return [{
+            "header": "Weight", "sheet": "Auto Rates",
+            "cell": "B3", "relationship": "same_row",
+        }]
+
+    monkeypatch.setattr(
+        assignment_formula_evidence, "row_formula_review_candidates",
+        fake_candidates)
+    question = routes._quote_freight_question(plan)
+    assert calls == []
+    assert question["inputs"] == {"answer_contract": "quote_freight_amount_v1"}
+    assert question["next_action"] == (
+        "Enter an approved amount and currency such as 12.50 USD, "
+        "or 0 USD if freight does not apply.")
+
+
+def _formula_candidate_world(route_env, tmp_path, monkeypatch):
+    from api import assignment_routes as routes
+    from core import assignment_formula_evidence
+    from core.task_lifecycle import add_unresolved_questions
+
+    plan, _formulas = _freight_candidate_plan()
+    raw_candidates = [
+        {"header": "Weight", "sheet": "Auto Rates",
+         "cell": "B3", "relationship": "same_row",
+         "expression": "=B3", "amount": "175"},
+        {"header": "Total", "sheet": "Auto Rates",
+         "cell": "C3", "relationship": "same_row",
+         "expression": "=$H$1*B3", "amount": "105.0"},
+    ]
+    monkeypatch.setattr(
+        assignment_formula_evidence, "row_formula_review_candidates",
+        lambda *_args: copy.deepcopy(raw_candidates))
+
+    authoritative_binding = {
+        **dict(plan["steps"][0]["inputs"]["resource_binding"]),
+        "resolved_by": "recheck",
+    }
+
+    def fake_recheck(binding, context):
+        return copy.deepcopy(authoritative_binding)
+
+    monkeypatch.setattr(
+        "core.assignment_executor._recheck_binding", fake_recheck)
+    evaluator_calls = []
+
+    async def fake_evidence(resolved, row_number, column_position):
+        evaluator_calls.append((
+            copy.deepcopy(dict(resolved)), row_number, column_position))
+        if (row_number, column_position) == (3, 2):
+            cell, formula, value = "Auto Rates!B3", "=B3", "175"
+        elif (row_number, column_position) == (3, 3):
+            cell, formula, value = "Auto Rates!C3", "=$H$1*B3", "105"
+        else:
+            raise AssertionError(
+                f"unexpected candidate position: {row_number}, {column_position}")
+        return {
+            "cell": cell,
+            "workbook_revision": resolved["source_version"],
+            "formula": formula,
+            "computation": value,
+            "dependencies": [],
+            "cached_value": value,
+        }
+
+    monkeypatch.setattr(
+        assignment_formula_evidence,
+        "connected_workbook_formula_evidence",
+        fake_evidence)
+
+    record = route_env["executor"].create_assignment(
+        f"conv-formula-candidate-{uuid.uuid4().hex[:8]}",
+        plan["objective"], assignment=plan,
+        employee_id="lead-1", workspace_id="ws-1", tenant_id="tenant-1")
+    run_id = record["run_id"]
+    assignment = route_env["lifecycle"].get_assignment(run_id)
+    question = routes._quote_freight_question(assignment)
+    assert question["inputs"] == {
+        "answer_contract": "quote_freight_amount_v1",
+        "source_step_id": "source-1",
+        "source_version": "hash-auto-1",
+        "formula_candidates": [
+            {"header": "Weight", "sheet": "Auto Rates",
+             "cell": "B3", "relationship": "same_row"},
+            {"header": "Total", "sheet": "Auto Rates",
+             "cell": "C3", "relationship": "same_row"},
+        ],
+    }
+    added = add_unresolved_questions(
+        route_env["lifecycle"], run_id, [question])
+    assert added and added[0].get("question_id")
+    return {
+        "run_id": run_id,
+        "question_id": added[0]["question_id"],
+        "evaluator_calls": evaluator_calls,
+        "authoritative_binding": authoritative_binding,
+    }
+
+
+def test_formula_candidate_selection_persists_proof_and_corrects(
+        route_env, tmp_path, monkeypatch):
+    from core.task_lifecycle import open_unresolved_questions
+
+    world = _formula_candidate_world(route_env, tmp_path, monkeypatch)
+    client = route_env["client"]
+    lifecycle = route_env["lifecycle"]
+    run_id = world["run_id"]
+    task = lifecycle.get_task(run_id)
+    payload = {
+        "question_id": world["question_id"],
+        "source_step_id": "source-1",
+        "cell": "B3",
+        "expected_task_version": task["task_version"],
+    }
+    response = client.post(
+        f"/api/assignments/{run_id}/formula-candidate", json=payload)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "selected"
+    assert body["cell"] == "B3"
+    assert len(world["evaluator_calls"]) == 1
+    assert world["evaluator_calls"][0][0] == world["authoritative_binding"]
+    assert world["evaluator_calls"][0][1:] == (3, 2)
+    source = next(
+        step for step in lifecycle.get_assignment(run_id)["steps"]
+        if step["step_id"] == "source-1")
+    proof = source["result"]["formula_proof"]
+    assert proof["cell"] == "Auto Rates!B3"
+    assert proof["workbook_revision"] == "hash-auto-1"
+    assert proof["formula"] == "=B3"
+    assert proof["provenance"]["selected_by"] == "lead-1"
+    assert proof["provenance"]["cell"] == "B3"
+    assert proof["provenance"]["question_id"] == world["question_id"]
+    assert source["result"]["matched_count"] == 1
+    assert source["result"]["rows"][0]["Item Number"] == "AUTO-2"
+    task = lifecycle.get_task(run_id)
+    assert world["question_id"] in {
+        item["question_id"] for item in open_unresolved_questions(task)}
+    assert not any(
+        item.get("fact_id") == "freight"
+        for item in task["assignment"].get("facts") or [])
+    assert not any(
+        step.get("adapter") == "quote.calculate"
+        for step in task["assignment"].get("steps") or [])
+
+    corrected = client.post(
+        f"/api/assignments/{run_id}/formula-candidate",
+        json={**payload, "cell": "C3",
+              "expected_task_version": task["task_version"]})
+    assert corrected.status_code == 200, corrected.text
+    source = next(
+        step for step in lifecycle.get_assignment(run_id)["steps"]
+        if step["step_id"] == "source-1")
+    assert source["result"]["formula_proof"]["cell"] == "Auto Rates!C3"
+    assert source["result"]["formula_proof"]["provenance"]["cell"] == "C3"
+    assert len(world["evaluator_calls"]) == 2
+    assert world["evaluator_calls"][1][0] == world["authoritative_binding"]
+    assert world["evaluator_calls"][1][1:] == (3, 3)
+
+
+def test_formula_candidate_stale_request_is_refused_without_evaluation(
+        route_env, tmp_path, monkeypatch):
+    from core.task_lifecycle import open_unresolved_questions
+
+    world = _formula_candidate_world(route_env, tmp_path, monkeypatch)
+    lifecycle = route_env["lifecycle"]
+    run_id = world["run_id"]
+    before = copy.deepcopy(lifecycle.get_assignment(run_id))
+    task = lifecycle.get_task(run_id)
+    response = route_env["client"].post(
+        f"/api/assignments/{run_id}/formula-candidate",
+        json={
+            "question_id": world["question_id"],
+            "source_step_id": "source-1",
+            "cell": "B3",
+            "expected_task_version": task["task_version"] - 1,
+        })
+    assert response.status_code == 409, response.text
+    assert world["evaluator_calls"] == []
+    assert lifecycle.get_assignment(run_id) == before
+    assert world["question_id"] in {
+        item["question_id"] for item in open_unresolved_questions(
+            lifecycle.get_task(run_id))}
+
+
+def test_formula_candidate_invalid_candidate_is_refused_without_evaluation(
+        route_env, tmp_path, monkeypatch):
+    from core.task_lifecycle import open_unresolved_questions
+
+    world = _formula_candidate_world(route_env, tmp_path, monkeypatch)
+    lifecycle = route_env["lifecycle"]
+    run_id = world["run_id"]
+    before = copy.deepcopy(lifecycle.get_assignment(run_id))
+    task = lifecycle.get_task(run_id)
+    response = route_env["client"].post(
+        f"/api/assignments/{run_id}/formula-candidate",
+        json={
+            "question_id": world["question_id"],
+            "source_step_id": "source-1",
+            "cell": "Z99",
+            "expected_task_version": task["task_version"],
+        })
+    assert response.status_code == 409, response.text
+    assert world["evaluator_calls"] == []
+    assert lifecycle.get_assignment(run_id) == before
+    assert world["question_id"] in {
+        item["question_id"] for item in open_unresolved_questions(
+            lifecycle.get_task(run_id))}
