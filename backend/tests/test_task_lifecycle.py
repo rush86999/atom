@@ -3324,3 +3324,42 @@ class TestCrossProcessCrashRecovery:
         record = lifecycle.get_task(run_id)
         return len([o for o in record["operations"]
                     if o.get("status") == "applied"])
+
+
+def test_public_research_survives_database_read_without_resolving_question(lifecycle):
+    from core.mentor_research import normalize_provider_response
+    from core.task_lifecycle import open_unresolved_questions
+
+    run_id = lifecycle.create_task(
+        "research-conversation", "Review one synthetic question",
+        initial_questions=[{
+            "question": "Which public guide applies?",
+            "kind": "business_decision",
+            "concept": "public_reference",
+        }],
+    )["run_id"]
+    before = lifecycle.get_task(run_id)
+    question_before = open_unresolved_questions(before)[0]
+    url = "https://example.org/reference?section=" + "a" * 220
+    evidence = normalize_provider_response({"results": [{
+        "url": url,
+        "title": "Public guide",
+        "content": "A source excerpt for the reviewer.",
+        "published_date": "2026-01-15",
+    }]})
+    saved = lifecycle.attach_question_research_evidence(
+        run_id, question_before["question_id"], evidence=evidence,
+        actor_id="mentor", expected_task_version=before["task_version"],
+    )
+    after = lifecycle.get_task(run_id)
+    question_after = open_unresolved_questions(after)[0]
+    assert question_after == {**question_before, "research_evidence": [saved]}
+    assert saved["sources"][0]["url"] == url
+    assert after["operations"] == before["operations"]
+    assert after["assignment"] == before["assignment"]
+    assert after["task_revision"].get("authorization") == before["task_revision"].get("authorization")
+    with pytest.raises(TaskLifecycleError, match="Task changed"):
+        lifecycle.attach_question_research_evidence(
+            run_id, question_before["question_id"], evidence=evidence,
+            actor_id="mentor", expected_task_version=before["task_version"],
+        )

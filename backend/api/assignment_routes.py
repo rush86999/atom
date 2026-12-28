@@ -120,6 +120,75 @@ class AssignmentGapResolution(BaseModel):
     evidence: str = ""
 
 
+def _valid_dns_label(label: str) -> bool:
+    if not 1 <= len(label) <= 63:
+        return False
+    if label[0] == "-" or label[-1] == "-":
+        return False
+    return all(
+        "a" <= character <= "z"
+        or "0" <= character <= "9"
+        or character == "-"
+        for character in label)
+
+
+def _is_public_publisher_domain(value: Any) -> bool:
+    if (not isinstance(value, str) or not value
+            or len(value) > 253 or not value.isascii()):
+        return False
+    labels = value.split(".")
+    if len(labels) < 2 or not all(_valid_dns_label(label) for label in labels):
+        return False
+    tld = labels[-1]
+    if (len(tld) < 2
+            or not any("a" <= character <= "z" for character in tld)
+            or tld in ("localhost", "local", "internal")):
+        return False
+    return True
+
+
+def _publisher_host_in_domain(host: Any, domain: str) -> bool:
+    if not isinstance(host, str) or not host:
+        return False
+    normalized = host.lower()
+    if normalized == domain:
+        return True
+    suffix = "." + domain
+    if not normalized.endswith(suffix):
+        return False
+    prefix = normalized[:-len(suffix)]
+    if not prefix:
+        return False
+    return all(_valid_dns_label(label) for label in prefix.split("."))
+
+
+class AssignmentGapResearch(BaseModel):
+    """Explicit user-initiated public web research for one open gap."""
+
+    public_query: str = Field(min_length=1, max_length=400)
+    expected_task_version: int = Field(strict=True, ge=1)
+    publisher_domain: Optional[str] = Field(default=None, max_length=253)
+
+    @field_validator("public_query")
+    @classmethod
+    def _nonblank_public_query(cls, value: str) -> str:
+        query = value.strip()
+        if not query:
+            raise ValueError("public_query must be nonblank")
+        return query
+
+    @field_validator("publisher_domain")
+    @classmethod
+    def _valid_publisher_domain(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        if not _is_public_publisher_domain(value):
+            raise ValueError(
+                "publisher_domain must be a lowercase ASCII public DNS "
+                "domain name")
+        return value
+
+
 class AssignmentFormulaGuidance(BaseModel):
     """Explicit supervisor review of one durable workbook formula proof."""
 
@@ -5095,6 +5164,17 @@ async def assignment_status(
     employee_routing = _latest_employee_routing(executor, run_id, decisions)
     can_review = user_meets_role(current_user, UserRole.TEAM_LEAD)
     status["can_review_formula"] = can_review
+    run_workspace_id = str(run.get("workspace_id") or "").strip()
+    run_tenant_id = str(run.get("tenant_id") or "").strip()
+    status["can_research_questions"] = bool(
+        can_review
+        and current_user.workspace_id
+        and current_user.tenant_id
+        and run_workspace_id
+        and run_tenant_id
+        and run_workspace_id == (current_user.workspace_id or "default")
+        and run_tenant_id == (current_user.tenant_id or "default")
+    )
     status["task_version"] = record.get("task_version")
     status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
     status["can_download_email_drafts"] = run.get("created_by") == current_user.id
@@ -6069,6 +6149,118 @@ async def assign_question_recipient(
         )
     except TaskLifecycleError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
+@router.post("/{run_id}/gaps/{question_id}/research")
+async def research_assignment_gap(
+    run_id: str,
+    question_id: str,
+    body: AssignmentGapResearch,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """Attach optional, user-initiated public research to an open gap.
+
+    The query is explicit and public: question text, assignment context and
+    business data are never sent to the provider. Research remains
+    informational and never resolves, retries, resumes or approves work.
+    """
+    from core.audit_access import AuditAccessDenied, authoritative_actor
+    from core.mentor_research import normalize_provider_response
+    from integrations.mcp_service import mcp_service
+
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as exc:
+        raise HTTPException(
+            status_code=exc.status_code, detail=exc.message) from None
+    if not actor.workspace_id or not actor.tenant_id:
+        raise HTTPException(status_code=403, detail="Assignment scope unavailable")
+    if not user_meets_role(actor, UserRole.TEAM_LEAD):
+        raise HTTPException(
+            status_code=403,
+            detail="Only a supervisor may research an assignment gap.")
+    run = _scoped_run(run_id, actor)
+    workspace_id = str(run.get("workspace_id") or "").strip()
+    tenant_id = str(run.get("tenant_id") or "").strip()
+    if not workspace_id or not tenant_id or (
+            workspace_id != (actor.workspace_id or "default")
+            or tenant_id != (actor.tenant_id or "default")):
+        raise HTTPException(status_code=404, detail="Assignment not found")
+
+    executor = _executor(run)
+    lifecycle = executor.lifecycle
+    record = lifecycle.get_task(run_id) or {}
+    if record.get("task_version") != body.expected_task_version:
+        raise HTTPException(
+            status_code=409,
+            detail="Refresh the assignment before researching this gap.")
+    assignment = record.get("assignment") or {}
+    if (str(assignment.get("status") or "").lower()
+            in ("completed", "failed", "cancelled")
+            or str((record.get("task_revision") or {}).get(
+                "authorization") or "").lower() == "cancelled"):
+        raise HTTPException(
+            status_code=409,
+            detail="Research is unavailable for a closed assignment.")
+    question = next((
+        item for item in (record.get("task_revision") or {}).get(
+            "unresolved") or []
+        if item.get("question_id") == question_id), None)
+    if question is None:
+        raise HTTPException(status_code=404, detail="Gap not found")
+    if str(question.get("status") or "") != "open":
+        raise HTTPException(
+            status_code=409,
+            detail="Research is only available for an open gap.")
+    if str(question.get("kind") or "") not in (
+            "business_decision", "missing_evidence", "external_research"):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Research is only available for business_decision, "
+                "missing_evidence or external_research gaps."))
+
+    provider_response = None
+    publisher_domain = body.publisher_domain
+    try:
+        provider_response = await mcp_service.web_search(
+            query=body.public_query, tenant_id=actor.tenant_id,
+            include_domains=[publisher_domain] if publisher_domain else None,
+            evidence_only=True)
+    except Exception as exc:  # noqa: BLE001 — provider failure is expected
+        logger.warning(
+            "Gap research provider unavailable for run %s question %s: %s",
+            run_id, question_id, type(exc).__name__)
+
+    try:
+        result = normalize_provider_response(provider_response)
+    except Exception:  # noqa: BLE001 — malformed provider output
+        logger.warning(
+            "Gap research response could not be normalized for run %s "
+            "question %s", run_id, question_id)
+        result = normalize_provider_response(None)
+
+    if publisher_domain and result["status"] == "sources_found":
+        filtered_sources = [
+            source for source in result["sources"]
+            if _publisher_host_in_domain(
+                source.get("publisher_host"), publisher_domain)
+        ]
+        if filtered_sources:
+            result = {**result, "sources": filtered_sources}
+        else:
+            result = normalize_provider_response({"results": []})
+
+    try:
+        return lifecycle.attach_question_research_evidence(
+            run_id, question_id, evidence=result,
+            actor_id=str(actor.id),
+            expected_task_version=body.expected_task_version)
+    except TaskLifecycleError:
+        raise HTTPException(
+            status_code=409,
+            detail="The assignment changed before research could be saved.") from None
 
 
 @router.post("/{run_id}/gaps/{question_id}/resolve")

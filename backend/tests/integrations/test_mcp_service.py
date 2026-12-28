@@ -969,3 +969,31 @@ class TestSpecificToolImplementations:
 # Total: 51 tests
 # Target lines: 700+
 # Expected coverage: 80%+ for mcp_service.py
+
+
+@pytest.mark.asyncio
+async def test_web_search_evidence_only_restricts_publisher_and_keeps_default_payload(
+        mcp_service, mock_tavily_key, caplog):
+    with patch("httpx.AsyncClient") as client_class:
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.post.return_value = MagicMock(
+            status_code=200, json=MagicMock(return_value={"results": []}),
+        )
+        client_class.return_value = client
+        await mcp_service.web_search("legacy general search")
+        legacy = client.post.call_args.kwargs["json"]
+        assert set(legacy) == {"api_key", "query", "include_answer"}
+        assert legacy["include_answer"] is True
+        query = "specific public source example"
+        await mcp_service.web_search(
+            query, evidence_only=True, include_domains=["example.org"],
+        )
+        evidence = client.post.call_args.kwargs["json"]
+        assert evidence["query"] == query
+        assert evidence["include_answer"] is False
+        assert evidence["include_published_date"] is True
+        assert evidence["max_results"] == 5
+        assert evidence["include_domains"] == ["example.org"]
+        assert evidence["include_domains_mode"] == "restrict"
+        assert query not in caplog.text

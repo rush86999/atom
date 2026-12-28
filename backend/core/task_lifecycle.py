@@ -1029,6 +1029,99 @@ def _normalize_question(question: Dict[str, Any],
     }
 
 
+_QUESTION_RESEARCH_EVIDENCE_HISTORY_LIMIT = 3
+_QUESTION_RESEARCH_EVIDENCE_MAX_BYTES = 16384
+
+
+def _normalize_question_research_evidence(
+    evidence: Any, *, actor_id: str,
+) -> Dict[str, Any]:
+    """Normalize one explicit research-evidence snapshot on the server.
+
+    The provider supplies an already-normalized contract payload. Source
+    URLs are kept verbatim (never truncated or rewritten); malformed or
+    oversize required fields are rejected. Only contract keys are projected,
+    provenance fields are stamped by the server so they cannot be spoofed
+    by the caller, and the 16 KiB cap still applies. This snapshot is stored
+    beside the question ledger, never merged into its decision state or its
+    legacy prose ``evidence`` field.
+    """
+    if not isinstance(evidence, dict) or not evidence:
+        raise TaskLifecycleError(
+            "question research evidence must be a non-empty object")
+    status = evidence.get("status")
+    if (not isinstance(status, str)
+            or status not in ("sources_found", "no_results", "unavailable")):
+        raise TaskLifecycleError(
+            "question research evidence has an invalid status")
+    raw_sources = evidence.get("sources")
+    if not isinstance(raw_sources, list):
+        raise TaskLifecycleError(
+            "question research evidence sources must be a list")
+    if len(raw_sources) > 5:
+        raise TaskLifecycleError(
+            "question research evidence supports at most 5 sources")
+
+    def required_source_text(name: str, value: Any, limit: int) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise TaskLifecycleError(
+                f"research source {name} must be a non-empty string")
+        if len(value) > limit:
+            raise TaskLifecycleError(
+                f"research source {name} exceeds the {limit} character limit")
+        return value
+
+    sources = []
+    for raw_source in raw_sources:
+        if not isinstance(raw_source, dict):
+            raise TaskLifecycleError("each research source must be an object")
+        source = {
+            "url": required_source_text("url", raw_source.get("url"), 2048),
+            "title": required_source_text(
+                "title", raw_source.get("title"), 300),
+            "publisher_host": required_source_text(
+                "publisher_host", raw_source.get("publisher_host"), 253),
+            "excerpt": required_source_text(
+                "excerpt", raw_source.get("excerpt"), 600),
+        }
+        published_date = raw_source.get("published_date")
+        if published_date is not None:
+            if not isinstance(published_date, str):
+                raise TaskLifecycleError(
+                    "research source published_date must be a string")
+            if len(published_date) > 64:
+                raise TaskLifecycleError(
+                    "research source published_date exceeds the 64 character "
+                    "limit")
+            if published_date.strip():
+                source["published_date"] = published_date
+        sources.append(source)
+
+    notice = evidence.get("notice")
+    if notice is not None:
+        if not isinstance(notice, str):
+            raise TaskLifecycleError(
+                "question research evidence notice must be a string")
+        if len(notice) > 300:
+            raise TaskLifecycleError(
+                "question research evidence notice exceeds the 300 character "
+                "limit")
+    normalized = {
+        "status": status,
+        "sources": sources,
+        "notice": notice,
+    }
+    normalized["evidence_id"] = str(uuid.uuid4())
+    normalized["attached_at"] = _utc_now_iso()
+    normalized["attached_by"] = _bounded_text(actor_id, 200)
+    blob = json.dumps(normalized, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=True, default=None)
+    if len(blob.encode("utf-8")) > _QUESTION_RESEARCH_EVIDENCE_MAX_BYTES:
+        raise TaskLifecycleError(
+            "question research evidence exceeds the 16 KiB limit")
+    return normalized
+
+
 def _normalize_gap_waiting(value: Any) -> Optional[Dict[str, Any]]:
     """Validate the durable waiting/correlation block on a gap.
 
@@ -1701,6 +1794,75 @@ class TaskLifecycle:
                 run_id, compute, retries=1, expected_wait_revision=expected_wait_revision,
                 before_commit=before_commit,
             )
+
+    def attach_question_research_evidence(
+        self, run_id: str, question_id: str, *, evidence: Any,
+        actor_id: str, expected_task_version: int,
+    ) -> Dict[str, Any]:
+        """Attach one bounded informational evidence snapshot to an open question.
+
+        Only the question's bounded ``research_evidence`` history changes.
+        Status, attempts, inputs, authority, operations, source bindings and
+        execution stay untouched, and a stale expected task version is
+        rejected without retry.
+        """
+        actor = str(actor_id or "").strip()
+        if not actor:
+            raise TaskLifecycleError(
+                "question research evidence requires an actor")
+        actor = _bounded_text(actor, 200)
+
+        def compute(record):
+            if record.get("task_version") != expected_task_version:
+                raise TaskLifecycleConcurrencyError(
+                    "Task changed; reload the question")
+            revision = copy.deepcopy(record["task_revision"])
+            unresolved = list(revision.get("unresolved") or [])
+            matches = [
+                (index, item) for index, item in enumerate(unresolved)
+                if isinstance(item, dict)
+                and item.get("question_id") == question_id
+            ]
+            if (len(matches) != 1
+                    or matches[0][1].get("status") != "open"
+                    or revision.get("authorization")
+                    in _TERMINAL_AUTHORIZATION):
+                raise TaskLifecycleError("Question is no longer open")
+            snapshot = _normalize_question_research_evidence(
+                evidence, actor_id=actor)
+            index, question = matches[0]
+            updated_question = copy.deepcopy(question)
+            history = updated_question.get("research_evidence")
+            if not isinstance(history, list):
+                history = []
+            bounded_history = [
+                copy.deepcopy(item) for item in history
+                if isinstance(item, dict)
+            ]
+            bounded_history.append(snapshot)
+            updated_question["research_evidence"] = bounded_history[
+                -_QUESTION_RESEARCH_EVIDENCE_HISTORY_LIMIT:]
+            unresolved[index] = updated_question
+            revision["unresolved"] = unresolved
+            revision["revision"] += 1
+            validate_task_revision(revision)
+            lifecycle = {
+                "task_revision": revision,
+                "operations": record["operations"],
+                "conversation_id": record.get("conversation_id"),
+                "assignment": record.get("assignment"),
+            }
+            decision = {
+                "kind": "question_research_evidence",
+                "action": "attach_question_research_evidence",
+                "question_id": question_id,
+                "actor_id": actor,
+                "evidence_id": snapshot["evidence_id"],
+            }
+            return copy.deepcopy(snapshot), lifecycle, decision
+
+        with self._lock:
+            return self._mutate(run_id, compute, retries=1)
 
     def assign_question_recipient(
         self, run_id: str, question_id: str, *, recipient_id: str,
