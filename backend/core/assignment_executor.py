@@ -3778,6 +3778,51 @@ class AssignmentExecutor:
                 return step, exc.gap
         return None
 
+    @staticmethod
+    def _source_wait_is_recoverable(step: Dict[str, Any]) -> bool:
+        """Only authority/availability source gaps are auto-restorable.
+
+        First-read content/evidence questions (row provenance, mapping,
+        document content) use a person/answer wait and must stay unresolved
+        until their answer is actually supplied.
+        """
+        waiting = step.get("waiting")
+        if not isinstance(waiting, Mapping):
+            return False
+        return (
+            str(waiting.get("state") or "") in (
+                "source_unavailable",
+                "source_access_required",
+                "source_access_revoked",
+                "source_version_changed",
+            )
+            and str(waiting.get("resume_on") or "") in (
+                "resource_restored",
+                "source_reauthorized",
+                "source_refreshed",
+                "authentication",
+            )
+        )
+
+    @staticmethod
+    def _source_step_was_applied(
+        record: Dict[str, Any], step: Dict[str, Any],
+    ) -> bool:
+        """Whether this source operation already produced durable evidence."""
+        result = step.get("result")
+        if not isinstance(result, dict) or not result:
+            return False
+        operation_id = str(step.get("operation_id") or "")
+        operation = (
+            _operation_by_id(record, operation_id) if operation_id else None)
+        if operation is None or str(operation.get("status") or "") != "applied":
+            return False
+        if str(operation.get("step_id") or "") not in (
+                "", str(step.get("step_id") or "")):
+            return False
+        execution = operation.get("execution")
+        return isinstance(execution, dict) and bool(execution)
+
     def _revalidate_waiting_sources(
         self,
         run_id: str,
@@ -3785,11 +3830,13 @@ class AssignmentExecutor:
     ) -> Tuple[Dict[str, Any], bool]:
         """Clear a durable source gap when the same accepted version returns.
 
-        A previously applied source step is marked waiting with open gap_ids
-        when its authority/bytes/version became unavailable. On a later normal
-        retry (source route or advance), probe the same accepted pin again; if
-        the source is permanently present and still the accepted version,
-        restore the applied status and resolve only that step's gap questions.
+        Only an already-applied source operation with a typed recoverable
+        authority/availability wait is restored. On a later normal retry
+        (source route or advance), probe the same accepted pin again; if the
+        source is permanently present and still the accepted version, restore
+        the applied status and resolve only that step's gap questions. A
+        first-read content/evidence question is never converted into an
+        applied result merely because the pinned bytes exist.
         """
         source_adapters = (
             "workbook.read", "document.read", "document.text", "dataset.read")
@@ -3801,9 +3848,14 @@ class AssignmentExecutor:
         ]
         if not waiting:
             return assignment, False
+        record = self.lifecycle.get_task(run_id) or {}
         changed = False
         restored_ids = []
         for step in waiting:
+            if not self._source_wait_is_recoverable(step):
+                continue
+            if not self._source_step_was_applied(record, step):
+                continue
             probe = copy.deepcopy(assignment)
             target = step_by_id(probe, step["step_id"])
             if target is None:

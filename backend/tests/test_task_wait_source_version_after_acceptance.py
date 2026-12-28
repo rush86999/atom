@@ -12,8 +12,13 @@ fixtures. No provider, browser or live account action occurs.
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 
+import core.assignment_executor as assignment_executor_module
+from core.assignment_executor import AssignmentExecutor
+from core.assignment_plan import new_step
 from tests.test_assignment_routes import route_env  # noqa: F401
 from tests.test_task_wait_two_fact_events import (
     PO,
@@ -192,3 +197,106 @@ def test_restored_same_version_source_resumes_same_job(
     reconciliations = _reconciliations(final)
     assert len(reconciliations) == 1, reconciliations
     assert str(reconciliations[0]["result"]["value"]) == "130.00"
+
+
+def test_unapplied_dataset_row_provenance_gap_is_not_restored_by_pinned_bytes(
+        route_env, tmp_path, monkeypatch):
+    """Pinned bytes cannot turn a first-read row_provenance gap into evidence."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    lifecycle = route_env["lifecycle"]
+    dataset = tmp_path / "rows_without_original_sheet_row.parquet"
+    pq.write_table(
+        pa.table({"item_id": ["item-1"], "quantity": [2]}),
+        dataset,
+    )
+    version = hashlib.sha256(dataset.read_bytes()).hexdigest()
+    binding = {
+        "internal_fixture": True,
+        "source": "fixture",
+        "workspace_id": "ws-1",
+        "tenant_id": "tenant-1",
+        "path": str(dataset),
+        "source_version": version,
+        "sheet": "FixtureSheet",
+        "dataset_name": "rows_without_original_sheet_row",
+        "coverage": {"known": True, "source_row_count": 1},
+    }
+
+    def _controlled_recheck(candidate, context):
+        resolved = dict(candidate)
+        resolved["path"] = str(dataset)
+        resolved["source_version"] = version
+        return resolved
+
+    monkeypatch.setattr(
+        assignment_executor_module, "_recheck_binding", _controlled_recheck)
+
+    executor = AssignmentExecutor(lifecycle)
+    created = executor.create_assignment(
+        conversation_id="row-provenance-regression",
+        workspace_id="ws-1",
+        tenant_id="tenant-1",
+        objective_text="Read the authorized dataset rows",
+        steps=[new_step(
+            step_id="read_rows",
+            adapter="dataset.read",
+            title="Read dataset rows",
+            operation_type="retrieve",
+            effect="read_only",
+            required=True,
+            requires=[],
+            inputs={
+                "resource_binding": binding,
+                "path": str(dataset),
+                "columns": ["item_id", "quantity"],
+            },
+        )],
+        sources=[{"source_id": "fixture_dataset", "binding": binding}],
+        authorized_actions=["retrieve"],
+    )
+    run_id = created["run_id"]
+
+    # The real dataset.read adapter refuses to invent original sheet rows.
+    asyncio.run(executor.execute(run_id))
+    first = lifecycle.get_task(run_id)
+    step = next(
+        item for item in first["assignment"]["steps"]
+        if item["step_id"] == "read_rows")
+    assert step["status"] == "waiting", step
+    assert not step.get("result"), step
+    assert step.get("gap_ids"), step
+    question_id = step["gap_ids"][0]
+    question = next(
+        item for item in first["task_revision"]["unresolved"]
+        if item["question_id"] == question_id)
+    assert question["status"] == "open", question
+    assert question["concept"] == "row_provenance", question
+    operation_id = step["operation_id"]
+    operation = next(
+        item for item in first["operations"]
+        if item["operation_id"] == operation_id)
+    assert operation["status"] == "waiting", operation
+
+    # A follow-up execute with the same pinned bytes must not auto-restore
+    # the unapplied read or resolve the evidence question.
+    asyncio.run(executor.execute(run_id))
+    retried = lifecycle.get_task(run_id)
+    retried_step = next(
+        item for item in retried["assignment"]["steps"]
+        if item["step_id"] == "read_rows")
+    assert retried_step["status"] == "waiting", retried_step
+    assert not retried_step.get("result"), retried_step
+    assert retried_step.get("gap_ids") == [question_id], retried_step
+    retried_question = next(
+        item for item in retried["task_revision"]["unresolved"]
+        if item["question_id"] == question_id)
+    assert retried_question["status"] == "open", retried_question
+    assert retried_question["concept"] == "row_provenance", retried_question
+    retried_operation = next(
+        item for item in retried["operations"]
+        if item["operation_id"] == operation_id)
+    assert retried_operation["status"] == "waiting", retried_operation
+    assert not (retried_operation.get("execution") or {}).get("rows")
+    assert retried["assignment"]["status"] != "completed", retried["assignment"]
