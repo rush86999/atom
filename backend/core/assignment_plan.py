@@ -1373,7 +1373,7 @@ def _projected_formula_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 _price_proof_text(dependency.get(field)), _PRICE_PROOF_LABEL_LIMIT)
             for field in _FORMULA_PROOF_DEPENDENCY_FIELDS
         })
-    return {
+    proof = {
         "cell": _bounded(cell, _PRICE_PROOF_LABEL_LIMIT),
         "formula": _bounded(formula, _PRICE_PROOF_LABEL_LIMIT),
         "computation": _bounded(computation, _PRICE_PROOF_LABEL_LIMIT),
@@ -1383,6 +1383,24 @@ def _projected_formula_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             _price_proof_text(raw.get("cached_value")), _PRICE_PROOF_LABEL_LIMIT),
         "dependencies": projected_dependencies,
     }
+    provenance = raw.get("provenance")
+    if (
+        isinstance(provenance, dict)
+        and provenance.get("kind") == "formula_candidate_selection"
+    ):
+        question_id = _price_proof_text(provenance.get("question_id"))
+        step_id = _price_proof_text(step.get("step_id"))
+        source_step_id = _price_proof_text(provenance.get("source_step_id"))
+        source_version = _price_proof_text(provenance.get("source_version"))
+        if (
+            question_id is not None
+            and step_id is not None
+            and source_step_id == step_id
+            and source_version == workbook_revision
+        ):
+            proof["selected_for_question_id"] = _bounded(
+                question_id, _PRICE_PROOF_LABEL_LIMIT)
+    return proof
 
 
 def _projected_reviewed_freight(

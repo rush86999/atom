@@ -12883,3 +12883,36 @@ test("quote freight formula candidate review sends the selected cell and keeps m
   expect(approveFormulaGuidance).not.toHaveBeenCalled();
   expect(apiClient.post).not.toHaveBeenCalled();
 });
+
+test.each([
+  ["q-freight", true],
+  ["another-question", false],
+])("a selected formula prioritizes only its own question (%s)", async (questionId, matches) => {
+  const reviewed = reviewedFormulaDetail();
+  reviewed.assignment.steps[0].formula_proof.selected_for_question_id = questionId;
+  reviewed.open_gaps = [{
+    question_id: "q-freight",
+    question: "What freight amount applies?",
+    kind: "business_decision",
+    concept: "quote_freight",
+    inputs: { answer_contract: "quote_freight_amount_v1" },
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  await screen.findByTestId("assignment-formula-guidance-doc");
+  const question = document.getElementById("assignment-question-q-freight");
+  expect(question).not.toBeNull();
+  const answer = within(question!).getByLabelText("Gap answer");
+  if (matches) {
+    expect(answer).not.toBeVisible();
+    const fallback = answer.closest("details");
+    expect(fallback?.querySelector("summary")).toBeVisible();
+    fallback!.open = true;
+    expect(answer).toBeVisible();
+  } else {
+    expect(answer).toBeVisible();
+  }
+  expect(approveFormulaGuidance).not.toHaveBeenCalled();
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+});
