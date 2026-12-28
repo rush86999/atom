@@ -2763,21 +2763,34 @@ export function AssignmentPanel({
     && !catalogQuoteTermsMixed
     && (!catalogQuoteCurrencyConfirmationRequired
       || requesterQuoteCurrencyConfirmed);
-  const catalogQuoteFormulaRowOptional = Boolean(formulaSource)
+  const formulaSourceSelected = Boolean(formulaSource)
+    && (startDraft.employeeDecides
+      ? employeeSourceKeys.includes(formulaSourceKey)
+      : selectedSourceKey === formulaSourceKey);
+  const catalogQuoteFormulaReuseEligible = Boolean(formulaSource)
     && catalogQuoteActive
     && catalogQuoteHasOneSource
     && catalogQuotePriceSourceKey !== ""
     && formulaSourceKey === catalogQuotePriceSourceKey
     && catalogQuoteItemColumnReady
-    && requesterQuoteLines.length === 1
+    && requesterQuoteLines.length === 1;
+  const catalogQuoteFormulaScopeOnlyEligible =
+    catalogQuoteFormulaReuseEligible
+    && formulaColumn === ""
+    && formulaRow.trim() === "";
+  const catalogQuoteFormulaRowOptional =
+    catalogQuoteFormulaReuseEligible
     && formulaColumnOptions.includes(formulaColumn);
   const formulaRowDerivedFromItem = catalogQuoteFormulaRowOptional
     && formulaRow.trim() === "";
-  const formulaReady = Boolean(formulaSource)
-    && formulaColumnOptions.includes(formulaColumn)
-    && (formulaRowNumber !== null || formulaRowDerivedFromItem)
+  const formulaReady = formulaSourceSelected
     && Boolean(formulaScopeCategory)
-    && Boolean(formulaScopeUnit);
+    && Boolean(formulaScopeUnit)
+    && (
+      catalogQuoteFormulaScopeOnlyEligible
+      || (formulaColumnOptions.includes(formulaColumn)
+        && (formulaRowNumber !== null || formulaRowDerivedFromItem))
+    );
   const reviewedQuantityReady = formulaReady
     && manualInventoryQuantityChosen
     && Boolean(formulaScopeOutputUnit);
@@ -2945,6 +2958,7 @@ export function AssignmentPanel({
             source_version: source.source_version,
             sheet: source.sheet,
             ...(formulaReady
+              && formulaColumnOptions.includes(formulaColumn)
               && formulaSourceKey !== ""
               && sourceKey(source) === formulaSourceKey
               ? {
@@ -4035,14 +4049,28 @@ export function AssignmentPanel({
                   ? "Choose the formula column, enter the category and "
                     + "measurement unit, and leave Formula row blank to use "
                     + "the item ID's row unless you need an exact row override. "
-                  : "Enter the original Excel row and the category and "
-                    + "measurement unit that apply to this workbook formula. "}
+                  : catalogQuoteFormulaReuseEligible
+                    ? "Choose a formula column and enter the category and "
+                      + "measurement unit, or leave Formula column and "
+                      + "Formula row blank to try matching approved guidance. "
+                    : "Enter the original Excel row and the category and "
+                      + "measurement unit that apply to this workbook formula. "}
                 {startDraft.employeeDecides
                   ? "For an inventory quantity, the approved mentor lesson "
                     + "supplies the output unit."
                   : "For an inventory quantity, also choose the reviewed "
                     + "output unit below."}
               </p>
+              {catalogQuoteFormulaReuseEligible ? (
+                <p
+                  className="text-[10px] text-muted-foreground"
+                  data-testid="assignment-formula-reuse-help"
+                >
+                  {"Leave Formula column and Formula row blank so matching "
+                    + "approved guidance can be tried. Unresolved freight "
+                    + "still needs review."}
+                </p>
+              ) : null}
               <select
                 value={formulaColumn}
                 onChange={(e) => setFormulaColumn(e.target.value)}
@@ -4171,9 +4199,15 @@ export function AssignmentPanel({
                           + "Leave Formula row blank to use the item ID's row, "
                           + "or enter an exact Excel row from 1 to 1048576. Or "
                           + "clear all the formula fields."
-                        : "Choose a formula column, enter an exact Excel row from 1 to "
-                          + "1048576, and enter the category and measurement unit. Or "
-                          + "clear all four fields."}
+                        : catalogQuoteFormulaReuseEligible
+                          ? "Leave Formula column and Formula row blank and "
+                            + "enter the category and measurement unit to try "
+                            + "matching approved guidance, or choose a formula "
+                            + "column and enter an exact Excel row from 1 to "
+                            + "1048576. Or clear all the formula fields."
+                          : "Choose a formula column, enter an exact Excel row from 1 to "
+                            + "1048576, and enter the category and measurement unit. Or "
+                            + "clear all four fields."}
                 </p>
               ) : null}
             </div>

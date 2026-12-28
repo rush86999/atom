@@ -20,6 +20,7 @@ from core.mentor_formula_guidance import evaluate_guidance
 
 REVIEWED_FORMULA = "reviewed_workbook_formula_v1"
 _CATEGORY_DUPLICATE_KEY = re.compile(r"category_(?:[2-9]|[1-9][0-9]*)\Z")
+_A1_CELL = re.compile(r"([A-Z]{1,3})([1-9][0-9]*)\Z")
 _CATEGORY_PREVIEW_CHARS = 48
 _MAX_CATEGORY_PREVIEWS = 3
 
@@ -422,6 +423,165 @@ def current_reviewed_freight(assignment: dict) -> dict | None:
         lessons = _source_checked_lessons(
             db, assignment, lessons, role=ROLE_FREIGHT_AMOUNT)
     return reviewed_freight_fact(assignment, lessons)
+
+
+def _column_index(cell: Any) -> int | None:
+    match = _A1_CELL.fullmatch(_cell_reference(cell))
+    if match is None:
+        return None
+    index = 0
+    for letter in match.group(1):
+        index = index * 26 + ord(letter) - 64
+    return index - 1
+
+
+def _source_field(source: Any, field: str) -> Any:
+    if isinstance(source, Mapping):
+        return source.get(field)
+    return getattr(source, field, None)
+
+
+def _selected_source(source: Any) -> dict[str, str] | None:
+    """Return the trusted selected-source fields used for header lookup."""
+    resource_id = _source_field(source, "resource_id")
+    source_version = _source_field(source, "source_version")
+    sheet = _source_field(source, "sheet")
+    if (not isinstance(resource_id, str) or not resource_id.strip()
+            or not isinstance(source_version, str)
+            or not source_version.strip()
+            or not isinstance(sheet, str) or not _sheet_reference(sheet)):
+        return None
+    return {
+        "resource_id": resource_id,
+        "source_version": source_version,
+        "sheet": _sheet_reference(sheet),
+    }
+
+
+def _freight_column_matches(
+    guidance: Mapping[str, Any], scope: Mapping[str, str],
+    source: Mapping[str, str],
+) -> bool:
+    for field in ("task", "category", "unit"):
+        expected = _normalized_category(scope.get(field))
+        if not expected or _normalized_category(guidance.get(field)) != expected:
+            return False
+    return (
+        guidance.get("resource_id") == source["resource_id"]
+        and guidance.get("revision") == source["source_version"]
+        and _sheet_reference(guidance.get("sheet")) == source["sheet"]
+    )
+
+
+def _valid_header(header: Any) -> str | None:
+    if (not isinstance(header, str) or not header
+            or header != header.strip() or header.startswith("_")
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in header)):
+        return None
+    if not _normalized_header(header):
+        return None
+    return header
+
+
+def _positional_header(sheet_columns: Any, cell: Any) -> str | None:
+    if not isinstance(sheet_columns, (list, tuple)) or not sheet_columns:
+        return None
+    index = _column_index(cell)
+    if index is None or index >= len(sheet_columns):
+        return None
+    header = _valid_header(sheet_columns[index])
+    if header is None:
+        return None
+    normalized = _normalized_header(header)
+    matches = sum(
+        1 for candidate in sheet_columns
+        if _valid_header(candidate) is not None
+        and _normalized_header(candidate) == normalized
+    )
+    return header if matches == 1 else None
+
+
+def _approved_freight_column(
+    assignment: Mapping[str, Any], source: Mapping[str, str],
+    sheet_columns: Any, lessons: Any,
+) -> str | None:
+    scope, scope_identity = _scope_identity(assignment)
+    if (not scope or scope.get("task") != "quote"
+            or not scope.get("category") or not scope.get("unit")
+            or not all(scope_identity.values())):
+        return None
+    try:
+        ordered = list(lessons or [])
+    except TypeError:
+        return None
+    candidates = []
+    for lesson in ordered:
+        approval = _current_approval(
+            lesson, role=ROLE_FREIGHT_AMOUNT,
+            scope_identity=scope_identity,
+            resource_id=source["resource_id"],
+            source_version=source["source_version"],
+        )
+        if approval is None:
+            continue
+        guidance = approval.get("guidance")
+        if not isinstance(guidance, Mapping):
+            continue
+        if not _freight_column_matches(guidance, scope, source):
+            continue
+        header = _positional_header(sheet_columns, guidance.get("cell"))
+        if header is None:
+            continue
+        candidates.append(header)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _journal_freight_lessons(db: Any, assignment: dict) -> list[dict] | None:
+    from core.models import AgentRegistry
+    from core.student_learning_service import get_agent_lessons
+
+    scope, scope_identity = _scope_identity(assignment)
+    agent_id = scope_identity.get("agent_id")
+    if not scope or scope.get("task") != "quote" or not agent_id:
+        return None
+    agent = db.query(AgentRegistry.id).filter(
+        AgentRegistry.id == agent_id,
+        AgentRegistry.workspace_id == assignment.get("workspace_id"),
+        AgentRegistry.tenant_id == assignment.get("tenant_id"),
+    ).first()
+    if agent is None:
+        return None
+    lessons = get_agent_lessons(
+        db, agent_id, include_workspace=False, include_context_bound=True)
+    return _source_checked_lessons(
+        db, assignment, lessons, role=ROLE_FREIGHT_AMOUNT)
+
+
+def approved_freight_column(
+    assignment: dict, source: Any, sheet_columns: Any, *, db: Any,
+) -> str | None:
+    """Return an approved physical freight header without reading amounts.
+
+    The assignment is the pre-launch identity and scope envelope, and
+    ``source`` is the trusted resolved source selected for the launch.
+    Original approval receipts are verified from the scoped journal before
+    the approved guidance column is mapped onto the selected sheet headers.
+    """
+    if not isinstance(assignment, Mapping) or db is None:
+        return None
+    scope, scope_identity = _scope_identity(assignment)
+    selected_source = _selected_source(source)
+    if (selected_source is None
+            or not isinstance(sheet_columns, (list, tuple))
+            or not sheet_columns or not scope or scope.get("task") != "quote"
+            or not scope.get("category") or not scope.get("unit")
+            or not all(scope_identity.values())):
+        return None
+    lessons = _journal_freight_lessons(db, assignment)
+    if not lessons:
+        return None
+    return _approved_freight_column(
+        assignment, selected_source, sheet_columns, lessons)
 
 
 def _scope_identity(assignment: dict) -> tuple[dict[str, str], dict[str, str]]:

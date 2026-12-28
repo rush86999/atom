@@ -1365,8 +1365,7 @@ def _bind_quote_item_formula_source(
     raw_columns = resolved_source.get("columns")
     columns = raw_columns if isinstance(raw_columns, (list, tuple)) else []
     sheet_columns = [
-        str(column) for column in columns
-        if column is not None and str(column) != "__sheet_row"
+        column for column in columns if column != "__sheet_row"
     ]
     if sheet_columns.count(formula_column) != 1:
         raise HTTPException(
@@ -3965,6 +3964,77 @@ async def _prepare_employee_objective(body, current_user, db):
         resolved_sources,
         requested_quote_lines,
     )
+    # A single catalog-item quote with an explicit reviewed freight scope may
+    # reuse the exact approved workbook freight formula column. User-supplied
+    # formula coordinates always take precedence; no exact match leaves the
+    # normal freight review path active.
+    formula_scope_value = (body.task_context or {}).get("formula_scope")
+    explicit_freight_scope = (
+        isinstance(formula_scope_value, Mapping)
+        and isinstance(formula_scope_value.get("task"), str)
+        and formula_scope_value["task"].strip().lower() == "quote"
+        and isinstance(formula_scope_value.get("category"), str)
+        and bool(formula_scope_value["category"].strip())
+        and isinstance(formula_scope_value.get("unit"), str)
+        and bool(formula_scope_value["unit"].strip())
+    )
+    requested_lines = (
+        requested_quote_lines.get("lines")
+        if isinstance(requested_quote_lines, Mapping) else None)
+    single_catalog_item = (
+        quote_item_column is not None
+        and isinstance(requested_lines, list)
+        and len(requested_lines) == 1
+        and isinstance(requested_lines[0], Mapping)
+        and isinstance(requested_lines[0].get("item_id"), str)
+        and bool(requested_lines[0].get("item_id"))
+    )
+    user_formula_coordinates = any(
+        isinstance(reference, Mapping)
+        and any(reference.get(key) is not None
+                for key in ("formula_column", "formula_row"))
+        for reference in (body.sources or [])
+    )
+    selected_source = (
+        resolved_sources[0]
+        if len(resolved_sources) == 1
+        and isinstance(resolved_sources[0], Mapping)
+        else None)
+    if selected_source is not None and (
+            selected_source.get("formula_column") is not None
+            or selected_source.get("formula_row") is not None):
+        user_formula_coordinates = True
+    selected_workbook_parquet = (
+        selected_source is not None
+        and str(selected_source.get("kind") or "") == "workbook"
+        and str(selected_source.get("representation") or "") == "parquet_frame"
+        and not selected_source.get("internal_fixture")
+    )
+    if (selected_workbook_parquet and single_catalog_item
+            and explicit_freight_scope and not user_formula_coordinates):
+        raw_columns = selected_source.get("columns")
+        columns = raw_columns if isinstance(raw_columns, (list, tuple)) else []
+        sheet_columns = [
+            column for column in columns if column != "__sheet_row"
+        ]
+        from core.reviewed_formula_terms import approved_freight_column
+
+        approved_column = approved_freight_column(
+            {
+                "workspace_id": workspace_id,
+                "tenant_id": tenant_id,
+                "provenance": {
+                    "agent_id": body.agent_id,
+                    "formula_scope": formula_scope_value,
+                },
+            },
+            selected_source,
+            sheet_columns,
+            db=db,
+        )
+        if approved_column and sheet_columns.count(approved_column) == 1:
+            resolved_sources = [_bind_quote_item_formula_source(
+                selected_source, approved_column)]
     quote_item_formula = _quote_item_formula_provenance(
         resolved_sources, quote_item_column, requested_quote_lines)
     teaching_recipient = str(

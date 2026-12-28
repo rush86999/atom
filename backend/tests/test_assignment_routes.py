@@ -7103,6 +7103,77 @@ def _auto_formula_request(
     }
 
 
+def test_employee_start_auto_binds_approved_freight_formula_column(
+        route_env, tmp_path, monkeypatch):
+    import core.reviewed_formula_terms as reviewed
+
+    entry, content_hash = _auto_formula_catalog(
+        route_env, tmp_path, monkeypatch)
+    _stub_auto_formula_discovery(monkeypatch)
+    calls = []
+
+    def approved_freight_column(assignment, source, sheet_columns, *, db):
+        calls.append({
+            "assignment": copy.deepcopy(assignment),
+            "source": copy.deepcopy(source),
+            "sheet_columns": list(sheet_columns),
+            "db": db,
+        })
+        return "Total"
+
+    monkeypatch.setattr(
+        reviewed, "approved_freight_column", approved_freight_column)
+    payload = _auto_formula_request(
+        entry, "AUTO-2", source_overrides={"formula_column": None})
+    response = route_env["client"].post(
+        "/api/assignments/from-objective", json=payload)
+    assert response.status_code == 200, response.text
+    assert len(calls) == 1
+    call = calls[0]
+    assert call["assignment"] == {
+        "workspace_id": "ws-1",
+        "tenant_id": "tenant-1",
+        "provenance": {
+            "agent_id": None,
+            "formula_scope": {
+                "task": "quote", "category": "machinery", "unit": "lb"},
+        },
+    }
+    assert call["source"]["kind"] == "workbook"
+    assert call["source"]["representation"] == "parquet_frame"
+    assert call["source"]["resource_id"] == str(entry.id)
+    assert call["source"]["source_version"] == content_hash
+    assert call["sheet_columns"] == ["Item Number", "Weight", "Total"]
+    assert "__sheet_row" not in call["sheet_columns"]
+    assert call["db"] is route_env["db"]
+
+    assignment = route_env["lifecycle"].get_assignment(
+        response.json()["run_id"])
+    source_step = next(
+        step for step in assignment["steps"] if step["step_id"] == "source-1")
+    assert source_step["adapter"] == "dataset.read"
+    assert source_step["status"] == "applied", source_step
+    assert source_step["inputs"]["formula_column"] == "Total"
+    assert source_step["inputs"]["formula_row_from_quote_item"] is True
+    assert "formula_row" not in source_step["inputs"]
+    assert source_step["inputs"]["filters"] == [{
+        "column": "Item Number", "operator": "in", "value": ["AUTO-2"],
+    }]
+    result = source_step["result"]
+    assert [row["Item Number"] for row in result["rows"]] == ["AUTO-2"]
+    assert result["formula_proof"]["cell"] == "Auto Rates!C3"
+    assert assignment["provenance"]["quote_item_formula"] == {
+        "mode": "quote_item",
+        "step_id": "source-1",
+        "formula_column": "Total",
+        "quote_item_column": "Item Number",
+        "item_id": "AUTO-2",
+        "resource_id": str(entry.id),
+        "source_version": content_hash,
+        "sheet": entry.entity_name,
+    }
+
+
 @pytest.mark.parametrize(
     "case",
     ["missing_column", "internal_column", "multi_line", "no_item_column",

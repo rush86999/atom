@@ -449,17 +449,19 @@ def _source_run(step, *, run_id="run-source", workspace_id="ws-1",
     )
 
 
-def _with_source(lesson, *, category="Machinery", run_id="run-source",
-                 step_id="source-step", resource_id="resource-1",
-                 version="version-1", cell="C5", sheet=_SOURCE_SHEET,
-                 formula=_SOURCE_FORMULA):
+def _with_source(lesson, *, task="quote", category="Machinery", unit="kg",
+                 run_id="run-source", step_id="source-step",
+                 resource_id="resource-1", version="version-1", cell="C5",
+                 sheet=_SOURCE_SHEET, formula=_SOURCE_FORMULA):
     lesson["provenance"].update({
         "source_run_id": run_id,
         "source_step_id": step_id,
         "resource_id": resource_id,
         "source_version": version,
         "guidance": {
+            "task": task,
             "category": category,
+            "unit": unit,
             "cell": cell,
             "sheet": sheet,
             "revision": version,
@@ -755,3 +757,348 @@ def test_current_source_evidence_uses_only_string_run_ids_and_batches():
         role=rft.ROLE_FREIGHT_AMOUNT)
     assert checked == lessons
     assert [name for name, _ in log] == ["runs"]
+
+
+def _column_lesson(**kwargs):
+    lesson_id = kwargs.pop("lesson_id", "lesson-freight")
+    revision = kwargs.pop("revision", 2)
+    lesson = _with_source(_freight_lesson(), **kwargs)
+    lesson["id"] = lesson_id
+    lesson["revision"] = revision
+    return lesson
+
+
+def _launch_source(**overrides):
+    source = {
+        "resource_id": "resource-1",
+        "source_version": "version-1",
+        "sheet": _SOURCE_SHEET,
+    }
+    source.update(overrides)
+    return source
+
+
+def _journal_db(monkeypatch, lessons, runs, log=None):
+    from core import student_learning_service
+
+    monkeypatch.setattr(
+        student_learning_service, "get_agent_lessons",
+        lambda db, agent_id, **kwargs: lessons,
+    )
+    return _FakeSession(runs, [] if log is None else log)
+
+
+def test_approved_freight_column_uses_original_receipt_without_current_proof(
+    monkeypatch,
+):
+    rows = [{"__sheet_row": 5, "Category": " Machinery "}]
+    lesson = _column_lesson(sheet="'Machine Quotes'", cell="$C$5")
+    log = []
+    db = _journal_db(
+        monkeypatch, [lesson], [_source_run(_source_step(rows))], log)
+    monkeypatch.setattr(
+        rft, "_verified_receipts",
+        lambda assignment: pytest.fail("must not read current proof receipts"),
+    )
+    monkeypatch.setattr(
+        rft, "assignment_projection",
+        lambda assignment: pytest.fail("must not project launch steps"),
+    )
+    monkeypatch.setattr(
+        rft, "evaluate_guidance",
+        lambda *args, **kwargs: pytest.fail("must not read an amount"),
+    )
+
+    assignment = _base_assignment("machinery")
+    assert "steps" not in assignment
+    columns = ["Machine", "Notes", "Freight  Total", "Unit Price"]
+    assert rft.approved_freight_column(
+        assignment, _launch_source(), columns, db=db,
+    ) == "Freight  Total"
+    assert [name for name, _ in log] == ["runs"]
+
+
+def test_approved_freight_column_keeps_positions_with_unrelated_bad_columns(
+    monkeypatch,
+):
+    rows = [{"__sheet_row": 5, "Category": "Machinery"}]
+    lesson = _column_lesson()
+    db = _journal_db(monkeypatch, [lesson], [_source_run(_source_step(rows))])
+    assignment = _base_assignment("Machinery")
+
+    columns = [
+        "", "__sheet_row", "Freight  Total", "Notes", "Notes",
+        " Freight  Total",
+    ]
+    assert rft.approved_freight_column(
+        assignment, _launch_source(), columns, db=db,
+    ) == "Freight  Total"
+
+    columns = ["Notes", "notes", "Freight Total", "   "]
+    assert rft.approved_freight_column(
+        assignment, _launch_source(), columns, db=db,
+    ) == "Freight Total"
+
+
+def test_approved_freight_column_requires_prelaunch_scope_and_identity(
+    monkeypatch,
+):
+    rows = [{"__sheet_row": 5, "Category": "Machinery"}]
+    lesson = _column_lesson()
+    db = _journal_db(monkeypatch, [lesson], [_source_run(_source_step(rows))])
+    source = _launch_source()
+    columns = ["Machine", "Notes", "Freight Total"]
+    assert rft.approved_freight_column(
+        _base_assignment("Machinery"), source, columns, db=db,
+    ) == "Freight Total"
+
+    for field, value in (
+        ("task", "replenish"),
+        ("task", ""),
+        ("category", "Parts"),
+        ("category", "  "),
+        ("unit", ""),
+        ("unit", "lb"),
+    ):
+        wrong = _base_assignment("Machinery")
+        wrong["provenance"]["formula_scope"][field] = value
+        assert rft.approved_freight_column(
+            wrong, source, columns, db=db) is None
+
+    for field, value in (
+        ("workspace_id", "other-ws"),
+        ("tenant_id", "other-tenant"),
+    ):
+        wrong = _base_assignment("Machinery")
+        wrong[field] = value
+        assert rft.approved_freight_column(
+            wrong, source, columns, db=db) is None
+
+    wrong = _base_assignment("Machinery")
+    wrong["provenance"]["agent_id"] = "other-agent"
+    assert rft.approved_freight_column(
+        wrong, source, columns, db=db) is None
+
+    missing_scope = _base_assignment("Machinery")
+    del missing_scope["provenance"]["formula_scope"]
+    assert rft.approved_freight_column(
+        missing_scope, source, columns, db=db) is None
+    assert rft.approved_freight_column(
+        None, source, columns, db=db) is None
+
+
+def test_approved_freight_column_requires_guidance_scope_and_selected_source(
+    monkeypatch,
+):
+    rows = [{"__sheet_row": 5, "Category": "Machinery"}]
+    assignment = _base_assignment("Machinery")
+    columns = ["Machine", "Notes", "Freight Total"]
+    db = _journal_db(monkeypatch, [_column_lesson()], [
+        _source_run(_source_step(rows))])
+    assert rft.approved_freight_column(
+        assignment, _launch_source(sheet=f"'{_SOURCE_SHEET}'"), columns, db=db,
+    ) == "Freight Total"
+
+    for task in ("replenish", "", None):
+        lesson = _column_lesson(task=task)
+        db = _journal_db(monkeypatch, [lesson], [
+            _source_run(_source_step(rows))])
+        assert rft.approved_freight_column(
+            assignment, _launch_source(), columns, db=db) is None
+
+    missing_task = _column_lesson()
+    del missing_task["provenance"]["guidance"]["task"]
+    db = _journal_db(monkeypatch, [missing_task], [
+        _source_run(_source_step(rows))])
+    assert rft.approved_freight_column(
+        assignment, _launch_source(), columns, db=db) is None
+
+    parts_rows = [{"__sheet_row": 5, "Category": "Parts"}]
+    parts_lesson = _column_lesson(category="Parts")
+    db = _journal_db(monkeypatch, [parts_lesson], [
+        _source_run(_source_step(parts_rows))])
+    assert rft.approved_freight_column(
+        assignment, _launch_source(), columns, db=db) is None
+
+    categoryless_lesson = _column_lesson(category=None)
+    db = _journal_db(monkeypatch, [categoryless_lesson], [
+        _source_run(_source_step([{"__sheet_row": 5}]))])
+    assert rft.approved_freight_column(
+        assignment, _launch_source(), columns, db=db) is None
+
+    for unit in ("lb", "", None):
+        lesson = _column_lesson(unit=unit)
+        db = _journal_db(monkeypatch, [lesson], [
+            _source_run(_source_step(rows))])
+        assert rft.approved_freight_column(
+            assignment, _launch_source(), columns, db=db) is None
+
+    missing_unit = _column_lesson()
+    del missing_unit["provenance"]["guidance"]["unit"]
+    db = _journal_db(monkeypatch, [missing_unit], [
+        _source_run(_source_step(rows))])
+    assert rft.approved_freight_column(
+        assignment, _launch_source(), columns, db=db) is None
+
+    lesson = _column_lesson()
+    run = _source_run(_source_step(rows))
+    for stale in (
+        {"resource_id": "resource-2"},
+        {"source_version": "version-2"},
+        {"sheet": "Other Sheet"},
+    ):
+        db = _journal_db(monkeypatch, [lesson], [run])
+        assert rft.approved_freight_column(
+            assignment, _launch_source(**stale), columns, db=db) is None
+
+
+def test_approved_freight_column_rejects_stale_or_malformed_original_receipt(
+    monkeypatch,
+):
+    assignment = _base_assignment("Machinery")
+    source = _launch_source()
+    columns = ["Machine", "Notes", "Freight Total"]
+    rows = [{"__sheet_row": 5, "Category": "Machinery"}]
+    lesson = _column_lesson()
+
+    stale_rows = [{"__sheet_row": 5, "Category": "Parts"}]
+    db = _journal_db(monkeypatch, [lesson], [
+        _source_run(_source_step(stale_rows))])
+    assert rft.approved_freight_column(
+        assignment, source, columns, db=db) is None
+
+    for mutate_step in (
+        lambda step: step["result"]["formula_proof"].pop("workbook_revision"),
+        lambda step: step["result"].pop("verification"),
+        lambda step: step["result"]["verification"].update(status="failed"),
+    ):
+        bad_step = _source_step(rows)
+        mutate_step(bad_step)
+        db = _journal_db(monkeypatch, [lesson], [_source_run(bad_step)])
+        assert rft.approved_freight_column(
+            assignment, source, columns, db=db) is None
+
+    for field, value in (
+        ("cell", "D5"),
+        ("sheet", "Other Sheet"),
+        ("revision", "version-2"),
+        ("resource_id", "resource-2"),
+        ("formula", "=SUM(C1:C9)"),
+    ):
+        bad_lesson = _column_lesson()
+        bad_lesson["provenance"]["guidance"][field] = value
+        db = _journal_db(monkeypatch, [bad_lesson], [
+            _source_run(_source_step(rows))])
+        assert rft.approved_freight_column(
+            assignment, source, columns, db=db) is None
+
+    no_guidance = _column_lesson()
+    del no_guidance["provenance"]["guidance"]
+    db = _journal_db(monkeypatch, [no_guidance], [
+        _source_run(_source_step(rows))])
+    assert rft.approved_freight_column(
+        assignment, source, columns, db=db) is None
+
+    db = _journal_db(monkeypatch, [lesson], [])
+    assert rft.approved_freight_column(
+        assignment, source, columns, db=db) is None
+
+
+def test_approved_freight_column_requires_single_approval_and_unique_header(
+    monkeypatch,
+):
+    rows = [{"__sheet_row": 5, "Category": "Machinery"}]
+    assignment = _base_assignment("Machinery")
+    valid = _column_lesson()
+    duplicate = _column_lesson(lesson_id="lesson-duplicate")
+    db = _journal_db(monkeypatch, [valid, duplicate], [
+        _source_run(_source_step(rows))])
+    assert rft.approved_freight_column(
+        assignment, _launch_source(),
+        ["Machine", "Notes", "Freight Total", "Insurance"], db=db) is None
+
+    unrelated = _column_lesson(lesson_id="lesson-parts", category="Parts")
+    db = _journal_db(monkeypatch, [valid, unrelated], [
+        _source_run(_source_step(rows))])
+    assert rft.approved_freight_column(
+        assignment, _launch_source(),
+        ["Machine", "Notes", "Freight Total"], db=db,
+    ) == "Freight Total"
+
+    step_c = _source_step(rows)
+    run_c = _source_run(step_c, run_id="run-c")
+    step_d = _source_step(
+        rows, step_id="source-step-d", cell=f"{_SOURCE_SHEET}!D5")
+    run_d = _source_run(step_d, run_id="run-d")
+    lesson_c = _column_lesson(
+        lesson_id="lesson-c", run_id="run-c", step_id="source-step",
+        cell="C5")
+    lesson_d = _column_lesson(
+        lesson_id="lesson-d", run_id="run-d", step_id="source-step-d",
+        cell="D5")
+    db = _journal_db(monkeypatch, [lesson_c, lesson_d], [run_c, run_d])
+    assert rft.approved_freight_column(
+        assignment, _launch_source(),
+        ["Machine", "Notes", "Freight Total", "Insurance"], db=db) is None
+
+    for columns in (
+        ["Machine", "Notes", "Freight Total", "Freight  Total"],
+        ["Machine", "Notes", "Freight Total", "freight total"],
+        ["Freight Total", "Notes", "Freight Total"],
+    ):
+        db = _journal_db(monkeypatch, [valid], [
+            _source_run(_source_step(rows))])
+        assert rft.approved_freight_column(
+            assignment, _launch_source(), columns, db=db) is None
+
+
+def test_approved_freight_column_rejects_malformed_source_and_sheet_inputs(
+    monkeypatch,
+):
+    rows = [{"__sheet_row": 5, "Category": "Machinery"}]
+    assignment = _base_assignment("Machinery")
+    lesson = _column_lesson()
+    run = _source_run(_source_step(rows))
+    db = _journal_db(monkeypatch, [lesson], [run])
+    columns = ["Machine", "Notes", "Freight Total"]
+
+    for bad_source in (
+        None,
+        "Machine Quotes",
+        {},
+        {"resource_id": "resource-1", "source_version": "version-1"},
+        {"resource_id": "resource-1", "source_version": "version-1",
+         "sheet": ""},
+        {"resource_id": " ", "source_version": "version-1",
+         "sheet": _SOURCE_SHEET},
+        {"resource_id": "resource-1", "source_version": 7,
+         "sheet": _SOURCE_SHEET},
+        {"resource_id": "resource-1", "source_version": "version-1",
+         "sheet": None},
+    ):
+        assert rft.approved_freight_column(
+            assignment, bad_source, columns, db=db) is None
+
+    for bad_columns in (
+        None,
+        "Machine Notes Freight Total",
+        {},
+        [],
+        ["Machine", "Notes"],
+        ["Machine", "Notes", None],
+        ["Machine", "Notes", ""],
+        ["Machine", "Notes", "   "],
+        ["Machine", "Notes", " Freight Total"],
+        ["Machine", "Notes", 7],
+        ["Machine", "Notes", "Freight\nTotal"],
+        ["Machine", "Notes", "__sheet_row"],
+    ):
+        assert rft.approved_freight_column(
+            assignment, _launch_source(), bad_columns, db=db) is None
+
+    step_d = _source_step(rows, cell=f"{_SOURCE_SHEET}!D5")
+    lesson_d = _column_lesson(cell="D5")
+    db = _journal_db(monkeypatch, [lesson_d], [_source_run(step_d)])
+    assert rft.approved_freight_column(
+        assignment, _launch_source(),
+        ["Machine", "Notes", "Freight Total"], db=db) is None
