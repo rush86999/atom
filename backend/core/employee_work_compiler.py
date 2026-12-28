@@ -739,6 +739,64 @@ def _requested_catalog_quote_lines(
     return lines
 
 
+def _requested_quote_item_column(
+    assignment: Mapping[str, Any],
+) -> Optional[str]:
+    """Read the server-owned item-column scope for requester quote lines."""
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return None
+    candidates = []
+    if provenance.get("quote_item_column") is not None:
+        candidates.append(provenance.get("quote_item_column"))
+    for key in ("requested_quote_lines", "requester_quote_lines"):
+        record = provenance.get(key)
+        if (isinstance(record, Mapping)
+                and record.get("quote_item_column") is not None):
+            candidates.append(record.get("quote_item_column"))
+    if not candidates:
+        return None
+    accepted: List[str] = []
+    for raw in candidates:
+        if not isinstance(raw, str) or not raw.strip():
+            raise WorkRequestCompileError(
+                "requested quote_item_column in server-owned provenance "
+                "must be a non-empty string")
+        if raw == "__sheet_row" or raw.startswith("__"):
+            raise WorkRequestCompileError(
+                "requested quote_item_column must not select an internal "
+                "marker column")
+        if raw not in accepted:
+            accepted.append(raw)
+    if len(accepted) != 1:
+        raise WorkRequestCompileError(
+            "requested quote_item_column conflicts across provenance")
+    return accepted[0]
+
+
+def _require_quote_item_filter(
+    assignment: Mapping[str, Any],
+    step_id: str,
+    column: str,
+    item_ids: Sequence[str],
+) -> None:
+    step = step_by_id(dict(assignment), step_id) or {}
+    if str(step.get("adapter") or "") != "dataset.read":
+        raise WorkRequestCompileError(
+            f"scoped quote source step {step_id!r} is not a dataset.read")
+    inputs = step.get("inputs")
+    filters = inputs.get("filters") if isinstance(inputs, Mapping) else None
+    expected = {
+        "column": column,
+        "operator": "in",
+        "value": list(item_ids),
+    }
+    if not isinstance(filters, (list, tuple)) or expected not in filters:
+        raise WorkRequestCompileError(
+            "scoped quote requires the exact quote_item_column filter "
+            f"{expected!r} on dataset.read step {step_id!r}")
+
+
 def _requested_confirmed_price_currency(
     assignment: Mapping[str, Any],
 ) -> Optional[str]:
@@ -1000,6 +1058,13 @@ def _quote_patch(
     context: Mapping[str, Any],
 ) -> Dict[str, Any]:
     catalog = _is_catalog_quote(request)
+    quote_item_column = _requested_quote_item_column(assignment)
+    scoped_item_ids: List[str] = []
+    if quote_item_column is not None:
+        scoped_item_ids = [
+            line["item_id"]
+            for line in _requested_catalog_quote_lines(assignment)
+        ]
     if catalog:
         current_price_scope = None
     else:
@@ -1025,6 +1090,18 @@ def _quote_patch(
         catalog_lines = _requested_catalog_quote_lines(assignment)
         confirmed_currency = _requested_confirmed_price_currency(assignment)
         catalog_mapping = _catalog_quote_mapping(request, result)
+        if quote_item_column is not None:
+            if catalog_mapping["item_column"] != quote_item_column:
+                raise WorkRequestCompileError(
+                    "catalog quote item mapping "
+                    f"{catalog_mapping['item_column']!r} differs from the "
+                    f"accepted quote_item_column {quote_item_column!r}")
+            _require_quote_item_filter(
+                assignment,
+                request.source_step_id,
+                quote_item_column,
+                scoped_item_ids,
+            )
         if "currency_column" in catalog_mapping:
             if confirmed_currency is not None:
                 raise WorkRequestCompileError(

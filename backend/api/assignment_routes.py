@@ -67,6 +67,7 @@ from core.assignment_resources import (
     allocate_output_path,
     derive_aggregate_spec,
     resolve_assignment_source,
+    resource_binding,
     select_resource_candidates,
     source_fingerprint,
 )
@@ -220,6 +221,14 @@ class InvoiceCommitmentWrite(BaseModel):
     expected_reply_id: Any = None
 
 
+_INTERNAL_QUOTE_COLUMN_MARKERS = frozenset({"__sheet_row"})
+
+
+def _is_internal_quote_column(column: Any) -> bool:
+    return isinstance(column, str) and (
+        column in _INTERNAL_QUOTE_COLUMN_MARKERS or column.startswith("__"))
+
+
 class EmployeeObjectiveStart(BaseModel):
     objective: str
     corrects_run_id: Optional[str] = None
@@ -241,6 +250,10 @@ class EmployeeObjectiveStart(BaseModel):
     #: source or evidence fields; the server persists only accepted values
     #: with the authenticated requester on the assignment provenance.
     quote_lines: List[QuoteLine] = Field(default_factory=list)
+    #: Optional exact item-identity column for scoped requester quote_lines.
+    #: Only valid for one authorized Parquet source whose rows are filtered
+    #: to the accepted line IDs before any read executes.
+    quote_item_column: Optional[str] = None
     #: Optional explicit requester confirmation of the currency applicable to
     #: quote_lines when the verified price source has no standalone currency
     #: column. This is requester-owned provenance, never a model input.
@@ -271,6 +284,18 @@ class EmployeeObjectiveStart(BaseModel):
             raise ValueError(
                 "confirmed_price_currency must be exactly three uppercase "
                 "ASCII letters")
+        return value
+
+    @field_validator("quote_item_column", mode="before")
+    @classmethod
+    def _exact_quote_item_column(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("quote_item_column must be a non-empty string")
+        if _is_internal_quote_column(value):
+            raise ValueError(
+                "quote_item_column must not select an internal marker column")
         return value
 
     @model_validator(mode="after")
@@ -1147,6 +1172,203 @@ def _accepted_requested_quote_lines(
     if confirmed_currency is not None:
         sealed["confirmed_price_currency"] = confirmed_currency
     return sealed
+
+
+def _source_field(source: Mapping[str, Any], key: str) -> Any:
+    value = source.get(key)
+    if value not in (None, ""):
+        return value
+    binding = source.get("binding")
+    if isinstance(binding, Mapping):
+        return binding.get(key)
+    return None
+
+
+def _authorized_source_columns(
+        source: Mapping[str, Any], path_value: Any) -> List[str]:
+    metadata_columns: List[str] = []
+    containers = [source]
+    binding = source.get("binding")
+    if isinstance(binding, Mapping):
+        containers.append(binding)
+    for container in containers:
+        for key in ("columns", "schema"):
+            raw_columns = container.get(key)
+            if not isinstance(raw_columns, (list, tuple)):
+                continue
+            for item in raw_columns:
+                if isinstance(item, Mapping):
+                    item = item.get("column") or item.get("name")
+                if isinstance(item, str) and item not in metadata_columns:
+                    metadata_columns.append(item)
+    actual_columns: List[str] = []
+    if path_value:
+        path = Path(str(path_value))
+        if path.is_file() and path.suffix.lower() == ".parquet":
+            try:
+                from core.assignment_resources import _parquet_schema
+
+                actual, _numeric = _parquet_schema(path)
+            except Exception:  # noqa: BLE001 - metadata remains the fallback
+                actual = []
+            actual_columns = list(dict.fromkeys(
+                str(column) for column in (actual or [])
+                if column is not None))
+    return actual_columns or metadata_columns
+
+
+def _validated_quote_item_column(
+    column: Any,
+    resolved_sources: List[Dict[str, Any]],
+    requested_quote_lines: Optional[Dict[str, Any]],
+) -> Optional[str]:
+    if column is None:
+        return None
+    if not isinstance(column, str) or not column.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="quote_item_column must be a non-empty string")
+    if _is_internal_quote_column(column):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "quote_item_column must name an authorized source column, "
+                "not an internal marker"))
+    if not requested_quote_lines:
+        raise HTTPException(
+            status_code=422,
+            detail="quote_item_column requires exact accepted quote_lines")
+    if len(resolved_sources or []) != 1:
+        raise HTTPException(
+            status_code=422,
+            detail="quote_item_column requires exactly one authorized source")
+    source = resolved_sources[0]
+    if not isinstance(source, Mapping):
+        raise HTTPException(
+            status_code=422,
+            detail="quote_item_column requires one authorized Parquet source")
+    path_value = (
+        _source_field(source, "path")
+        or _source_field(source, "parquet_path"))
+    representation = str(
+        _source_field(source, "representation") or "").strip().lower()
+    path_is_parquet = (
+        bool(path_value)
+        and Path(str(path_value)).suffix.lower() == ".parquet")
+    if representation != "parquet_frame" and not path_is_parquet:
+        raise HTTPException(
+            status_code=422,
+            detail="quote_item_column requires one authorized Parquet source")
+    columns = _authorized_source_columns(source, path_value)
+    allowed = [
+        item for item in columns
+        if not _is_internal_quote_column(item)
+    ]
+    if column not in allowed:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"quote_item_column {column!r} is missing or invalid for "
+                "the authorized source schema"))
+    return column
+
+
+_SOURCE_IDENTITY_KEYS = (
+    "resource_id", "source_version", "dataset_name", "sheet", "external_id",
+)
+
+
+def _source_identity(binding: Any) -> Optional[Dict[str, str]]:
+    if not isinstance(binding, Mapping):
+        return None
+    return {
+        key: "" if binding.get(key) in (None, "") else str(binding.get(key))
+        for key in _SOURCE_IDENTITY_KEYS
+    }
+
+
+def _same_resolved_source(
+        binding: Mapping[str, Any], source: Mapping[str, Any]) -> bool:
+    if not isinstance(binding, Mapping) or not isinstance(source, Mapping):
+        return False
+    try:
+        canonical = resource_binding(source)
+    except Exception:  # noqa: BLE001 - unresolvable source has no identity
+        return False
+    expected = _source_identity(canonical)
+    actual = _source_identity(binding)
+    if expected is None or actual is None or not any(expected.values()):
+        return False
+    return expected == actual
+
+
+def _apply_quote_item_filter(
+    plan: Dict[str, Any],
+    source: Mapping[str, Any],
+    column: str,
+    item_ids: List[str],
+) -> None:
+    candidates = [
+        step for step in plan.get("steps") or []
+        if isinstance(step, Mapping)
+        and str(step.get("adapter") or "") == "dataset.read"
+    ]
+    if not candidates:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "quote_item_column requires a corresponding dataset.read "
+                "source step"))
+    matched = []
+    for step in candidates:
+        inputs = step.get("inputs")
+        if not isinstance(inputs, Mapping):
+            continue
+        binding = inputs.get("resource_binding")
+        if not isinstance(binding, Mapping):
+            continue
+        if _same_resolved_source(binding, source):
+            matched.append(step)
+    if not matched:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "quote_item_column requires a corresponding dataset.read "
+                "source step"))
+    predicate = {
+        "column": column,
+        "operator": "in",
+        "value": list(item_ids),
+    }
+    prepared = []
+    for step in matched:
+        inputs = step.get("inputs")
+        if not isinstance(inputs, Mapping):
+            continue
+        existing = inputs.get("filters")
+        if existing is None:
+            predicates: List[Any] = []
+        elif isinstance(existing, list):
+            predicates = list(existing)
+        elif isinstance(existing, Mapping):
+            predicates = [dict(existing)]
+        elif isinstance(existing, (tuple, set)):
+            predicates = list(existing)
+        else:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "quote_item_column requires dataset.read filters "
+                    "to be a list, mapping, tuple or set"))
+        if predicate not in predicates:
+            predicates.append(predicate)
+        prepared.append((step, predicates))
+    for step, predicates in prepared:
+        inputs = step.get("inputs")
+        if not isinstance(inputs, dict):
+            inputs = dict(inputs)
+            step["inputs"] = inputs
+        inputs["filters"] = predicates
 
 
 @router.get("/connected-reads")
@@ -3530,6 +3752,11 @@ async def _prepare_employee_objective(body, current_user, db):
     resolved_sources = ([] if (not body.sources and not body.source_scope
                         and can_wait_without_source) else
                         _resolve_objective_sources(body, current_user, db))
+    quote_item_column = _validated_quote_item_column(
+        getattr(body, "quote_item_column", None),
+        resolved_sources,
+        requested_quote_lines,
+    )
     teaching_recipient = str(
         (body.task_context or {}).get("recipient") or "") or None
     teaching_scope = str(
@@ -3735,6 +3962,8 @@ async def _prepare_employee_objective(body, current_user, db):
                 "requested_quote_lines": requested_quote_lines,
                 "quote_lines": [
                     dict(line) for line in requested_quote_lines["lines"]],
+                **({"quote_item_column": quote_item_column}
+                   if quote_item_column is not None else {}),
                 **({"confirmed_price_currency": confirmed_price_currency}
                    if confirmed_price_currency else {}),
             } if requested_quote_lines else {}),
@@ -3742,6 +3971,13 @@ async def _prepare_employee_objective(body, current_user, db):
         workload_scope=_registered_workload_scope(
             body.registered_task_id, body.objective),
     )
+    if quote_item_column is not None:
+        _apply_quote_item_filter(
+            plan,
+            resolved_sources[0],
+            quote_item_column,
+            [line["item_id"] for line in requested_quote_lines["lines"]],
+        )
     if body.registered_task_id and plan.get("workload_scope"):
         from core.canvas_capability_service import employee_workload_intent
 
