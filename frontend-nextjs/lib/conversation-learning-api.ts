@@ -221,7 +221,7 @@ export async function previewCommunicationHistory(
   const { data } = await apiClient.post(
     "/api/conversation-learning/history-preview",
     { agent_id: payload.agent_id, recipient: payload.recipient },
-    { retry: false }
+    { retry: false, timeout: 55_000 }
   );
   return data;
 }

@@ -731,7 +731,7 @@ describe("CommunicationHistoryPreview", () => {
 });
 
 describe("previewCommunicationHistory", () => {
-  it("posts agent_id and recipient to the history-preview endpoint without retries", async () => {
+  it("posts agent_id and recipient with an isolated timeout longer than the server deadline and without retries", async () => {
     mockedPost.mockResolvedValueOnce({ data: { available: true, recipient: "dana@example.com" } });
 
     const response = await actualApi.previewCommunicationHistory({
@@ -743,8 +743,12 @@ describe("previewCommunicationHistory", () => {
     expect(mockedPost).toHaveBeenCalledWith(
       "/api/conversation-learning/history-preview",
       { agent_id: "emp-alice", recipient: "dana@example.com" },
-      { retry: false }
+      { retry: false, timeout: 55_000 }
     );
+    const requestConfig = mockedPost.mock.calls[0][2];
+    expect(requestConfig.retry).toBe(false);
+    expect(requestConfig.timeout).toBeGreaterThan(45_000);
+    expect(requestConfig.timeout).toBeGreaterThan(10_000);
     expect(response).toEqual({ available: true, recipient: "dana@example.com" });
   });
 });

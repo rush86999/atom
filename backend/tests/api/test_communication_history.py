@@ -1,9 +1,14 @@
 """Mocked-Graph and pure-evaluator tests for the history pattern preview."""
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 import urllib.parse
 
+import pytest
+
+import core.communication_history as communication_history
 from core.communication_history import (
     VerifiedObservation,
     evaluate_greeting_pattern,
@@ -62,7 +67,8 @@ def _query(endpoint):
 
 
 class _Graph:
-    def __init__(self, mailbox, rows, details, *, token="token-1"):
+    def __init__(self, mailbox, rows, details, *, token="token-1", delays=None,
+                 detail_delays=None):
         self.me = {"id": "graph-me", "mail": mailbox}
         self.rows = rows
         self.details = details
@@ -70,12 +76,19 @@ class _Graph:
         self.tokens = 0
         self.calls = []
         self.detail_ids = []
+        self.delays = dict(delays or {})
+        self.detail_delays = dict(detail_delays or {})
+        self.detail_active = 0
+        self.max_detail_active = 0
 
     def install(self, monkeypatch):
         graph = self
 
         async def get_token(service, user_id):
             graph.tokens += 1
+            delay = graph.delays.get("token", 0)
+            if delay:
+                await asyncio.sleep(delay)
             return graph.token
 
         async def request(service, user_id, endpoint, method="GET", data=None,
@@ -85,13 +98,35 @@ class _Graph:
                                 "token": access_token,
                                 "headers": dict(extra_headers or {})})
             path = endpoint.split("?", 1)[0]
+            prefix = "/me/mailFolders/sentitems/messages/"
+            mid = None
+            if path == "/me":
+                stage = "me"
+            elif path == "/me/mailFolders/sentitems/messages":
+                stage = "listing"
+            elif path.startswith(prefix):
+                stage = "detail"
+                mid = urllib.parse.unquote(path[len(prefix):])
+            else:
+                stage = None
+            delay = graph.delays.get(stage, 0) if stage else 0
+            if stage == "detail":
+                delay = graph.detail_delays.get(mid, delay)
+            if delay:
+                if stage == "detail":
+                    graph.detail_active += 1
+                    graph.max_detail_active = max(
+                        graph.max_detail_active, graph.detail_active)
+                try:
+                    await asyncio.sleep(delay)
+                finally:
+                    if stage == "detail":
+                        graph.detail_active -= 1
             if path == "/me":
                 return graph.me
             if path == "/me/mailFolders/sentitems/messages":
                 return {"value": graph.rows}
-            prefix = "/me/mailFolders/sentitems/messages/"
             if path.startswith(prefix):
-                mid = urllib.parse.unquote(path[len(prefix):])
                 graph.detail_ids.append(mid)
                 detail = graph.details.get(mid)
                 if isinstance(detail, Exception):
@@ -309,6 +344,87 @@ def test_history_preview_skips_other_recipients_and_unverified_evidence(world, m
     assert {"good-1", "good-2", "quoted-only", "stale-detail",
             "wrong-detail-date", "missing-body"} <= set(graph.detail_ids)
     assert PRIVATE not in response.text
+    assert _snapshot(world) == before
+
+
+def test_history_preview_delayed_sequential_details_complete_within_server_deadline(
+        world, monkeypatch):
+    mailbox = _mailbox(world)
+    recipient = f"client-{world.tenant}@example.com"
+    rows, details = [], {}
+    for i, day in enumerate(("01", "02", "03")):
+        mid = f"delayed/{i}"
+        base, detail = _message(
+            mid, f"thread-{i}", sent=f"2026-03-{day}T09:00:00Z",
+            to=recipient, mailbox=mailbox)
+        rows.append(base)
+        details[mid] = detail
+    graph = _Graph(
+        mailbox, rows, details, delays={"detail": 0.02}).install(monkeypatch)
+    with world.client() as c:
+        response = world.call(c, "post", PATH, world.token(world.user), json={
+            "agent_id": world.agent, "recipient": recipient})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["available"] is True
+    assert body["reason"] == "repeated_greeting"
+    assert body["format_spec"] == {"greeting": "Hi Alex,"}
+    assert graph.detail_ids == ["delayed/0", "delayed/1", "delayed/2"]
+    assert graph.max_detail_active == 1
+    assert PRIVATE not in response.text
+
+
+@pytest.mark.parametrize("delayed_stage", ["token", "me", "listing", "detail"])
+def test_history_preview_deadline_timeout_returns_safe_no_preview(
+        world, monkeypatch, delayed_stage):
+    mailbox = _mailbox(world)
+    recipient = f"client-{world.tenant}@example.com"
+    rows, details = [], {}
+    for i, day in enumerate(("01", "02", "03")):
+        mid = f"slow/{i}"
+        base, detail = _message(
+            mid, f"thread-{i}", sent=f"2026-03-{day}T09:00:00Z",
+            to=recipient, mailbox=mailbox)
+        rows.append(base)
+        details[mid] = detail
+    graph_options = (
+        {"detail_delays": {"slow/2": 5.0}}
+        if delayed_stage == "detail"
+        else {"delays": {delayed_stage: 5.0}}
+    )
+    graph = _Graph(
+        mailbox, rows, details, **graph_options).install(monkeypatch)
+    monkeypatch.setattr(communication_history, "PREVIEW_DEADLINE_SECONDS", 0.05)
+    evaluated = []
+    real_evaluate = communication_history.evaluate_greeting_pattern
+
+    def spy(*args, **kwargs):
+        evaluated.append(True)
+        return real_evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(communication_history, "evaluate_greeting_pattern", spy)
+    before = _snapshot(world)
+    started = time.monotonic()
+    with world.client() as c:
+        response = world.call(c, "post", PATH, world.token(world.user), json={
+            "agent_id": world.agent, "recipient": recipient})
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 2.0, f"deadline did not bound {delayed_stage}: {elapsed:.2f}s"
+    assert response.status_code == 200
+    assert response.json() == {
+        "available": False, "reason": "provider_unavailable",
+        "teaching_grant": False}
+    assert evaluated == []
+    assert "Hi Alex," not in response.text
+    assert PRIVATE not in response.text
+    if delayed_stage == "detail":
+        assert graph.detail_ids == ["slow/0", "slow/1"]
+        detail_calls = [
+            call for call in graph.calls
+            if call["endpoint"].startswith("/me/mailFolders/sentitems/messages/")]
+        assert len(detail_calls) == 3
     assert _snapshot(world) == before
 
 

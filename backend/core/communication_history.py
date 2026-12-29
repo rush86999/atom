@@ -1,6 +1,7 @@
 """Bounded, read-only preview of repeated sent-mail greeting patterns (no writes)."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -13,6 +14,7 @@ from typing import Any, Optional, Sequence
 from core.conversation_learning import split_authored_quoted
 
 SENT_LIMIT = 50
+PREVIEW_DEADLINE_SECONDS = 45.0
 PREFER = 'IdType="ImmutableId", outlook.body-content-type="text"'
 _LIST_FIELDS = ("id", "conversationId", "changeKey", "sentDateTime", "isDraft",
                 "sender", "from", "toRecipients", "ccRecipients", "bccRecipients")
@@ -216,6 +218,10 @@ async def _collect_observations(
             detail = await service._make_graph_request(
                 user_id, _endpoint(path, {"$select": ",".join(_DETAIL_FIELDS)}),
                 method="GET", access_token=access_token, extra_headers={"Prefer": PREFER})
+        except asyncio.CancelledError:
+            raise
+        except (asyncio.TimeoutError, TimeoutError):
+            raise
         except Exception:
             incomplete = True
             continue
@@ -232,6 +238,37 @@ async def _collect_observations(
     return observations
 
 
+async def _read_history_preview(
+    service: Any, *, actor_id: str, agent_id: str, user_id: str,
+    mailbox: str, recipient: str,
+) -> dict:
+    token = await service._get_access_token(user_id)
+    if not isinstance(token, str) or not token.strip():
+        return _unavailable("mailbox_not_connected")
+    headers = {"Prefer": PREFER}
+    me = await service._make_graph_request(
+        user_id, _endpoint("/me", {"$select": "id,mail"}),
+        method="GET", access_token=token, extra_headers=headers)
+    if not isinstance(me, dict):
+        return _unavailable("provider_unavailable")
+    if (not isinstance(me.get("id"), str) or not me["id"].strip()
+            or _plain_email(me.get("mail")) != mailbox):
+        return _unavailable("mailbox_mismatch")
+    listing = await service._make_graph_request(
+        user_id, _endpoint("/me/mailFolders/sentitems/messages", {
+            "$top": SENT_LIMIT, "$orderby": "sentDateTime desc",
+            "$select": ",".join(_LIST_FIELDS)}),
+        method="GET", access_token=token, extra_headers=headers)
+    rows = listing.get("value") if isinstance(listing, dict) else None
+    if not isinstance(rows, list):
+        return _unavailable("provider_unavailable")
+    observations = await _collect_observations(
+        service, user_id=user_id, access_token=token, mailbox=mailbox,
+        recipient=recipient, rows=rows)
+    return evaluate_greeting_pattern(
+        observations, actor_id=actor_id, agent_id=agent_id, recipient=recipient)
+
+
 async def preview_communication_history(
     service: Any, *, actor_id: str, agent_id: str, user_id: str,
     user_email: str, recipient: str,
@@ -246,31 +283,13 @@ async def preview_communication_history(
                for value in (actor_id, agent_id, user_id)):
         return _unavailable("invalid_scope")
     try:
-        token = await service._get_access_token(user_id)
-        if not isinstance(token, str) or not token.strip():
-            return _unavailable("mailbox_not_connected")
-        headers = {"Prefer": PREFER}
-        me = await service._make_graph_request(
-            user_id, _endpoint("/me", {"$select": "id,mail"}),
-            method="GET", access_token=token, extra_headers=headers)
-        if not isinstance(me, dict):
-            return _unavailable("provider_unavailable")
-        if (not isinstance(me.get("id"), str) or not me["id"].strip()
-                or _plain_email(me.get("mail")) != mailbox):
-            return _unavailable("mailbox_mismatch")
-        listing = await service._make_graph_request(
-            user_id, _endpoint("/me/mailFolders/sentitems/messages", {
-                "$top": SENT_LIMIT, "$orderby": "sentDateTime desc",
-                "$select": ",".join(_LIST_FIELDS)}),
-            method="GET", access_token=token, extra_headers=headers)
-        rows = listing.get("value") if isinstance(listing, dict) else None
-        if not isinstance(rows, list):
-            return _unavailable("provider_unavailable")
-        observations = await _collect_observations(
-            service, user_id=user_id, access_token=token, mailbox=mailbox,
-            recipient=recipient, rows=rows)
-        return evaluate_greeting_pattern(
-            observations, actor_id=actor_id, agent_id=agent_id, recipient=recipient)
+        return await asyncio.wait_for(
+            _read_history_preview(
+                service, actor_id=actor_id, agent_id=agent_id, user_id=user_id,
+                mailbox=mailbox, recipient=recipient),
+            timeout=PREVIEW_DEADLINE_SECONDS)
+    except (asyncio.TimeoutError, TimeoutError):
+        return _unavailable("provider_unavailable")
     except _IncompleteEvidence:
         return _unavailable("incomplete_evidence")
     except Exception:
