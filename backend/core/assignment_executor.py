@@ -52,7 +52,9 @@ from core.assignment_plan import (
     downstream_step_ids,
     new_assignment,
     new_teaching_snapshot,
+    output_type_for_adapter,
     ready_steps,
+    select_output_format,
     step_by_id,
     validate_assignment,
 )
@@ -2818,6 +2820,7 @@ def _reopen_resolved_gap_steps(
             field_mappings=mappings,
             source_versions=snapshot.get("source_versions") or {},
             output_requirements=snapshot.get("output_requirements") or {},
+            output_format_by_type=snapshot.get("output_format_by_type") or {},
             decision_schema=snapshot.get("decision_schema") or [],
             artifact_requirements=snapshot.get("artifact_requirements") or {},
         )
@@ -2998,7 +3001,7 @@ def _verify_artifact_substance(
     if labels:
         checks["source_reference_present"] = any(
             _label_in_text(label, text) for label in labels)
-    format_spec = _office_format_spec(inputs, context)
+    format_spec = _office_format_spec(inputs, context, output_type=kind)
     if format_spec:
         checks["teaching_spec_applied"] = True
         font_name = str(format_spec.get("font_name") or "")
@@ -5290,18 +5293,36 @@ class AssignmentExecutor:
             new_plan["plan_revision"] = int(
                 current.get("plan_revision") or 1) + 1
             new_plan["teaching_snapshot"] = copy.deepcopy(teaching_snapshot)
-            requirements = dict(
-                (teaching_snapshot or {}).get("output_requirements") or {})
+            old_flat = dict(previous.get("output_requirements") or {})
+            old_artifact_flat = dict(
+                previous.get("artifact_requirements") or {})
             for step in new_plan.get("steps") or []:
                 adapter = str(step.get("adapter") or "")
                 inputs = dict(step.get("inputs") or {})
                 if adapter == "quote.calculate":
+                    legacy_requirements = (
+                        teaching_snapshot.get("output_requirements") or {})
                     inputs["discount_rules"] = list(
-                        requirements.get("line_discount_rules") or [])
+                        legacy_requirements.get("line_discount_rules") or [])
                     step["inputs"] = inputs
-                elif adapter.startswith("artifact."):
-                    inputs["format_spec"] = dict(requirements)
-                    step["inputs"] = inputs
+                    continue
+                output_type = output_type_for_adapter(adapter)
+                if not output_type:
+                    continue
+                new_format = select_output_format(
+                    teaching_snapshot, output_type)
+                current_format = inputs.get("format_spec")
+                old_selected = select_output_format(previous, output_type)
+                if (isinstance(current_format, dict) and current_format
+                        and all(current_format != legacy
+                                for legacy in (
+                                    old_flat, old_artifact_flat,
+                                    old_selected))):
+                    # A non-empty step format that was never the planner's
+                    # snapshot-derived format is intentional explicit input.
+                    continue
+                inputs["format_spec"] = dict(new_format)
+                step["inputs"] = inputs
             history = list(new_plan.get("teaching_history") or [])
             if previous:
                 history.append({
@@ -6073,6 +6094,8 @@ class AssignmentExecutor:
                 source_versions=new_snapshot.get("source_versions") or {},
                 output_requirements=new_snapshot.get(
                     "output_requirements") or {},
+                output_format_by_type=new_snapshot.get(
+                    "output_format_by_type") or {},
                 decision_schema=new_snapshot.get("decision_schema") or [],
                 artifact_requirements=new_snapshot.get(
                     "artifact_requirements") or {},
@@ -13492,16 +13515,24 @@ async def _formula_calculate(inputs: Dict[str, Any], context: Dict[str, Any]) ->
     }
 
 
-def _office_format_spec(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+def _office_format_spec(
+    inputs: Dict[str, Any],
+    context: Dict[str, Any],
+    *,
+    output_type: Optional[str] = None,
+) -> Dict[str, Any]:
     explicit = inputs.get("format_spec")
     if isinstance(explicit, dict) and explicit:
         return dict(explicit)
     teaching = context.get("teaching") or {}
-    for key in ("output_requirements", "artifact_requirements"):
-        value = teaching.get(key)
-        if isinstance(value, dict) and value:
-            return dict(value)
-    return {}
+    requested_type = output_type
+    if not requested_type:
+        step = context.get("step") if isinstance(
+            context.get("step"), dict) else {}
+        requested_type = output_type_for_adapter(step.get("adapter"))
+    if not requested_type:
+        requested_type = inputs.get("output_type") or inputs.get("kind")
+    return select_output_format(teaching, requested_type)
 
 
 def _refuse_unresolved_business_results(context: Dict[str, Any]) -> None:
@@ -14371,7 +14402,7 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
             "question": "What content should the document contain?",
             "kind": "missing_evidence",
         })
-    spec = _office_format_spec(inputs, context)
+    spec = _office_format_spec(inputs, context, output_type="document")
     service = OfficeService()
     result = await asyncio.to_thread(
         service.word.create_from_markdown,
@@ -14440,7 +14471,7 @@ async def _artifact_spreadsheet(inputs: Dict[str, Any], context: Dict[str, Any])
             "question": "Which rows should the spreadsheet contain?",
             "kind": "missing_evidence",
         })
-    spec = _office_format_spec(inputs, context)
+    spec = _office_format_spec(inputs, context, output_type="spreadsheet")
     service = OfficeService()
     result = await asyncio.to_thread(
         service.excel.create_spreadsheet, path, rows, spec)
@@ -14485,7 +14516,7 @@ async def _artifact_presentation(inputs: Dict[str, Any], context: Dict[str, Any]
             "question": "What outline should the presentation contain?",
             "kind": "missing_evidence",
         })
-    spec = _office_format_spec(inputs, context)
+    spec = _office_format_spec(inputs, context, output_type="presentation")
     service = OfficeService()
     result = await asyncio.to_thread(
         service.pptx.create_from_markdown,
@@ -14550,7 +14581,7 @@ def compose_outbound_content(
     if isinstance(content["to"], str):
         content["to"] = [content["to"]]
     content, findings = apply_email_teaching(
-        content, _office_format_spec(inputs, context))
+        content, _office_format_spec(inputs, context, output_type="email"))
     blocked = [
         finding for finding in findings
         if finding.get("code") == "prohibited_internal_information"
@@ -15015,7 +15046,7 @@ def _compose_reply_total_body(
 def _compose_email_draft(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     from core.artifact_teaching import apply_email_teaching
 
-    spec = _office_format_spec(inputs, context)
+    spec = _office_format_spec(inputs, context, output_type="email")
     body = str(inputs.get("body") or "")
     reply_from_total = inputs.get("reply_from_total") is True
     if reply_from_total:
