@@ -389,7 +389,7 @@ const COMMUNICATION_FORMAT_FIELDS = [
     placeholder: "e.g. Dear mentor,",
   },
   {
-    key: "sign_off",
+    key: "signature",
     field: "signOff",
     label: "Sign-off",
     testId: "signoff",
@@ -407,6 +407,24 @@ const COMMUNICATION_FORMAT_FIELDS = [
 const COMMUNICATION_FORMAT_KEYS = COMMUNICATION_FORMAT_FIELDS.map(
   (field) => field.key,
 );
+
+/** Earlier saved rules used sign_off; the backend format_spec uses signature. */
+const LEGACY_COMMUNICATION_FORMAT_KEYS: Record<string, string> = {
+  signature: "sign_off",
+};
+
+const ACCEPTED_COMMUNICATION_FORMAT_KEYS: readonly string[] = [
+  ...COMMUNICATION_FORMAT_KEYS,
+  ...Object.values(LEGACY_COMMUNICATION_FORMAT_KEYS),
+];
+
+function communicationFormatValue(format: any, key: string): unknown {
+  if (!format || typeof format !== "object") return undefined;
+  const value = format[key];
+  if (typeof value === "string") return value;
+  const legacyKey = LEGACY_COMMUNICATION_FORMAT_KEYS[key];
+  return legacyKey ? format[legacyKey] : undefined;
+}
 
 type CommunicationFormatField =
   typeof COMMUNICATION_FORMAT_FIELDS[number]["field"];
@@ -472,8 +490,7 @@ function communicationGuidanceSummary(review: LearningReview): {
     && typeof context.audience === "string"
     && context.audience.trim().length > 0
     && keys.length > 0
-    && keys.every((key) =>
-      (COMMUNICATION_FORMAT_KEYS as readonly string[]).includes(key))
+    && keys.every((key) => ACCEPTED_COMMUNICATION_FORMAT_KEYS.includes(key))
     && keys.every((key) => typeof format[key] === "string"
       && String(format[key]).trim().length > 0);
   return supported
@@ -680,15 +697,16 @@ function editDraftFromReview(review: LearningReview): LearningEditDraft {
   const second = inputs[1] || {};
   const first = inputs[0] || {};
   const communicationGuidance = isCommunicationGuidanceReview(review);
-  const formatValue = (key: string) => (
-    communicationGuidance && typeof formatSpec[key] === "string"
-      ? String(formatSpec[key]) : ""
-  );
+  const formatValue = (key: string) => {
+    if (!communicationGuidance) return "";
+    const value = communicationFormatValue(formatSpec, key);
+    return typeof value === "string" ? value : "";
+  };
   return {
     lesson: review.proposed_lesson,
     communicationGuidance,
     greeting: formatValue("greeting"),
-    signOff: formatValue("sign_off"),
+    signOff: formatValue("signature"),
     subjectPrefix: formatValue("subject_prefix"),
     audience:
       typeof context.audience === "string" ? context.audience : "",
@@ -946,6 +964,7 @@ function ScopedConversationLearningReview({
     agentId: string;
     audience: string;
     scope: string;
+    fills: Record<string, string>;
   } | null>(null);
   const feedbackRequestRef = useRef(0);
   const evidenceRequestRef = useRef(0);
@@ -1118,6 +1137,15 @@ function ScopedConversationLearningReview({
       ? { subjectPrefix: suggestion.prefill.subjectPrefix } : {}),
   } : {};
   const suggestionHasBlankFills = Object.keys(suggestionFills).length > 0;
+  useEffect(() => {
+    if (!adoptedSuggestion) return;
+    const retained = Object.entries(adoptedSuggestion.fills).every(
+      ([field, value]) => draft[field as keyof typeof draft] === value);
+    if (!retained) {
+      setAdoptedSuggestion(null);
+      setSuggestionNotice(null);
+    }
+  }, [draft, adoptedSuggestion]);
   const unresolved = review?.unresolved_questions || [];
   const savedCommercialTerms: LearningCommercialTerms =
     review?.commercial_terms
@@ -1360,7 +1388,8 @@ function ScopedConversationLearningReview({
     setSuggestion(null);
     setSuggestionError(null);
     setSuggestionNotice(null);
-    setAdoptedSuggestion(null);
+    // Another preview does not discard an adopted citation while its text
+    // remains in the draft, even if this request later fails or is empty.
     setSuggestionLoading(true);
     try {
       const response: CommunicationSuggestion | undefined =
@@ -1382,8 +1411,9 @@ function ScopedConversationLearningReview({
         ? prefill.proposed_lesson : "";
       const greeting = typeof format?.greeting === "string"
         ? format.greeting : "";
-      const signOff = typeof format?.signature === "string"
-        ? format.signature : "";
+      const signatureValue = communicationFormatValue(format, "signature");
+      const signOff = typeof signatureValue === "string"
+        ? signatureValue : "";
       const subjectPrefix = typeof format?.subject_prefix === "string"
         ? format.subject_prefix : "";
       if (!lesson.trim() && !greeting.trim()
@@ -1436,6 +1466,10 @@ function ScopedConversationLearningReview({
       fills.subjectPrefix = suggestion.prefill.subjectPrefix;
     }
     if (!Object.keys(fills).length) return;
+    const adoptedFills: Record<string, string> = {};
+    for (const [field, value] of Object.entries(fills)) {
+      if (typeof value === "string") adoptedFills[field] = value;
+    }
     setDraft({ ...draft, ...fills });
     setAdoptedSuggestion({
       messageId: suggestion.messageId,
@@ -1443,6 +1477,7 @@ function ScopedConversationLearningReview({
       agentId: suggestion.agentId,
       audience: suggestion.audience,
       scope: suggestion.scope,
+      fills: adoptedFills,
     });
     setSuggestionNotice(
       "Suggestion applied to blank fields. Nothing is saved until you draft "
@@ -1597,6 +1632,8 @@ function ScopedConversationLearningReview({
         && adoptedSuggestion.scope === requestScope
         && adoptedSuggestion.agentId === selectedAgentId
         && adoptedSuggestion.audience === draft.audience.trim()
+        && Object.entries(adoptedSuggestion.fills).every(
+          ([field, value]) => draft[field as keyof typeof draft] === value)
         ? adoptedSuggestion : null;
       sent = true;
       const created = await createLearningCandidate({
@@ -2378,8 +2415,8 @@ function ScopedConversationLearningReview({
                   </dd>
                 </div>
                 {COMMUNICATION_FORMAT_FIELDS.map((field) => {
-                  const value =
-                    review.artifact_and_protocol?.format_spec?.[field.key];
+                  const value = communicationFormatValue(
+                    review.artifact_and_protocol?.format_spec, field.key);
                   if (typeof value !== "string" || !value) return null;
                   return (
                     <div key={field.key} className="flex flex-wrap gap-1">

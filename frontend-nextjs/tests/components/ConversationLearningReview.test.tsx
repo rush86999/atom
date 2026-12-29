@@ -1057,7 +1057,7 @@ describe("ConversationLearningReview correction", () => {
       context: { audience: "new mentors" },
       format_spec: {
         greeting: "Dear mentor,",
-        sign_off: "Best,",
+        signature: "Best,",
         subject_prefix: "[Mentor]",
       },
       method: {},
@@ -1337,7 +1337,7 @@ describe("ConversationLearningReview correction", () => {
       context: { audience: "new mentors" },
       format_spec: {
         greeting: "Dear mentor,",
-        sign_off: "Best,",
+        signature: "Best,",
         subject_prefix: "[Mentor]",
       },
       method: {},
@@ -1448,7 +1448,7 @@ describe("ConversationLearningReview correction", () => {
       context: { audience: "manual audience" },
       format_spec: {
         greeting: "Hello team,",
-        sign_off: "Best,",
+        signature: "Best,",
         subject_prefix: "[Mentor]",
       },
       authority_message_id: "chat-user-2",
@@ -1546,5 +1546,232 @@ describe("ConversationLearningReview correction", () => {
     expect(body).not.toHaveProperty("authority_excerpt");
     expect(suggestFromFeedback).toHaveBeenCalledTimes(1);
     expect(confirmCandidate).not.toHaveBeenCalled();
+  });
+
+  test("editing a legacy sign_off rule keeps the signature and saves it under the backend key", async () => {
+    const legacyRule = {
+      where_it_applies: {
+        applies_to: ["email"],
+        context: { audience: "new mentors" },
+      },
+      artifact_and_protocol: {
+        format_spec: {
+          greeting: "Dear mentor,",
+          sign_off: "Best,",
+          subject_prefix: "[Mentor]",
+        },
+        conditions: {},
+        decision_options: [],
+      },
+      method_and_assumptions: { method_status: "not_applicable", method: {} },
+    };
+    listCandidates.mockResolvedValue([payload({
+      ...legacyRule,
+      status: "confirmed",
+      confirmed_by: "owner",
+      confirmed_revision: 1,
+    })]);
+    reviseCandidate.mockResolvedValue(payload({
+      ...legacyRule,
+      artifact_and_protocol: {
+        format_spec: {
+          greeting: "Dear mentor,",
+          signature: "Warm regards,",
+          subject_prefix: "[Mentor]",
+        },
+        conditions: {},
+        decision_options: [],
+      },
+      status: "review_ready",
+      revision: 2,
+    }));
+
+    render(
+      <ConversationLearningReview
+        threadId="thread-1"
+        sourceKind="email"
+        reviewer="owner"
+      />,
+    );
+    const summary = await screen.findByTestId("learning-communication-guidance");
+    expect(summary).toHaveTextContent("Sign-off: Best,");
+
+    fireEvent.click(screen.getByTestId("learning-revise"));
+    expect(screen.getByTestId("learning-edit-communication-signoff"))
+      .toHaveValue("Best,");
+    fireEvent.change(screen.getByTestId("learning-edit-communication-signoff"), {
+      target: { value: "Warm regards," },
+    });
+    fireEvent.click(screen.getByTestId("learning-revise-save"));
+
+    await waitFor(() => expect(reviseCandidate).toHaveBeenCalledTimes(1));
+    const body = reviseCandidate.mock.calls[0][2];
+    expect(body).toEqual({
+      format_spec: {
+        greeting: "Dear mentor,",
+        signature: "Warm regards,",
+        subject_prefix: "[Mentor]",
+      },
+      expected_revision: 1,
+      expected_status: "confirmed",
+    });
+    expect(body.format_spec).not.toHaveProperty("sign_off");
+    expect(screen.getByTestId("learning-communication-guidance"))
+      .toHaveTextContent("Sign-off: Warm regards,");
+  });
+
+  test("a failed second preview keeps the adopted citation while its text stays in the draft", async () => {
+    const selectedExcerpt =
+      "When emailing new mentors, greet them with Dear mentor, and sign off Best.";
+    const suggestedLesson =
+      "Open mentor emails with the approved greeting and closing.";
+    listCandidates.mockResolvedValue([]);
+    getEvidence.mockResolvedValue({
+      source_revision: "chat-rev-failed-preview",
+      messages: [{
+        message_id: "chat-user-failed-preview",
+        role: "user",
+        authored_segments: [selectedExcerpt],
+      }],
+    });
+    suggestFromFeedback
+      .mockResolvedValueOnce({
+        available: true,
+        prefill: {
+          proposed_lesson: suggestedLesson,
+          format_spec: {
+            greeting: "Dear mentor,",
+            signature: "Best,",
+            subject_prefix: "[Mentor]",
+          },
+        },
+        source_provenance: { message_id: "chat-user-failed-preview" },
+      })
+      .mockRejectedValueOnce(new Error("second preview failed"));
+    createCandidate.mockResolvedValue(payload({ proposed_lesson: suggestedLesson }));
+
+    render(
+      <ConversationLearningReview
+        threadId="chat-thread-failed-preview"
+        sourceKind="native_chat"
+        reviewer="owner"
+      />,
+    );
+    await screen.findByTestId("learning-draft-form");
+    await waitFor(() => expect(screen.getByTestId("learning-employee-select"))
+      .toHaveValue("agent-1"));
+    fireEvent.click(screen.getByTestId("learning-communication-mode"));
+    fireEvent.change(screen.getByTestId("learning-communication-audience"), {
+      target: { value: "new mentors" },
+    });
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    await waitFor(() => expect(getEvidence).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByTestId(
+      "learning-feedback-excerpt-chat-user-failed-preview-0"));
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    await screen.findByTestId("learning-suggestion-preview");
+    fireEvent.click(screen.getByTestId("learning-suggestion-use"));
+    expect(screen.getByTestId("learning-lesson-input")).toHaveValue(suggestedLesson);
+
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    await waitFor(() => expect(suggestFromFeedback).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId("learning-suggestion-error"))
+      .toHaveTextContent("second preview failed");
+    expect(screen.queryByTestId("learning-suggestion-preview"))
+      .not.toBeInTheDocument();
+    expect(screen.getByTestId("learning-lesson-input")).toHaveValue(suggestedLesson);
+    expect(screen.getByTestId("learning-communication-greeting"))
+      .toHaveValue("Dear mentor,");
+    expect(screen.getByTestId("learning-communication-signoff"))
+      .toHaveValue("Best,");
+    expect(screen.getByTestId("learning-communication-subject-prefix"))
+      .toHaveValue("[Mentor]");
+
+    fireEvent.click(screen.getByTestId("learning-draft-button"));
+    await waitFor(() => expect(createCandidate).toHaveBeenCalledTimes(1));
+    expect(createCandidate.mock.calls[0][0]).toMatchObject({
+      proposed_lesson: suggestedLesson,
+      format_spec: {
+        greeting: "Dear mentor,",
+        signature: "Best,",
+        subject_prefix: "[Mentor]",
+      },
+      authority_message_id: "chat-user-failed-preview",
+      authority_excerpt: selectedExcerpt,
+    });
+  });
+
+  test("changing or clearing adopted text invalidates its citation", async () => {
+    const selectedExcerpt =
+      "Greet new mentors with Dear mentor, and sign off Best.";
+    const suggestedLesson =
+      "Open mentor emails with the approved greeting and closing.";
+    listCandidates.mockResolvedValue([]);
+    getEvidence.mockResolvedValue({
+      source_revision: "chat-rev-invalidated-adoption",
+      messages: [{
+        message_id: "chat-user-invalidated-adoption",
+        role: "user",
+        authored_segments: [selectedExcerpt],
+      }],
+    });
+    suggestFromFeedback.mockResolvedValue({
+      available: true,
+      prefill: {
+        proposed_lesson: suggestedLesson,
+        format_spec: {
+          greeting: "Dear mentor,",
+          signature: "Best,",
+          subject_prefix: "[Mentor]",
+        },
+      },
+      source_provenance: { message_id: "chat-user-invalidated-adoption" },
+    });
+    createCandidate.mockResolvedValue(payload({
+      proposed_lesson: "Write my own lesson.",
+    }));
+
+    render(
+      <ConversationLearningReview
+        threadId="chat-thread-invalidated-adoption"
+        sourceKind="native_chat"
+        reviewer="owner"
+      />,
+    );
+    await screen.findByTestId("learning-draft-form");
+    await waitFor(() => expect(screen.getByTestId("learning-employee-select"))
+      .toHaveValue("agent-1"));
+    fireEvent.click(screen.getByTestId("learning-communication-mode"));
+    fireEvent.change(screen.getByTestId("learning-communication-audience"), {
+      target: { value: "new mentors" },
+    });
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    await waitFor(() => expect(getEvidence).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByTestId(
+      "learning-feedback-excerpt-chat-user-invalidated-adoption-0"));
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    await screen.findByTestId("learning-suggestion-preview");
+    fireEvent.click(screen.getByTestId("learning-suggestion-use"));
+    expect(screen.getByTestId("learning-lesson-input")).toHaveValue(suggestedLesson);
+    expect(screen.getByTestId("learning-communication-signoff"))
+      .toHaveValue("Best,");
+
+    fireEvent.change(screen.getByTestId("learning-lesson-input"), {
+      target: { value: "Write my own lesson." },
+    });
+    fireEvent.change(screen.getByTestId("learning-communication-signoff"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByTestId("learning-draft-button"));
+
+    await waitFor(() => expect(createCandidate).toHaveBeenCalledTimes(1));
+    const body = createCandidate.mock.calls[0][0];
+    expect(body.proposed_lesson).toBe("Write my own lesson.");
+    expect(body.format_spec).toEqual({
+      greeting: "Dear mentor,",
+      subject_prefix: "[Mentor]",
+    });
+    expect(body).not.toHaveProperty("authority_message_id");
+    expect(body).not.toHaveProperty("authority_excerpt");
   });
 });
