@@ -4971,49 +4971,189 @@ test("lost guided response survives remount and Check original never posts anoth
   expect(readLaunchIntent(launchScope)).toBeNull();
 });
 
-test("guided artifact content rejection clears the pending launch and keeps the draft", async () => {
-  const rejection: any = new Error("Artifact content is required before starting.");
+test("guided artifact content rejection opens Advanced, focuses the field, and keeps the draft for retry", async () => {
+  const originalScrollIntoView = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "scrollIntoView",
+  );
+  const scrollIntoView = jest.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    writable: true,
+    value: scrollIntoView,
+  });
+  try {
+    const rejection: any = new Error("Artifact content is required before starting.");
+    rejection.response = {
+      status: 409,
+      data: {
+        error: "artifact_content_required",
+        message: "Artifact content is required before starting.",
+        clarifications: [{ missing: ["content"] }],
+      },
+    };
+    (apiClient.post as jest.Mock)
+      .mockRejectedValueOnce(rejection)
+      .mockImplementationOnce(async (_url, request) => launchResult(request));
+    render(<AssignmentPanel />);
+    fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+      target: { value: "Guided report that needs artifact content" },
+    });
+    const start = screen.getByTestId("assignment-start-button");
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+
+    const inlineError = await screen.findByTestId(
+      "assignment-artifact-content-error",
+    );
+    const content = screen.getByLabelText("Artifact content");
+    const advanced = screen.getByTestId(
+      "assignment-advanced",
+    ) as HTMLDetailsElement;
+    await waitFor(() => expect(content).toHaveFocus());
+    expect(advanced.open).toBe(true);
+    expect(inlineError).toHaveTextContent(
+      "Add the text for this document, then start again.",
+    );
+    expect(inlineError).toHaveAttribute("role", "alert");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByText(
+      "Add the text for this document, then start again.",
+    )).toHaveLength(1);
+    expect(content).toHaveAttribute("aria-invalid", "true");
+    expect(content).toHaveAttribute("aria-describedby", inlineError.id);
+    expect(document.getElementById(inlineError.id)).toBe(inlineError);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+    const errorDetails = screen.getByTestId(
+      "assignment-artifact-content-error-details",
+    ) as HTMLDetailsElement;
+    expect(errorDetails.open).toBe(false);
+    expect(errorDetails).toHaveTextContent(
+      "Artifact content is required before starting. (missing content)",
+    );
+    expect(screen.queryByText(/Enter artifact content under Advanced/))
+      .not.toBeInTheDocument();
+    expect(screen.getAllByText(/Artifact content is required before starting/))
+      .toHaveLength(1);
+    expect(readLaunchIntent(launchScope)).toBeNull();
+    expect(screen.queryByText(
+      "An original task submission needs confirmation",
+    )).not.toBeInTheDocument();
+    expect(screen.getByTestId("assignment-objective-input"))
+      .toHaveValue("Guided report that needs artifact content");
+    expect(content).toHaveValue("");
+    expect(start).toBeEnabled();
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(content, {
+      target: { value: "Prepared report body" },
+    });
+    expect(screen.queryByTestId("assignment-artifact-content-error"))
+      .not.toBeInTheDocument();
+    expect(screen.queryByTestId("assignment-artifact-content-error-details"))
+      .not.toBeInTheDocument();
+    expect(content).not.toHaveAttribute("aria-invalid");
+    expect(content).not.toHaveAttribute("aria-describedby");
+    expect(content).toHaveValue("Prepared report body");
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(start);
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
+    const retried = (apiClient.post as jest.Mock).mock.calls[1][1];
+    expect(retried.deliverables[0].content).toBe("Prepared report body");
+    await waitFor(() => expect(readLaunchIntent(launchScope)).toBeNull());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  } finally {
+    if (originalScrollIntoView) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "scrollIntoView",
+        originalScrollIntoView,
+      );
+    } else {
+      delete (HTMLElement.prototype as any).scrollIntoView;
+    }
+  }
+});
+
+test.each([
+  ["presentation", "presentation"],
+  ["email_draft", "email draft"],
+] as const)(
+  "artifact content rejection names the %s output without duplicating the error",
+  async (deliverableKind, outputLabel) => {
+    const rejection: any = new Error("Artifact content is required before starting.");
+    rejection.response = {
+      status: 409,
+      data: {
+        detail: {
+          error: "artifact_content_required",
+          message: "Artifact content is required before starting.",
+        },
+      },
+    };
+    (apiClient.post as jest.Mock).mockRejectedValueOnce(rejection);
+    render(<AssignmentPanel />);
+    fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+      target: { value: deliverableKind },
+    });
+    fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+      target: { value: `Prepare the ${outputLabel}` },
+    });
+    const start = screen.getByTestId("assignment-start-button");
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+
+    const message = `Add the text for this ${outputLabel}, then start again.`;
+    const inlineError = await screen.findByTestId(
+      "assignment-artifact-content-error",
+    );
+    await waitFor(() => expect(
+      screen.getByLabelText("Artifact content"),
+    ).toHaveFocus());
+    expect(inlineError).toHaveTextContent(message);
+    expect(screen.getByTestId("assignment-advanced")).toHaveProperty("open", true);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    expect(screen.getByTestId("assignment-objective-input"))
+      .toHaveValue(`Prepare the ${outputLabel}`);
+    expect(screen.getByLabelText("Artifact content")).toHaveAttribute(
+      "aria-describedby",
+      inlineError.id,
+    );
+    expect(apiClient.post).toHaveBeenCalledTimes(1);
+  },
+);
+
+test("non-definitive artifact rejection stays pending and does not open Advanced", async () => {
+  const rejection: any = new Error("Gateway timeout");
   rejection.response = {
-    status: 409,
+    status: 500,
     data: {
       error: "artifact_content_required",
-      message: "Artifact content is required before starting.",
-      clarifications: [{ missing: ["content"] }],
+      message: "Gateway timeout",
     },
   };
-  (apiClient.post as jest.Mock)
-    .mockRejectedValueOnce(rejection)
-    .mockImplementationOnce(async (_url, request) => launchResult(request));
+  (apiClient.post as jest.Mock).mockRejectedValueOnce(rejection);
   render(<AssignmentPanel />);
   fireEvent.change(screen.getByTestId("assignment-objective-input"), {
-    target: { value: "Guided report that needs artifact content" },
+    target: { value: "Report behind an ambiguous gateway failure" },
   });
   const start = screen.getByTestId("assignment-start-button");
   await waitFor(() => expect(start).toBeEnabled());
   fireEvent.click(start);
 
-  await screen.findByText(/Artifact content is required before starting/);
-  expect(screen.getByText(/missing content/)).toBeInTheDocument();
-  expect(screen.getByText(/Enter artifact content under Advanced \(optional\)/))
-    .toBeInTheDocument();
-  expect(readLaunchIntent(launchScope)).toBeNull();
-  expect(screen.queryByText(
+  await screen.findByText("Gateway timeout");
+  expect(screen.getByTestId("assignment-advanced")).toHaveProperty("open", false);
+  expect(screen.queryByTestId("assignment-artifact-content-error"))
+    .not.toBeInTheDocument();
+  expect(screen.getByLabelText("Artifact content")).not.toHaveFocus();
+  expect(screen.getByText(
     "An original task submission needs confirmation",
-  )).not.toBeInTheDocument();
-  expect(screen.getByTestId("assignment-objective-input"))
-    .toHaveValue("Guided report that needs artifact content");
-  expect(start).toBeEnabled();
+  )).toBeInTheDocument();
+  expect(start).toBeDisabled();
+  expect(readLaunchIntent(launchScope)).not.toBeNull();
   expect(apiClient.post).toHaveBeenCalledTimes(1);
-
-  fireEvent.click(screen.getByText("Advanced (optional)"));
-  fireEvent.change(screen.getByLabelText("Artifact content"), {
-    target: { value: "Prepared report body" },
-  });
-  fireEvent.click(start);
-  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
-  const retried = (apiClient.post as jest.Mock).mock.calls[1][1];
-  expect(retried.deliverables[0].content).toBe("Prepared report body");
-  await waitFor(() => expect(readLaunchIntent(launchScope)).toBeNull());
 });
 
 test("uncertain discard keeps the original and blocks a replacement", async () => {
