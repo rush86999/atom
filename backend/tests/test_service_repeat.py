@@ -7,6 +7,7 @@ product's real implementations.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from datetime import datetime, timedelta
@@ -334,8 +335,29 @@ def _expected_line_amounts(lines, rates):
     ]
 
 
+_INTERNAL_SOURCE_IDENTIFIERS = (
+    SERVICE_FILE, SERVICE_DATASET, SERVICE_SHEET, SERVICE_ENTRY_ID,
+)
+
+
+def _assert_customer_copy_excludes_internal_source_ids(text):
+    """Customer Word/reply content excludes internal source identifiers.
+
+    These identifiers belong in the internal audit evidence, not in the
+    customer-facing quote document, draft or download.
+    """
+    for marker in _INTERNAL_SOURCE_IDENTIFIERS:
+        assert marker not in text, (marker, text)
+
+
 def _assert_private_source_evidence(assignment):
-    """The private workbook is evidenced internally, not in the customer copy."""
+    """Internal audit evidence contains source identifiers by design.
+
+    The assignment's internal steps and calculation receipt retain the private
+    workbook/source identity for audit. Customer-copy exclusion is asserted
+    separately against the actual Word text and draft/download text by
+    ``_assert_customer_copy_excludes_internal_source_ids``.
+    """
     evidence = []
     for step in assignment["steps"]:
         adapter = str(step.get("adapter") or "")
@@ -349,11 +371,31 @@ def _assert_private_source_evidence(assignment):
                 step, sort_keys=True, default=str))
     internal = "\n".join(evidence)
     assert any(
-        marker in internal
-        for marker in (
-            SERVICE_FILE, SERVICE_DATASET, SERVICE_SHEET, SERVICE_ENTRY_ID,
-        )
+        marker in internal for marker in _INTERNAL_SOURCE_IDENTIFIERS
     ), assignment["steps"]
+
+
+def _assert_internal_workbook_audit_evidence(text, assignment):
+    """The internal workbook audit Word artifact keeps private lineage.
+
+    This is the internal audit artifact, not the customer copy: it
+    intentionally records the workbook filename and source identifiers.
+    """
+    for marker in _INTERNAL_SOURCE_IDENTIFIERS:
+        assert marker in text, (marker, text)
+    _assert_private_source_evidence(assignment)
+
+
+def _is_customer_facing_quote_document(assignment):
+    """Whether the Word output is the customer-facing paired quote copy."""
+    provenance = assignment.get("provenance") or {}
+    if provenance.get("requested_output") == "document_reply":
+        return True
+    return any(
+        step.get("adapter") == "email.draft"
+        and (step.get("inputs") or {}).get("reply_from_total") is True
+        for step in assignment.get("steps") or []
+    )
 
 
 def _assert_word_document(
@@ -376,8 +418,44 @@ def _assert_word_document(
     assert subtotal in text, text
     assert tax in text, text
     assert total in text, text
-    _assert_private_source_evidence(assignment)
+    if _is_customer_facing_quote_document(assignment):
+        _assert_customer_copy_excludes_internal_source_ids(text)
+        _assert_private_source_evidence(assignment)
+    else:
+        _assert_internal_workbook_audit_evidence(text, assignment)
     return document
+
+
+def _assert_quote_item_correction_revision(before, response_body, final):
+    """Correction advances one revision; normal quote continuation may add one.
+
+    The mutation receipt names the exact correction revision immediately
+    after the pre-correction revision. A later normal quote continuation may
+    adopt one more plan revision only when the response records that applied
+    continuation round.
+    """
+    receipt = response_body.get("quote_item_correction") or {}
+    assert receipt.get("status") == "corrected", receipt
+    assert receipt.get("affected_steps"), receipt
+    correction_revision = receipt.get("plan_revision")
+    assert isinstance(correction_revision, int) and not isinstance(
+        correction_revision, bool), receipt
+    assert correction_revision == int(before["plan_revision"]) + 1, (
+        correction_revision, before["plan_revision"], receipt)
+    final_revision = int(final["plan_revision"])
+    if final_revision == correction_revision:
+        return receipt
+    assert final_revision == correction_revision + 1, (
+        final_revision, correction_revision, receipt)
+    rounds = response_body.get("adaptive_rounds") or []
+    assert any(
+        round_record.get("decision") == "replan"
+        and round_record.get("adoption_status") == "applied"
+        and round_record.get("work_request_operation") == "quote_calculation"
+        and round_record.get("execution_status") == "completed"
+        for round_record in rounds
+    ), (final_revision, correction_revision, rounds)
+    return receipt
 
 
 def test_repeat_repair_service_quotes_use_rate_card_tax_and_no_questions(
@@ -466,6 +544,8 @@ def test_service_quote_document_reply_is_review_only_and_unsent(
     assert draft["draft_only"] is True, draft
     assert draft["send_performed"] is False, draft
     assert expected[2] in draft["body"], draft
+    _assert_customer_copy_excludes_internal_source_ids(
+        f"{draft['subject']}\n{draft['body']}")
 
     assert not any(
         step.get("adapter") in ("email.send", "test.route.send")
@@ -484,6 +564,7 @@ def test_service_quote_document_reply_is_review_only_and_unsent(
     assert download.status_code == 200, download.text
     assert download.text.startswith("Subject: "), download.text
     assert expected[2] in download.text, download.text
+    _assert_customer_copy_excludes_internal_source_ids(download.text)
     assert route_env["calls"]["send"] == 0
 
 
@@ -611,3 +692,301 @@ def test_repeat_service_quote_never_reuses_old_rate(
         assert inputs.get("duplicate_match_counts") == {"LAB-01": 2}
         assert inputs.get("observed_distinct_matched_count") == 3
     assert question.get("next_action")
+
+
+def _step_summary_for_test(assignment):
+    return [
+        {
+            "step_id": step.get("step_id"),
+            "adapter": step.get("adapter"),
+            "status": step.get("status"),
+            "failure": step.get("failure"),
+        }
+        for step in assignment.get("steps") or []
+    ]
+
+
+@pytest.mark.parametrize("case", ["missing", "ambiguous"])
+def test_quote_item_gap_correction_refreshes_exact_read_in_place(
+        route_env, tmp_path, monkeypatch, case):
+    """A requester correction refreshes only the affected read and line IDs."""
+    base = _service_rate_rows()
+    replacement = {
+        "Item Number": "LAB-02", "Description": "Replacement repair labour",
+        "Unit": "hour", "Unit Price": 150.0, "Currency": "CAD",
+        "__sheet_row": 6,
+    }
+    if case == "missing":
+        rows = [dict(row) for row in base
+                if row["Item Number"] != "LAB-01"]
+        rows.append({**replacement, "__sheet_row": 5})
+    else:
+        duplicate = next(
+            row for row in base if row["Item Number"] == "LAB-01")
+        rows = [
+            *[dict(row) for row in base],
+            {**duplicate, "Description": "Duplicate repair labour",
+             "__sheet_row": 5},
+            replacement,
+        ]
+    _write_service_rate_card(route_env, tmp_path, monkeypatch, rows)
+    _install_deterministic_quote_agent(monkeypatch)
+
+    response = _request_service_quote(
+        route_env, REPEAT_LINES, requested_output="document",
+        objective=(
+            "Prepare the repair-service quote that needs a corrected item ID"))
+    assert response.status_code == 200, response.text
+    run_id = response.json()["run_id"]
+    lifecycle = route_env["lifecycle"]
+    before = copy.deepcopy(lifecycle.get_assignment(run_id))
+    assert before["status"] != "completed", _step_summary_for_test(before)
+    questions = open_unresolved_questions(lifecycle.get_task(run_id))
+    assert len(questions) == 1, (questions, before)
+    question = questions[0]
+    question_inputs = question.get("inputs") or {}
+    assert question.get("concept") == "quote_item"
+    if case == "missing":
+        assert question_inputs.get("missing_items") == ["LAB-01"]
+        assert question_inputs.get("duplicate_items") == []
+    else:
+        assert question_inputs.get("missing_items") == []
+        assert question_inputs.get("duplicate_items") == ["LAB-01"]
+        assert question_inputs.get("duplicate_match_counts") == {"LAB-01": 2}
+    before_terms = copy.deepcopy(before["teaching_snapshot"]["terms"])
+    evidence = "Requester reviewed the current rate card and selected LAB-02."
+    resolved = route_env["client"].post(
+        f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve",
+        json={"item_ids": {"LAB-01": "LAB-02"}, "evidence": evidence})
+    assert resolved.status_code == 200, resolved.text
+    resolved_body = resolved.json()
+    frozen_assignment = resolved_body.get("assignment") or {}
+    assert frozen_assignment.get("status") == "completed", resolved_body
+    assert resolved_body.get("open_gaps") == [], resolved_body
+
+    corrected_lines = copy.deepcopy(REPEAT_LINES)
+    corrected_lines[0]["item_id"] = "LAB-02"
+    corrected_rates = {**SERVICE_RATES, "LAB-02": "150.00"}
+    expected = _independent_quote(corrected_lines, corrected_rates)
+    assert expected == ("617.50", "80.28", "697.78")
+    final = lifecycle.get_assignment(run_id)
+    assert final["status"] == "completed", (
+        final["status"], _step_summary_for_test(final),
+        resolved.json())
+    assert final["assignment_id"] == before["assignment_id"]
+    _assert_quote_item_correction_revision(before, resolved_body, final)
+    assert resolved_body["run_id"] == run_id
+    quotes = [
+        step for step in final["steps"]
+        if step.get("adapter") == "quote.calculate"
+    ]
+    assert len(quotes) == 1, quotes
+    assert quotes[0]["status"] == "applied", quotes[0]
+    assert quotes[0]["result"]["value"] == expected[2], quotes[0]
+    receipt = quotes[0]["result"]["calculation_receipt"]
+    assert receipt["currency"] == "CAD", receipt
+    assert receipt["subtotal"] == expected[0], receipt
+    assert receipt["total"] == expected[2], receipt
+    assert open_unresolved_questions(lifecycle.get_task(run_id)) == []
+    detail = route_env["client"].get(f"/api/assignments/{run_id}")
+    assert detail.status_code == 200 and detail.json()["open_gaps"] == []
+    _assert_word_document(
+        final, expected[2], lines=corrected_lines, rates=corrected_rates)
+
+    provenance = final["provenance"]
+    final_prov_lines = provenance["requested_quote_lines"]["lines"]
+    assert [line["item_id"] for line in final_prov_lines] == [
+        "LAB-02", "VISIT-01", "PART-01"]
+    assert [line["item_id"] for line in provenance["quote_lines"]] == [
+        "LAB-02", "VISIT-01", "PART-01"]
+    for original, corrected in zip(REPEAT_LINES, final_prov_lines):
+        for key in ("quantity", "unit", "price_basis", "pack_size",
+                    "currency"):
+            assert corrected[key] == original[key], (key, corrected)
+    assert final["teaching_snapshot"]["terms"] == before_terms
+    assert (final["teaching_snapshot"]["terms_digest"]
+            == before["teaching_snapshot"]["terms_digest"])
+
+    corrections = provenance["quote_item_corrections"]
+    assert len(corrections) == 1, corrections
+    correction = corrections[0]
+    assert correction["question_id"] == question["question_id"]
+    assert correction["previous_requested_items"] == [
+        "LAB-01", "VISIT-01", "PART-01"]
+    assert correction["requested_items"] == [
+        "LAB-02", "VISIT-01", "PART-01"]
+    assert correction["item_corrections"] == {"LAB-01": "LAB-02"}
+    assert correction["evidence"] == evidence
+    assert correction["corrected_by"] == provenance["requester_id"]
+    assert correction["previous_read_result_digest"]
+    before_binding = before["sources"][0]["binding"]
+    final_binding = final["sources"][0]["binding"]
+    for key in ("resource_id", "dataset_name", "external_id", "sheet"):
+        assert final_binding[key] == before_binding[key]
+    assert final_binding["source_version"] == correction["source_version"]
+    decisions = lifecycle.runs.get_decisions(run_id)
+    assert any(
+        entry.get("kind") == "assignment"
+        and question["question_id"] in str(entry.get("rationale") or "")
+        and "LAB-01 -> LAB-02" in str(entry.get("rationale") or "")
+        for entry in decisions
+    ), decisions
+    audit_text = json.dumps(final, sort_keys=True, default=str)
+    assert correction["previous_read_result_digest"] in audit_text
+    assert "LAB-01" in audit_text
+
+    reads = [
+        step for step in final["steps"]
+        if step.get("adapter") == "dataset.read"
+        and not step.get("historical_result")
+    ]
+    assert len(reads) == 1, reads
+    refreshed = reads[0]
+    assert refreshed["status"] == "applied", refreshed
+    assert refreshed["inputs"]["filters"] == [{
+        "column": "Item Number",
+        "operator": "in",
+        "value": ["LAB-02", "VISIT-01", "PART-01"],
+    }]
+    assert sorted(
+        row["Item Number"] for row in refreshed["result"]["rows"]
+    ) == ["LAB-02", "PART-01", "VISIT-01"]
+    before_read = next(
+        step for step in before["steps"]
+        if step.get("step_id") == question_inputs.get("source_step_id"))
+    assert any(
+        prior.get("plan_revision") == before["plan_revision"]
+        and prior.get("status") == "applied"
+        and prior.get("result") == before_read["result"]
+        for prior in refreshed.get("prior_results") or []
+    ), refreshed.get("prior_results")
+
+
+def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
+        route_env, tmp_path, monkeypatch):
+    """Ambiguous replacement is refused before mutation; a unique retry wins."""
+    rows = [
+        row for row in _service_rate_rows()
+        if row["Item Number"] != "LAB-01"
+    ]
+    rows.extend([
+        {
+            "Item Number": "LAB-02", "Description": "Replacement rate A",
+            "Unit": "hour", "Unit Price": 150.0, "Currency": "CAD",
+            "__sheet_row": 5,
+        },
+        {
+            "Item Number": "LAB-02", "Description": "Replacement rate B",
+            "Unit": "hour", "Unit Price": 175.0, "Currency": "CAD",
+            "__sheet_row": 6,
+        },
+    ])
+    _write_service_rate_card(route_env, tmp_path, monkeypatch, rows)
+    _install_deterministic_quote_agent(monkeypatch)
+    response = _request_service_quote(
+        route_env, REPEAT_LINES, requested_output="document",
+        objective=(
+            "Prepare the repair-service quote with an unverified replacement"))
+    assert response.status_code == 200, response.text
+    run_id = response.json()["run_id"]
+    lifecycle = route_env["lifecycle"]
+    questions = open_unresolved_questions(lifecycle.get_task(run_id))
+    assert len(questions) == 1, questions
+    question = questions[0]
+    assert question.get("concept") == "quote_item"
+    assert (question.get("inputs") or {}).get("missing_items") == ["LAB-01"]
+    before = copy.deepcopy(lifecycle.get_assignment(run_id))
+    evidence = "Requester selected LAB-02 from the authorized rate card."
+    correction_payload = {
+        "item_ids": {"LAB-01": "LAB-02"}, "evidence": evidence,
+    }
+    url = f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve"
+
+    refused = route_env["client"].post(url, json=correction_payload)
+    assert refused.status_code == 409, refused.text
+    refused_detail = refused.json()["detail"]
+    assert refused_detail.get("error") == "quote_item_correction_refused"
+    assert refused_detail.get("duplicate_items") == ["LAB-02"]
+    assert refused_detail.get("duplicate_match_counts") == {"LAB-02": 2}
+    unchanged = lifecycle.get_assignment(run_id)
+    assert unchanged["status"] != "completed"
+    assert unchanged["plan_revision"] == before["plan_revision"]
+    assert not any(
+        step.get("adapter") == "quote.calculate"
+        and step.get("status") == "applied"
+        for step in unchanged["steps"])
+    assert unchanged["provenance"]["requested_quote_lines"]["lines"][0][
+        "item_id"] == "LAB-01"
+    assert not unchanged["provenance"].get("quote_item_corrections")
+    still_open = open_unresolved_questions(lifecycle.get_task(run_id))
+    assert len(still_open) == 1, still_open
+    assert still_open[0]["question_id"] == question["question_id"]
+    assert still_open[0]["status"] == "open"
+    assert unchanged["sources"] == before["sources"]
+    assert unchanged["teaching_snapshot"] == before["teaching_snapshot"]
+
+    unique_rows = [
+        row for row in _service_rate_rows()
+        if row["Item Number"] != "LAB-01"
+    ]
+    unique_rows.append({
+        "Item Number": "LAB-02", "Description": "Unique replacement labour",
+        "Unit": "hour", "Unit Price": 150.0, "Currency": "CAD",
+        "__sheet_row": 5,
+    })
+    _write_service_rate_card(
+        route_env, tmp_path, monkeypatch, unique_rows)
+    retried = route_env["client"].post(url, json=correction_payload)
+    assert retried.status_code == 200, retried.text
+    retried_body = retried.json()
+    assert (retried_body.get("assignment") or {}).get("status") == "completed", (
+        retried_body)
+    assert retried_body.get("open_gaps") == [], retried_body
+    assert retried_body.get("run_id") == run_id
+    corrected_lines = copy.deepcopy(REPEAT_LINES)
+    corrected_lines[0]["item_id"] = "LAB-02"
+    corrected_rates = {**SERVICE_RATES, "LAB-02": "150.00"}
+    expected = _independent_quote(corrected_lines, corrected_rates)
+    assert expected == ("617.50", "80.28", "697.78")
+    final = lifecycle.get_assignment(run_id)
+    assert final["status"] == "completed", (
+        final["status"], _step_summary_for_test(final), retried.json())
+    assert final["assignment_id"] == before["assignment_id"]
+    _assert_quote_item_correction_revision(before, retried_body, final)
+    quotes = [
+        step for step in final["steps"]
+        if step.get("adapter") == "quote.calculate"
+    ]
+    assert len(quotes) == 1 and quotes[0]["status"] == "applied", quotes
+    assert quotes[0]["result"]["value"] == expected[2], quotes[0]
+    assert open_unresolved_questions(lifecycle.get_task(run_id)) == []
+    correction = final["provenance"]["quote_item_corrections"][0]
+    assert correction["previous_source_version"] != correction["source_version"]
+    assert correction["item_corrections"] == {"LAB-01": "LAB-02"}
+    before_binding = before["sources"][0]["binding"]
+    final_binding = final["sources"][0]["binding"]
+    for key in ("resource_id", "dataset_name", "external_id", "sheet"):
+        assert final_binding[key] == before_binding[key]
+    assert final_binding["source_version"] == correction["source_version"]
+    decisions = lifecycle.runs.get_decisions(run_id)
+    assert any(
+        entry.get("kind") == "assignment"
+        and question["question_id"] in str(entry.get("rationale") or "")
+        and "LAB-01 -> LAB-02" in str(entry.get("rationale") or "")
+        for entry in decisions
+    ), decisions
+    refreshed = next(
+        step for step in final["steps"]
+        if step.get("adapter") == "dataset.read"
+        and not step.get("historical_result"))
+    before_read = next(
+        step for step in before["steps"]
+        if step.get("step_id") == refreshed["step_id"])
+    assert any(
+        prior.get("plan_revision") == before["plan_revision"]
+        and prior.get("status") == "applied"
+        and prior.get("result") == before_read["result"]
+        for prior in refreshed.get("prior_results") or []
+    ), refreshed.get("prior_results")
+    _assert_word_document(
+        final, expected[2], lines=corrected_lines, rates=corrected_rates)
