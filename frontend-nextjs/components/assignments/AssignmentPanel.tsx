@@ -132,6 +132,32 @@ function artifactContentRequiredMessage(deliverableKind: string): string {
   return `Add the text for this ${output}, then start again.`;
 }
 
+const STANDING_AUTHORITY_EXPLANATION =
+  "Optional bounded authority: the named recipients and send count are granted "
+  + "now; matching sends need no per-step approval.";
+const SEND_PERMISSION_WARNING =
+  "Sending stays disabled unless this local build enables the controlled "
+  + "transport or a separate live-send authorization is in force. Any send step "
+  + "still requires explicit approval.";
+const ADVANCED_SUMMARY_CLASS =
+  "flex min-h-[44px] cursor-pointer flex-wrap items-center gap-2 px-3 py-2 "
+  + "text-sm font-semibold leading-5 focus-visible:outline-none "
+  + "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500";
+const ADVANCED_FIELD_CLASS =
+  "w-full min-w-0 rounded border border-slate-300 bg-white px-2 py-1.5 "
+  + "text-base leading-6 text-slate-900 placeholder:text-slate-500 "
+  + "focus:border-indigo-500 focus:outline-none focus:ring-2 "
+  + "focus:ring-indigo-500/30 dark:border-slate-600 dark:bg-slate-950 "
+  + "dark:text-slate-100 dark:placeholder:text-slate-400 "
+  + "dark:focus:border-indigo-400";
+const ADVANCED_GROUP_CLASS =
+  "rounded-md border border-slate-200 bg-slate-50 text-slate-900 "
+  + "dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-100";
+const ADVANCED_BADGE_CLASS =
+  "rounded-full border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-xs "
+  + "font-semibold leading-4 text-indigo-800 dark:border-indigo-500 "
+  + "dark:bg-indigo-950 dark:text-indigo-100";
+
 const FORMULA_FOLLOWTHROUGH_CONFLICT_MESSAGE =
   "Formula guidance was saved, but the assignment changed before it could be applied; retry is safe.";
 
@@ -2758,6 +2784,9 @@ export function AssignmentPanel({
     () => sourceDisplayLabels(sources),
     [sources],
   );
+  const selectedSourceLabel = selectedSource
+    ? sourceLabels.get(sourceKey(selectedSource)) || sourceBaseLabel(selectedSource)
+    : "";
   const correctionSummaries = summaries.filter(canLinkCorrection);
   const selectedCorrectsRunId = correctionSummaries.some(
     (item) => item.run_id === correctsRunId
@@ -3124,6 +3153,43 @@ export function AssignmentPanel({
   const lastFocusedArtifactContentErrorRef = useRef<typeof artifactContentError>(
     null,
   );
+  const outboundRecipient = startDraft.recipient.trim();
+  const calculationsConfigured = Boolean(
+    startDraft.expression.trim() || startDraft.lineItems.trim(),
+  );
+  const conditionsConfigured = Boolean(
+    startDraft.correlation.trim() || missingFact.trim(),
+  );
+  const standingRecipientsList = standingRecipients
+    .split(/[,\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const standingMaxValue = Number(standingMax);
+  const standingAuthorityActive = Number.isInteger(standingMaxValue)
+    && standingMaxValue > 0
+    && standingRecipientsList.length > 0;
+  const standingFieldsStarted = Boolean(
+    standingRecipients.trim() || standingMax.trim(),
+  );
+  const sendPermissionsConfigured = Boolean(
+    outboundRecipient || standingFieldsStarted,
+  );
+  const sendPermissionsApply = !startDraft.employeeDecides
+    && !isDocumentReply
+    && !reviewedQuantityReady;
+  const advancedConfigured = Boolean(
+    startDraft.content.trim()
+    || calculationsConfigured
+    || conditionsConfigured
+    || sendPermissionsConfigured,
+  );
+  const showLineItemsField = !isDocumentReply || quoteMode === "json";
+  const showGuidedDocumentSourceNote =
+    startDraft.deliverableKind === "document"
+    && !startDraft.employeeDecides
+    && !startDraft.discover
+    && Boolean(selectedSource)
+    && (startDraft.content.trim() !== "" || artifactContentError !== null);
 
   useEffect(() => {
     if (!planningFailure || pendingLaunch || busy) {
@@ -5486,7 +5552,7 @@ export function AssignmentPanel({
             JSON. Clear one of them before starting.
           </p>
         ) : null}
-        <div className="grid grid-cols-2 gap-1">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <input
             value={qualification}
             onChange={(e) => setQualification(e.target.value)}
@@ -5567,151 +5633,284 @@ export function AssignmentPanel({
         ) : null}
         <details
           ref={artifactAdvancedRef}
-          className="rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          className="rounded-md border border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
           data-testid="assignment-advanced"
         >
-          <summary className="cursor-pointer text-[10px] font-medium">
+          <summary className={ADVANCED_SUMMARY_CLASS}>
             Advanced (optional)
+            {advancedConfigured ? (
+              <span
+                className={ADVANCED_BADGE_CLASS}
+                data-testid="assignment-advanced-configured"
+              >
+                Configured
+              </span>
+            ) : null}
           </summary>
-          <div className="mt-1 space-y-1">
-            <textarea
-              ref={artifactContentRef}
-              id="assignment-artifact-content"
-              value={startDraft.content}
-              onChange={(e) => {
-                const content = e.target.value;
-                setStartDraft((d) => ({ ...d, content }));
-                if (content.trim()) setArtifactContentError(null);
-              }}
-              placeholder="Artifact content (optional when results supply it)"
-              rows={2}
-              className="w-full rounded border px-1.5 py-1 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-              aria-label="Artifact content"
-              aria-invalid={artifactContentError ? true : undefined}
-              aria-describedby={
-                artifactContentError
-                  ? "assignment-artifact-content-error"
-                  : undefined
-              }
-              disabled={isDocumentReply}
-            />
-            {artifactContentError ? (
-              <div className="space-y-0.5">
-                <p
-                  id="assignment-artifact-content-error"
-                  role="alert"
-                  className="break-words text-sm font-medium leading-5 text-rose-700 dark:text-rose-300"
-                  data-testid="assignment-artifact-content-error"
-                >
-                  {artifactContentRequiredMessage(startDraft.deliverableKind)}
-                </p>
-                {artifactContentError.detail
-                  && artifactContentError.detail
-                    !== artifactContentRequiredMessage(startDraft.deliverableKind) ? (
-                  <details
-                    className="text-sm leading-5 text-rose-700 dark:text-rose-300"
-                    data-testid="assignment-artifact-content-error-details"
+          <div className="space-y-3 border-t border-slate-200 px-3 pb-3 pt-2 dark:border-slate-700">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="assignment-artifact-content"
+                className="block text-sm font-semibold leading-5 text-slate-900 dark:text-slate-100"
+              >
+                Artifact content
+              </label>
+              <p className="text-sm leading-5 text-slate-600 dark:text-slate-300">
+                Add the text for this artifact. Leave blank only when selected
+                results supply it.
+              </p>
+              <textarea
+                ref={artifactContentRef}
+                id="assignment-artifact-content"
+                value={startDraft.content}
+                onChange={(e) => {
+                  const content = e.target.value;
+                  setStartDraft((d) => ({ ...d, content }));
+                  if (content.trim()) setArtifactContentError(null);
+                }}
+                placeholder="Artifact content (optional when results supply it)"
+                rows={4}
+                className={ADVANCED_FIELD_CLASS}
+                aria-label="Artifact content"
+                aria-invalid={artifactContentError ? true : undefined}
+                aria-describedby={
+                  artifactContentError
+                    ? "assignment-artifact-content-error"
+                    : undefined
+                }
+                disabled={isDocumentReply}
+              />
+              {artifactContentError ? (
+                <div className="space-y-0.5">
+                  <p
+                    id="assignment-artifact-content-error"
+                    role="alert"
+                    className="break-words text-sm font-medium leading-5 text-rose-700 dark:text-rose-300"
+                    data-testid="assignment-artifact-content-error"
                   >
-                    <summary className="cursor-pointer">Error details</summary>
-                    <p className="break-words [overflow-wrap:anywhere]">
-                      {artifactContentError.detail}
-                    </p>
-                  </details>
+                    {artifactContentRequiredMessage(startDraft.deliverableKind)}
+                  </p>
+                  {artifactContentError.detail
+                    && artifactContentError.detail
+                      !== artifactContentRequiredMessage(startDraft.deliverableKind) ? (
+                    <details
+                      className="text-sm leading-5 text-rose-700 dark:text-rose-300"
+                      data-testid="assignment-artifact-content-error-details"
+                    >
+                      <summary className="cursor-pointer">Error details</summary>
+                      <p className="break-words [overflow-wrap:anywhere]">
+                        {artifactContentError.detail}
+                      </p>
+                    </details>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            <details
+              className={ADVANCED_GROUP_CLASS}
+              data-testid="assignment-advanced-calculations"
+            >
+              <summary className={ADVANCED_SUMMARY_CLASS}>
+                Optional calculations
+                {calculationsConfigured ? (
+                  <span
+                    className={ADVANCED_BADGE_CLASS}
+                    data-testid="assignment-advanced-calculations-configured"
+                  >
+                    Configured
+                  </span>
+                ) : null}
+              </summary>
+              <div className="space-y-2 border-t border-slate-200 px-3 py-3 dark:border-slate-700">
+                <input
+                  value={startDraft.expression}
+                  onChange={(e) =>
+                    setStartDraft((d) => ({ ...d, expression: e.target.value }))
+                  }
+                  placeholder="Formula expression (advanced; ignored when a measure is selected)"
+                  className={ADVANCED_FIELD_CLASS}
+                  aria-label="Calculation expression"
+                  disabled={isDocumentReply}
+                />
+                {showLineItemsField ? (
+                  <textarea
+                    value={startDraft.lineItems}
+                    onChange={(e) =>
+                      setStartDraft((d) => ({
+                        ...d,
+                        lineItems: e.target.value,
+                      }))
+                    }
+                    placeholder={
+                      'Quote calculation JSON, e.g. {"line_items":[{"item_id":"A",'
+                      + '"quantity":"2","unit":"each","pack_size":"1",'
+                      + '"unit_price":"100.00","price_basis":"contract",'
+                      + '"currency":"USD"}],"currency":"USD",'
+                      + '"freight":"20.00","tax":{"basis":"amount","amount":"0"}}'
+                    }
+                    rows={4}
+                    className={`${ADVANCED_FIELD_CLASS} font-mono text-sm leading-5`}
+                    aria-label="Quote calculation JSON"
+                    data-testid="assignment-line-items-input"
+                  />
+                ) : null}
+                {!showLineItemsField && startDraft.lineItems.trim() ? (
+                  <p
+                    className="text-sm leading-5 text-amber-800 dark:text-amber-200"
+                    data-testid="assignment-advanced-hidden-line-items"
+                  >
+                    Saved quote calculation JSON is kept but is not used in this
+                    reply mode. Switch the total source to Advanced quote JSON
+                    to view or edit it.
+                  </p>
                 ) : null}
               </div>
-            ) : null}
-            <input
-              value={startDraft.expression}
-              onChange={(e) =>
-                setStartDraft((d) => ({ ...d, expression: e.target.value }))
-              }
-              placeholder="Formula expression (advanced; ignored when a measure is selected)"
-              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-              aria-label="Calculation expression"
-              disabled={isDocumentReply}
-            />
-            {!isDocumentReply || quoteMode === "json" ? (
-              <textarea
-                value={startDraft.lineItems}
-                onChange={(e) =>
-                  setStartDraft((d) => ({ ...d, lineItems: e.target.value }))
-                }
-                placeholder={
-                  'Quote calculation JSON, e.g. {"line_items":[{"item_id":"A",'
-                  + '"quantity":"2","unit":"each","pack_size":"1",'
-                  + '"unit_price":"100.00","price_basis":"contract",'
-                  + '"currency":"USD"}],"currency":"USD",'
-                  + '"freight":"20.00","tax":{"basis":"amount","amount":"0"}}'
-                }
-                rows={3}
-                className="w-full rounded border px-1.5 py-1 font-mono text-[10px] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-                aria-label="Quote calculation JSON"
-                data-testid="assignment-line-items-input"
-              />
-            ) : null}
-            <input
-              value={startDraft.recipient}
-              onChange={(e) =>
-                setStartDraft((d) => ({ ...d, recipient: e.target.value }))
-              }
-              placeholder="Prepare a send approval for this recipient (optional)"
-              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-              aria-label="Send recipient"
-              data-testid="assignment-recipient-input"
-              disabled={isDocumentReply}
-            />
-            <input
-              value={startDraft.correlation}
-              onChange={(e) =>
-                setStartDraft((d) => ({ ...d, correlation: e.target.value }))
-              }
-              placeholder="Correlation id for an external-fact wait (optional)"
-              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-              aria-label="Correlation id"
-              data-testid="assignment-correlation-input"
-              disabled={isDocumentReply}
-            />
-            <input
-              value={missingFact}
-              onChange={(e) => setMissingFact(e.target.value)}
-              placeholder="Missing fact (for example delivery_term)"
-              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-              aria-label="Missing fact"
-              data-testid="assignment-missing-fact-input"
-              disabled={isDocumentReply}
-            />
-            <div className="grid grid-cols-2 gap-1">
-              <input
-                value={standingRecipients}
-                onChange={(e) => setStandingRecipients(e.target.value)}
-                placeholder="Standing authority recipients"
-                className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-                aria-label="Standing authority recipients"
-                data-testid="assignment-standing-recipients"
-                disabled={isDocumentReply}
-              />
-              <input
-                value={standingMax}
-                onChange={(e) => setStandingMax(e.target.value)}
-                placeholder="Max sends"
-                inputMode="numeric"
-                className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-                aria-label="Standing authority max sends"
-                data-testid="assignment-standing-max"
-                disabled={isDocumentReply}
-              />
-            </div>
-            <p className="text-[10px] text-muted-foreground">
-              Optional bounded authority: the named recipients and send count
-              are granted now; matching sends need no per-step approval.
-            </p>
-            <p className="text-[10px] text-muted-foreground">
-              Sending stays disabled unless this local build enables the
-              controlled transport or a separate live-send authorization is in
-              force. Any send step still requires explicit approval.
-            </p>
+            </details>
+            <details
+              className={ADVANCED_GROUP_CLASS}
+              data-testid="assignment-advanced-conditions"
+            >
+              <summary className={ADVANCED_SUMMARY_CLASS}>
+                Task conditions
+                {conditionsConfigured ? (
+                  <span
+                    className={ADVANCED_BADGE_CLASS}
+                    data-testid="assignment-advanced-conditions-configured"
+                  >
+                    Configured
+                  </span>
+                ) : null}
+              </summary>
+              <div className="grid grid-cols-1 gap-2 border-t border-slate-200 px-3 py-3 dark:border-slate-700 sm:grid-cols-2">
+                <input
+                  value={startDraft.correlation}
+                  onChange={(e) =>
+                    setStartDraft((d) => ({ ...d, correlation: e.target.value }))
+                  }
+                  placeholder="Correlation id for an external-fact wait (optional)"
+                  className={ADVANCED_FIELD_CLASS}
+                  aria-label="Correlation id"
+                  data-testid="assignment-correlation-input"
+                  disabled={isDocumentReply}
+                />
+                <input
+                  value={missingFact}
+                  onChange={(e) => setMissingFact(e.target.value)}
+                  placeholder="Missing fact (for example delivery_term)"
+                  className={ADVANCED_FIELD_CLASS}
+                  aria-label="Missing fact"
+                  data-testid="assignment-missing-fact-input"
+                  disabled={isDocumentReply}
+                />
+              </div>
+            </details>
+            <details
+              className={ADVANCED_GROUP_CLASS}
+              data-testid="assignment-advanced-send-permissions"
+            >
+              <summary className={ADVANCED_SUMMARY_CLASS}>
+                Send permissions
+                {sendPermissionsConfigured ? (
+                  <span
+                    className={ADVANCED_BADGE_CLASS}
+                    data-testid="assignment-advanced-send-permissions-configured"
+                  >
+                    Configured
+                  </span>
+                ) : null}
+              </summary>
+              <div className="space-y-2 border-t border-slate-200 px-3 py-3 dark:border-slate-700">
+                <input
+                  value={startDraft.recipient}
+                  onChange={(e) =>
+                    setStartDraft((d) => ({ ...d, recipient: e.target.value }))
+                  }
+                  placeholder="Prepare a send approval for this recipient (optional)"
+                  className={ADVANCED_FIELD_CLASS}
+                  aria-label="Send recipient"
+                  data-testid="assignment-recipient-input"
+                  disabled={isDocumentReply}
+                />
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    value={standingRecipients}
+                    onChange={(e) => setStandingRecipients(e.target.value)}
+                    placeholder="Standing authority recipients"
+                    className={ADVANCED_FIELD_CLASS}
+                    aria-label="Standing authority recipients"
+                    data-testid="assignment-standing-recipients"
+                    disabled={isDocumentReply}
+                  />
+                  <input
+                    value={standingMax}
+                    onChange={(e) => setStandingMax(e.target.value)}
+                    placeholder="Max sends"
+                    inputMode="numeric"
+                    className={ADVANCED_FIELD_CLASS}
+                    aria-label="Standing authority max sends"
+                    data-testid="assignment-standing-max"
+                    disabled={isDocumentReply}
+                  />
+                </div>
+                {!sendPermissionsConfigured ? (
+                  <div className="space-y-1 text-sm leading-5 text-slate-700 dark:text-slate-300">
+                    <p>{STANDING_AUTHORITY_EXPLANATION}</p>
+                    <p>{SEND_PERMISSION_WARNING}</p>
+                  </div>
+                ) : null}
+              </div>
+            </details>
           </div>
         </details>
+        {sendPermissionsConfigured ? (
+          <section
+            aria-label="Configured send permissions"
+            className="space-y-1.5 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm leading-5 text-amber-950 dark:border-amber-600 dark:bg-amber-950/50 dark:text-amber-50"
+            data-testid="assignment-send-permissions-summary"
+          >
+            <p className="font-semibold">Send permissions are configured</p>
+            {!sendPermissionsApply ? (
+              <p data-testid="assignment-send-permissions-not-applied">
+                These send settings are not used for this task type and are not
+                included when you start.
+              </p>
+            ) : null}
+            {outboundRecipient ? (
+              <p>
+                {sendPermissionsApply
+                  ? "Send approval will be requested for "
+                  : "Send recipient: "}
+                <span className="break-words font-semibold [overflow-wrap:anywhere]">
+                  {outboundRecipient}
+                </span>
+                .
+              </p>
+            ) : null}
+            {standingAuthorityActive ? (
+              <p data-testid="assignment-standing-authority-summary">
+                {sendPermissionsApply
+                  ? "Standing authority: up to "
+                  : "Standing authority configured for up to "}
+                <span className="font-semibold">{standingMaxValue}</span>{" "}
+                {standingMaxValue === 1 ? "send" : "sends"} to{" "}
+                <span className="break-words font-semibold [overflow-wrap:anywhere]">
+                  {standingRecipientsList.join(", ")}
+                </span>
+                .
+              </p>
+            ) : null}
+            {standingFieldsStarted && !standingAuthorityActive ? (
+              <p data-testid="assignment-standing-authority-incomplete">
+                Standing authority is not active. To grant it, enter named
+                recipients and a positive whole-number max sends.
+              </p>
+            ) : null}
+            {standingAuthorityActive ? (
+              <p>{STANDING_AUTHORITY_EXPLANATION}</p>
+            ) : null}
+            <p>{SEND_PERMISSION_WARNING}</p>
+          </section>
+        ) : null}
         {planningFailure &&
           planningFailure.draft === startDraft &&
           !pendingLaunch &&
@@ -5738,6 +5937,38 @@ export function AssignmentPanel({
               </p>
             </div>
           )}
+        {showGuidedDocumentSourceNote ? (
+          <div
+            role="note"
+            className="mb-2 min-w-0 max-w-full whitespace-normal break-words rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm leading-5 text-indigo-950 [overflow-wrap:anywhere] dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-50"
+            data-testid="assignment-document-source-note"
+          >
+            <p>
+              Selected source:{" "}
+              <span className="break-words font-semibold [overflow-wrap:anywhere]">
+                {selectedSourceLabel}
+              </span>
+              {". Use facts from this source and name it in the document."}
+            </p>
+            <p className="mt-1">
+              You can upload your own .txt source instead and select it if
+              needed.
+            </p>
+            <button
+              type="button"
+              className="mt-1 inline-flex min-h-[32px] items-center rounded-sm font-medium text-indigo-800 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 dark:text-indigo-200 dark:focus-visible:outline-indigo-300"
+              onClick={() => {
+                const select = newAssignmentSourceRef.current;
+                if (!select) return;
+                select.focus();
+                select.scrollIntoView?.({ block: "center" });
+              }}
+              data-testid="assignment-document-source-change"
+            >
+              Change source
+            </button>
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
