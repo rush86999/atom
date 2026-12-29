@@ -137,7 +137,21 @@ class AssignmentFormulaGuidance(BaseModel):
     #: Passed through exactly as reviewed; ``build_guidance`` owns its
     #: numerical/domain validation so this route never coerces a bound.
     maximum: str = Field(min_length=1, max_length=80)
+    #: Optional explicit supervisor choice for a verified dependent price cell
+    #: on quote freight guidance. Both fields are absent together for legacy
+    #: guidance, or present together for one exact eligible local A1 cell.
+    price_treatment: str | None = Field(
+        default=None, pattern=r"^(included|separate)$")
+    price_cell: str | None = Field(
+        default=None, pattern=r"^[A-Z]{1,3}[1-9][0-9]{0,6}$")
     expected_task_version: int = Field(strict=True, ge=1)
+
+    @model_validator(mode="after")
+    def _paired_price_treatment(self) -> "AssignmentFormulaGuidance":
+        if (self.price_treatment is None) != (self.price_cell is None):
+            raise ValueError(
+                "price_treatment and price_cell must be provided together")
+        return self
 
 
 class AssignmentFormulaCandidate(BaseModel):
@@ -6482,7 +6496,11 @@ async def approve_formula_guidance(
 ) -> Dict[str, Any]:
     """Store a supervisor's scoped approval of a durable workbook calculation."""
     from core.assignment_executor import NeedsContext, _recheck_binding
-    from core.assignment_plan import assignment_projection, step_by_id
+    from core.assignment_plan import (
+        _eligible_price_proof_identities,
+        assignment_projection,
+        step_by_id,
+    )
     from core.audit_access import AuditAccessDenied, authoritative_actor
     from core.formula_output_contract import (
         FormulaOutputContract,
@@ -6574,12 +6592,61 @@ async def approve_formula_guidance(
     ).with_for_update().first()
     if agent is None:
         raise HTTPException(status_code=404, detail="Employee agent not found.")
+    price_record = None
+    price_identity = None
+    if body.price_treatment is not None or body.price_cell is not None:
+        if body.task != "quote" or body.output_role != ROLE_FREIGHT_AMOUNT:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "price_treatment and price_cell are only valid for "
+                    "quote freight guidance."),
+            )
+        if body.price_treatment is None or body.price_cell is None:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "price_treatment and price_cell must be provided "
+                    "together."),
+            )
+        # Derive eligibility only from the raw stored applied proof, never
+        # from the request or the bounded projection.
+        identities = _eligible_price_proof_identities(proof)
+        identity = identities.get(body.price_cell)
+        if identity is None or identity.get("workbook_revision") != version:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "The selected price cell is not an eligible computed "
+                    "same-row dependent price in the applied workbook proof."),
+            )
+        price_identity = {
+            "resource_id": resource_id,
+            "workbook_revision": version,
+            "source_version": version,
+            "sheet": identity["sheet"],
+            "column": identity["column"],
+            "formula_fingerprint": identity["formula_fingerprint"],
+            "anchor_row": identity["anchor_row"],
+        }
+        price_record = {
+            "price_treatment": body.price_treatment,
+            "price_cell": body.price_cell,
+            "price_proof": price_identity,
+        }
     output_identity = [body.output_currency, body.output_role]
     if body.output_unit is not None:
         output_identity.append(body.output_unit)
     if body.freight_status is not None:
         output_identity.append({"freight_status": body.freight_status})
-    fingerprint = canonical_sha256([guidance, *output_identity])
+    fingerprint_parts = [guidance, *output_identity]
+    if price_record is not None:
+        fingerprint_parts.append(price_record)
+    fingerprint = canonical_sha256(fingerprint_parts)
+    base_identity = [body.output_currency, body.output_role]
+    if body.output_unit is not None:
+        base_identity.append(body.output_unit)
+    base_fingerprint = canonical_sha256([guidance, *base_identity])
     opposite_freight_fingerprint = None
     if body.output_role == ROLE_FREIGHT_AMOUNT:
         opposite_identity = [body.output_currency, body.output_role]
@@ -6587,9 +6654,31 @@ async def approve_formula_guidance(
             opposite_identity.append(body.output_unit)
         if body.freight_status is None:
             opposite_identity.append({"freight_status": "estimate"})
+        if price_record is not None:
+            opposite_identity.append(price_record)
         opposite_freight_fingerprint = canonical_sha256(
             [guidance, *opposite_identity])
     lesson_agent_id = str(agent.id)
+
+    def _entry_base_fingerprint(entry: Mapping[str, Any]) -> Optional[str]:
+        provenance = entry.get("provenance")
+        if not isinstance(provenance, Mapping):
+            return None
+        existing_guidance = provenance.get("guidance")
+        if (provenance.get("kind") != REVIEWED_FORMULA
+                or not isinstance(existing_guidance, Mapping)):
+            return None
+        parts: List[Any] = [
+            dict(existing_guidance),
+            provenance.get("output_currency"),
+            provenance.get("output_role"),
+        ]
+        if provenance.get("output_unit") is not None:
+            parts.append(provenance.get("output_unit"))
+        try:
+            return canonical_sha256(parts)
+        except ValueError:
+            return None
 
     def matching_lessons():
         entries = get_agent_lessons(
@@ -6607,6 +6696,24 @@ async def approve_formula_guidance(
                 detail=(
                     "Withdraw existing guidance before changing freight "
                     "estimate status."
+                ),
+            )
+        # Explicit price treatment is never silently widened onto older
+        # guidance or swapped for another option/price proof on the same
+        # reviewed formula. The earlier guidance must be withdrawn first.
+        for entry in entries:
+            if entry.get("edited_at"):
+                continue
+            provenance = entry.get("provenance") or {}
+            if provenance.get("guidance_fingerprint") == fingerprint:
+                continue
+            if _entry_base_fingerprint(entry) != base_fingerprint:
+                continue
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Withdraw existing guidance before changing price "
+                    "treatment or other freight guidance options."
                 ),
             )
         return [
@@ -6648,6 +6755,13 @@ async def approve_formula_guidance(
             provenance["output_unit"] = body.output_unit
         if body.freight_status is not None:
             provenance["freight_status"] = body.freight_status
+        if price_record is not None:
+            provenance["price_treatment"] = body.price_treatment
+            provenance["price_cell"] = body.price_cell
+            provenance["price_proof"] = copy.deepcopy(price_identity)
+            provenance["price_proof_identity"] = copy.deepcopy(price_identity)
+            provenance["price_formula_fingerprint"] = price_identity[
+                "formula_fingerprint"]
 
         delivered = deliver_teacher_lesson(
             db, lesson_agent_id,
@@ -6675,6 +6789,10 @@ async def approve_formula_guidance(
         "status": delivered_status,
         "lesson_id": lesson_id,
     }
+    if price_record is not None:
+        response["price_treatment"] = body.price_treatment
+        response["price_cell"] = body.price_cell
+        response["price_proof"] = copy.deepcopy(price_identity)
     open_questions = _open_quote_freight_questions(record)
     follow_through: Optional[Dict[str, Any]] = None
     if body.output_role == ROLE_FREIGHT_AMOUNT and lesson_id:

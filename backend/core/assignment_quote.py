@@ -1986,24 +1986,72 @@ def _resolve_current_term(
 
 def _reviewed_freight_guidance(
     refs: List[Dict[str, Any]], amount: str, currency: str,
-) -> Optional[Dict[str, str]]:
+) -> Optional[Dict[str, Any]]:
     """Project the single source ref that already passed quote revalidation."""
     from core.reviewed_formula_terms import REVIEWED_FORMULA
 
     if len(refs) != 1 or refs[0].get("kind") != REVIEWED_FORMULA:
         return None
     ref = refs[0]
+    try:
+        source_step_id = _text(ref["step_id"])
+        resource_id = _text(ref["resource_id"])
+        source_version = _text(ref["source_version"])
+        lesson_id = _text(ref["id"])
+        lesson_revision = _text(ref["lesson_revision"])
+    except KeyError:
+        return None
+    if not all((source_step_id, resource_id, source_version,
+                lesson_id, lesson_revision)):
+        return None
     guidance = {
         "amount": amount,
         "currency": currency,
-        "lesson_id": ref["id"],
-        "lesson_revision": ref["lesson_revision"],
-        "source_step_id": ref["step_id"],
-        "resource_id": ref["resource_id"],
-        "workbook_revision": ref["source_version"],
+        "lesson_id": lesson_id,
+        "lesson_revision": lesson_revision,
+        "source_step_id": source_step_id,
+        "resource_id": resource_id,
+        "workbook_revision": source_version,
     }
     if ref.get("freight_status") == "estimate":
         guidance["freight_status"] = "estimate"
+    treatment = ref.get("price_treatment")
+    price_cell = ref.get("price_cell")
+    price_proof = ref.get("price_proof")
+    if not isinstance(price_proof, dict) and ref.get("price_sheet") is not None:
+        price_proof = {
+            "resource_id": ref.get("price_resource_id"),
+            "workbook_revision": ref.get("price_workbook_revision"),
+            "sheet": ref.get("price_sheet"),
+            "column": ref.get("price_column"),
+            "formula_fingerprint": ref.get("price_formula_fingerprint"),
+            "anchor_row": ref.get("price_anchor_row"),
+        }
+    if (treatment in ("included", "separate")
+            and isinstance(price_cell, str) and price_cell.strip()
+            and isinstance(price_proof, dict)):
+        bounded_proof = {}
+        resource_value = price_proof.get("resource_id")
+        if ((isinstance(resource_value, str) and resource_value.strip())
+                or type(resource_value) is int):
+            bounded_proof["resource_id"] = (
+                resource_value.strip()
+                if isinstance(resource_value, str) else resource_value)
+        for field in (
+                "workbook_revision", "sheet", "column",
+                "formula_fingerprint"):
+            value = price_proof.get(field)
+            if isinstance(value, str) and value.strip():
+                bounded_proof[field] = value.strip()
+        anchor_row = price_proof.get("anchor_row")
+        if type(anchor_row) is int:
+            bounded_proof["anchor_row"] = anchor_row
+        if all(field in bounded_proof for field in (
+                "resource_id", "workbook_revision", "sheet", "column",
+                "formula_fingerprint", "anchor_row")):
+            guidance["price_treatment"] = treatment
+            guidance["price_cell"] = price_cell.strip()
+            guidance["price_proof"] = bounded_proof
     return guidance
 
 
@@ -2680,6 +2728,16 @@ def _quote_component_overlap_guidance_receipt(
 ) -> Dict[str, Any]:
     receipt = dict(guidance)
     binding = decision.get("binding") or {}
+    if decision.get("source") != "lesson":
+        # The per-run answer decides. Keep any reviewed lesson option as
+        # read-only provenance instead of presenting it as the applied choice.
+        lesson_treatment = receipt.pop("price_treatment", None)
+        lesson_proof = receipt.pop("price_proof", None)
+        if lesson_treatment in ("included", "separate"):
+            receipt["lesson_price_treatment"] = lesson_treatment
+            receipt["price_treatment_source"] = "answer"
+        if isinstance(lesson_proof, dict):
+            receipt["lesson_price_proof"] = copy.deepcopy(lesson_proof)
     receipt.update({
         "decision": decision.get("decision"),
         "actor": decision.get("actor") or "",
@@ -2689,7 +2747,127 @@ def _quote_component_overlap_guidance_receipt(
         "original_amount": guidance.get("amount"),
         "amount_added": amount_added,
     })
+    if decision.get("source") == "lesson":
+        current_evidence = copy.deepcopy(decision.get("price_proof") or {})
+        receipt.update({
+            "price_treatment": decision.get("price_treatment"),
+            "price_treatment_source": "lesson",
+            "decision_source": "lesson",
+            "lesson_price_cell": decision.get("lesson_price_cell") or "",
+            "price_formula_fingerprint": (
+                current_evidence.get("formula_fingerprint") or ""),
+            "price_proof": current_evidence,
+            "current_evidence": copy.deepcopy(current_evidence),
+            "eligible_price_cells": list(
+                decision.get("eligible_price_cells") or []),
+        })
     return receipt
+
+
+def _lesson_reused_price_treatment(
+    *,
+    guidance: Dict[str, Any],
+    proof: Any,
+    binding: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Return the stored explicit treatment only for one exact price match.
+
+    The reviewer's option is reused only when the current verified raw proof
+    exposes exactly one eligible price cell matching the lesson's row-
+    translated identity on the same sheet/column and exact workbook version.
+    Manual guidance, legacy guidance without an option and ambiguous evidence
+    never enter this path; the caller then raises the existing business gap.
+    """
+    from core.assignment_plan import _eligible_price_proof_identities
+
+    if not isinstance(guidance, dict) or not isinstance(binding, dict):
+        return None
+    if guidance.get("manual") is True:
+        return None
+    treatment = guidance.get("price_treatment")
+    lesson_price_cell = guidance.get("price_cell")
+    lesson_proof = guidance.get("price_proof")
+    if (treatment not in ("included", "separate")
+            or not isinstance(lesson_price_cell, str)
+            or not isinstance(lesson_proof, dict)):
+        return None
+    lesson_match = re.fullmatch(
+        r"([A-Z]{1,3})([1-9][0-9]*)", lesson_price_cell)
+    parsed_price = _parse_quote_cell(binding.get("price_cell"), "")
+    if lesson_match is None or parsed_price is None:
+        return None
+    price_sheet, price_local, _price_row = parsed_price
+    price_match = re.fullmatch(r"([A-Z]{1,3})([1-9][0-9]*)", price_local)
+    if price_match is None or lesson_match.group(1) != price_match.group(1):
+        return None
+    identities = _eligible_price_proof_identities(proof)
+    current = identities.get(price_local)
+    if not isinstance(current, dict):
+        return None
+    sheet_key = _quote_sheet_key(current.get("sheet"))
+    if (not sheet_key or sheet_key != _quote_sheet_key(price_sheet)
+            or sheet_key != _quote_sheet_key(lesson_proof.get("sheet"))):
+        return None
+    version = _text(guidance.get("workbook_revision"))
+    resource_id = guidance.get("resource_id")
+    valid_resource = (
+        (isinstance(resource_id, str) and bool(resource_id.strip()))
+        or type(resource_id) is int
+    )
+    proof_version = _text(
+        lesson_proof.get("workbook_revision")
+        or lesson_proof.get("source_version"))
+    if (not version or not valid_resource
+            or proof_version != version
+            or _text(current.get("workbook_revision")) != version
+            or lesson_proof.get("resource_id") != resource_id
+            or _text(lesson_proof.get("column")) != price_match.group(1)
+            or _text(current.get("column")) != price_match.group(1)
+            or _text(lesson_proof.get("formula_fingerprint"))
+            != _text(current.get("formula_fingerprint"))
+            or lesson_proof.get("anchor_row") != current.get("anchor_row")):
+        return None
+    matching = [
+        cell for cell, identity in identities.items()
+        if _text(identity.get("column")) == _text(lesson_proof.get("column"))
+        and _text(identity.get("formula_fingerprint"))
+        == _text(lesson_proof.get("formula_fingerprint"))
+        and identity.get("anchor_row") == lesson_proof.get("anchor_row")
+        and _text(identity.get("workbook_revision")) == version
+        and _quote_sheet_key(identity.get("sheet")) == sheet_key
+    ]
+    if matching != [price_local]:
+        return None
+    eligible_cells = sorted(
+        identities,
+        key=lambda value: (
+            len(re.match(r"([A-Z]+)", value).group(1)), value))
+    current_evidence = {
+        "resource_id": resource_id,
+        "workbook_revision": version,
+        "source_version": version,
+        "sheet": current.get("sheet"),
+        "column": current.get("column"),
+        "cell": price_local,
+        "formula_fingerprint": current.get("formula_fingerprint"),
+        "anchor_row": current.get("anchor_row"),
+        "status": "dependent",
+        "eligible_price_cells": eligible_cells,
+    }
+    return {
+        "decision": treatment,
+        "actor": "",
+        "question_id": "",
+        "binding": copy.deepcopy(binding),
+        "source": "lesson",
+        "price_treatment": treatment,
+        "lesson_id": _text(guidance.get("lesson_id")),
+        "lesson_revision": _text(guidance.get("lesson_revision")),
+        "lesson_price_cell": lesson_price_cell,
+        "price_proof": current_evidence,
+        "eligible_price_cells": eligible_cells,
+        "price_formula_fingerprint": current.get("formula_fingerprint"),
+    }
 
 
 def _quote_component_overlap_gap(
@@ -2904,7 +3082,9 @@ def _guard_reviewed_freight_component_overlap(
                 > _DEPENDENT_STATUS_PRIORITY[previous["status"]]):
             entries_by_cell[key] = normalized
 
-    def boundary(**kwargs: Any) -> Optional[Dict[str, Any]]:
+    def boundary(
+        *, allow_lesson: bool = False, **kwargs: Any,
+    ) -> Optional[Dict[str, Any]]:
         gap = _quote_component_overlap_gap(
             guidance=guidance,
             dependent_entries=normalized_entries,
@@ -2912,11 +3092,17 @@ def _guard_reviewed_freight_component_overlap(
             proof=proof,
             **kwargs,
         )
-        decision = _quote_component_overlap_decision(
-            (gap.get("inputs") or {}).get("quote_component_overlap") or {},
-            context)
+        binding = (
+            (gap.get("inputs") or {}).get("quote_component_overlap") or {})
+        decision = _quote_component_overlap_decision(binding, context)
         if decision is not None:
+            # An explicit per-run answer always prevails over lesson guidance.
             return decision
+        if allow_lesson and kwargs.get("price_status") == "dependent":
+            reused = _lesson_reused_price_treatment(
+                guidance=guidance, proof=proof, binding=binding)
+            if reused is not None:
+                return reused
         raise NeedsContext(gap)
 
     # When the proof cell itself is missing, still fail closed for any
@@ -2928,7 +3114,7 @@ def _guard_reviewed_freight_component_overlap(
     else:
         positions_unresolved = False
     freight_sheet_key = _quote_sheet_key(freight_sheet)
-    overlap_decision = None
+    overlap_requests: List[Dict[str, Any]] = []
     for line in line_items:
         if not isinstance(line, dict):
             continue
@@ -2945,12 +3131,12 @@ def _guard_reviewed_freight_component_overlap(
             price_ref = (
                 f"{freight_sheet}!{letter}?" if freight_sheet
                 else f"{letter}?")
-            overlap_decision = boundary(
-                item_id=item_id,
-                price_cell=price_ref,
-                freight_cell=freight_ref,
-                price_status="unresolved",
-            )
+            overlap_requests.append({
+                "item_id": item_id,
+                "price_cell": price_ref,
+                "freight_cell": freight_ref,
+                "price_status": "unresolved",
+            })
             continue
         for row in rows:
             if positions_unresolved:
@@ -2958,12 +3144,12 @@ def _guard_reviewed_freight_component_overlap(
                 price_ref = (
                     f"{freight_sheet}!{letter}?" if freight_sheet
                     else f"{letter}?")
-                overlap_decision = boundary(
-                    item_id=item_id,
-                    price_cell=price_ref,
-                    freight_cell=freight_ref,
-                    price_status="unresolved",
-                )
+                overlap_requests.append({
+                    "item_id": item_id,
+                    "price_cell": price_ref,
+                    "freight_cell": freight_ref,
+                    "price_status": "unresolved",
+                })
                 continue
             row_number = _sheet_row_number(row)
             for position in schema_positions:
@@ -2972,24 +3158,24 @@ def _guard_reviewed_freight_component_overlap(
                     price_ref = (
                         f"{freight_sheet}!{letter}?" if freight_sheet
                         else f"{letter}?")
-                    overlap_decision = boundary(
-                        item_id=item_id,
-                        price_cell=price_ref,
-                        freight_cell=freight_ref,
-                        price_status="unresolved",
-                    )
+                    overlap_requests.append({
+                        "item_id": item_id,
+                        "price_cell": price_ref,
+                        "freight_cell": freight_ref,
+                        "price_status": "unresolved",
+                    })
                     continue
                 price_local = f"{letter}{row_number}"
                 price_ref = (
                     f"{freight_sheet}!{price_local}" if freight_sheet
                     else price_local)
                 if proof_cell is None or freight_row is None:
-                    overlap_decision = boundary(
-                        item_id=item_id,
-                        price_cell=price_ref,
-                        freight_cell=freight_ref,
-                        price_status="unresolved",
-                    )
+                    overlap_requests.append({
+                        "item_id": item_id,
+                        "price_cell": price_ref,
+                        "freight_cell": freight_ref,
+                        "price_status": "unresolved",
+                    })
                     continue
                 if _same_cell(
                         freight_sheet, price_local,
@@ -3006,12 +3192,21 @@ def _guard_reviewed_freight_component_overlap(
                         entry["status"] if entry is not None
                         else "independent")
                 if status in ("same_cell", "dependent", "unresolved"):
-                    overlap_decision = boundary(
-                        item_id=item_id,
-                        price_cell=price_ref,
-                        freight_cell=freight_ref,
-                        price_status=status,
-                    )
+                    overlap_requests.append({
+                        "item_id": item_id,
+                        "price_cell": price_ref,
+                        "freight_cell": freight_ref,
+                        "price_status": status,
+                    })
+    if not overlap_requests:
+        return None
+    overlap_decision = None
+    # A stored lesson treatment is reusable only for one selected price
+    # cell. Multiple/ambiguous overlap positions require the per-run decision.
+    allow_lesson = len(overlap_requests) == 1
+    for request in overlap_requests:
+        overlap_decision = boundary(
+            allow_lesson=allow_lesson, **request)
     return overlap_decision
 
 

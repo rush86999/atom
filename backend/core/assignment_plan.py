@@ -1402,6 +1402,149 @@ _FORMULA_PROOF_MAX_DEPENDENCIES = 20
 _FORMULA_PROOF_DEPENDENCY_FIELDS = (
     "sheet", "cell", "role", "value", "formula", "source",
 )
+_PRICE_PROOF_ANCHOR_ROW = 1
+_PRICE_PROOF_MAX_ELIGIBLE = 32
+_PRICE_PROOF_A1 = re.compile(r"^([A-Z]{1,3})([1-9][0-9]{0,6})$")
+_PRICE_PROOF_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _formula_unquote_sheet(value: Any) -> str:
+    text = str(value or "").strip()
+    if len(text) >= 2 and text[0] == text[-1] == "'":
+        text = text[1:-1].replace("''", "'")
+    return text.strip()
+
+
+def _formula_sheet_key(value: Any) -> str:
+    return " ".join(_formula_unquote_sheet(value).casefold().split())
+
+
+def _formula_proof_coordinate(
+    value: Any, fallback_sheet: Any = None,
+) -> Optional[Dict[str, Any]]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    sheet = _formula_unquote_sheet(fallback_sheet)
+    if "!" in text:
+        sheet_text, text = text.rsplit("!", 1)
+        sheet = _formula_unquote_sheet(sheet_text)
+    local = text.strip().replace("$", "").upper()
+    match = _PRICE_PROOF_A1.fullmatch(local)
+    if match is None or not sheet:
+        return None
+    return {
+        "sheet": sheet,
+        "sheet_key": _formula_sheet_key(sheet),
+        "cell": local,
+        "column": match.group(1),
+        "row": int(match.group(2)),
+    }
+
+
+def _normalized_price_formula_fingerprint(
+    formula: Any, cell: Any,
+) -> Optional[str]:
+    """Hash one formula translated to its column's row-1 anchor."""
+    if not isinstance(formula, str) or not formula.strip():
+        return None
+    if not isinstance(cell, str):
+        return None
+    local = cell.strip().replace("$", "").upper()
+    match = _PRICE_PROOF_A1.fullmatch(local)
+    if match is None:
+        return None
+    anchor = f"{match.group(1)}{_PRICE_PROOF_ANCHOR_ROW}"
+    try:
+        from openpyxl.formula.translate import Translator
+        translated = Translator(
+            formula, origin=local).translate_formula(anchor)
+    except Exception:  # noqa: BLE001 — malformed formula is not evidence
+        return None
+    return canonical_sha256({
+        "anchor_row": _PRICE_PROOF_ANCHOR_ROW,
+        "translated_formula": translated,
+    })
+
+
+def _eligible_price_proof_identities(
+    formula_proof: Any,
+) -> Dict[str, Dict[str, Any]]:
+    """Raw applied proof -> eligible local A1 price cells with identities.
+
+    Only computed same-row dependents of the selected formula qualify. The
+    selected cell itself, unresolved/independent cells, uncomputed cells,
+    manual markers, other sheets/rows and malformed or conflicting duplicate
+    entries are excluded. No formula expression is returned; the fingerprint
+    is the stored normalized row-1-anchored SHA-256 from the exact private
+    ``_same_row_formula_fingerprints`` map.
+    """
+    if not isinstance(formula_proof, Mapping):
+        return {}
+    if formula_proof.get("manual") is True:
+        return {}
+    selected = _formula_proof_coordinate(formula_proof.get("cell"))
+    if selected is None:
+        return {}
+    version = _price_proof_text(formula_proof.get("workbook_revision"))
+    if version is None:
+        return {}
+    entries = formula_proof.get("same_row_formula_dependents")
+    if not isinstance(entries, list):
+        return {}
+    fingerprints = formula_proof.get("_same_row_formula_fingerprints")
+    if not isinstance(fingerprints, dict):
+        return {}
+    candidates: Dict[str, List[Dict[str, Any]]] = {}
+    for raw in entries[:_PRICE_PROOF_MAX_ELIGIBLE * 4]:
+        if not isinstance(raw, Mapping):
+            continue
+        if str(raw.get("status") or "").strip().lower() != "dependent":
+            continue
+        if raw.get("manual") is True or raw.get("computed") is False:
+            continue
+        fallback = raw.get("sheet")
+        if fallback in (None, ""):
+            fallback = selected["sheet"]
+        coordinate = _formula_proof_coordinate(raw.get("cell"), fallback)
+        if coordinate is None:
+            continue
+        if coordinate["sheet_key"] != selected["sheet_key"]:
+            continue
+        if coordinate["row"] != selected["row"]:
+            continue
+        if coordinate["cell"] == selected["cell"]:
+            continue
+        fingerprint = fingerprints.get(coordinate["cell"])
+        if (not isinstance(fingerprint, str)
+                or _PRICE_PROOF_SHA256.fullmatch(fingerprint) is None):
+            continue
+        identity = {
+            "sheet": selected["sheet"],
+            "column": coordinate["column"],
+            "workbook_revision": version,
+            "formula_fingerprint": fingerprint,
+            "anchor_row": _PRICE_PROOF_ANCHOR_ROW,
+        }
+        candidates.setdefault(coordinate["cell"], []).append(identity)
+    eligible: Dict[str, Dict[str, Any]] = {}
+    for cell in sorted(
+            candidates,
+            key=lambda value: (
+                len(candidates[value][0]["column"]),
+                candidates[value][0]["column"],
+                int(_PRICE_PROOF_A1.fullmatch(value).group(2)),
+            )):
+        if len(eligible) >= _PRICE_PROOF_MAX_ELIGIBLE:
+            break
+        distinct: Dict[str, Dict[str, Any]] = {}
+        for identity in candidates[cell]:
+            distinct[canonical_sha256(identity)] = identity
+        if len(distinct) != 1:
+            # Conflicting duplicate evidence is ambiguous, never eligible.
+            continue
+        eligible[cell] = next(iter(distinct.values()))
+    return eligible
 
 
 def _projected_formula_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -1474,6 +1617,8 @@ def _projected_formula_proof(step: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         ):
             proof["selected_for_question_id"] = _bounded(
                 question_id, _PRICE_PROOF_LABEL_LIMIT)
+    proof["eligible_price_cells"] = list(
+        _eligible_price_proof_identities(raw))
     return proof
 
 
@@ -1505,12 +1650,38 @@ def _projected_reviewed_freight(
         projected["decision"] = receipt["decision"]
     for field in (
         "actor", "question_id", "price_cell", "freight_cell",
-        "original_amount", "amount_added",
+        "original_amount", "amount_added", "price_treatment",
+        "price_treatment_source", "decision_source", "lesson_price_cell",
+        "price_formula_fingerprint",
     ):
         value = receipt.get(field)
         if _price_proof_text(value) is None:
             continue
         projected[field] = _bounded(value, _PRICE_PROOF_LABEL_LIMIT)
+    price_proof = receipt.get("price_proof")
+    if isinstance(price_proof, Mapping):
+        bounded_proof: Dict[str, Any] = {}
+        for field in (
+            "resource_id", "workbook_revision", "source_version", "sheet",
+            "column", "cell", "formula_fingerprint", "status",
+        ):
+            value = price_proof.get(field)
+            if field == "resource_id" and type(value) is int:
+                bounded_proof[field] = value
+            elif _price_proof_text(value) is not None:
+                bounded_proof[field] = _bounded(
+                    value, _PRICE_PROOF_LABEL_LIMIT)
+        anchor_row = price_proof.get("anchor_row")
+        if type(anchor_row) is int and anchor_row >= 1:
+            bounded_proof["anchor_row"] = anchor_row
+        if bounded_proof:
+            projected["price_proof"] = bounded_proof
+    eligible_cells = receipt.get("eligible_price_cells")
+    if isinstance(eligible_cells, list):
+        projected["eligible_price_cells"] = [
+            _bounded(cell, 16) for cell in eligible_cells[:32]
+            if isinstance(cell, str) and cell
+        ]
     return projected
 
 
