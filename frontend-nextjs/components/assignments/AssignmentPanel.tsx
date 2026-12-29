@@ -1804,14 +1804,75 @@ function formulaFollowthroughConflictNotice(): string {
     + "refreshed next question. No automatic retry was sent.";
 }
 
+function localA1Cell(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const cell = value.trim();
+  const match = /^([A-Z]{1,3})([1-9]\d*)$/.exec(cell);
+  if (!match) return null;
+  let column = 0;
+  for (const character of match[1]) {
+    column = column * 26 + character.charCodeAt(0) - 64;
+  }
+  const row = Number(match[2]);
+  if (
+    column < 1
+    || column > 16384
+    || !Number.isSafeInteger(row)
+    || row > EXCEL_MAX_ROW
+  ) {
+    return null;
+  }
+  return cell;
+}
+
+function eligibleLocalA1Cells(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const cells: string[] = [];
+  for (const entry of value) {
+    const cell = localA1Cell(entry);
+    if (!cell || seen.has(cell)) continue;
+    seen.add(cell);
+    cells.push(cell);
+  }
+  return cells;
+}
+
+function quoteFreightEligiblePriceCells(
+  gap: unknown,
+  formulaProof: unknown,
+): string[] {
+  const candidate = recordValue(gap);
+  if (candidate) {
+    if (candidate.concept === "quote_freight") {
+      const inputs = recordValue(candidate.inputs);
+      const proof = recordValue(inputs?.proof) || recordValue(candidate.proof);
+      if (proof) return eligibleLocalA1Cells(proof.eligible_price_cells);
+    } else if (textValue(candidate.concept)) {
+      return [];
+    }
+  }
+  const proof = recordValue(formulaProof);
+  if (proof) {
+    if (Object.prototype.hasOwnProperty.call(proof, "eligible_price_cells")) {
+      return eligibleLocalA1Cells(proof.eligible_price_cells);
+    }
+    const nested = recordValue(proof.proof);
+    if (nested) return eligibleLocalA1Cells(nested.eligible_price_cells);
+  }
+  return [];
+}
+
 function FormulaGuidanceControl({
   step, taskVersion, canReview, completed, onSubmit, focusable = false,
+  eligiblePriceCells = [],
 }: {
   step: AssignmentStep;
   taskVersion: number;
   canReview?: boolean;
   completed?: boolean;
   focusable?: boolean;
+  eligiblePriceCells?: string[];
   onSubmit: (
     payload: Parameters<typeof approveFormulaGuidance>[1]
   ) => Promise<unknown>;
@@ -1832,16 +1893,68 @@ function FormulaGuidanceControl({
     output_role: "freight_amount",
   }));
   const [labelFreightEstimate, setLabelFreightEstimate] = useState(false);
+  const [priceCell, setPriceCell] = useState("");
+  const [priceTreatment, setPriceTreatment] = useState<
+    "" | "included" | "separate"
+  >("");
   const [submitting, setSubmitting] = useState(false);
   const [editingOpen, setEditingOpen] = useState(true);
+  const evidenceKey = JSON.stringify([
+    formula?.cell,
+    formula?.formula,
+    formula?.computation,
+    formula?.workbook_revision,
+    formula?.cached_value,
+    formula?.dependencies || [],
+    formula?.selected_for_question_id || "",
+    eligiblePriceCells,
+  ]);
+  const scopeKey = JSON.stringify([
+    draft.task,
+    draft.category,
+    draft.measurement_cell,
+    draft.unit,
+    draft.maximum,
+    draft.output_role,
+    draft.output_currency,
+    draft.output_unit,
+  ]);
   useEffect(() => {
     setDraft((current) => ({ ...current, measurement_cell: prefillCell }));
   }, [prefillCell]);
+  useEffect(() => {
+    setPriceCell("");
+    setPriceTreatment("");
+  }, [evidenceKey, scopeKey]);
   if (!formula || step.historical_result || canReview !== true) return null;
   const update = (key: keyof typeof draft, value: string) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const replenishmentQuantity =
     draft.output_role === "replenishment_quantity";
+  const selectedPriceCell = eligiblePriceCells.includes(priceCell)
+    ? priceCell
+    : "";
+  const selectedPriceTreatment =
+    priceTreatment === "included" || priceTreatment === "separate"
+      ? priceTreatment
+      : null;
+  const priceChoiceApplies =
+    !replenishmentQuantity && eligiblePriceCells.length > 0;
+  const priceChoiceStarted = priceCell !== "" || priceTreatment !== "";
+  const priceChoiceComplete = priceChoiceApplies
+    && Boolean(selectedPriceCell && selectedPriceTreatment);
+  const priceChoicePartial = priceChoiceApplies
+    && priceChoiceStarted
+    && !priceChoiceComplete;
+  const priceChoiceValid = !priceChoicePartial
+    && (!priceChoiceApplies || !priceChoiceStarted || priceChoiceComplete);
+  const priceTreatmentPayload =
+    priceChoiceComplete && selectedPriceCell && selectedPriceTreatment
+      ? {
+          price_cell: selectedPriceCell,
+          price_treatment: selectedPriceTreatment,
+        }
+      : null;
   const complete =
     Boolean(draft.task.trim())
     && Boolean(draft.category.trim())
@@ -1876,6 +1989,7 @@ function FormulaGuidanceControl({
   }
   const id = step.step_id;
   const submit = async () => {
+    if (!complete || !priceChoiceValid || submitting) return;
     setSubmitting(true);
     try {
       const base = {
@@ -1899,6 +2013,7 @@ function FormulaGuidanceControl({
               output_role: "freight_amount",
               output_currency: draft.output_currency,
               ...(labelFreightEstimate ? { freight_status: "estimate" as const } : {}),
+              ...(priceTreatmentPayload || {}),
             };
       await onSubmit(payload);
     } finally {
@@ -1910,6 +2025,8 @@ function FormulaGuidanceControl({
   const labelClass =
     "mb-1 block text-sm font-semibold leading-5 text-indigo-950 dark:text-indigo-100";
   const estimateHelpId = `formula-guidance-${id}-estimate-help`;
+  const priceTreatmentHelpId = `formula-guidance-${id}-price-treatment-help`;
+  const priceChoiceVisible = priceChoiceApplies;
   return (
     <details
       id={focusable ? `assignment-formula-guidance-${id}` : undefined}
@@ -2058,6 +2175,100 @@ function FormulaGuidanceControl({
                 </p>
               </div>
             )}
+            {priceChoiceVisible && (
+              <fieldset
+                className="min-w-0 rounded-md border border-indigo-200 bg-white/70 p-3 dark:border-indigo-800 dark:bg-slate-900/50"
+                data-testid={`assignment-formula-price-choice-${id}`}
+              >
+                <legend className="px-1 text-sm font-semibold leading-5 text-indigo-950 dark:text-indigo-100">
+                  Freight for future matching prices (optional)
+                </legend>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={`formula-guidance-${id}-price-cell`}
+                      className={labelClass}
+                    >
+                      Price cell
+                    </label>
+                    <select
+                      id={`formula-guidance-${id}-price-cell`}
+                      value={selectedPriceCell}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setPriceCell(
+                          eligiblePriceCells.includes(value) ? value : "",
+                        );
+                        if (!value) setPriceTreatment("");
+                      }}
+                      className={fieldClass}
+                      aria-describedby={priceTreatmentHelpId}
+                      data-testid={`assignment-formula-guidance-price-cell-${id}`}
+                    >
+                      <option value="">Ask each time (default)</option>
+                      {eligiblePriceCells.map((cell) => (
+                        <option key={cell} value={cell}>
+                          {cell}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={`formula-guidance-${id}-price-treatment`}
+                      className={labelClass}
+                    >
+                      Price treatment
+                    </label>
+                    <select
+                      id={`formula-guidance-${id}-price-treatment`}
+                      value={priceTreatment}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setPriceTreatment(
+                          value === "included" || value === "separate"
+                            ? value
+                            : "",
+                        );
+                        if (!value) setPriceCell("");
+                      }}
+                      className={fieldClass}
+                      aria-describedby={
+                        priceChoicePartial
+                          ? `${priceTreatmentHelpId} ${priceTreatmentHelpId}-error`
+                          : priceTreatmentHelpId
+                      }
+                      data-testid={`assignment-formula-guidance-price-treatment-${id}`}
+                    >
+                      <option value="">Ask each time (default)</option>
+                      <option value="included">Included</option>
+                      <option value="separate">Separate</option>
+                    </select>
+                  </div>
+                </div>
+                <p
+                  id={priceTreatmentHelpId}
+                  className="mt-2 text-sm leading-6 text-indigo-900 dark:text-indigo-100"
+                  data-testid="assignment-formula-price-treatment-help"
+                >
+                  Included does not add freight; Separate adds it. This sets
+                  whether to add freight for future matching prices and is
+                  independent of the estimate label. Leave both as Ask each
+                  time (default) to omit both fields.
+                </p>
+                {priceChoicePartial && (
+                  <p
+                    id={`${priceTreatmentHelpId}-error`}
+                    role="alert"
+                    className="mt-1 text-sm font-medium leading-6 text-rose-700 dark:text-rose-300"
+                    data-testid="assignment-formula-price-treatment-error"
+                  >
+                    Choose both an eligible price cell and Included or Separate,
+                    or leave both as Ask each time (default).
+                  </p>
+                )}
+              </fieldset>
+            )}
           </div>
         </details>
         {scopePreview && (
@@ -2073,7 +2284,7 @@ function FormulaGuidanceControl({
             size="sm"
             type="button"
             className="min-h-[44px] text-base"
-            disabled={submitting || !complete}
+            disabled={submitting || !complete || !priceChoiceValid}
             onClick={submit}
             data-testid={`assignment-formula-guidance-approve-${id}`}
           >
@@ -3905,8 +4116,14 @@ export function AssignmentPanel({
   const renderFormulaGuidance = (
     s: NonNullable<typeof detail>["assignment"]["steps"][number],
     focusable = false,
-  ) =>
-    detail && s.formula_proof && detail.task_version ? (
+    quoteFreightGap?: unknown,
+  ) => {
+    if (!detail || !s.formula_proof || !detail.task_version) return null;
+    const eligiblePriceCells = quoteFreightEligiblePriceCells(
+      quoteFreightGap,
+      s.formula_proof,
+    );
+    return (
       <FormulaGuidanceControl
         key={`${detail.run_id}:${s.step_id}:formula-guidance`}
         step={s}
@@ -3914,6 +4131,7 @@ export function AssignmentPanel({
         canReview={detail.can_review_formula}
         completed={detail.assignment.status === "completed"}
         focusable={focusable}
+        eligiblePriceCells={eligiblePriceCells}
         onSubmit={(payload) =>
           act(
             async () => {
@@ -3931,7 +4149,8 @@ export function AssignmentPanel({
           )
         }
       />
-    ) : null;
+    );
+  };
   const overviewStatusLabel = detail
     ? budgetStopped
       ? "Stopped"
@@ -5834,7 +6053,11 @@ export function AssignmentPanel({
             ) : null}
           </section>
           {quoteFreightFormulaReviewStep && !quoteFreightFormulaReviewLinked
-            ? renderFormulaGuidance(quoteFreightFormulaReviewStep)
+            ? renderFormulaGuidance(
+                quoteFreightFormulaReviewStep,
+                false,
+                quoteFreightFormulaReviewGap,
+              )
             : null}
           {budgetStopped ? (
             <p
@@ -6039,7 +6262,11 @@ export function AssignmentPanel({
                     </div>
                     {quoteFreightFormulaReviewPrimaryInOpenQuestion
                     && quoteFreightFormulaReviewStep ? (
-                      renderFormulaGuidance(quoteFreightFormulaReviewStep, true)
+                      renderFormulaGuidance(
+                        quoteFreightFormulaReviewStep,
+                        true,
+                        primaryOpenGap,
+                      )
                     ) : businessDecisionGap ? (
                       <Button
                         size="sm"
@@ -7923,7 +8150,11 @@ export function AssignmentPanel({
                   {linkedFormulaGuidance
                   && !quoteFreightFormulaReviewPrimaryInOpenQuestion
                   && quoteFreightFormulaReviewStep
-                    ? renderFormulaGuidance(quoteFreightFormulaReviewStep, true)
+                    ? renderFormulaGuidance(
+                        quoteFreightFormulaReviewStep,
+                        true,
+                        gap,
+                      )
                     : null}
                   <FormulaAnswerInputsDisclosure
                     secondary={linkedFormulaGuidance}

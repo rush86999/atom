@@ -13418,3 +13418,244 @@ test.each([
   expect(approveFormulaGuidance).not.toHaveBeenCalled();
   expect(resolveAssignmentGap).not.toHaveBeenCalled();
 });
+
+function quoteFreightPriceChoiceDetail(eligiblePriceCells?: unknown) {
+  const reviewed = reviewedFormulaDetail();
+  reviewed.assignment.steps[0].formula_proof.selected_for_question_id = "q-freight";
+  reviewed.open_gaps = [{
+    question_id: "q-freight",
+    question: "Which price cells should include freight?",
+    concept: "quote_freight",
+    inputs: {
+      answer_contract: "quote_freight_amount_v1",
+      ...(eligiblePriceCells === undefined
+        ? {}
+        : { proof: { eligible_price_cells: eligiblePriceCells } }),
+    },
+  }];
+  return reviewed;
+}
+
+function fillQuoteFreightGuidance(form: HTMLElement) {
+  fireEvent.click(within(form).getByText("Mentor formula approval"));
+  for (const [label, value] of [
+    ["Task label", "quote"], ["Item category", "machinery"],
+    ["Measurement unit", "lb"], ["Exclusive maximum", "500"],
+    ["Output currency", "CAD"],
+  ]) {
+    fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+  }
+}
+
+test.each([
+  ["a missing proof", undefined],
+  ["an empty eligible list", []],
+  ["only invalid local cell references", ["Prices!F2", "F2:F4", "A0", "XFE2", 7]],
+])(
+  "quote freight guidance hides the optional price choice with %s",
+  async (_label, eligiblePriceCells) => {
+    const reviewed = quoteFreightPriceChoiceDetail(eligiblePriceCells);
+    (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+    (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const form = await screen.findByTestId("assignment-formula-guidance-doc");
+    fillQuoteFreightGuidance(form);
+    expect(within(form).queryByLabelText("Price cell")).not.toBeInTheDocument();
+    expect(within(form).queryByLabelText("Price treatment")).not.toBeInTheDocument();
+    expect(within(form).queryByTestId("assignment-formula-price-choice-doc"))
+      .not.toBeInTheDocument();
+    const approve = within(form).getByRole("button", {
+      name: "Approve formula guidance",
+    });
+    await waitFor(() => expect(approve).toBeEnabled());
+    fireEvent.click(approve);
+    await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+    const payload = (approveFormulaGuidance as jest.Mock).mock.calls[0][1];
+    expect(payload).not.toHaveProperty("price_cell");
+    expect(payload).not.toHaveProperty("price_treatment");
+  },
+);
+
+test("quote freight guidance hides the price choice on a non-freight gap even when proof lists cells", async () => {
+  const reviewed = quoteFreightPriceChoiceDetail(["F2", "F4"]);
+  reviewed.open_gaps[0].concept = "quote_tax";
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const form = await screen.findByTestId("assignment-formula-guidance-doc");
+  fillQuoteFreightGuidance(form);
+  expect(within(form).queryByLabelText("Price cell")).not.toBeInTheDocument();
+  expect(within(form).queryByLabelText("Price treatment")).not.toBeInTheDocument();
+  const approve = within(form).getByRole("button", {
+    name: "Approve formula guidance",
+  });
+  await waitFor(() => expect(approve).toBeEnabled());
+  fireEvent.click(approve);
+  await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+  const payload = (approveFormulaGuidance as jest.Mock).mock.calls[0][1];
+  expect(payload).not.toHaveProperty("price_cell");
+  expect(payload).not.toHaveProperty("price_treatment");
+});
+
+test("quote freight guidance defaults to ask each time and omits both price fields", async () => {
+  const reviewed = quoteFreightPriceChoiceDetail(["F2", "F4"]);
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const form = await screen.findByTestId("assignment-formula-guidance-doc");
+  fillQuoteFreightGuidance(form);
+  const priceCell = within(form).getByLabelText("Price cell");
+  const priceTreatment = within(form).getByLabelText("Price treatment");
+  expect(priceCell).toHaveValue("");
+  expect(priceTreatment).toHaveValue("");
+  expect(within(priceCell).getAllByRole("option").map((option) => option.textContent))
+    .toEqual(["Ask each time (default)", "F2", "F4"]);
+  expect(within(priceTreatment).getAllByRole("option").map((option) => option.textContent))
+    .toEqual(["Ask each time (default)", "Included", "Separate"]);
+  const help = within(form).getByTestId("assignment-formula-price-treatment-help");
+  expect(help).toHaveTextContent(/future matching prices/i);
+  expect(help).toHaveTextContent(/independent of the estimate/i);
+  expect(within(form).queryByTestId("assignment-formula-price-treatment-error"))
+    .not.toBeInTheDocument();
+  const approve = within(form).getByRole("button", {
+    name: "Approve formula guidance",
+  });
+  await waitFor(() => expect(approve).toBeEnabled());
+  fireEvent.click(approve);
+  await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+  const payload = (approveFormulaGuidance as jest.Mock).mock.calls[0][1];
+  expect(payload).not.toHaveProperty("price_cell");
+  expect(payload).not.toHaveProperty("price_treatment");
+});
+
+test.each([
+  ["included", false],
+  ["separate", true],
+] as const)(
+  "quote freight guidance submits explicit paired %s treatment independently of the estimate label",
+  async (treatment, labelEstimate) => {
+    const reviewed = quoteFreightPriceChoiceDetail([
+      "F2", "F4", "F2", "Prices!F9", "A0", "F4",
+    ]);
+    (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+    (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const form = await screen.findByTestId("assignment-formula-guidance-doc");
+    fillQuoteFreightGuidance(form);
+    const priceCell = within(form).getByLabelText("Price cell");
+    const priceTreatment = within(form).getByLabelText("Price treatment");
+    const approve = within(form).getByRole("button", {
+      name: "Approve formula guidance",
+    });
+    await waitFor(() => expect(approve).toBeEnabled());
+
+    fireEvent.change(priceCell, { target: { value: "F4" } });
+    expect(approve).toBeDisabled();
+    const error = within(form).getByTestId("assignment-formula-price-treatment-error");
+    expect(error).toHaveTextContent(/Choose both/i);
+    expect(priceTreatment).toHaveAccessibleDescription(/future matching prices/i);
+    expect(priceTreatment).toHaveAccessibleDescription(/Choose both/i);
+    fireEvent.change(priceCell, { target: { value: "" } });
+    expect(within(form).queryByTestId("assignment-formula-price-treatment-error"))
+      .not.toBeInTheDocument();
+    fireEvent.change(priceTreatment, { target: { value: treatment } });
+    expect(approve).toBeDisabled();
+    expect(within(form).getByTestId("assignment-formula-price-treatment-error"))
+      .toBeVisible();
+    fireEvent.change(priceCell, { target: { value: "F4" } });
+    expect(approve).toBeEnabled();
+    expect(within(form).queryByTestId("assignment-formula-price-treatment-error"))
+      .not.toBeInTheDocument();
+    expect(priceCell).toHaveValue("F4");
+    expect(priceTreatment).toHaveValue(treatment);
+
+    if (labelEstimate) {
+      fireEvent.click(within(form).getByLabelText(
+        "Label freight as an estimate in quotes and replies",
+      ));
+      expect(priceCell).toHaveValue("F4");
+      expect(priceTreatment).toHaveValue(treatment);
+      expect(approve).toBeEnabled();
+    }
+    fireEvent.click(approve);
+    await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+    expect(approveFormulaGuidance).toHaveBeenCalledWith("run-1", {
+      source_step_id: "doc", task: "quote", category: "machinery",
+      measurement_cell: "M4", unit: "lb", maximum: "500",
+      output_currency: "CAD", output_role: "freight_amount",
+      expected_task_version: 7,
+      ...(labelEstimate ? { freight_status: "estimate" } : {}),
+      price_cell: "F4",
+      price_treatment: treatment,
+    });
+    const payload = (approveFormulaGuidance as jest.Mock).mock.calls[0][1];
+    expect(payload.price_cell).toBe("F4");
+    expect(payload.price_treatment).toBe(treatment);
+  },
+);
+
+test("quote freight price treatment clears on scope and evidence changes, and is hidden for replenishment", async () => {
+  let current: any = quoteFreightPriceChoiceDetail(["F2", "F4"]);
+  (getAssignment as jest.Mock).mockImplementation(async () => current);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const form = await screen.findByTestId("assignment-formula-guidance-doc");
+  fillQuoteFreightGuidance(form);
+  const priceCell = () => within(form).getByLabelText("Price cell");
+  const priceTreatment = () => within(form).getByLabelText("Price treatment");
+  fireEvent.change(priceCell(), { target: { value: "F4" } });
+  fireEvent.change(priceTreatment(), { target: { value: "separate" } });
+  expect(priceCell()).toHaveValue("F4");
+  expect(priceTreatment()).toHaveValue("separate");
+
+  fireEvent.click(within(form).getByLabelText(
+    "Label freight as an estimate in quotes and replies",
+  ));
+  expect(priceCell()).toHaveValue("F4");
+  expect(priceTreatment()).toHaveValue("separate");
+
+  fireEvent.change(within(form).getByLabelText("Task label"), {
+    target: { value: "quote updated" },
+  });
+  await waitFor(() => expect(priceCell()).toHaveValue(""));
+  expect(priceTreatment()).toHaveValue("");
+  expect(within(form).getByTestId("assignment-formula-price-treatment-help"))
+    .toBeVisible();
+
+  fireEvent.change(within(form).getByLabelText("Task label"), {
+    target: { value: "quote" },
+  });
+  fireEvent.change(priceCell(), { target: { value: "F4" } });
+  fireEvent.change(priceTreatment(), { target: { value: "included" } });
+  expect(priceCell()).toHaveValue("F4");
+  expect(priceTreatment()).toHaveValue("included");
+
+  current = quoteFreightPriceChoiceDetail(["F2"]);
+  current.assignment.steps[0].formula_proof.cell = "Rates!R5";
+  current.assignment.steps[0].formula_proof.computation = "101.0";
+  fireEvent.click(screen.getByLabelText("Refresh assignments"));
+  await waitFor(() => expect(
+    within(form).getByTestId("assignment-formula-evidence"),
+  ).toHaveTextContent("Rates!R5"));
+  await waitFor(() => expect(priceCell()).toHaveValue(""));
+  expect(priceTreatment()).toHaveValue("");
+  expect(within(priceCell()).getAllByRole("option").map((option) => option.textContent))
+    .toEqual(["Ask each time (default)", "F2"]);
+
+  fireEvent.change(within(form).getByLabelText("Output role"), {
+    target: { value: "replenishment_quantity" },
+  });
+  expect(within(form).queryByLabelText("Price cell")).not.toBeInTheDocument();
+  expect(within(form).queryByLabelText("Price treatment")).not.toBeInTheDocument();
+  fireEvent.change(within(form).getByLabelText("Output role"), {
+    target: { value: "freight_amount" },
+  });
+  expect(priceCell()).toHaveValue("");
+  expect(priceTreatment()).toHaveValue("");
+  expect(within(form).queryByTestId("assignment-formula-price-choice-doc"))
+    .toBeInTheDocument();
+});
