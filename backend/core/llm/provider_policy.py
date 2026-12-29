@@ -9,13 +9,16 @@ Policy value (``ATOM_LLM_PROVIDER_POLICY``)::
     {
       "mode": "automatic" | "selected",
       "allowed_providers": ["ollama", "deepseek"],
-      "preferred": {"provider": "ollama", "model": "llama3.1:8b"} | null
+      "preferred": {"provider": "ollama", "model": "llama3.1:8b"} | null,
+      "allowed_routes": [{"provider": "ollama", "model": "llama3.1:8b"}]
     }
 
 Unset means the documented legacy behavior (all configured providers are
 eligible). ``selected`` with an empty list means no routes; it never means
-"unrestricted". Malformed or unreadable restrictive configuration fails
-closed.
+"unrestricted". The optional ``allowed_routes`` exact-pair allowlist is
+valid only in ``selected`` mode: omitted keeps provider-level behavior and
+an explicit empty list means no model dispatch. Malformed or unreadable
+restrictive configuration fails closed.
 
 The store is the existing installation ``runtime_settings`` row; provider
 credentials stay in the existing BYOK stores and are never copied or
@@ -56,13 +59,18 @@ def validate_provider_policy(
     """Return a canonical policy dict or raise ``ProviderPolicyError``.
 
     Unknown provider ids are rejected. A selected policy with an empty
-    allowed list is valid and means "no routes".
+    allowed list is valid and means "no routes". Optional ``allowed_routes``
+    is a selected-only ordered exact-pair allowlist; omitting the key keeps
+    the legacy canonical shape and provider-level behavior.
     """
     if not isinstance(raw, dict):
         raise ProviderPolicyError("policy must be an object")
     mode = str(raw.get("mode") or "").strip().lower()
     if mode not in _VALID_MODES:
         raise ProviderPolicyError("mode must be 'automatic' or 'selected'")
+    if mode != "selected" and "allowed_routes" in raw:
+        raise ProviderPolicyError(
+            "allowed_routes is only valid in selected mode")
 
     allowed_raw = raw.get("allowed_providers")
     if allowed_raw is None:
@@ -102,11 +110,50 @@ def validate_provider_policy(
                 "preferred provider must be in allowed_providers")
         preferred = {"provider": provider, "model": model}
 
+    allowed_routes: Optional[list[dict]] = None
+    if "allowed_routes" in raw:
+        routes_raw = raw.get("allowed_routes")
+        if not isinstance(routes_raw, list):
+            raise ProviderPolicyError("allowed_routes must be a list")
+        allowed_routes = []
+        seen_routes: set[tuple[str, str]] = set()
+        for item in routes_raw:
+            if not isinstance(item, dict):
+                raise ProviderPolicyError(
+                    "allowed_routes entries must be objects")
+            route_provider_raw = item.get("provider")
+            route_model_raw = item.get("model")
+            if (not isinstance(route_provider_raw, str)
+                    or not route_provider_raw.strip()
+                    or not isinstance(route_model_raw, str)
+                    or not route_model_raw.strip()):
+                raise ProviderPolicyError(
+                    "allowed_routes entries require nonempty provider and "
+                    "model strings")
+            route_provider = route_provider_raw.strip()
+            route_model = route_model_raw.strip()
+            if route_provider not in allowed:
+                raise ProviderPolicyError(
+                    "allowed_routes provider must be in allowed_providers")
+            pair = (route_provider, route_model)
+            if pair in seen_routes:
+                continue
+            seen_routes.add(pair)
+            allowed_routes.append(
+                {"provider": route_provider, "model": route_model})
+        if (preferred is not None
+                and (preferred["provider"], preferred["model"])
+                not in seen_routes):
+            raise ProviderPolicyError(
+                "preferred must be included in allowed_routes")
+
     canonical = {
         "mode": mode,
         "allowed_providers": allowed,
         "preferred": preferred,
     }
+    if allowed_routes is not None:
+        canonical["allowed_routes"] = allowed_routes
     return canonical
 
 
@@ -123,6 +170,7 @@ class ProviderPolicy:
     source: str = "default"  # env | db | default | invalid
     revision: str = ""
     error: Optional[str] = None
+    allowed_routes: Optional[frozenset[tuple[str, str]]] = None
 
     @property
     def managed_by_env(self) -> bool:
@@ -142,15 +190,23 @@ class ProviderPolicy:
         return False
 
     def allows(self, provider_id: Any, model: Any = None) -> bool:
-        # Capability/model checks stay in the existing routing layers; this
-        # boundary answers only "may this provider receive content?".
-        return self.allows_provider(provider_id)
+        # Without an exact route allowlist this boundary answers only "may
+        # this provider receive content?"; capability checks stay in the
+        # existing routing layers. With one (even empty), only exact pairs
+        # may receive content and an absent model is denied.
+        if not self.allows_provider(provider_id):
+            return False
+        if self.allowed_routes is None:
+            return True
+        if not isinstance(provider_id, str) or not isinstance(model, str):
+            return False
+        return (provider_id.strip(), model.strip()) in self.allowed_routes
 
     def filter_routes(self, routes: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
         return [(p, m) for p, m in routes if self.allows(p, m)]
 
     def public_dict(self) -> dict:
-        return {
+        public = {
             "mode": self.mode,
             "allowed_providers": sorted(self.allowed_providers),
             "preferred": (
@@ -162,6 +218,12 @@ class ProviderPolicy:
             "error": self.error,
             "scope": "installation",
         }
+        if self.allowed_routes is not None:
+            public["allowed_routes"] = [
+                {"provider": provider, "model": model}
+                for provider, model in sorted(self.allowed_routes)
+            ]
+        return public
 
     @classmethod
     def invalid(
@@ -208,6 +270,7 @@ def resolve_provider_policy(
                      resolved.source, exc)
         return ProviderPolicy.invalid(str(exc), source=resolved.source or "invalid")
     preferred = canonical.get("preferred")
+    routes = canonical.get("allowed_routes")
     return ProviderPolicy(
         mode=canonical["mode"],
         allowed_providers=frozenset(canonical["allowed_providers"]),
@@ -215,4 +278,7 @@ def resolve_provider_policy(
                    if preferred else None),
         source=resolved.source or "db",
         revision=_revision(canonical),
+        allowed_routes=(frozenset(
+            (route["provider"], route["model"]) for route in routes)
+            if routes is not None else None),
     )
