@@ -2038,3 +2038,63 @@ def test_single_quote_item_formula_column_preserves_mentor_scope_and_freight(
     if quote is not None and quote.get("status") == "applied":
         assert quote["result"]["value"] == "1085.00"
     assert route_env["calls"]["send"] == 0
+
+
+@pytest.mark.parametrize("source_change", ["removed", "changed"])
+def test_uploaded_workbook_formula_rechecks_original_source(
+        route_env, tmp_path, monkeypatch, source_change):
+    from decimal import Decimal
+    from hashlib import sha1
+
+    from openpyxl import Workbook
+
+    from core.assignment_formula_evidence import (
+        FormulaEvidenceError,
+        connected_workbook_formula_evidence,
+    )
+    from core.assignment_resources import resolve_assignment_source
+    from core.models import IngestedDocument
+    from tests.test_assignment_routes import _scotch_catalog
+
+    entry = _scotch_catalog(route_env, tmp_path, monkeypatch)
+    db = route_env["db"]
+    lead = route_env["users"]["lead"]
+    upload_root = tmp_path / "uploads"
+    upload_root.mkdir()
+    original = upload_root / "uploaded-formula.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Prices"
+    sheet.append(["Item Number", "Quantity", "Unit Price"])
+    sheet.append(["SC-1", 2, "=B2*18"])
+    workbook.save(original)
+    db.add(IngestedDocument(
+        id=original.stem, workspace_id=entry.workspace_id,
+        tenant_id=entry.tenant_id, file_name=original.name,
+        file_path=str(original), file_type="xlsx", integration_id="manual_upload",
+        external_id=original.stem, freshness_status="fresh",
+    ))
+    entry.source = "upload"
+    entry.source_document_id = original.stem
+    entry.file_name = original.name
+    entry.entity_name = sheet.title
+    entry.content_hash = sha1(original.read_bytes()).hexdigest()
+    db.commit()
+    source = resolve_assignment_source(db, lead, {
+        "kind": "workbook", "dataset_name": entry.dataset_name,
+        "sheet": sheet.title, "source_version": entry.content_hash,
+    })
+    context = {"workspace_id": entry.workspace_id, "tenant_id": entry.tenant_id}
+    proof = _run(connected_workbook_formula_evidence(source, 2, 3, context=context))
+    assert proof["cell"] == "Prices!C2"
+    assert Decimal(proof["computation"]) == Decimal("36")
+    assert proof["workbook_revision"] == entry.content_hash
+
+    if source_change == "removed":
+        db.get(IngestedDocument, original.stem).freshness_status = "removed"
+        db.commit()
+    else:
+        sheet["C2"] = "=B2*19"
+        workbook.save(original)
+    with pytest.raises(FormulaEvidenceError):
+        _run(connected_workbook_formula_evidence(source, 2, 3, context=context))
