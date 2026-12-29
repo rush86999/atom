@@ -3001,15 +3001,16 @@ export function AssignmentPanel({
     && (startDraft.employeeDecides
       ? employeeSourceKeys.includes(formulaSourceKey)
       : selectedSourceKey === formulaSourceKey);
-  const catalogQuoteFormulaReuseEligible = Boolean(formulaSource)
+  const catalogQuoteFormulaScopeAvailable = Boolean(formulaSource)
     && catalogQuoteActive
     && catalogQuoteHasOneSource
     && catalogQuotePriceSourceKey !== ""
-    && formulaSourceKey === catalogQuotePriceSourceKey
+    && formulaSourceKey === catalogQuotePriceSourceKey;
+  const catalogQuoteFormulaReuseEligible = catalogQuoteFormulaScopeAvailable
     && catalogQuoteItemColumnReady
     && requesterQuoteLines.length === 1;
   const catalogQuoteFormulaScopeOnlyEligible =
-    catalogQuoteFormulaReuseEligible
+    catalogQuoteFormulaScopeAvailable
     && formulaColumn === ""
     && formulaRow.trim() === "";
   const catalogQuoteFormulaRowOptional =
@@ -3037,6 +3038,8 @@ export function AssignmentPanel({
     && (!formulaReady
       || (manualInventoryQuantityChosen && !formulaScopeOutputUnit));
   const quoteFormulaIncomplete = formulaIncomplete && !inventoryQuantityChosen;
+  const catalogQuoteFormulaScopeHint = catalogQuoteFormulaScopeAvailable
+    && !formulaFieldsTouched;
   const requestedOutput = !employeeInventoryQuantityChosen
     && (
       startDraft.deliverableKind === "document"
@@ -4045,6 +4048,13 @@ export function AssignmentPanel({
     return "Continue with the current step.";
   })();
 
+  const openFormulaSetup = () => {
+    const setup = formulaSetupRef.current;
+    if (!setup) return;
+    setup.open = true;
+    setup.focus();
+    setup.scrollIntoView?.({ block: "nearest" });
+  };
   const ComposerContainer = linkedRunId ? "details" : "div";
   const deliverableKindSelect = (
     <select
@@ -4421,8 +4431,14 @@ export function AssignmentPanel({
                     ? "Choose a formula column and enter the category and "
                       + "measurement unit, or leave Formula column and "
                       + "Formula row blank to try matching approved guidance. "
-                    : "Enter the original Excel row and the category and "
-                      + "measurement unit that apply to this workbook formula. "}
+                    : catalogQuoteFormulaScopeAvailable
+                      ? "Enter the category and measurement unit to record "
+                        + "explicit scope for mentor review. Formulas must be "
+                        + "verified per item. Leave Formula column and Formula "
+                        + "row blank, or choose a formula column and enter an "
+                        + "exact Excel row. "
+                      : "Enter the original Excel row and the category and "
+                        + "measurement unit that apply to this workbook formula. "}
                 {startDraft.employeeDecides
                   ? "For an inventory quantity, the approved mentor lesson "
                     + "supplies the output unit."
@@ -4573,9 +4589,17 @@ export function AssignmentPanel({
                             + "matching approved guidance, or choose a formula "
                             + "column and enter an exact Excel row from 1 to "
                             + "1048576. Or clear all the formula fields."
-                          : "Choose a formula column, enter an exact Excel row from 1 to "
-                            + "1048576, and enter the category and measurement unit. Or "
-                            + "clear all four fields."}
+                          : catalogQuoteFormulaScopeAvailable
+                            ? "Enter both the formula category and measurement "
+                              + "unit to record explicit scope for mentor "
+                              + "review. Formulas must be verified per item. "
+                              + "Leave Formula column and Formula row blank, or "
+                              + "choose a formula column and enter an exact "
+                              + "Excel row from 1 to 1048576. Or clear all the "
+                              + "formula fields."
+                            : "Choose a formula column, enter an exact Excel row from 1 to "
+                              + "1048576, and enter the category and measurement unit. Or "
+                              + "clear all four fields."}
                 </p>
               ) : null}
             </div>
@@ -5648,17 +5672,32 @@ export function AssignmentPanel({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => {
-                const setup = formulaSetupRef.current;
-                if (!setup) return;
-                setup.open = true;
-                setup.focus();
-                setup.scrollIntoView?.({ block: "nearest" });
-              }}
+              onClick={openFormulaSetup}
               data-testid="assignment-formula-incomplete-action"
             >
               Complete or clear optional formula
             </Button>
+          ) : null}
+          {catalogQuoteFormulaScopeHint ? (
+            <>
+              <p
+                className="w-full text-[10px] text-muted-foreground"
+                data-testid="assignment-formula-scope-hint"
+              >
+                {"Optional: no formula scope is set. Formula guidance may need "
+                  + "scope to apply to this quote; you can still start "
+                  + "without it."}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={openFormulaSetup}
+                data-testid="assignment-formula-scope-hint-action"
+              >
+                Add formula scope
+              </Button>
+            </>
           ) : null}
         </div>
       </div>

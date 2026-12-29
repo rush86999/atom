@@ -9366,6 +9366,251 @@ test("employee catalog quote sends scope-only freight guidance when formula colu
   });
 });
 
+test("employee catalog quote sends scope-only guidance for multiple lines and requires both scope fields", async () => {
+  const source = {
+    dataset_name: "multi-line-scope-formula",
+    sheet: "Prices",
+    kind: "workbook",
+    file_name: "Catalog.xlsx",
+    source: "zoho_workdrive",
+    external_id: "multi-line-scope-formula-1",
+    source_version: "v11",
+    columns: ["Item", "Price", "Freight"],
+    numeric_columns: ["Price"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([source]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        "multi-line-scope-formula", "Prices", "zoho_workdrive",
+        "multi-line-scope-formula-1",
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote two catalog items using matching freight guidance" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-item-column"), {
+    target: { value: "Item" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "contract" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-quote-add-item"));
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-1"), {
+    target: { value: "WIDGET-2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-1"), {
+    target: { value: "1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-1"), {
+    target: { value: "box" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-1"), {
+    target: { value: "list" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(screen.getByTestId("assignment-formula-scope-hint"))
+    .toHaveTextContent("Formula guidance may need scope");
+
+  const setup = await screen.findByTestId(
+    "assignment-formula-setup") as HTMLDetailsElement;
+  fireEvent.click(screen.getByTestId("assignment-formula-scope-hint-action"));
+  expect(setup.open).toBe(true);
+  expect(setup).toHaveFocus();
+  expect(setup).toHaveTextContent(
+    "Enter the category and measurement unit to record explicit scope for "
+    + "mentor review. Formulas must be verified per item.",
+  );
+  expect(setup).not.toHaveTextContent("matching approved guidance");
+  expect(within(setup).queryByTestId("assignment-formula-reuse-help"))
+    .not.toBeInTheDocument();
+
+  const category = within(setup).getByLabelText("Formula category");
+  const unit = within(setup).getByLabelText("Formula measurement unit");
+  fireEvent.change(category, { target: { value: "machinery" } });
+  expect(start).toBeDisabled();
+  expect(within(setup).getByTestId("assignment-formula-incomplete"))
+    .toHaveTextContent(
+      "Enter both the formula category and measurement unit to record "
+      + "explicit scope for mentor review. Formulas must be verified per "
+      + "item.",
+    );
+  expect(within(setup).getByTestId("assignment-formula-incomplete"))
+    .not.toHaveTextContent("approved guidance");
+  expect(screen.queryByTestId("assignment-formula-scope-hint"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(category, { target: { value: "" } });
+  fireEvent.change(unit, { target: { value: "lb" } });
+  expect(start).toBeDisabled();
+  expect(within(setup).getByTestId("assignment-formula-incomplete"))
+    .toBeInTheDocument();
+
+  fireEvent.change(category, { target: { value: "machinery" } });
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(within(setup).queryByTestId("assignment-formula-incomplete"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(within(setup).getByLabelText("Formula row"), {
+    target: { value: "180" },
+  });
+  expect(start).toBeDisabled();
+  expect(within(setup).getByTestId("assignment-formula-incomplete"))
+    .toBeInTheDocument();
+  fireEvent.change(within(setup).getByLabelText("Formula row"), {
+    target: { value: "" },
+  });
+  await waitFor(() => expect(start).toBeEnabled());
+
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.quote_item_column).toBe("Item");
+  expect(body.quote_lines).toHaveLength(2);
+  expect(body.sources).toEqual([
+    expect.objectContaining({
+      dataset_name: "multi-line-scope-formula",
+      sheet: "Prices",
+      source: "zoho_workdrive",
+      external_id: "multi-line-scope-formula-1",
+      source_version: "v11",
+    }),
+  ]);
+  expect(body.sources[0]).not.toHaveProperty("formula_column");
+  expect(body.sources[0]).not.toHaveProperty("formula_row");
+  expect(body.task_context).toEqual({
+    formula_scope: { task: "quote", category: "machinery", unit: "lb" },
+  });
+});
+
+test("employee catalog quote allows no formula scope with a hint and sends no inferred scope", async () => {
+  const source = {
+    dataset_name: "catalog-no-scope",
+    sheet: "Prices",
+    kind: "workbook",
+    file_name: "Catalog.xlsx",
+    source: "zoho_workdrive",
+    external_id: "catalog-no-scope-1",
+    source_version: "v12",
+    columns: ["Item", "Price", "Freight"],
+    numeric_columns: ["Price"],
+  };
+  (listAssignmentSources as jest.Mock).mockResolvedValue([source]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(screen.getByTestId("assignment-source-select")).toHaveValue(
+      sourceOptionKey(
+        "catalog-no-scope", "Prices", "zoho_workdrive", "catalog-no-scope-1",
+      ),
+    ));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote one catalog item without entering a formula scope" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-item-column"), {
+    target: { value: "Item" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "WIDGET-1" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "2" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "each" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "contract" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.click(screen.getByTestId(
+    "assignment-catalog-quote-confirmed-currency"));
+
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  const hint = screen.getByTestId("assignment-formula-scope-hint");
+  expect(hint).toHaveTextContent("Formula guidance may need scope");
+  expect(hint.textContent).toContain("you can still start without it");
+  const hintAction = screen.getByTestId("assignment-formula-scope-hint-action");
+  expect(hintAction).toHaveTextContent("Add formula scope");
+
+  const setup = screen.getByTestId(
+    "assignment-formula-setup") as HTMLDetailsElement;
+  fireEvent.click(hintAction);
+  expect(setup.open).toBe(true);
+  expect(setup).toHaveFocus();
+  const category = within(setup).getByLabelText("Formula category");
+  fireEvent.change(category, { target: { value: "machinery" } });
+  expect(start).toBeDisabled();
+  expect(screen.queryByTestId("assignment-formula-scope-hint"))
+    .not.toBeInTheDocument();
+  fireEvent.change(category, { target: { value: "" } });
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(screen.getByTestId("assignment-formula-scope-hint"))
+    .toHaveTextContent("Formula guidance may need scope");
+
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+  expect(body.quote_item_column).toBe("Item");
+  expect(body.quote_lines).toHaveLength(1);
+  expect(body.sources).toEqual([
+    expect.objectContaining({
+      dataset_name: "catalog-no-scope",
+      sheet: "Prices",
+      source: "zoho_workdrive",
+      external_id: "catalog-no-scope-1",
+      source_version: "v12",
+    }),
+  ]);
+  expect(body.sources[0]).not.toHaveProperty("formula_column");
+  expect(body.sources[0]).not.toHaveProperty("formula_row");
+  expect(body.task_context).toEqual({});
+  expect(body.task_context).not.toHaveProperty("formula_scope");
+});
+
 test("employee catalog quote sends an uploaded XLSX formula cell and scope through the catalog quote payload", async () => {
   const source = {
     dataset_name: "uploaded-catalog",
