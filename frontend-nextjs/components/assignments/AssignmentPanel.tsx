@@ -1938,8 +1938,11 @@ function FormulaGuidanceControl({
     priceTreatment === "included" || priceTreatment === "separate"
       ? priceTreatment
       : null;
+  const normalizedTask = draft.task.trim().toLowerCase();
   const priceChoiceApplies =
-    !replenishmentQuantity && eligiblePriceCells.length > 0;
+    normalizedTask === "quote"
+    && draft.output_role === "freight_amount"
+    && eligiblePriceCells.length > 0;
   const priceChoiceStarted = priceCell !== "" || priceTreatment !== "";
   const priceChoiceComplete = priceChoiceApplies
     && Boolean(selectedPriceCell && selectedPriceTreatment);

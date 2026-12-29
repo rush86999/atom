@@ -13598,7 +13598,7 @@ test.each([
   },
 );
 
-test("quote freight price treatment clears on scope and evidence changes, and is hidden for replenishment", async () => {
+test("quote freight price treatment clears on scope and evidence changes, and is hidden for unsupported task or replenishment", async () => {
   let current: any = quoteFreightPriceChoiceDetail(["F2", "F4"]);
   (getAssignment as jest.Mock).mockImplementation(async () => current);
   render(<AssignmentPanel linkedRunId="run-1" />);
@@ -13621,14 +13621,19 @@ test("quote freight price treatment clears on scope and evidence changes, and is
   fireEvent.change(within(form).getByLabelText("Task label"), {
     target: { value: "quote updated" },
   });
-  await waitFor(() => expect(priceCell()).toHaveValue(""));
-  expect(priceTreatment()).toHaveValue("");
-  expect(within(form).getByTestId("assignment-formula-price-treatment-help"))
-    .toBeVisible();
+  await waitFor(() => expect(within(form).queryByTestId(
+    "assignment-formula-price-choice-doc",
+  )).not.toBeInTheDocument());
+  expect(within(form).queryByLabelText("Price cell")).not.toBeInTheDocument();
+  expect(within(form).queryByLabelText("Price treatment")).not.toBeInTheDocument();
+  expect(within(form).getByRole("button", { name: "Approve formula guidance" }))
+    .toBeEnabled();
 
   fireEvent.change(within(form).getByLabelText("Task label"), {
     target: { value: "quote" },
   });
+  expect(priceCell()).toHaveValue("");
+  expect(priceTreatment()).toHaveValue("");
   fireEvent.change(priceCell(), { target: { value: "F4" } });
   fireEvent.change(priceTreatment(), { target: { value: "included" } });
   expect(priceCell()).toHaveValue("F4");
@@ -13658,4 +13663,82 @@ test("quote freight price treatment clears on scope and evidence changes, and is
   expect(priceTreatment()).toHaveValue("");
   expect(within(form).queryByTestId("assignment-formula-price-choice-doc"))
     .toBeInTheDocument();
+});
+
+test.each(["  QUOTE  ", "\tQuote\t"])(
+  "quote freight price choice recognizes normalized quote task %p",
+  async (task) => {
+    const reviewed = quoteFreightPriceChoiceDetail(["F2", "F4"]);
+    (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+    (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const form = await screen.findByTestId("assignment-formula-guidance-doc");
+    fillQuoteFreightGuidance(form);
+    fireEvent.change(within(form).getByLabelText("Task label"), {
+      target: { value: task },
+    });
+    expect(within(form).getByTestId("assignment-formula-price-choice-doc"))
+      .toBeInTheDocument();
+    const priceCell = within(form).getByLabelText("Price cell");
+    const priceTreatment = within(form).getByLabelText("Price treatment");
+    expect(priceCell).toHaveValue("");
+    expect(priceTreatment).toHaveValue("");
+    fireEvent.change(priceCell, { target: { value: "F2" } });
+    fireEvent.change(priceTreatment, { target: { value: "included" } });
+    const approve = within(form).getByRole("button", {
+      name: "Approve formula guidance",
+    });
+    await waitFor(() => expect(approve).toBeEnabled());
+    fireEvent.click(approve);
+    await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+    const payload = (approveFormulaGuidance as jest.Mock).mock.calls[0][1];
+    expect(payload.task).toBe(task);
+    expect(payload.price_cell).toBe("F2");
+    expect(payload.price_treatment).toBe("included");
+  },
+);
+
+test("quote freight guidance omits stale price treatment when the task changes to unsupported after opting in", async () => {
+  const reviewed = quoteFreightPriceChoiceDetail(["F2", "F4"]);
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const form = await screen.findByTestId("assignment-formula-guidance-doc");
+  fillQuoteFreightGuidance(form);
+  const priceCell = within(form).getByLabelText("Price cell");
+  const priceTreatment = within(form).getByLabelText("Price treatment");
+  fireEvent.change(priceCell, { target: { value: "F4" } });
+  fireEvent.change(priceTreatment, { target: { value: "separate" } });
+  expect(priceCell).toHaveValue("F4");
+  expect(priceTreatment).toHaveValue("separate");
+
+  fireEvent.change(within(form).getByLabelText("Task label"), {
+    target: { value: "invoice" },
+  });
+  await waitFor(() => expect(within(form).queryByTestId(
+    "assignment-formula-price-choice-doc",
+  )).not.toBeInTheDocument());
+  expect(within(form).queryByLabelText("Price cell")).not.toBeInTheDocument();
+  expect(within(form).queryByLabelText("Price treatment")).not.toBeInTheDocument();
+
+  const approve = within(form).getByRole("button", {
+    name: "Approve formula guidance",
+  });
+  expect(approve).toBeEnabled();
+  fireEvent.click(approve);
+  await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+  const payload = (approveFormulaGuidance as jest.Mock).mock.calls[0][1];
+  expect(payload.task).toBe("invoice");
+  expect(payload.output_role).toBe("freight_amount");
+  expect(payload).not.toHaveProperty("price_cell");
+  expect(payload).not.toHaveProperty("price_treatment");
+  await screen.findByText("Formula guidance saved.");
+
+  fireEvent.change(within(form).getByLabelText("Task label"), {
+    target: { value: "quote" },
+  });
+  expect(within(form).getByLabelText("Price cell")).toHaveValue("");
+  expect(within(form).getByLabelText("Price treatment")).toHaveValue("");
 });
