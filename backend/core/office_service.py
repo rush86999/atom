@@ -679,11 +679,45 @@ class WordManager:
             return {"success": False, "error": str(e)}
         literal_mode = literal_evidence is True
         teaching_findings: List[Dict[str, str]] = []
+        literal_text: Optional[str] = None
+        expected_literal_paragraphs: List[str] = []
+        source_list = [str(item) for item in (sources or []) if str(item).strip()]
+        if literal_mode:
+            literal_text = str(markdown if markdown is not None else "")
+            # Word represents line boundaries as breaks; normalize CRLF so
+            # the direct paragraph API produces one boundary, not two.
+            literal_text = literal_text.replace("\r\n", "\n").replace("\r", "\n")
+            if title and str(title).strip():
+                expected_literal_paragraphs.append(str(title))
+            if literal_text:
+                expected_literal_paragraphs.append(literal_text)
+            if source_list:
+                expected_literal_paragraphs.append("Sources")
+                expected_literal_paragraphs.extend(dict.fromkeys(source_list))
         if format_spec:
-            from core.artifact_teaching import apply_document_teaching
+            from core.artifact_teaching import (
+                apply_document_teaching,
+                find_prohibited_terms,
+            )
 
-            taught_markdown, teaching_findings = apply_document_teaching(
-                markdown, format_spec)
+            if literal_mode:
+                # Literal evidence is rendered verbatim, so scan the exact
+                # paragraphs that will be written (normalized body, title,
+                # and citation labels). The Markdown draft may have had its
+                # offending table column filtered away by teaching, which
+                # must not hide prohibited terms from the literal document.
+                _, literal_findings = apply_document_teaching(
+                    markdown, format_spec)
+                teaching_findings = [
+                    item for item in literal_findings
+                    if item.get("code") != "prohibited_internal_information"
+                ]
+                teaching_findings.extend(find_prohibited_terms(
+                    "\n".join(expected_literal_paragraphs), format_spec))
+            else:
+                taught_markdown, teaching_findings = apply_document_teaching(
+                    markdown, format_spec)
+                markdown = taught_markdown
             if any(
                 item.get("code") == "prohibited_internal_information"
                 for item in teaching_findings
@@ -693,9 +727,6 @@ class WordManager:
                     "error": "Prohibited internal information in document",
                     "teaching_findings": teaching_findings,
                 }
-            # Literal evidence must never be rewritten by Markdown teaching.
-            if not literal_mode:
-                markdown = taught_markdown
         try:
             document = docx.Document()
             if format_spec:
@@ -709,12 +740,7 @@ class WordManager:
                 if format_spec.get("line_spacing"):
                     normal.paragraph_format.line_spacing = float(
                         format_spec["line_spacing"])
-            literal_text: Optional[str] = None
             if literal_mode:
-                literal_text = str(markdown if markdown is not None else "")
-                # Word represents line boundaries as breaks; normalize CRLF so
-                # the direct paragraph API produces one boundary, not two.
-                literal_text = literal_text.replace("\r\n", "\n").replace("\r", "\n")
                 blocks = []
                 if title and str(title).strip():
                     document.add_heading(str(title), level=0)
@@ -806,7 +832,6 @@ class WordManager:
                     text = str(payload or "").strip()
                     if text:
                         document.add_paragraph(text)
-            source_list = [str(item) for item in (sources or []) if str(item).strip()]
             has_sources_heading = any(
                 kind == "heading" and str(payload[1]).strip().lower() in ("source", "sources")
                 for kind, payload in blocks
@@ -832,18 +857,10 @@ class WordManager:
                 # require the passage and its source labels to round-trip
                 # exactly. Grounding evidence must never pass on a lossy render.
                 readback = docx.Document(file_path)
-                expected_paragraphs: List[str] = []
-                if title and str(title).strip():
-                    expected_paragraphs.append(str(title))
-                if literal_text:
-                    expected_paragraphs.append(literal_text)
-                if source_list:
-                    expected_paragraphs.append("Sources")
-                    expected_paragraphs.extend(dict.fromkeys(source_list))
                 actual_paragraphs = [
                     paragraph.text for paragraph in readback.paragraphs
                 ]
-                if actual_paragraphs != expected_paragraphs:
+                if actual_paragraphs != expected_literal_paragraphs:
                     return {
                         "success": False,
                         "error": "Literal evidence readback mismatch",

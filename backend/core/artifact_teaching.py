@@ -954,6 +954,22 @@ def _reorder_table_columns(
     return "\n".join(out), findings
 
 
+def find_prohibited_terms(
+    text: str, spec: Dict[str, Any],
+) -> List[Dict[str, str]]:
+    """Find approved prohibited terms present in rendered text."""
+    haystack = str(text if text is not None else "").lower()
+    findings: List[Dict[str, str]] = []
+    for term in (spec or {}).get("prohibited_terms") or []:
+        term_text = str(term)
+        if term_text.lower() in haystack:
+            findings.append({
+                "code": "prohibited_internal_information",
+                "detail": term_text,
+            })
+    return findings
+
+
 def apply_document_teaching(
     markdown: str, spec: Dict[str, Any],
 ) -> Tuple[str, List[Dict[str, str]]]:
@@ -962,12 +978,7 @@ def apply_document_teaching(
     text, table_findings = _reorder_table_columns(
         text, spec.get("table_columns") or [])
     findings.extend(table_findings)
-    for term in spec.get("prohibited_terms") or []:
-        if str(term).lower() in text.lower():
-            findings.append({
-                "code": "prohibited_internal_information",
-                "detail": str(term),
-            })
+    findings.extend(find_prohibited_terms(text, spec))
     return text, findings
 
 
