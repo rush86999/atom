@@ -3233,10 +3233,12 @@ def _verify_attributed_text_evidence(
     """Check rendered prose is verbatim source text and attributed.
 
     Every substantive rendered paragraph/cell must occur as one contiguous
-    normalized excerpt in at least one verified document-text result.  A
-    matching passage elsewhere cannot authorize an invented sentence.  Each
-    contributing source must also be named through its actual filename or
-    captured/verified source URL in an attribution line.
+    normalized excerpt in at least one verified document-text result that is
+    also attributed.  A matching passage elsewhere cannot authorize an
+    invented sentence.  An excerpt shared by several verified sources needs
+    only one valid cited supporting source, and each contributing source must
+    be named through its actual filename or captured/verified source URL in
+    an attribution line.
     """
     source_norms: List[str] = []
     identifier_sources: Dict[str, set] = {}
@@ -3255,7 +3257,7 @@ def _verify_attributed_text_evidence(
     if not source_norms:
         return False, False
 
-    matched_sources: set = set()
+    passage_matches: List[set] = []
     attributed_sources: set = set()
     prose_count = 0
     failed = False
@@ -3282,7 +3284,7 @@ def _verify_attributed_text_evidence(
             index for index, source_norm in enumerate(source_norms)
             if normalized in source_norm}
         if matches:
-            matched_sources.update(matches)
+            passage_matches.append(matches)
             prose_count += 1
             continue
         if _document_heading_allowed(normalized, inputs, context):
@@ -3291,7 +3293,8 @@ def _verify_attributed_text_evidence(
         failed = True
         break
     grounded = prose_count > 0 and not failed
-    attributed = bool(matched_sources) and matched_sources <= attributed_sources
+    attributed = bool(passage_matches) and all(
+        bool(matches & attributed_sources) for matches in passage_matches)
     return grounded, attributed
 
 
