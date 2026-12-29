@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Selection Evidence</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="popup">
+    <header class="header">
+      <div class="header__row">
+        <h1>Selection evidence</h1>
+        <span class="badge">Local only</span>
+      </div>
+      <p class="lede">Preview the selected text, then save a local .txt file.</p>
+    </header>
+
+    <section class="controls" aria-label="Capture actions">
+      <button id="previewButton" class="button" type="button" autofocus>Preview selection</button>
+    </section>
+
+    <p id="errorMessage" class="notice notice--error" role="alert" hidden></p>
+    <p id="statusMessage" class="status" role="status" aria-live="polite" hidden></p>
+
+    <section id="previewSection" class="preview" aria-labelledby="previewHeading" hidden>
+      <div class="preview__head">
+        <h2 id="previewHeading">Preview</h2>
+        <span id="previewCount" class="count"></span>
+      </div>
+
+      <dl class="details">
+        <div class="detail">
+          <dt>Title</dt>
+          <dd id="previewTitle" class="preview-title"></dd>
+        </div>
+        <div class="detail">
+          <dt>URL</dt>
+          <dd id="previewUrl" class="preview-url"></dd>
+        </div>
+      </dl>
+
+      <div class="text-block">
+        <p id="textLabel" class="text-label">Selected text</p>
+        <pre id="previewText" class="preview-text" tabindex="0" aria-labelledby="textLabel"></pre>
+      </div>
+
+      <p class="capture-meta">Captured <time id="previewCapturedAt"></time></p>
+      <p id="truncationNotice" class="notice notice--warning" hidden>Selection truncated to 12,000 characters. Only the first 12,000 characters are shown and saved.</p>
+      <button id="saveButton" class="button" type="button" disabled>Save evidence</button>
+    </section>
+
+    <footer class="handoff">
+      <p><strong>Handoff:</strong> Attach the saved file in Atom Assignments → Upload an authorized source.</p>
+    </footer>
+  </main>
+
+  <script src="popup.js" defer></script>
+</body>
+</html>

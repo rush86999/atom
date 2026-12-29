@@ -392,7 +392,8 @@ def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
             except TermContractError:
                 continue
             source_ref = _source_ref(
-                lesson, evidence["step"], proof, resource_id, version)
+                lesson, evidence["step"], proof, resource_id, version,
+                approval=approval)
             if approval.get("freight_status") == "estimate":
                 source_ref["freight_status"] = "estimate"
             candidates.append((
@@ -546,6 +547,97 @@ def _normalized_freight_references(
     return tuple(sorted(references.items()))
 
 
+_PRICE_TREATMENT_CHOICES = ("included", "separate")
+_PRICE_OPTION_MARKERS = (
+    "price_treatment", "price_cell", "price_proof", "price_proof_identity",
+)
+
+
+def _approval_price_option(
+    approval: Any,
+) -> tuple[bool, dict[str, Any] | None]:
+    """Return (present, normalized explicit price treatment option).
+
+    Absence is legacy guidance and stays authoritative for freight only. A
+    present but malformed or source-mismatched option is never widened into a
+    usable treatment: callers fail closed to the existing business decision.
+    """
+    if not isinstance(approval, Mapping):
+        return False, None
+    if not any(key in approval for key in _PRICE_OPTION_MARKERS):
+        return False, None
+    treatment = approval.get("price_treatment")
+    price_cell = approval.get("price_cell")
+    proof = approval.get("price_proof")
+    if proof is None and "price_proof_identity" in approval:
+        proof = approval.get("price_proof_identity")
+    if (treatment not in _PRICE_TREATMENT_CHOICES
+            or not isinstance(price_cell, str)
+            or _A1_CELL.fullmatch(price_cell) is None
+            or not isinstance(proof, Mapping)):
+        return True, None
+    cell_column = _A1_CELL.fullmatch(price_cell).group(1)
+    guidance = approval.get("guidance")
+    guidance = guidance if isinstance(guidance, Mapping) else {}
+    sheet = proof.get("sheet", guidance.get("sheet"))
+    column = proof.get("column", cell_column)
+    explicit_version = proof.get("workbook_revision")
+    if explicit_version is None:
+        explicit_version = proof.get("source_version")
+    version = (
+        explicit_version if explicit_version is not None
+        else approval.get("source_version"))
+    explicit_resource = proof.get("resource_id")
+    resource_id = (
+        explicit_resource if explicit_resource is not None
+        else approval.get("resource_id"))
+    fingerprint = proof.get("formula_fingerprint")
+    anchor_row = proof.get("anchor_row", 1)
+
+    def valid_resource(value: Any) -> bool:
+        return (
+            (isinstance(value, str) and bool(value.strip()))
+            or type(value) is int
+        )
+
+    if (not isinstance(sheet, str) or not sheet.strip()
+            or not isinstance(column, str)
+            or re.fullmatch(r"[A-Z]{1,3}", column) is None
+            or column != cell_column
+            or not isinstance(version, str) or not version.strip()
+            or not valid_resource(resource_id)
+            or not isinstance(fingerprint, str) or not fingerprint.strip()
+            or len(fingerprint) > 128
+            or type(anchor_row) is not int or anchor_row != 1
+            or (explicit_version is not None
+                and explicit_version != approval.get("source_version"))
+            or (explicit_resource is not None
+                and explicit_resource != approval.get("resource_id"))):
+        return True, None
+    guidance_sheet = guidance.get("sheet")
+    guidance_cell = guidance.get("cell")
+    if (not isinstance(guidance_sheet, str) or not guidance_sheet.strip()
+            or not isinstance(guidance_cell, str) or not guidance_cell.strip()
+            or _sheet_reference(sheet) != _sheet_reference(guidance_sheet)
+            or _cell_reference(guidance_cell) == price_cell
+            or (isinstance(guidance.get("revision"), str)
+                and guidance["revision"].strip()
+                and version != guidance["revision"])):
+        return True, None
+    return True, {
+        "price_treatment": treatment,
+        "price_cell": price_cell,
+        "price_proof": {
+            "resource_id": resource_id,
+            "workbook_revision": version,
+            "sheet": _sheet_reference(sheet),
+            "column": column,
+            "formula_fingerprint": fingerprint,
+            "anchor_row": 1,
+        },
+    }
+
+
 def _freight_guidance_semantics(
     approval: Any, guidance: Any,
 ) -> dict[str, Any] | None:
@@ -570,6 +662,7 @@ def _freight_guidance_semantics(
     formula = _normalized_freight_formula(guidance.get("formula"))
     currency = approval.get("output_currency")
     estimate_status = approval.get("freight_status")
+    price_option_present, price_option = _approval_price_option(approval)
     if (not isinstance(resource_id, str) or not resource_id.strip()
             or not isinstance(revision, str) or not revision.strip()
             or not isinstance(sheet, str) or not sheet.strip()
@@ -581,7 +674,8 @@ def _freight_guidance_semantics(
             or cell_match is None or formula is None
             or not isinstance(currency, str) or not currency.strip()
             or not isinstance(estimate_status, str)
-            or not estimate_status.strip()):
+            or not estimate_status.strip()
+            or (price_option_present and price_option is None)):
         return None
     return {
         "role": ROLE_FREIGHT_AMOUNT,
@@ -595,6 +689,11 @@ def _freight_guidance_semantics(
         "column": cell_match.group(1),
         "cell": cell,
         "formula": formula,
+        "price_treatment": (
+            price_option["price_treatment"] if price_option else None),
+        "price_proof": (
+            tuple(sorted(price_option["price_proof"].items()))
+            if price_option else None),
     }
 
 
@@ -610,6 +709,7 @@ def _freight_guidance_equivalent(
     for field in (
         "role", "currency", "estimate_status", "source", "scope",
         "maximum", "measurement_column", "fixed_references", "column",
+        "price_treatment", "price_proof",
     ):
         if first[field] != second[field]:
             return False
@@ -791,8 +891,9 @@ def _current_approval(
 
 def _source_ref(
     lesson: dict, step: dict, proof: dict, resource_id: str, version: str,
-) -> dict[str, str]:
-    return {
+    approval: Any = None,
+) -> dict[str, Any]:
+    source_ref: dict[str, Any] = {
         "kind": REVIEWED_FORMULA,
         "id": str(lesson["id"]),
         "lesson_revision": str(lesson["revision"]),
@@ -801,6 +902,21 @@ def _source_ref(
         "step_id": step["step_id"],
         "sha256": canonical_sha256(proof),
     }
+    if approval is not None:
+        present, option = _approval_price_option(approval)
+        if present and option is not None:
+            price_proof = option["price_proof"]
+            source_ref["price_treatment"] = option["price_treatment"]
+            source_ref["price_cell"] = option["price_cell"]
+            source_ref["price_sheet"] = price_proof["sheet"]
+            source_ref["price_column"] = price_proof["column"]
+            source_ref["price_workbook_revision"] = price_proof[
+                "workbook_revision"]
+            source_ref["price_resource_id"] = price_proof["resource_id"]
+            source_ref["price_formula_fingerprint"] = price_proof[
+                "formula_fingerprint"]
+            source_ref["price_anchor_row"] = price_proof["anchor_row"]
+    return source_ref
 
 
 def reviewed_quantity_fact(

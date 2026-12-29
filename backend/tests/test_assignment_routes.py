@@ -3598,6 +3598,183 @@ def test_objective_uploaded_document_is_selectable_and_readable(
     assert step["result"]["data"]["po_id"] == "PO-9"
 
 
+def test_uploaded_text_passage_attribution_completes_and_refuses_invented(
+        route_env, tmp_path):
+    import docx
+
+    passage = "Fixture order A-17 has three packages ready for collection."
+    filename = "fixture-order-A-17.txt"
+    source_path = tmp_path / filename
+    source_path.write_text(
+        "Title: Fixture order A-17 collection notice\n"
+        "Source URL: https://example.invalid/orders/A-17\n\n"
+        f"{passage}\n",
+        encoding="utf-8",
+    )
+    route_env["db"].add(IngestedDocument(
+        id="doc-upload-text-1", workspace_id="ws-1", tenant_id="tenant-1",
+        file_name=filename, file_path=str(source_path),
+        file_type="txt", integration_id="upload",
+        external_id="upload-text-1", source_content_hash="v1",
+        freshness_status="fresh"))
+    second_filename = "fixture-order-A-17-addendum.txt"
+    second_passage = "Loading dock B is open until 17:00."
+    second_source_path = tmp_path / second_filename
+    second_source_path.write_text(
+        "Title: Fixture order A-17 addendum\n\n"
+        f"{passage}\n\n"
+        f"{second_passage}\n",
+        encoding="utf-8",
+    )
+    route_env["db"].add(IngestedDocument(
+        id="doc-upload-text-2", workspace_id="ws-1", tenant_id="tenant-1",
+        file_name=second_filename, file_path=str(second_source_path),
+        file_type="txt", integration_id="upload",
+        external_id="upload-text-2", source_content_hash="v2",
+        freshness_status="fresh"))
+    route_env["db"].commit()
+
+    def start(content, document_ids=("doc-upload-text-1",)):
+        response = route_env["client"].post("/api/assignments", json={
+            "objective": "Prepare a collection notice for fixture order A-17",
+            "sources": [{"kind": "document", "document_id": document_id}
+                        for document_id in document_ids],
+            "deliverables": [{
+                "kind": "document",
+                "description": "Collection notice",
+                "content": content,
+            }],
+        })
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def assert_refused(content, document_ids=("doc-upload-text-1",)):
+        result = start(content, document_ids)
+        assert result["assignment"]["assignment"]["status"] != "completed"
+        detail = route_env["client"].get(
+            f"/api/assignments/{result['run_id']}")
+        assert detail.status_code == 200, detail.text
+        state = detail.json()
+        assert state["assignment"]["status"] != "completed", state
+        steps = {
+            step["adapter"]: step
+            for step in state["assignment"]["steps"]
+        }
+        assert steps["document.text"]["status"] == "applied"
+        assert steps["artifact.document"]["status"] == "waiting"
+        gap = next(item for item in state["open_gaps"]
+                   if item.get("concept") == "artifact_substance")
+        assert gap["step_id"] == steps["artifact.document"]["step_id"]
+        deliverable = next(
+            item for item in state["assignment"]["deliverables"]
+            if item["kind"] == "document")
+        assert deliverable["status"] != "applied", deliverable
+
+    # Run every negative before the positive assertion, so a positive-state
+    # regression cannot hide an accepted invented claim.
+    assert_refused(
+        "## Summary\n\n"
+        "Fixture order A-17 has nine packages ready for collection.\n\n"
+        f"Source: {filename}\n")
+    assert_refused(
+        "## Summary\n\n"
+        f"{passage}\n\n"
+        "Fixture order A-17 includes expedited delivery.\n\n"
+        f"Source: {filename}\n")
+    assert_refused(
+        "## Summary\n\n"
+        "## Delivery schedule\n\n"
+        f"{passage}\n\n"
+        f"Source: {filename}\n")
+    # The second upload shares the first excerpt but also carries a passage
+    # that only it verifies. One citation to the first upload cannot support
+    # that additional passage.
+    assert_refused(
+        "## Summary\n\n"
+        f"{passage}\n\n"
+        f"{second_passage}\n\n"
+        f"Source: {filename}\n",
+        ("doc-upload-text-1", "doc-upload-text-2"))
+    # Even with two uploads sharing the excerpt, omitting attribution fails.
+    assert_refused(
+        "## Summary\n\n"
+        f"{passage}\n",
+        ("doc-upload-text-1", "doc-upload-text-2"))
+
+    attributed = start(
+        "## Summary\n\n"
+        f"{passage}\n\n"
+        f"Source: {filename}\n")
+    assignment = attributed["assignment"]["assignment"]
+    assert assignment["status"] == "completed", assignment
+    internal = route_env["lifecycle"].get_assignment(attributed["run_id"])
+    steps = {step["adapter"]: step for step in internal["steps"]}
+    text_step = steps["document.text"]
+    assert text_step["status"] == "applied", text_step
+    assert passage in text_step["result"]["text"]
+    artifact_step = steps["artifact.document"]
+    assert artifact_step["status"] == "applied", artifact_step
+    assert artifact_step["result"]["substantive"]["ok"] is True
+    deliverable = next(item for item in assignment["deliverables"]
+                       if item["kind"] == "document")
+    document = docx.Document(deliverable["artifact_path"])
+    text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+    for table in document.tables:
+        for row in table.rows:
+            text += "\n" + " | ".join(cell.text for cell in row.cells)
+    assert passage in text, text
+    assert filename in text, text
+
+    # Two verified uploads contain the same excerpt. One valid citation to a
+    # supporting upload is enough for that excerpt, and both reads remain
+    # evidenced.
+    shared = start(
+        "## Summary\n\n"
+        f"{passage}\n\n"
+        f"Source: {filename}\n",
+        ("doc-upload-text-1", "doc-upload-text-2"))
+    shared_assignment = shared["assignment"]["assignment"]
+    assert shared_assignment["status"] == "completed", shared_assignment
+    shared_internal = route_env["lifecycle"].get_assignment(shared["run_id"])
+    shared_text_steps = [
+        step for step in shared_internal["steps"]
+        if step["adapter"] == "document.text"]
+    assert len(shared_text_steps) == 2, shared_text_steps
+    assert all(
+        step["status"] == "applied" and passage in step["result"]["text"]
+        for step in shared_text_steps), shared_text_steps
+    shared_deliverable = next(
+        item for item in shared_assignment["deliverables"]
+        if item["kind"] == "document")
+    shared_text = "\n".join(
+        paragraph.text for paragraph in docx.Document(
+            shared_deliverable["artifact_path"]).paragraphs)
+    assert passage in shared_text, shared_text
+    assert filename in shared_text, shared_text
+
+    # Citing the second upload as well supports the mixed passage and
+    # completes.
+    mixed = start(
+        "## Summary\n\n"
+        f"{passage}\n\n"
+        f"{second_passage}\n\n"
+        f"Source: {filename}\n\n"
+        f"Source: {second_filename}\n",
+        ("doc-upload-text-1", "doc-upload-text-2"))
+    mixed_assignment = mixed["assignment"]["assignment"]
+    assert mixed_assignment["status"] == "completed", mixed_assignment
+    mixed_deliverable = next(
+        item for item in mixed_assignment["deliverables"]
+        if item["kind"] == "document")
+    mixed_text = "\n".join(
+        paragraph.text for paragraph in docx.Document(
+            mixed_deliverable["artifact_path"]).paragraphs)
+    assert passage in mixed_text, mixed_text
+    assert second_passage in mixed_text, mixed_text
+    assert filename in mixed_text, mixed_text
+    assert second_filename in mixed_text, mixed_text
+
+
 def test_assignment_sources_filters_uploaded_documents_before_limit(
         route_env):
     def add(document_id, file_name, *, workspace_id="ws-1",
@@ -5974,6 +6151,95 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
     assert client.post(url, json={"resolution": "12.00 USD"}).status_code == 409
     assert len(calls) == calls_after_answer
     assert lifecycle.get_assignment(run_id) == completed
+
+
+@pytest.mark.parametrize(
+    "actor_scope, run_scope, requester_id, started_from, allowed",
+    [
+        ((None, None), ("default", "default"), "lead-1",
+         "employee_objective", True),
+        ((None, None), ("ws-2", "default"), "lead-1",
+         "employee_objective", False),
+        ((None, None), ("default", "tenant-2"), "lead-1",
+         "employee_objective", False),
+        ((None, None), ("ws-2", "tenant-2"), "lead-1",
+         "employee_objective", False),
+        (("ws-2", "tenant-2"), ("default", "default"), "lead-1",
+         "employee_objective", False),
+        ((None, None), ("default", "default"), "lead-2",
+         "employee_objective", False),
+        ((None, None), ("default", "default"), "lead-1", "chat", False),
+    ],
+    ids=[
+        "null-scope-default-owner",
+        "other-run-workspace",
+        "other-run-tenant",
+        "other-run-scope",
+        "other-actor-scope",
+        "other-requester",
+        "non-employee-launch",
+    ],
+)
+def test_quote_freight_gap_scope_uses_default_for_null_actor_scope(
+        monkeypatch, actor_scope, run_scope, requester_id, started_from,
+        allowed):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from api import assignment_routes as routes
+    import core.audit_access as audit_access
+
+    actor = SimpleNamespace(
+        id="lead-1", workspace_id=actor_scope[0], tenant_id=actor_scope[1])
+    run = {
+        "workspace_id": run_scope[0],
+        "tenant_id": run_scope[1],
+        "created_by": actor.id,
+    }
+    record = {
+        "task_revision": {"unresolved": [{
+            "question_id": "freight-gap",
+            "status": "open",
+            "inputs": {"answer_contract": "quote_freight_amount_v1"},
+        }]},
+        "assignment": {"provenance": {
+            "started_from": started_from,
+            "requester_id": requester_id,
+        }},
+    }
+    resolve_calls = []
+
+    def resolve_gap(*args, **kwargs):
+        resolve_calls.append((args, kwargs))
+        return {"status": "probe_passed"}
+
+    executor = SimpleNamespace(
+        lifecycle=SimpleNamespace(get_task=lambda _run_id: record),
+        resolve_gap=resolve_gap,
+        status=lambda _run_id: {"assignment": {"status": "waiting"},
+                                "open_gaps": []},
+    )
+    monkeypatch.setattr(
+        audit_access, "authoritative_actor", lambda _db, _user: actor)
+    monkeypatch.setattr(routes, "_scoped_run", lambda *_args: run)
+    monkeypatch.setattr(routes, "_executor", lambda *_args: executor)
+    current_user = SimpleNamespace(
+        id=actor.id, workspace_id=None, tenant_id=None)
+
+    async def resolve():
+        return await routes.resolve_assignment_gap(
+            "run-default-scope", "freight-gap",
+            routes.AssignmentGapResolution(resolution="2.00 USD"),
+            current_user=current_user, db=None)
+
+    if allowed:
+        assert _run(resolve()) == {"status": "probe_passed"}
+        assert len(resolve_calls) == 1
+    else:
+        with pytest.raises(HTTPException) as denied:
+            _run(resolve())
+        assert denied.value.status_code == 404
+        assert denied.value.detail == "Gap not found"
+        assert resolve_calls == []
 
 
 @pytest.mark.parametrize(

@@ -53,20 +53,31 @@ def _same_row_formula_dependents(
     row: int,
     selected_cell: str,
     provider: Any,
+    *,
+    fingerprints_out: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, str]]:
     """Bounded same-row formula evidence using the existing evaluator.
 
-    Only coordinates and the relation status are published; evaluated values,
-    formulas, steps and dependency values stay out of this evidence. A formula
-    cell whose evaluation is incomplete or substituted is retained as
+    Review candidates publish only coordinates and relation status. A computed
+    dependent retains only its normalized row-translated formula fingerprint
+    in a separate private proof field; its raw expression never enters the
+    proof. Values, steps and dependency values stay out of this evidence. A
+    formula cell whose evaluation is incomplete or substituted is retained as
     ``unresolved`` so callers never infer independence from a partial result.
     """
+    from core.assignment_plan import _normalized_price_formula_fingerprint
+
     selected = str(selected_cell or "").replace("$", "").upper()
     book_name = str(getattr(book, "name", "") or sheet_name)
     formula_cells = set(getattr(book, "formulas", None) or {})
     known_formula_cells = getattr(book, "formula_cells", None)
     if known_formula_cells is not None:
         formula_cells.update(known_formula_cells)
+    normalized_formulas: Dict[str, str] = {}
+    for key, value in (getattr(book, "formulas", None) or {}).items():
+        normalized = str(key or "").replace("$", "").upper()
+        if (normalized and isinstance(value, str) and value.strip()):
+            normalized_formulas.setdefault(normalized, value)
     candidates: List[str] = []
     for key in formula_cells:
         cell = str(key or "").replace("$", "").upper()
@@ -80,6 +91,7 @@ def _same_row_formula_dependents(
 
     entries: List[Dict[str, str]] = []
     for index, cell in enumerate(candidates):
+        dependent_computed = False
         if index >= _MAX_SAME_ROW_DEPENDENT_FORMULAS:
             status = "unresolved"
         else:
@@ -96,17 +108,28 @@ def _same_row_formula_dependents(
                 )
                 if depends_on_selected:
                     status = "dependent"
+                    dependent_computed = evaluation.status == "computed"
                 elif evaluation.status == "computed":
                     status = "independent"
                 else:
                     status = "unresolved"
             except Exception:  # noqa: BLE001 — fail closed, never leak values
                 status = "unresolved"
-        entries.append({
+        entry = {
             "sheet": book_name,
             "cell": cell,
             "status": status,
-        })
+        }
+        # Only a computed dependent contributes a normalized row-translated
+        # fingerprint, kept in a separate private proof field. The raw
+        # expression never leaves this helper.
+        if status == "dependent" and dependent_computed:
+            formula = normalized_formulas.get(cell)
+            fingerprint = _normalized_price_formula_fingerprint(
+                formula, cell)
+            if fingerprint is not None and fingerprints_out is not None:
+                fingerprints_out[cell] = fingerprint
+        entries.append(entry)
     return entries
 
 
@@ -444,9 +467,11 @@ def workbook_formula_evidence(
         agrees, approximate = _cached_value_agrees(cached, value)
         if not agrees:
             raise FormulaEvidenceError("The formula disagrees with the stored workbook value.")
+    dependent_fingerprints: Dict[str, str] = {}
     dependents = _same_row_formula_dependents(
-        book, sheet, row, cell, provider)
-    return {
+        book, sheet, row, cell, provider,
+        fingerprints_out=dependent_fingerprints)
+    proof = {
         "cell": f"{sheet}!{cell}",
         "formula": formula,
         "computation": str(value),
@@ -457,6 +482,9 @@ def workbook_formula_evidence(
         "steps": result.steps,
         "workbook_revision": revision,
     }
+    if dependent_fingerprints:
+        proof["_same_row_formula_fingerprints"] = dependent_fingerprints
+    return proof
 
 
 def _authorized_upload_workbook_bytes(
