@@ -125,6 +125,23 @@ function isArtifactContentRequired(err: unknown): boolean {
   );
 }
 
+const FORMULA_FOLLOWTHROUGH_CONFLICT_MESSAGE =
+  "Formula guidance was saved, but the assignment changed before it could be applied; retry is safe.";
+
+function isFormulaFollowthroughConflict(err: unknown): boolean {
+  const anyErr = err as any;
+  const response = anyErr?.response || anyErr?.technical?.response;
+  if (response?.status !== 409) return false;
+  const detail = response?.data?.detail;
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) {
+    return false;
+  }
+  return detail.error === "formula_followthrough_conflict"
+    && detail.message === FORMULA_FOLLOWTHROUGH_CONFLICT_MESSAGE
+    && typeof detail.lesson_id === "string"
+    && detail.lesson_id.trim() !== "";
+}
+
 function summaryTimestamp(
   value?: string | null,
 ): { iso: string; text: string } | null {
@@ -1779,6 +1796,12 @@ function formulaGuidanceNotice(result: Record<string, any> | null | undefined) {
     notice += " Atom could not continue. Check the assignment before continuing. No automatic retry is scheduled by this form.";
   }
   return notice;
+}
+
+function formulaFollowthroughConflictNotice(): string {
+  return "Formula guidance saved. The assignment changed before it could be "
+    + "applied to this quote; the quote still needs review. Check the "
+    + "refreshed next question. No automatic retry was sent.";
 }
 
 function FormulaGuidanceControl({
@@ -3894,8 +3917,15 @@ export function AssignmentPanel({
         onSubmit={(payload) =>
           act(
             async () => {
-              const result = await approveFormulaGuidance(detail.run_id, payload);
-              setNotice(formulaGuidanceNotice(result));
+              try {
+                const result = await approveFormulaGuidance(detail.run_id, payload);
+                setNotice(formulaGuidanceNotice(result));
+              } catch (err) {
+                // The saved lesson is confirmed, so resolve normally and let
+                // act refresh durable detail and list without resubmitting.
+                if (!isFormulaFollowthroughConflict(err)) throw err;
+                setNotice(formulaFollowthroughConflictNotice());
+              }
             },
             detail.run_id
           )

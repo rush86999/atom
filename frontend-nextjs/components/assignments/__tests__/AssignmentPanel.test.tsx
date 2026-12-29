@@ -8925,6 +8925,107 @@ test.each(["top-level", "follow_through"] as const)(
   }
 );
 
+test("formula guidance follow-through conflict refreshes the next question without resubmitting", async () => {
+  const initial = reviewedFormulaDetail();
+  const refreshed = JSON.parse(JSON.stringify(detail));
+  refreshed.open_gaps = [{
+    question_id: "q-next",
+    question: "Which delivery term applies after the assignment changed?",
+    reason: "missing delivery term",
+    next_retrieval: "ask the owner",
+    resolver: "owner",
+  }];
+  refreshed.employee_job = {
+    ...refreshed.employee_job,
+    business_outcome: {
+      ...refreshed.employee_job.business_outcome,
+      basis: "criteria_not_met",
+    },
+    open_obligations: [{
+      question_id: "q-next",
+      question: "Which delivery term applies after the assignment changed?",
+      kind: "missing_evidence",
+    }],
+  };
+  const initialSummaries = [{
+    run_id: "run-1",
+    status: "waiting",
+    assignment: {
+      assignment_id: "asg-1",
+      objective: "Prepare the controlled response",
+      state: "waiting",
+      plan_revision: 1,
+      current_action: "Send response",
+    },
+  }];
+  const refreshedSummaries = [{
+    ...initialSummaries[0],
+    assignment: {
+      ...initialSummaries[0].assignment,
+      plan_revision: 2,
+      current_action: "Answer the next question",
+    },
+  }];
+  let currentDetail: any = initial;
+  let currentSummaries = initialSummaries;
+  (getAssignment as jest.Mock).mockImplementation(async () => currentDetail);
+  (listAssignments as jest.Mock).mockImplementation(async () => currentSummaries);
+  (approveFormulaGuidance as jest.Mock).mockImplementation(async () => {
+    currentDetail = refreshed;
+    currentSummaries = refreshedSummaries;
+    throw {
+      response: {
+        status: 409,
+        data: {
+          detail: {
+            error: "formula_followthrough_conflict",
+            message:
+              "Formula guidance was saved, but the assignment changed before it could be applied; retry is safe.",
+            lesson_id: "mentor-lesson-1",
+          },
+        },
+      },
+    };
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const form = await screen.findByTestId("assignment-formula-guidance-doc");
+  fireEvent.click(within(form).getByText("Mentor formula approval"));
+  for (const [label, value] of [
+    ["Task label", "quote"], ["Item category", "machinery"],
+    ["Measurement unit", "lb"], ["Exclusive maximum", "500"],
+    ["Output currency", "CAD"],
+  ]) {
+    fireEvent.change(within(form).getByLabelText(label), { target: { value } });
+  }
+  const approve = within(form).getByRole("button", {
+    name: "Approve formula guidance",
+  });
+  await waitFor(() => expect(approve).toBeEnabled());
+  fireEvent.click(approve);
+
+  await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+  const notice = await screen.findByTestId("assignment-notice");
+  expect(notice).toHaveTextContent(/formula guidance saved/i);
+  expect(notice).toHaveTextContent(/quote still needs review/i);
+  expect(notice).toHaveTextContent(/refreshed next question/i);
+  expect(notice).toHaveTextContent(/no automatic retry/i);
+  expect(notice).not.toHaveTextContent(/action failed/i);
+
+  expect(await screen.findByText(
+    "Which delivery term applies after the assignment changed?",
+  )).toBeInTheDocument();
+  expect(screen.queryByText("What expiry applies?")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-formula-guidance-doc"))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-summary-run-1"))
+    .toHaveTextContent("Current: Answer the next question");
+  expect(approveFormulaGuidance).toHaveBeenCalledTimes(1);
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  expect(getAssignment).toHaveBeenCalledTimes(2);
+  expect(listAssignments).toHaveBeenCalledTimes(2);
+});
+
 test("quote launch pins the exact WorkDrive formula cell and supplied scope", async () => {
   const source = {
     dataset_name: "rates", sheet: "Rates", kind: "workbook", file_name: "Rates.xlsx",
