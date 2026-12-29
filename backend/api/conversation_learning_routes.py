@@ -20,6 +20,10 @@ except ImportError:  # pragma: no cover - repo layout compatibility
     from core.artifact_teaching import normalize_artifact_teaching
 from core.auth import User, get_current_user
 from core.base_routes import BaseAPIRouter
+from core.communication_history import (
+    preview_communication_history,
+    valid_recipient,
+)
 from core.conversation_learning import (
     SOURCE_KIND_EMAIL,
     SOURCE_KIND_NATIVE_CHAT,
@@ -178,6 +182,12 @@ class CommunicationGuidanceExtraction(BaseModel):
     greeting: Optional[str] = Field(default=None, max_length=MAX_GUIDANCE_EXCERPT_CHARS)
     signature: Optional[str] = Field(default=None, max_length=MAX_GUIDANCE_EXCERPT_CHARS)
     subject_prefix: Optional[str] = Field(default=None, max_length=MAX_GUIDANCE_EXCERPT_CHARS)
+
+
+class HistoryPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: str = Field(min_length=1, max_length=200)
+    recipient: str = Field(min_length=3, max_length=254)
 
 
 def _guidance_unavailable(reason: str) -> Dict[str, Any]:
@@ -541,6 +551,33 @@ def build_evidence(request: EvidenceRequest, db: Session = Depends(get_db),
     authority = learning_actor_snapshot(user)
     return _evidence(db, user, request.thread_id,
                      request.source_kind).model_dump(mode="json")
+
+
+@router.post("/history-preview")
+async def history_preview(
+    request: HistoryPreviewRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Read-only suggestion for review from the signed user's own Sent Items."""
+    user, agent = _require_learning_authority(db, current_user, request.agent_id)
+    if not valid_recipient(request.recipient):
+        raise HTTPException(status_code=422, detail="recipient_must_be_one_exact_email")
+    from integrations.outlook_service import OutlookService
+
+    workspace_id, tenant_id = _scope(user)
+    service = OutlookService(
+        tenant_id=tenant_id, user_id=str(user.id), workspace_id=workspace_id,
+        db_bound=True,
+    )
+    return await preview_communication_history(
+        service,
+        actor_id=str(user.id),
+        agent_id=str(agent.id),
+        user_id=str(user.id),
+        user_email=str(user.email or ""),
+        recipient=request.recipient,
+    )
 
 
 @router.get("/threads/{thread_id}/evidence")

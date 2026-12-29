@@ -190,6 +190,42 @@ export async function suggestCommunicationFromFeedback(
   return data;
 }
 
+export interface CommunicationHistoryPreviewReference {
+  message_id: string;
+  revision: string;
+  thread_id: string;
+  sent_at: string;
+  greeting: string;
+}
+
+export interface CommunicationHistoryPreviewResult {
+  available: boolean;
+  reason?: string;
+  format_spec?: {
+    greeting: string;
+  };
+  recipient?: string;
+  independent_count?: number;
+  supporting_references?: CommunicationHistoryPreviewReference[];
+  source_revision?: string;
+}
+
+export interface CommunicationHistoryPreviewRequest {
+  agent_id: string;
+  recipient: string;
+}
+
+export async function previewCommunicationHistory(
+  payload: CommunicationHistoryPreviewRequest
+): Promise<CommunicationHistoryPreviewResult> {
+  const { data } = await apiClient.post(
+    "/api/conversation-learning/history-preview",
+    { agent_id: payload.agent_id, recipient: payload.recipient },
+    { retry: false }
+  );
+  return data;
+}
+
 export async function listLearningCandidates(
   threadId: string,
   sourceKind = "email"
