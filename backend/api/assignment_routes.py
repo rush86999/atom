@@ -6897,10 +6897,16 @@ def _formula_candidate_cell_position(cell: Any) -> tuple[int, int]:
     return row_number, column_position
 
 
-async def _connected_formula_proof(resolved, row_number, column_position):
+async def _connected_formula_proof(
+    resolved, row_number, column_position, context=None,
+):
     from core.assignment_formula_evidence import (
         connected_workbook_formula_evidence,
     )
+    if (str((resolved or {}).get("source") or "").strip().lower() in {
+            "upload", "manual_upload"} and context is not None):
+        return await connected_workbook_formula_evidence(
+            resolved, row_number, column_position, context=context)
     return await connected_workbook_formula_evidence(
         resolved, row_number, column_position)
 
@@ -6961,8 +6967,13 @@ async def select_formula_candidate(
     try:
         resolved = await run_in_threadpool(
             _recheck_binding, selected["binding"], context)
-        independent = await _connected_formula_proof(
-            resolved, row_number, column_position)
+        if str(resolved.get("source") or "").strip().lower() in {
+                "upload", "manual_upload"}:
+            independent = await _connected_formula_proof(
+                resolved, row_number, column_position, context=context)
+        else:
+            independent = await _connected_formula_proof(
+                resolved, row_number, column_position)
     except (FormulaEvidenceError, NeedsContext):
         raise refused from None
     qualified_cell = (
