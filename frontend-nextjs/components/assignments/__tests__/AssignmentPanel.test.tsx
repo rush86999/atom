@@ -14827,6 +14827,76 @@ test("quote item correction keeps edits and shows the server error until retry s
   ).not.toBeInTheDocument();
 });
 
+test("quote item correction checks unchanged IDs once and keeps the edit button disabled", async () => {
+  const gapped = quoteItemCorrectionDetail();
+  const resolved = JSON.parse(JSON.stringify(gapped));
+  resolved.open_gaps = [];
+  (getAssignment as jest.Mock)
+    .mockResolvedValueOnce(gapped)
+    .mockResolvedValue(resolved);
+  let resolveGap!: (value: any) => void;
+  (resolveAssignmentGap as jest.Mock).mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveGap = resolve;
+    }),
+  );
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const gap = await waitFor(() => {
+    const node = document.getElementById("assignment-question-q-item");
+    expect(node).not.toBeNull();
+    return node as HTMLElement;
+  });
+
+  const missing = within(gap).getByLabelText("MISSING-1") as HTMLInputElement;
+  const duplicate = within(gap).getByLabelText("DUP-1") as HTMLInputElement;
+  const editButton = within(gap).getByTestId("assignment-quote-item-submit");
+  const checkButton = within(gap).getByTestId(
+    "assignment-quote-item-check-unchanged",
+  );
+  expect(editButton).toBeDisabled();
+  expect(checkButton).toBeEnabled();
+
+  fireEvent.change(missing, { target: { value: "  " } });
+  expect(checkButton).toBeDisabled();
+  expect(editButton).toBeDisabled();
+
+  fireEvent.change(missing, { target: { value: "MISSING-1" } });
+  expect(checkButton).toBeEnabled();
+  expect(editButton).toBeDisabled();
+
+  fireEvent.change(missing, { target: { value: "FOUND-1" } });
+  expect(checkButton).toBeDisabled();
+  expect(editButton).toBeEnabled();
+
+  fireEvent.change(missing, { target: { value: "MISSING-1" } });
+  expect(checkButton).toBeEnabled();
+  expect(editButton).toBeDisabled();
+
+  fireEvent.click(checkButton);
+  fireEvent.click(checkButton);
+  fireEvent.click(editButton);
+  await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledTimes(1));
+  expect(resolveAssignmentGap).toHaveBeenCalledWith(
+    "run-1",
+    "q-item",
+    "",
+    "",
+    { "MISSING-1": "MISSING-1", "DUP-1": "DUP-1" },
+  );
+  expect(checkButton).toBeDisabled();
+  expect(editButton).toBeDisabled();
+  expect(missing).toBeDisabled();
+  expect(duplicate).toBeDisabled();
+
+  await act(async () => {
+    resolveGap(resolved);
+  });
+  await waitFor(() =>
+    expect(document.getElementById("assignment-question-q-item")).toBeNull(),
+  );
+  expect(resolveAssignmentGap).toHaveBeenCalledTimes(1);
+});
+
 test("quote item correction leaves plain quote_item and other mentor answers unchanged", async () => {
   const gapped = quoteItemCorrectionDetail([
     {

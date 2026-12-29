@@ -862,8 +862,9 @@ def test_quote_item_gap_correction_refreshes_exact_read_in_place(
     ), refreshed.get("prior_results")
 
 
+@pytest.mark.parametrize("corrected_item_id", ["LAB-02", "LAB-01"])
 def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
-        route_env, tmp_path, monkeypatch):
+        route_env, tmp_path, monkeypatch, corrected_item_id):
     """Ambiguous replacement is refused before mutation; a unique retry wins."""
     rows = [
         row for row in _service_rate_rows()
@@ -925,18 +926,19 @@ def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
     assert unchanged["sources"] == before["sources"]
     assert unchanged["teaching_snapshot"] == before["teaching_snapshot"]
 
-    unique_rows = [
+    corrected_rows = [
         row for row in _service_rate_rows()
         if row["Item Number"] != "LAB-01"
     ]
-    unique_rows.append({
-        "Item Number": "LAB-02", "Description": "Unique replacement labour",
+    corrected_rows.append({
+        "Item Number": corrected_item_id, "Description": "Verified repair labour",
         "Unit": "hour", "Unit Price": 150.0, "Currency": "CAD",
         "__sheet_row": 5,
     })
-    _write_service_rate_card(
-        route_env, tmp_path, monkeypatch, unique_rows)
-    retried = route_env["client"].post(url, json=correction_payload)
+    _write_service_rate_card(route_env, tmp_path, monkeypatch, corrected_rows)
+    mapping = {"LAB-01": corrected_item_id}
+    retried = route_env["client"].post(
+        url, json={"item_ids": mapping, "evidence": "Requester corrected the rate card."})
     assert retried.status_code == 200, retried.text
     retried_body = retried.json()
     assert (retried_body.get("assignment") or {}).get("status") == "completed", (
@@ -944,8 +946,8 @@ def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
     assert retried_body.get("open_gaps") == [], retried_body
     assert retried_body.get("run_id") == run_id
     corrected_lines = copy.deepcopy(REPEAT_LINES)
-    corrected_lines[0]["item_id"] = "LAB-02"
-    corrected_rates = {**SERVICE_RATES, "LAB-02": "150.00"}
+    corrected_lines[0]["item_id"] = corrected_item_id
+    corrected_rates = {**SERVICE_RATES, corrected_item_id: "150.00"}
     expected = _independent_quote(corrected_lines, corrected_rates)
     assert expected == ("617.50", "80.28", "697.78")
     final = lifecycle.get_assignment(run_id)
@@ -962,7 +964,7 @@ def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
     assert open_unresolved_questions(lifecycle.get_task(run_id)) == []
     correction = final["provenance"]["quote_item_corrections"][0]
     assert correction["previous_source_version"] != correction["source_version"]
-    assert correction["item_corrections"] == {"LAB-01": "LAB-02"}
+    assert correction["item_corrections"] == mapping
     before_binding = before["sources"][0]["binding"]
     final_binding = final["sources"][0]["binding"]
     for key in ("resource_id", "dataset_name", "external_id", "sheet"):
@@ -972,7 +974,7 @@ def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
     assert any(
         entry.get("kind") == "assignment"
         and question["question_id"] in str(entry.get("rationale") or "")
-        and "LAB-01 -> LAB-02" in str(entry.get("rationale") or "")
+        and f"LAB-01 -> {corrected_item_id}" in str(entry.get("rationale") or "")
         for entry in decisions
     ), decisions
     refreshed = next(

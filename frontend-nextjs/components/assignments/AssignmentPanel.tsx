@@ -2651,26 +2651,40 @@ function QuoteItemCorrectionFields({
   });
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
+  const rawValue = (original: string) => values[original] ?? original;
+  const hasUnsavedEdits = originals.some(
+    (original) => rawValue(original) !== original,
+  );
+  const canCheckUnchanged = originals.length > 0 && !hasUnsavedEdits;
   const edited = originals.flatMap((original) => {
-    const value = values[original] ?? original;
+    const value = rawValue(original);
     return value !== original && value.trim() !== ""
       ? [[original, value] as const]
       : [];
   });
-  const submit = async () => {
-    if (disabled || pendingRef.current || !edited.length) return;
+  const submit = async (itemIds: Record<string, string>) => {
+    if (disabled || pendingRef.current || !Object.keys(itemIds).length) return;
     pendingRef.current = true;
     setPending(true);
     try {
-      const itemIds: Record<string, string> = {};
-      for (const [original, corrected] of edited) {
-        itemIds[original] = corrected;
-      }
       await onSubmit(itemIds);
     } finally {
       pendingRef.current = false;
       setPending(false);
     }
+  };
+  const submitEdits = () => {
+    const itemIds: Record<string, string> = {};
+    for (const [original, corrected] of edited) {
+      itemIds[original] = corrected;
+    }
+    return submit(itemIds);
+  };
+  const submitUnchanged = () => {
+    if (!canCheckUnchanged) return;
+    const itemIds: Record<string, string> = {};
+    for (const original of originals) itemIds[original] = original;
+    return submit(itemIds);
   };
   const renderField = (
     original: string,
@@ -2685,7 +2699,7 @@ function QuoteItemCorrectionFields({
         {original}
       </span>
       <input
-        value={values[original] ?? original}
+        value={rawValue(original)}
         onChange={(event) =>
           setValues((current) => ({
             ...current,
@@ -2724,23 +2738,45 @@ function QuoteItemCorrectionFields({
           )}
         </div>
       ) : null}
-      <Button
-        size="sm"
-        type="button"
-        className="min-h-[44px] min-w-[44px] text-base"
-        aria-label={`Resolve gap: ${question} — verify and apply corrections`}
-        aria-busy={pending}
-        disabled={disabled || pending || !edited.length}
-        onClick={() => void submit()}
-        data-testid="assignment-quote-item-submit"
-      >
-        {pending ? (
-          <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <Send className="h-3 w-3" />
-        )}
-        {pending ? "Verifying…" : "Verify and apply corrections"}
-      </Button>
+      <p className="text-sm leading-6 text-muted-foreground">
+        Fixed the rate card? Recheck the same item IDs.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          type="button"
+          className="min-h-[44px] min-w-[44px] text-base"
+          aria-label={`Resolve gap: ${question} — verify and apply corrections`}
+          aria-busy={pending}
+          disabled={disabled || pending || !edited.length}
+          onClick={() => void submitEdits()}
+          data-testid="assignment-quote-item-submit"
+        >
+          {pending ? (
+            <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Send className="h-3 w-3" />
+          )}
+          {pending ? "Verifying…" : "Verify and apply corrections"}
+        </Button>
+        <Button
+          size="sm"
+          type="button"
+          variant="outline"
+          className="min-h-[44px] min-w-[44px] text-base"
+          aria-busy={pending}
+          disabled={disabled || pending || !canCheckUnchanged}
+          onClick={() => void submitUnchanged()}
+          data-testid="assignment-quote-item-check-unchanged"
+        >
+          {pending ? (
+            <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Send className="h-3 w-3" />
+          )}
+          {pending ? "Checking…" : "Check corrected rate card"}
+        </Button>
+      </div>
     </div>
   );
 }

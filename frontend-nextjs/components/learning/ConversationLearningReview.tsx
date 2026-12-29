@@ -14,6 +14,9 @@ import {
   applyLearningCandidate,
   confirmLearningCandidate,
   createLearningCandidate,
+  CommunicationSuggestion,
+  ConversationEvidence,
+  getConversationEvidence,
   getLearningCandidate,
   getLearningProposalIntent,
   getLearningCandidateHistory,
@@ -30,6 +33,7 @@ import {
   rejectLearningCandidate,
   resolveLearningDependency,
   reviseLearningCandidate,
+  suggestCommunicationFromFeedback,
 } from "@/lib/conversation-learning-api";
 
 function errorText(err: any, fallback: string): string {
@@ -385,7 +389,7 @@ const COMMUNICATION_FORMAT_FIELDS = [
     placeholder: "e.g. Dear mentor,",
   },
   {
-    key: "sign_off",
+    key: "signature",
     field: "signOff",
     label: "Sign-off",
     testId: "signoff",
@@ -404,6 +408,24 @@ const COMMUNICATION_FORMAT_KEYS = COMMUNICATION_FORMAT_FIELDS.map(
   (field) => field.key,
 );
 
+/** Earlier saved rules used sign_off; the backend format_spec uses signature. */
+const LEGACY_COMMUNICATION_FORMAT_KEYS: Record<string, string> = {
+  signature: "sign_off",
+};
+
+const ACCEPTED_COMMUNICATION_FORMAT_KEYS: readonly string[] = [
+  ...COMMUNICATION_FORMAT_KEYS,
+  ...Object.values(LEGACY_COMMUNICATION_FORMAT_KEYS),
+];
+
+function communicationFormatValue(format: any, key: string): unknown {
+  if (!format || typeof format !== "object") return undefined;
+  const value = format[key];
+  if (typeof value === "string") return value;
+  const legacyKey = LEGACY_COMMUNICATION_FORMAT_KEYS[key];
+  return legacyKey ? format[legacyKey] : undefined;
+}
+
 type CommunicationFormatField =
   typeof COMMUNICATION_FORMAT_FIELDS[number]["field"];
 
@@ -417,6 +439,31 @@ function stableValue(value: unknown): string {
       `${JSON.stringify(key)}:${stableValue(record[key])}`).join(",")}}`;
   }
   return JSON.stringify(value ?? null);
+}
+
+type FeedbackExcerptOption = {
+  messageId: string;
+  index: number;
+  text: string;
+};
+
+/** Only authored user passages are selectable; never a generic message body. */
+function feedbackExcerptOptions(
+  evidence: ConversationEvidence | null,
+): FeedbackExcerptOption[] {
+  const out: FeedbackExcerptOption[] = [];
+  for (const message of evidence?.messages || []) {
+    if (!message || message.role !== "user") continue;
+    const segments = Array.isArray(message.authored_segments)
+      ? message.authored_segments : [];
+    segments.forEach((segment, index) => {
+      const text = typeof segment === "string"
+        ? segment
+        : segment && typeof segment.text === "string" ? segment.text : "";
+      if (text.trim()) out.push({ messageId: message.message_id, index, text });
+    });
+  }
+  return out;
 }
 
 function communicationFormatSpec(
@@ -443,8 +490,7 @@ function communicationGuidanceSummary(review: LearningReview): {
     && typeof context.audience === "string"
     && context.audience.trim().length > 0
     && keys.length > 0
-    && keys.every((key) =>
-      (COMMUNICATION_FORMAT_KEYS as readonly string[]).includes(key))
+    && keys.every((key) => ACCEPTED_COMMUNICATION_FORMAT_KEYS.includes(key))
     && keys.every((key) => typeof format[key] === "string"
       && String(format[key]).trim().length > 0);
   return supported
@@ -651,15 +697,16 @@ function editDraftFromReview(review: LearningReview): LearningEditDraft {
   const second = inputs[1] || {};
   const first = inputs[0] || {};
   const communicationGuidance = isCommunicationGuidanceReview(review);
-  const formatValue = (key: string) => (
-    communicationGuidance && typeof formatSpec[key] === "string"
-      ? String(formatSpec[key]) : ""
-  );
+  const formatValue = (key: string) => {
+    if (!communicationGuidance) return "";
+    const value = communicationFormatValue(formatSpec, key);
+    return typeof value === "string" ? value : "";
+  };
   return {
     lesson: review.proposed_lesson,
     communicationGuidance,
     greeting: formatValue("greeting"),
-    signOff: formatValue("sign_off"),
+    signOff: formatValue("signature"),
     subjectPrefix: formatValue("subject_prefix"),
     audience:
       typeof context.audience === "string" ? context.audience : "",
@@ -886,6 +933,41 @@ function ScopedConversationLearningReview({
   const [historyExportLoading, setHistoryExportLoading] = useState(false);
   const [historyExportError, setHistoryExportError] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [feedbackEvidence, setFeedbackEvidence] = useState<ConversationEvidence | null>(null);
+  const [feedbackEvidenceLoading, setFeedbackEvidenceLoading] = useState(false);
+  const [feedbackEvidenceError, setFeedbackEvidenceError] = useState<string | null>(null);
+  const [selectedFeedbackExcerpt, setSelectedFeedbackExcerpt] = useState<{
+    messageId: string;
+    index: number;
+    excerpt: string;
+  } | null>(null);
+  const [suggestion, setSuggestion] = useState<{
+    prefill: {
+      lesson: string;
+      greeting: string;
+      signOff: string;
+      subjectPrefix: string;
+    };
+    sourceProvenance: unknown;
+    messageId: string;
+    excerpt: string;
+    agentId: string;
+    audience: string;
+    scope: string;
+  } | null>(null);
+  const [suggestionLoading, setSuggestionLoading] = useState(false);
+  const [suggestionError, setSuggestionError] = useState<string | null>(null);
+  const [suggestionNotice, setSuggestionNotice] = useState<string | null>(null);
+  const [adoptedSuggestion, setAdoptedSuggestion] = useState<{
+    messageId: string;
+    excerpt: string;
+    agentId: string;
+    audience: string;
+    scope: string;
+    fills: Record<string, string>;
+  } | null>(null);
+  const feedbackRequestRef = useRef(0);
+  const evidenceRequestRef = useRef(0);
 
   // History pages are fetched asynchronously and can land after the reviewer
   // has already moved on. Each request remembers the exact scope it was made
@@ -1013,11 +1095,57 @@ function ScopedConversationLearningReview({
     return () => {
       historyMountedRef.current = false;
       historyRequestRef.current += 1;
+      evidenceRequestRef.current += 1;
+      feedbackRequestRef.current += 1;
     };
   }, []);
 
   const review = payload?.review;
   const selectedAgentId = draft.agentId || employees[0]?.id || "";
+  const feedbackScope = JSON.stringify([
+    threadId,
+    sourceKind,
+    selectedAgentId,
+    draft.audience.trim(),
+    selectedFeedbackExcerpt?.messageId ?? "",
+    selectedFeedbackExcerpt?.index ?? -1,
+    selectedFeedbackExcerpt?.excerpt ?? "",
+    feedbackEvidence?.source_revision ?? "",
+  ]);
+  const feedbackScopeRef = useRef(feedbackScope);
+  feedbackScopeRef.current = feedbackScope;
+  const feedbackExcerpts = feedbackExcerptOptions(feedbackEvidence);
+  const feedbackSourceRevision =
+    typeof feedbackEvidence?.source_revision === "string"
+      ? feedbackEvidence.source_revision : "";
+  const feedbackCanRequest = Boolean(
+    selectedFeedbackExcerpt
+    && selectedFeedbackExcerpt.excerpt.trim()
+    && selectedFeedbackExcerpt.excerpt.length <= 500
+    && feedbackSourceRevision
+    && selectedAgentId
+    && draft.audience.trim()
+  );
+  const suggestionFills = suggestion ? {
+    ...(suggestion.prefill.lesson.trim() && !draft.lesson.trim()
+      ? { lesson: suggestion.prefill.lesson } : {}),
+    ...(suggestion.prefill.greeting.trim() && !draft.greeting.trim()
+      ? { greeting: suggestion.prefill.greeting } : {}),
+    ...(suggestion.prefill.signOff.trim() && !draft.signOff.trim()
+      ? { signOff: suggestion.prefill.signOff } : {}),
+    ...(suggestion.prefill.subjectPrefix.trim() && !draft.subjectPrefix.trim()
+      ? { subjectPrefix: suggestion.prefill.subjectPrefix } : {}),
+  } : {};
+  const suggestionHasBlankFills = Object.keys(suggestionFills).length > 0;
+  useEffect(() => {
+    if (!adoptedSuggestion) return;
+    const retained = Object.entries(adoptedSuggestion.fills).every(
+      ([field, value]) => draft[field as keyof typeof draft] === value);
+    if (!retained) {
+      setAdoptedSuggestion(null);
+      setSuggestionNotice(null);
+    }
+  }, [draft, adoptedSuggestion]);
   const unresolved = review?.unresolved_questions || [];
   const savedCommercialTerms: LearningCommercialTerms =
     review?.commercial_terms
@@ -1186,6 +1314,177 @@ function ScopedConversationLearningReview({
     }
   }, [historyOpen, payload, history, historyLoading, historyError, loadHistory]);
 
+  const resetFeedback = () => {
+    evidenceRequestRef.current += 1;
+    feedbackRequestRef.current += 1;
+    setFeedbackEvidence(null);
+    setFeedbackEvidenceLoading(false);
+    setFeedbackEvidenceError(null);
+    setSelectedFeedbackExcerpt(null);
+    setSuggestion(null);
+    setSuggestionLoading(false);
+    setSuggestionError(null);
+    setSuggestionNotice(null);
+    setAdoptedSuggestion(null);
+  };
+
+  const invalidateSuggestion = () => {
+    feedbackRequestRef.current += 1;
+    setSuggestion(null);
+    setSuggestionLoading(false);
+    setSuggestionError(null);
+    setSuggestionNotice(null);
+    setAdoptedSuggestion(null);
+  };
+
+  const loadFeedbackEvidence = async () => {
+    if (sourceKind !== "native_chat" || feedbackEvidenceLoading) return;
+    invalidateSuggestion();
+    const requestScope = writeScopeRef.current;
+    const requestId = evidenceRequestRef.current + 1;
+    evidenceRequestRef.current = requestId;
+    setFeedbackEvidence(null);
+    setFeedbackEvidenceError(null);
+    setSelectedFeedbackExcerpt(null);
+    setFeedbackEvidenceLoading(true);
+    try {
+      const evidence = await getConversationEvidence(threadId, sourceKind);
+      if (!historyMountedRef.current
+          || evidenceRequestRef.current !== requestId
+          || writeScopeRef.current !== requestScope) return;
+      setFeedbackEvidence(evidence);
+    } catch (err: any) {
+      if (!historyMountedRef.current
+          || evidenceRequestRef.current !== requestId
+          || writeScopeRef.current !== requestScope) return;
+      setFeedbackEvidenceError(
+        errorText(err, "Could not load feedback. You can keep drafting manually."),
+      );
+    } finally {
+      if (historyMountedRef.current
+          && evidenceRequestRef.current === requestId
+          && writeScopeRef.current === requestScope) {
+        setFeedbackEvidenceLoading(false);
+      }
+    }
+  };
+
+  const requestFeedbackSuggestion = async () => {
+    if (sourceKind !== "native_chat" || suggestionLoading) return;
+    if (!feedbackEvidence) {
+      await loadFeedbackEvidence();
+      return;
+    }
+    const selected = selectedFeedbackExcerpt;
+    const agentId = selectedAgentId;
+    const audience = draft.audience.trim();
+    const sourceRevision = feedbackSourceRevision;
+    if (!selected || !feedbackCanRequest || !agentId || !audience
+        || !sourceRevision) return;
+    const requestScope = feedbackScopeRef.current;
+    const requestWriteScope = writeScopeRef.current;
+    const requestId = feedbackRequestRef.current + 1;
+    feedbackRequestRef.current = requestId;
+    setSuggestion(null);
+    setSuggestionError(null);
+    setSuggestionNotice(null);
+    // Another preview does not discard an adopted citation while its text
+    // remains in the draft, even if this request later fails or is empty.
+    setSuggestionLoading(true);
+    try {
+      const response: CommunicationSuggestion | undefined =
+        await suggestCommunicationFromFeedback({
+          thread_id: threadId,
+          source_kind: "native_chat",
+          agent_id: agentId,
+          message_id: selected.messageId,
+          excerpt: selected.excerpt,
+          source_revision: sourceRevision,
+          audience,
+        });
+      if (!historyMountedRef.current
+          || feedbackRequestRef.current !== requestId
+          || feedbackScopeRef.current !== requestScope) return;
+      const prefill = response?.available === false ? null : response?.prefill;
+      const format = prefill?.format_spec;
+      const lesson = typeof prefill?.proposed_lesson === "string"
+        ? prefill.proposed_lesson : "";
+      const greeting = typeof format?.greeting === "string"
+        ? format.greeting : "";
+      const signatureValue = communicationFormatValue(format, "signature");
+      const signOff = typeof signatureValue === "string"
+        ? signatureValue : "";
+      const subjectPrefix = typeof format?.subject_prefix === "string"
+        ? format.subject_prefix : "";
+      if (!lesson.trim() && !greeting.trim()
+          && !signOff.trim() && !subjectPrefix.trim()) {
+        setSuggestion(null);
+        setSuggestionNotice(
+          "No suggestion is available from this feedback. You can keep drafting manually.",
+        );
+        return;
+      }
+      setSuggestion({
+        prefill: { lesson, greeting, signOff, subjectPrefix },
+        sourceProvenance: response?.source_provenance,
+        messageId: selected.messageId,
+        excerpt: selected.excerpt,
+        agentId,
+        audience,
+        scope: requestWriteScope,
+      });
+    } catch (err: any) {
+      if (!historyMountedRef.current
+          || feedbackRequestRef.current !== requestId
+          || feedbackScopeRef.current !== requestScope) return;
+      setSuggestion(null);
+      setSuggestionError(
+        errorText(err, "Could not get a suggestion. You can keep drafting manually."),
+      );
+    } finally {
+      if (historyMountedRef.current
+          && feedbackRequestRef.current === requestId
+          && feedbackScopeRef.current === requestScope) {
+        setSuggestionLoading(false);
+      }
+    }
+  };
+
+  const applySuggestion = () => {
+    if (!suggestion) return;
+    const fills: Partial<typeof draft> = {};
+    if (suggestion.prefill.lesson.trim() && !draft.lesson.trim()) {
+      fills.lesson = suggestion.prefill.lesson;
+    }
+    if (suggestion.prefill.greeting.trim() && !draft.greeting.trim()) {
+      fills.greeting = suggestion.prefill.greeting;
+    }
+    if (suggestion.prefill.signOff.trim() && !draft.signOff.trim()) {
+      fills.signOff = suggestion.prefill.signOff;
+    }
+    if (suggestion.prefill.subjectPrefix.trim() && !draft.subjectPrefix.trim()) {
+      fills.subjectPrefix = suggestion.prefill.subjectPrefix;
+    }
+    if (!Object.keys(fills).length) return;
+    const adoptedFills: Record<string, string> = {};
+    for (const [field, value] of Object.entries(fills)) {
+      if (typeof value === "string") adoptedFills[field] = value;
+    }
+    setDraft({ ...draft, ...fills });
+    setAdoptedSuggestion({
+      messageId: suggestion.messageId,
+      excerpt: suggestion.excerpt,
+      agentId: suggestion.agentId,
+      audience: suggestion.audience,
+      scope: suggestion.scope,
+      fills: adoptedFills,
+    });
+    setSuggestionNotice(
+      "Suggestion applied to blank fields. Nothing is saved until you draft "
+      + "the candidate.",
+    );
+  };
+
   const clearProposalIntent = (scope: string) => {
     if (proposalIntentRef.current?.scope === scope) proposalIntentRef.current = null;
     if (!viewerId) return;
@@ -1329,6 +1628,13 @@ function ScopedConversationLearningReview({
       // Persist only the opaque scoped locator, before the possible effect.
       if (viewerId) sessionStorage.setItem(proposalStorageKey, JSON.stringify(intent));
       proposalIntentRef.current = intent;
+      const authority = adoptedSuggestion
+        && adoptedSuggestion.scope === requestScope
+        && adoptedSuggestion.agentId === selectedAgentId
+        && adoptedSuggestion.audience === draft.audience.trim()
+        && Object.entries(adoptedSuggestion.fills).every(
+          ([field, value]) => draft[field as keyof typeof draft] === value)
+        ? adoptedSuggestion : null;
       sent = true;
       const created = await createLearningCandidate({
         operation_id: operationId,
@@ -1350,6 +1656,11 @@ function ScopedConversationLearningReview({
           ? { conditions } : {}),
         ...(decisionOptions.length
           ? { decision_options: decisionOptions } : {}),
+        ...(authority
+          ? {
+              authority_message_id: authority.messageId,
+              authority_excerpt: authority.excerpt,
+            } : {}),
         ...(Object.keys(commercialTerms).length
           ? { commercial_terms: commercialTerms } : {}),
         ...(guidanceOnly
@@ -1369,6 +1680,7 @@ function ScopedConversationLearningReview({
       });
       if (!currentWrite(requestScope)) return;
       clearProposalIntent(requestScope);
+      resetFeedback();
       setPayload(created);
       setCandidates((rows) => [created, ...rows]);
       setNotice("Candidate drafted. Resolve the remaining questions before confirmation.");
@@ -1684,7 +1996,10 @@ function ScopedConversationLearningReview({
               className="mt-1 w-full rounded border p-1"
               data-testid="learning-employee-select"
               value={selectedAgentId}
-              onChange={(event) => setDraft({ ...draft, agentId: event.target.value })}
+              onChange={(event) => {
+                invalidateSuggestion();
+                setDraft({ ...draft, agentId: event.target.value });
+              }}
             >
               <option value="">Select an employee</option>
               {employees.map((employee) => (
@@ -1715,11 +2030,14 @@ function ScopedConversationLearningReview({
               type="checkbox"
               data-testid="learning-communication-mode"
               checked={draft.communicationGuidance}
-              onChange={(event) => setDraft({
-                ...draft,
-                communicationGuidance: event.target.checked,
-                ...(event.target.checked ? { appliesTo: "email" } : {}),
-              })}
+              onChange={(event) => {
+                resetFeedback();
+                setDraft({
+                  ...draft,
+                  communicationGuidance: event.target.checked,
+                  ...(event.target.checked ? { appliesTo: "email" } : {}),
+                });
+              }}
             />
             Email communication guidance
           </label>
@@ -1731,10 +2049,13 @@ function ScopedConversationLearningReview({
               <CommunicationGuidanceFields
                 prefix="learning"
                 draft={draft}
-                onChange={(field, value) => setDraft({
-                  ...draft,
-                  [field]: value,
-                })}
+                onChange={(field, value) => {
+                  if (field === "audience") invalidateSuggestion();
+                  setDraft({
+                    ...draft,
+                    [field]: value,
+                  });
+                }}
               />
               {communicationError ? (
                 <p
@@ -1744,6 +2065,173 @@ function ScopedConversationLearningReview({
                 >
                   {communicationError}
                 </p>
+              ) : null}
+              {sourceKind === "native_chat" ? (
+                <div
+                  className="space-y-2 rounded border border-sky-200 bg-sky-50 p-2"
+                  data-testid="learning-feedback-suggestion"
+                >
+                  <p className="font-semibold">Suggest from feedback (optional)</p>
+                  <p className="text-slate-500">
+                    Choose one authored passage (up to 500 characters). Only the
+                    selected passage is sent; nothing is saved until you draft
+                    the candidate.
+                  </p>
+                  {feedbackEvidence ? (
+                    feedbackExcerpts.length ? (
+                      <ul className="space-y-2" data-testid="learning-feedback-excerpts">
+                        {feedbackExcerpts.map((option) => {
+                          const tooLong = option.text.length > 500;
+                          const selected =
+                            selectedFeedbackExcerpt?.messageId === option.messageId
+                            && selectedFeedbackExcerpt.index === option.index;
+                          return (
+                            <li key={`${option.messageId}-${option.index}`}>
+                              <label className="flex items-start gap-2">
+                                <input
+                                  type="radio"
+                                  name="learning-feedback-excerpt"
+                                  data-testid={`learning-feedback-excerpt-${option.messageId}-${option.index}`}
+                                  checked={selected}
+                                  disabled={tooLong}
+                                  onChange={() => {
+                                    invalidateSuggestion();
+                                    setSelectedFeedbackExcerpt({
+                                      messageId: option.messageId,
+                                      index: option.index,
+                                      excerpt: option.text,
+                                    });
+                                  }}
+                                />
+                                <span>{option.text}</span>
+                              </label>
+                              <span className="ml-5 block text-slate-500">
+                                {option.text.length}/500 characters
+                                {tooLong
+                                  ? " — too long to send; choose a shorter authored passage."
+                                  : ""}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <p data-testid="learning-feedback-empty">
+                        No authored user passages were found. You can keep drafting manually.
+                      </p>
+                    )
+                  ) : null}
+                  {feedbackEvidence
+                    && !feedbackSourceRevision
+                    && feedbackExcerpts.length ? (
+                    <p
+                      className="text-amber-700"
+                      data-testid="learning-feedback-revision-missing"
+                    >
+                      The feedback source revision is unavailable. You can keep drafting manually.
+                    </p>
+                  ) : null}
+                  {feedbackEvidenceError ? (
+                    <p
+                      className="text-amber-700"
+                      data-testid="learning-feedback-error"
+                      role="status"
+                    >
+                      {feedbackEvidenceError}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid="learning-suggest-from-feedback"
+                      disabled={feedbackEvidenceLoading || suggestionLoading
+                        || (Boolean(feedbackEvidence) && !feedbackCanRequest)}
+                      onClick={() => void requestFeedbackSuggestion()}
+                    >
+                      {feedbackEvidenceLoading
+                        ? "Loading feedback…"
+                        : suggestionLoading ? "Suggesting…" : "Suggest from feedback"}
+                    </Button>
+                    {feedbackEvidence && feedbackExcerpts.length
+                      && !selectedFeedbackExcerpt ? (
+                      <span className="text-slate-500">
+                        Select one authored passage first.
+                      </span>
+                    ) : null}
+                  </div>
+                  {suggestionError ? (
+                    <p
+                      className="text-amber-700"
+                      data-testid="learning-suggestion-error"
+                      role="status"
+                    >
+                      {suggestionError}
+                    </p>
+                  ) : null}
+                  {suggestionNotice ? (
+                    <p
+                      className="text-slate-600"
+                      data-testid="learning-suggestion-notice"
+                      role="status"
+                    >
+                      {suggestionNotice}
+                    </p>
+                  ) : null}
+                  {suggestion ? (
+                    <div
+                      className="space-y-1 rounded border border-sky-200 bg-white p-2"
+                      data-testid="learning-suggestion-preview"
+                    >
+                      <p className="font-semibold">Read-only suggestion</p>
+                      {suggestion.prefill.lesson ? (
+                        <p>
+                          Proposed lesson:{" "}
+                          <span data-testid="learning-suggestion-lesson">
+                            {suggestion.prefill.lesson}
+                          </span>
+                        </p>
+                      ) : null}
+                      {suggestion.prefill.greeting ? (
+                        <p data-testid="learning-suggestion-greeting">
+                          Greeting: {suggestion.prefill.greeting}
+                        </p>
+                      ) : null}
+                      {suggestion.prefill.signOff ? (
+                        <p data-testid="learning-suggestion-signature">
+                          Signature: {suggestion.prefill.signOff}
+                        </p>
+                      ) : null}
+                      {suggestion.prefill.subjectPrefix ? (
+                        <p data-testid="learning-suggestion-subject-prefix">
+                          Subject prefix: {suggestion.prefill.subjectPrefix}
+                        </p>
+                      ) : null}
+                      {suggestion.sourceProvenance ? (
+                        <p
+                          className="text-slate-500"
+                          data-testid="learning-suggestion-provenance"
+                        >
+                          Source provenance: selected feedback message{" "}
+                          {suggestion.messageId}.
+                        </p>
+                      ) : null}
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          data-testid="learning-suggestion-use"
+                          disabled={changeBlocked || !suggestionHasBlankFills}
+                          onClick={applySuggestion}
+                        >
+                          Use suggestion
+                        </Button>
+                      </div>
+                      <p className="text-slate-500">Fills blank fields only.</p>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
             </>
           ) : null}
@@ -1927,8 +2415,8 @@ function ScopedConversationLearningReview({
                   </dd>
                 </div>
                 {COMMUNICATION_FORMAT_FIELDS.map((field) => {
-                  const value =
-                    review.artifact_and_protocol?.format_spec?.[field.key];
+                  const value = communicationFormatValue(
+                    review.artifact_and_protocol?.format_spec, field.key);
                   if (typeof value !== "string" || !value) return null;
                   return (
                     <div key={field.key} className="flex flex-wrap gap-1">
@@ -2538,6 +3026,7 @@ function ScopedConversationLearningReview({
               variant="outline"
               disabled={changeBlocked}
               onClick={() => {
+                resetFeedback();
                 setPayload(null);
                 setNotice("Draft another lesson from this conversation.");
               }}
