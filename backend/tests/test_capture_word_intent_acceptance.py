@@ -27,7 +27,16 @@ CAPTURE_TITLE = "Synthetic order portal"
 CAPTURE_SENTENCE = (
     "Fixture order A-17 has three packages ready for collection."
 )
-CAPTURE_TEXT = f"{CAPTURE_TITLE}\n{CAPTURE_SENTENCE}"
+CAPTURE_TEXT = f"{CAPTURE_TITLE}\n# A-17\n- Ready for collection\n{CAPTURE_SENTENCE}"
+
+DECOY_DOCUMENT_ID = "doc-decoy-synthetic-warehouse-memo"
+DECOY_FILE_NAME = "decoy-warehouse-memo.txt"
+DECOY_TITLE = "Decoy warehouse memo"
+DECOY_SNIPPET = "# D-99\n- Hold at the decoy warehouse"
+DECOY_TEXT = (
+    f"{DECOY_TITLE}\n{DECOY_SNIPPET}\n"
+    "Fixture decoy D-99 is unrelated to the captured order."
+)
 
 _PRICE_MARKERS = (
     "price",
@@ -216,15 +225,44 @@ def _failure_detail(reason, report, report_path):
     )
 
 
+@pytest.mark.parametrize(
+    "source_mode",
+    [
+        pytest.param("one", id="one-source"),
+        pytest.param("two", id="two-sources"),
+    ],
+)
 def test_capture_text_produces_internal_word_note_with_exact_quote(
-        route_env, tmp_path, monkeypatch):
+        route_env, tmp_path, monkeypatch, source_mode):
     import api.assignment_routes as routes
     from core.models import IngestedDocument
 
     client = route_env["client"]
     live = os.getenv("RUN_CAPTURE_LIVE") == "1"
+    two_sources = source_mode == "two"
+    if live and two_sources:
+        pytest.skip("two-source replan fixture is deterministic-only")
 
-    # Synthetic captured text stored exactly like an ordinary uploaded document.
+    # Synthetic captured texts stored exactly like ordinary uploaded documents.
+    # In the two-source case the decoy is inserted first and the real capture
+    # second. The compiler assigns source-2 to the second accepted read.
+    if two_sources:
+        decoy_path = tmp_path / DECOY_FILE_NAME
+        decoy_path.write_text(DECOY_TEXT, encoding="utf-8")
+        route_env["db"].add(IngestedDocument(
+            id=DECOY_DOCUMENT_ID,
+            workspace_id="ws-1",
+            tenant_id="tenant-1",
+            file_name=DECOY_FILE_NAME,
+            file_path=str(decoy_path),
+            file_type="txt",
+            integration_id="upload",
+            external_id="upload-decoy-synthetic-1",
+            source_content_hash="decoy-v1",
+            freshness_status="fresh",
+        ))
+        route_env["db"].commit()
+
     capture_path = tmp_path / CAPTURE_FILE_NAME
     capture_path.write_text(CAPTURE_TEXT, encoding="utf-8")
     route_env["db"].add(IngestedDocument(
@@ -251,6 +289,15 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
     assert uploaded_rows[0].get("kind") == "document", uploaded_rows[0]
     assert uploaded_rows[0].get("file_name") == CAPTURE_FILE_NAME, (
         uploaded_rows[0])
+    if two_sources:
+        decoy_rows = [
+            item for item in listing.json()
+            if item.get("document_id") == DECOY_DOCUMENT_ID
+        ]
+        assert len(decoy_rows) == 1, listing.text
+        assert decoy_rows[0].get("kind") == "document", decoy_rows[0]
+        assert decoy_rows[0].get("file_name") == DECOY_FILE_NAME, (
+            decoy_rows[0])
 
     # Capture what the real adaptation consumer receives without replacing it.
     adaptation_calls = []
@@ -268,6 +315,7 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
 
     discovery_contexts = []
     model_calls = []
+    replan_selected = False
     if live:
         # Real app planning and real provider; no model or route mocks.
         real_propose_work = routes.propose_employee_work
@@ -285,6 +333,26 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
             discovery_contexts.append(_context_snapshot(context))
             sources = list(context.get("sources") or [])
             assert sources, context
+            if two_sources:
+                assert len(sources) >= 2, context
+                evidence_reads = [
+                    {
+                        "step_id": "evidence-1",
+                        "title": "Read the synthetic decoy warehouse memo",
+                        "source_id": sources[0]["source_id"],
+                    },
+                    {
+                        "step_id": "evidence-2",
+                        "title": "Read the synthetic order portal capture",
+                        "source_id": sources[1]["source_id"],
+                    },
+                ]
+            else:
+                evidence_reads = [{
+                    "step_id": "evidence-1",
+                    "title": "Read the synthetic order portal capture",
+                    "source_id": sources[0]["source_id"],
+                }]
             return {
                 "proposal": {
                     "proposal_kind": "evidence_read",
@@ -293,11 +361,7 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
                         "Read the authorized synthetic capture before "
                         "writing the internal note."
                     ),
-                    "evidence_reads": [{
-                        "step_id": "evidence-1",
-                        "title": "Read the synthetic order portal capture",
-                        "source_id": sources[0]["source_id"],
-                    }],
+                    "evidence_reads": evidence_reads,
                 },
                 "source": "model",
                 "technical_fallback": False,
@@ -311,17 +375,38 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
             routes, "_employee_llm", lambda *_args, **_kwargs: object())
 
         async def fake_pinned(_llm, *, response_model, **_kwargs):
+            nonlocal replan_selected
+            model_name = getattr(
+                response_model, "__name__", str(response_model))
             call_record = {
-                "response_model": getattr(
-                    response_model, "__name__", str(response_model)),
+                "response_model": model_name,
             }
             model_calls.append(call_record)
-            reason = (
-                "No supported work request is available for an internal "
-                "Word note that only quotes a passage from the captured text."
-            )
             try:
-                parsed, payload = _mock_model_payload(response_model, reason)
+                if (two_sources and model_name == "WorkAdaptationProposal"
+                        and not replan_selected):
+                    replan_selected = True
+                    payload = {
+                        "decision": "replan",
+                        "observation_ids": [
+                            item["observation_id"]
+                            for item in adaptation_calls[-1]["observations"]
+                        ],
+                        "work_request": {
+                            "operation": "text_document",
+                            "source_step_id": "source-2",
+                            "passage": CAPTURE_TEXT,
+                        },
+                    }
+                    parsed = response_model.model_validate(payload)
+                else:
+                    reason = (
+                        "No supported work request is available for an "
+                        "internal Word note that only quotes a passage from "
+                        "the captured text."
+                    )
+                    parsed, payload = _mock_model_payload(
+                        response_model, reason)
             except Exception as exc:
                 call_record["error"] = f"{type(exc).__name__}: {exc}"
                 raise
@@ -338,9 +423,16 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
         "This is an internal note only. No pricing is requested; do not "
         "include or ask for prices."
     )
+    if two_sources:
+        source_refs = [
+            {"document_id": DECOY_DOCUMENT_ID},
+            {"document_id": CAPTURE_DOCUMENT_ID},
+        ]
+    else:
+        source_refs = [{"document_id": CAPTURE_DOCUMENT_ID}]
     request_payload = {
         "objective": objective,
-        "sources": [{"document_id": CAPTURE_DOCUMENT_ID}],
+        "sources": source_refs,
         "authorized_actions": ["retrieve"],
         "requested_output": "document",
         "use_model": True,
@@ -362,6 +454,7 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
     price_gaps = _price_gap_evidence(body_dict, task or {})
     report = {
         "mode": "live" if live else "deterministic",
+        "source_mode": source_mode,
         "request": request_payload,
         "http_status": response.status_code,
         "response_text": response.text,
@@ -425,6 +518,48 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
         report,
         report_path,
     )
+    if two_sources:
+        decoy_source = next((
+            source for source in source_views
+            if source.get("file_name") == DECOY_FILE_NAME
+        ), None)
+        assert decoy_source is not None, _failure_detail(
+            "The assignment did not retain the decoy synthetic capture as "
+            "an authorized source.",
+            report,
+            report_path,
+        )
+        assert decoy_source.get("authorized") is True, decoy_source
+        assert decoy_source.get("kind") == "document", decoy_source
+        assert decoy_source.get("read") is True, _failure_detail(
+            "The decoy synthetic capture was accepted but not read.",
+            report,
+            report_path,
+        )
+        replan_calls = [
+            call for call in model_calls
+            if call.get("response_model") == "WorkAdaptationProposal"
+            and (call.get("payload") or {}).get("decision") == "replan"
+        ]
+        assert replan_calls, _failure_detail(
+            "The deterministic WorkAdaptationProposal replan model path did "
+            "not run for the two-source request.",
+            report,
+            report_path,
+        )
+        assert replan_calls[0].get("accepted") is True, replan_calls
+        assert replan_calls[0].get("payload") == {
+            "decision": "replan",
+            "observation_ids": [
+                item["observation_id"]
+                for item in adaptation_calls[0]["observations"]
+            ],
+            "work_request": {
+                "operation": "text_document",
+                "source_step_id": "source-2",
+                "passage": CAPTURE_TEXT,
+            },
+        }, replan_calls
     read_steps = [
         step for step in internal.get("steps") or []
         if str(step.get("adapter") or "") == "document.text"
@@ -439,6 +574,14 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
         report,
         report_path,
     )
+    if two_sources:
+        assert all(
+            step.get("status") == "applied" for step in read_steps
+        ), _failure_detail(
+            "Both accepted synthetic captures were not read successfully.",
+            report,
+            report_path,
+        )
 
     # A no-pricing quoted note must never turn into a price/pricing gap.
     assert not price_gaps, _failure_detail(
@@ -491,6 +634,19 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
         report,
         report_path,
     )
+    if two_sources:
+        assert DECOY_SNIPPET not in artifact_text, _failure_detail(
+            "The DOCX contains the unselected decoy source snippet. "
+            f"Observed DOCX text: {artifact_text!r}",
+            report,
+            report_path,
+        )
+        assert DECOY_FILE_NAME not in artifact_text, _failure_detail(
+            "The DOCX cites the unselected decoy source name. "
+            f"Observed DOCX text: {artifact_text!r}",
+            report,
+            report_path,
+        )
 
     # Read the served download bytes as DOCX too; the route must not expose a
     # fake or different artifact.
@@ -509,7 +665,11 @@ def test_capture_text_produces_internal_word_note_with_exact_quote(
     )
     downloaded_text = _docx_text(io.BytesIO(download.content))
     assert CAPTURE_SENTENCE in downloaded_text, downloaded_text
+    assert "# A-17\n- Ready for collection" in downloaded_text, downloaded_text
     assert CAPTURE_FILE_NAME in downloaded_text, downloaded_text
+    if two_sources:
+        assert DECOY_SNIPPET not in downloaded_text, downloaded_text
+        assert DECOY_FILE_NAME not in downloaded_text, downloaded_text
 
     criteria = (body_dict.get("employee_job") or {}).get("criteria") or []
     assert any(

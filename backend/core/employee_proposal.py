@@ -702,6 +702,15 @@ def _operation_views(
                 "quantity/amount reconciliation",
                 "one targeted correction obligation when mismatched"],
         },
+        {
+            "operation": "text_document",
+            "when": (
+                "an authorized local Word note has verified accepted text "
+                "evidence"),
+            "supports": [
+                "selecting exact source step and verbatim passage",
+            ],
+        },
     ]
     allowed = set(available or [])
     by_operation = {
@@ -1396,6 +1405,38 @@ def context_from_record(
                 and item.get("missing") == ["tabular price rows"]
             )
         ]
+        verified_textual = [
+            item for item in _evidence_shapes(assignment)["textual"]
+            if item.get("verified")
+        ]
+        if (
+            verified_textual
+            and not obligations
+            and "present" in (assignment.get("authorized_actions") or [])
+        ):
+            adapters = {
+                str(step.get("step_id") or ""): str(step.get("adapter") or "")
+                for step in assignment.get("steps") or []
+                if isinstance(step, Mapping)
+            }
+            eligibility.append({
+                "operation": "text_document",
+                "label": "source-grounded Word note",
+                "status": "ready",
+                "missing": [],
+                "evidence": [
+                    {
+                        "step_id": str(item.get("step_id") or ""),
+                        "adapter": str(
+                            item.get("adapter")
+                            or adapters.get(
+                                str(item.get("step_id") or ""), "")),
+                        "shape": str(item.get("shape") or ""),
+                    }
+                    for item in verified_textual
+                ],
+                "question_hint": "",
+            })
     completed = completed_operations(assignment)
     completed_names = {
         str(item.get("operation") or "") for item in completed}

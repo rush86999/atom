@@ -2355,10 +2355,10 @@ def _text_document_artifact_step(
         bound_source_step_id, source_step, source_result = candidates[0]
     passage_text, citations, identity = _bound_grounded_text(
         source_step, source_result, passage)
-    source_lines = _text_document_source_lines(citations, source_result)
+    rendered_citations = _text_document_source_lines(citations, source_result)
     content = passage_text
-    if source_lines:
-        content = f"{passage_text}\n\n" + "\n".join(source_lines)
+    if rendered_citations:
+        content = f"{passage_text}\n\n" + "\n".join(rendered_citations)
     artifact_step = {
         "step_id": _unique_id(assignment, "requested-artifact"),
         "title": f"Render the requested {kind}",
@@ -2370,6 +2370,8 @@ def _text_document_artifact_step(
             "title": "Source note",
             "deliverable_id": deliverable_id,
             "content": content,
+            "literal_evidence_text": passage_text,
+            "literal_evidence_sources": rendered_citations,
             "compose_from_results": False,
             "result_step_ids": [bound_source_step_id],
         },
