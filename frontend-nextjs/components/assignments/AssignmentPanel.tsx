@@ -240,10 +240,17 @@ function realSourceColumns(source: AssignmentSource | null): string[] {
 
 const EXCEL_MAX_ROW = 1048576;
 
-function isWorkDriveXlsxSheet(source: AssignmentSource): boolean {
-  return source.source === "zoho_workdrive"
-    && Boolean(source.sheet)
-    && (source.file_name || "").toLowerCase().endsWith(".xlsx");
+function isFormulaXlsxSheet(source: AssignmentSource): boolean {
+  if (
+    !source.sheet
+    || !(source.file_name || "").toLowerCase().endsWith(".xlsx")
+  ) {
+    return false;
+  }
+  if (source.source === "zoho_workdrive") return true;
+  return source.source === "upload"
+    && source.kind === "workbook"
+    && !source.document_id;
 }
 
 function exactExcelRow(value: string): number | null {
@@ -2848,7 +2855,7 @@ export function AssignmentPanel({
           .filter((source): source is AssignmentSource => Boolean(source))
       : (selectedSource ? [selectedSource] : []);
   const formulaSource = formulaCandidates.length === 1
-    && isWorkDriveXlsxSheet(formulaCandidates[0])
+    && isFormulaXlsxSheet(formulaCandidates[0])
       ? formulaCandidates[0]
       : null;
   const formulaSourceKey = formulaSource ? sourceKey(formulaSource) : "";

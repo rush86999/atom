@@ -459,13 +459,191 @@ def workbook_formula_evidence(
     }
 
 
+def _authorized_upload_workbook_bytes(
+    resolved: Mapping[str, Any], context: Optional[Mapping[str, Any]],
+) -> Tuple[bytes, str, str]:
+    """Read one live uploaded catalog workbook from its exact upload path."""
+    import os
+    from pathlib import Path
+
+    from core.assignment_resources import (
+        AssignmentResourceError,
+        recheck_resource_access,
+    )
+    from core.database import get_db_session
+    from core.local_paths import resolve_local_path
+    from core.models import DatasetEntry, IngestedDocument, User
+
+    if not isinstance(context, MappingABC):
+        raise FormulaEvidenceError(
+            "The live authorization context is incomplete.")
+    scope = resolved.get("access_scope")
+    scope = scope if isinstance(scope, MappingABC) else {}
+    reader_id = str(
+        scope.get("user_id") or context.get("employee_id")
+        or context.get("actor_id") or "").strip()
+    pinned_version = str(resolved.get("source_version") or "").strip()
+    pinned_sheet = str(resolved.get("sheet") or "").strip()
+    if not reader_id or not pinned_version or not pinned_sheet:
+        raise FormulaEvidenceError(
+            "The authorized source identity is incomplete.")
+
+    with get_db_session() as db:
+        user = db.query(User).filter(User.id == reader_id).first()
+        if user is None or not bool(getattr(user, "is_active", True)):
+            raise FormulaEvidenceError(
+                "The authorized workbook reader is unavailable.")
+        requested_workspace = str(context.get("workspace_id") or "").strip()
+        requested_tenant = str(context.get("tenant_id") or "").strip()
+        reader_workspace = str(
+            getattr(user, "workspace_id", "") or "default")
+        reader_tenant = str(getattr(user, "tenant_id", "") or "default")
+        if ((requested_workspace
+             and reader_workspace != requested_workspace)
+                or (requested_tenant
+                    and reader_tenant != requested_tenant)):
+            raise FormulaEvidenceError(
+                "The authorized workbook reader is outside this "
+                "assignment's scope.")
+        try:
+            live = recheck_resource_access(db, user, dict(resolved))
+        except AssignmentResourceError:
+            raise FormulaEvidenceError(
+                "The authorized uploaded workbook changed or is no longer "
+                "accessible.") from None
+        if (not isinstance(live, MappingABC)
+                or live.get("internal_fixture") is True
+                or str(live.get("source") or "").strip().lower()
+                not in {"upload", "manual_upload"}
+                or str(live.get("representation") or "")
+                != "parquet_frame"):
+            raise FormulaEvidenceError(
+                "This connector cannot supply workbook formulas.")
+        if (str(live.get("source_version") or "").strip()
+                != pinned_version
+                or str(live.get("sheet") or "").strip() != pinned_sheet):
+            raise FormulaEvidenceError(
+                "The workbook changed since this assignment selected it.")
+        resource_id = str(live.get("resource_id") or "").strip()
+        workspace_id = str(
+            live.get("workspace_id") or resolved.get("workspace_id")
+            or scope.get("workspace_id") or reader_workspace).strip()
+        if not resource_id or not workspace_id:
+            raise FormulaEvidenceError(
+                "The authorized uploaded workbook is missing its catalog "
+                "identity.")
+        entry = db.query(DatasetEntry).filter(
+            DatasetEntry.id == resource_id).first()
+        if entry is None or (
+                str(entry.workspace_id or "") != workspace_id
+                or str(entry.status or "") != "active"
+                or str(entry.source_kind or "") != "file"
+                or str(entry.source or "").strip().lower()
+                not in {"upload", "manual_upload"}
+                or str(entry.content_hash or "") != pinned_version
+                or str(entry.entity_name or "") != pinned_sheet):
+            raise FormulaEvidenceError(
+                "The authorized uploaded workbook changed or is no longer "
+                "active.")
+        doc_id = str(
+            getattr(entry, "source_document_id", "") or "").strip()
+        if not doc_id:
+            raise FormulaEvidenceError(
+                "The uploaded workbook has no source document lineage.")
+        document = db.query(IngestedDocument).filter(
+            IngestedDocument.id == doc_id).first()
+        if document is None:
+            raise FormulaEvidenceError(
+                "The uploaded workbook source document is missing.")
+        expected_tenant = str(
+            live.get("tenant_id") or resolved.get("tenant_id")
+            or scope.get("tenant_id") or reader_tenant).strip()
+        if (str(document.workspace_id or "") != workspace_id
+                or (expected_tenant
+                    and str(document.tenant_id or "")
+                    and str(document.tenant_id) != expected_tenant)):
+            raise FormulaEvidenceError(
+                "The uploaded workbook source document is outside this "
+                "authorized scope.")
+        freshness = str(
+            getattr(document, "freshness_status", "") or "").strip().lower()
+        if freshness != "fresh":
+            raise FormulaEvidenceError(
+                "The uploaded workbook was removed or is not fresh.")
+        file_type = str(
+            getattr(document, "file_type", "") or "").strip().lower() or "bin"
+        if file_type not in {"xlsx", "xlsm"}:
+            raise FormulaEvidenceError(
+                "The uploaded source is not a local XLSX workbook.")
+        filename = f"{doc_id}.{file_type}"
+        upload_root = (
+            resolve_local_path(
+                os.getenv("ATOM_OFFICE_DIR") or "data/office")
+            / "uploads"
+        ).resolve()
+        try:
+            canonical_path = (upload_root / filename).resolve()
+            stored_path = str(
+                getattr(document, "file_path", "") or "").strip()
+            stored_canonical = (
+                Path(stored_path).resolve() if stored_path else None)
+        except (OSError, RuntimeError):
+            raise FormulaEvidenceError(
+                "The uploaded workbook file is unavailable.") from None
+        if (not stored_canonical
+                or stored_canonical != canonical_path
+                or canonical_path.parent != upload_root
+                or canonical_path.name != filename):
+            raise FormulaEvidenceError(
+                "The uploaded workbook locator changed since this assignment "
+                "selected it.")
+        try:
+            content = canonical_path.read_bytes()
+        except OSError:
+            raise FormulaEvidenceError(
+                "The authorized workbook could not be read.") from None
+    if not content:
+        raise FormulaEvidenceError(
+            "The authorized workbook could not be read.")
+    revision = hashlib.sha1(content).hexdigest()
+    if revision != pinned_version:
+        raise FormulaEvidenceError(
+            "The workbook changed since this assignment selected it.")
+    return content, pinned_sheet, revision
+
+
 async def connected_workbook_formula_evidence(
     resolved: Mapping[str, Any], row_number: int, column_position: int,
+    context: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Re-read the exact authorized WorkDrive bytes before showing the calculation."""
+    """Re-read the exact authorized bytes before showing the calculation.
+
+    Local uploaded catalog workbooks require the caller's live context and
+    are re-resolved through the existing resource checker. WorkDrive keeps
+    its existing download path and three-argument call shape.
+    """
+    source = resolved.get("source")
+    if str(source or "").strip().lower() in {"upload", "manual_upload"}:
+        if str(resolved.get("representation") or "") != "parquet_frame":
+            raise FormulaEvidenceError(
+                "This connector cannot supply workbook formulas.")
+        try:
+            content, sheet, revision = await asyncio.to_thread(
+                _authorized_upload_workbook_bytes, resolved, context)
+        except FormulaEvidenceError:
+            raise
+        except Exception:  # noqa: BLE001 — unreadable authority is a refusal
+            raise FormulaEvidenceError(
+                "The authorized uploaded workbook could not be verified.") from None
+        compatible = await asyncio.to_thread(
+            openpyxl_compatible_bytes, content)
+        return await asyncio.to_thread(
+            workbook_formula_evidence, compatible or content, sheet,
+            row_number, column_position, revision)
+
     from core.pricing_calculation import _download_workbook_bytes
 
-    if resolved.get("source") != "zoho_workdrive":
+    if source != "zoho_workdrive":
         raise FormulaEvidenceError("This connector cannot supply workbook formulas.")
     sheet = resolved.get("sheet")
     scope = resolved.get("access_scope") or {}

@@ -12035,8 +12035,13 @@ async def _dataset_read(inputs: Dict[str, Any], context: Dict[str, Any]) -> Dict
                         or sum(row["__sheet_row"] == formula_row for row in rows) != 1):
                     raise FormulaEvidenceError(
                         "The formula must identify one selected source row and an exact column.")
+            upload_context = {}
+            if str(resolved.get("source") or "").strip().lower() in {
+                    "upload", "manual_upload"}:
+                upload_context["context"] = context
             formula_proof = await connected_workbook_formula_evidence(
-                resolved, formula_row, sheet_columns.index(formula_column) + 1)
+                resolved, formula_row,
+                sheet_columns.index(formula_column) + 1, **upload_context)
         except FormulaEvidenceError as exc:
             raise NeedsContext({
                 "concept": "formula_result",

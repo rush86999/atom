@@ -206,3 +206,23 @@ historical tags.
 The [assignment regression](../../backend/tests/test_assignment_formula_receipt.py)
 uses a fictional workbook. It checks that a second eligible item returns
 **45 each** with proof and that a different category produces no calculation.
+
+## Review an uploaded workbook formula for a quote
+
+1. In **Assignments**, upload an authorized XLSX and select its worksheet.
+   Choose an employee, enable **Let the employee decide the next supported
+   work**, and select **Catalog quote**. Choose **Document + total reply**
+   inside the quote setup for a Word quote and an unsent draft.
+2. Enter the item and quote terms. In **Workbook formula (optional)**, enter
+   the item category and measurement unit. Select the formula column for the
+   first review. For an eligible repeat quote, leave the formula column and
+   row blank so Atom can try matching approved guidance.
+3. Review the original Excel cell, formula, inputs, calculated value, and
+   workbook revision before approving the scoped rule. Review the freight
+   treatment for the individual quote if Atom asks. Check the final total
+   and both downloads before using them.
+
+Atom checks the selected workbook revision against the original upload.
+A missing, changed, or removed source needs review before the formula can
+be used. The controlled acceptance run verified approval and reuse with
+fictional data. The reply stays in the app as a draft.
