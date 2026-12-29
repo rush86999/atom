@@ -723,3 +723,159 @@ def test_restart_readback_preserves_source_identity(world, tmp_path):
     body = r.json()["candidate"]
     assert body["source_kind"] == "native_chat"
     assert body["source_revision"] == candidate["source_revision"]
+
+
+def _history_rows(body):
+    if isinstance(body, list):
+        return body
+    if isinstance(body, dict):
+        for key in ("entries", "history", "events", "items", "rows",
+                    "revisions", "records"):
+            value = body.get(key)
+            if isinstance(value, list):
+                return value
+    return []
+
+
+def _history_records_confirmation(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if (str(key).lower() in {
+                    "action", "event", "event_type", "type", "status",
+                    "state", "kind", "outcome",
+            } and isinstance(item, str) and "confirm" in item.lower()):
+                return True
+            if _history_records_confirmation(item):
+                return True
+    elif isinstance(value, list):
+        return any(_history_records_confirmation(item) for item in value)
+    return False
+
+
+def test_mentor_native_feedback_typed_email_guidance_promotes_safely(world):
+    from core.artifact_teaching import resolve_artifact_teaching
+    from core.student_learning_service import get_agent_lessons
+
+    c = world.client()
+    tok = world.token(world.user)
+    guidance = {
+        "greeting": "Hello enterprise customer,",
+        "signature": "Regards, Billing Support",
+        "prohibited_terms": ["internal margin note"],
+    }
+    created = world.call(
+        c, "post", "/api/conversation-learning/candidates", tok, json={
+            "thread_id": world.chat,
+            "source_kind": "native_chat",
+            "agent_id": world.agent,
+            "proposed_lesson": (
+                "For enterprise customers, use the approved billing email "
+                "greeting, signature, and prohibited-term guard."
+            ),
+            "applies_to": ["email"],
+            "format_spec": guidance,
+            "conditions": {},
+            "context": {"audience": "enterprise"},
+            "method_status": "not_applicable",
+            "authority_message_id": world.user_msg,
+            "authority_excerpt": "Always apply the 10% annual-prepay exception.",
+        })
+    assert created.status_code == 200, created.text
+    candidate = created.json()["candidate"]
+    assert candidate["source_kind"] == "native_chat"
+    assert candidate["source_scope"] == "user_global"
+    assert candidate["authority_message_id"] == world.user_msg
+    assert candidate["applies_to"] == ["email"]
+    assert candidate["format_spec"] == guidance
+    assert candidate["context"] == {"audience": "enterprise"}
+
+    confirm = world.call(
+        c, "post",
+        f"/api/conversation-learning/candidates/{candidate['candidate_id']}/confirm",
+        tok, json={
+            "thread_id": world.chat,
+            "source_kind": "native_chat",
+            "reviewer": "mentor",
+            "expected_revision": candidate["revision"],
+        })
+    assert confirm.status_code == 200, confirm.text
+    confirmed = confirm.json()["candidate"]
+
+    with world.Session() as db:
+        before_promotion = resolve_artifact_teaching(
+            db, world.agent, "email",
+            task_context={"audience": "enterprise"},
+            workspace_id=world.ws)
+    assert before_promotion["status"] == "not_applicable"
+    assert before_promotion["spec"] == {}
+    assert before_promotion["sources"] == []
+
+    promote = world.call(
+        c, "post",
+        f"/api/conversation-learning/candidates/{candidate['candidate_id']}/promote",
+        tok, json={
+            "thread_id": world.chat,
+            "source_kind": "native_chat",
+            "reviewer": "mentor",
+            "expected_revision": confirmed["revision"],
+            "expected_digest": confirmed["digest"],
+        })
+    assert promote.status_code == 200, promote.text
+    lesson_id = promote.json()["lesson_id"]
+    assert lesson_id
+
+    with world.Session() as db:
+        lessons = get_agent_lessons(
+            db, world.agent, query=None, include_context_bound=True,
+            include_workspace=False, workspace_id=world.ws)
+    lesson = next(
+        (x for x in lessons if str(x.get("id") or "") == str(lesson_id)), None)
+    if lesson is None:
+        lesson = next(
+            (x for x in lessons
+             if "enterprise customers" in str(
+                 x.get("lesson") or x.get("summary") or "")), None)
+    assert lesson is not None
+    provenance = lesson["details"]["conversation_learning"]
+    assert provenance["source_kind"] == "native_chat"
+    assert provenance["source_revision"] == candidate["source_revision"]
+    assert provenance["source_owner_id"] == world.user
+    assert provenance["thread_id"] == world.chat
+
+    with world.Session() as db:
+        matching = resolve_artifact_teaching(
+            db, world.agent, "email",
+            task_context={"audience": "enterprise"},
+            workspace_id=world.ws)
+        nonmatching = resolve_artifact_teaching(
+            db, world.agent, "email",
+            task_context={"audience": "internal"},
+            workspace_id=world.ws)
+    assert matching["status"] == "applicable"
+    assert matching["spec"] == guidance
+    assert [source["id"] for source in matching["sources"]] == [lesson_id]
+    assert matching["revision"]
+    assert nonmatching["status"] == "not_applicable"
+    assert nonmatching["spec"] == {}
+    assert nonmatching["sources"] == []
+
+    history = world.call(
+        c, "get",
+        f"/api/conversation-learning/candidates/{candidate['candidate_id']}/history",
+        tok, params={"thread_id": world.chat, "source_kind": "native_chat"})
+    assert history.status_code == 200, history.text
+    rows = _history_rows(history.json())
+    assert rows
+    assert any(_history_records_confirmation(row) for row in rows)
+
+    peer = world.token(world.peer)
+    peer_history = world.call(
+        c, "get",
+        f"/api/conversation-learning/candidates/{candidate['candidate_id']}/history",
+        peer, params={"thread_id": world.chat, "source_kind": "native_chat"})
+    peer_candidate = world.call(
+        c, "get",
+        f"/api/conversation-learning/candidates/{candidate['candidate_id']}",
+        peer, params={"thread_id": world.chat, "source_kind": "native_chat"})
+    assert peer_history.status_code == 404, peer_history.text
+    assert peer_candidate.status_code == 404, peer_candidate.text

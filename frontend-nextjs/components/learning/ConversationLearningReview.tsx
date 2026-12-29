@@ -168,6 +168,10 @@ function parseObjectInput(raw: string, label: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+function commaList(raw: string): string[] {
+  return raw.split(",").map((item) => item.trim()).filter(Boolean);
+}
+
 /**
  * The server owns the commercial-terms contract. The UI only mirrors the five
  * supported keys, in this order, so no extra term can be invented locally.
@@ -361,6 +365,184 @@ function hasTypedLessonScope(
   return customer.trim().length > 0 || qualification.trim().length > 0;
 }
 
+type CommunicationGuidanceDraft = {
+  communicationGuidance: boolean;
+  greeting: string;
+  signOff: string;
+  subjectPrefix: string;
+  audience: string;
+  appliesTo: string;
+  formatSpec: string;
+  commercialTerms: CommercialTermsForm;
+};
+
+const COMMUNICATION_FORMAT_FIELDS = [
+  {
+    key: "greeting",
+    field: "greeting",
+    label: "Greeting",
+    testId: "greeting",
+    placeholder: "e.g. Dear mentor,",
+  },
+  {
+    key: "sign_off",
+    field: "signOff",
+    label: "Sign-off",
+    testId: "signoff",
+    placeholder: "e.g. Best,",
+  },
+  {
+    key: "subject_prefix",
+    field: "subjectPrefix",
+    label: "Subject prefix",
+    testId: "subject-prefix",
+    placeholder: "e.g. [Mentor]",
+  },
+] as const;
+
+const COMMUNICATION_FORMAT_KEYS = COMMUNICATION_FORMAT_FIELDS.map(
+  (field) => field.key,
+);
+
+type CommunicationFormatField =
+  typeof COMMUNICATION_FORMAT_FIELDS[number]["field"];
+
+function stableValue(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableValue).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map((key) =>
+      `${JSON.stringify(key)}:${stableValue(record[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+function communicationFormatSpec(
+  draft: Pick<CommunicationGuidanceDraft, CommunicationFormatField>,
+): Record<string, string> {
+  const spec: Record<string, string> = {};
+  for (const field of COMMUNICATION_FORMAT_FIELDS) {
+    const value = draft[field.field].trim();
+    if (value) spec[field.key] = value;
+  }
+  return spec;
+}
+
+function communicationGuidanceSummary(review: LearningReview): {
+  audience: string;
+  format: Record<string, string>;
+} | null {
+  const applies = (review.where_it_applies?.applies_to || [])
+    .map((item) => String(item).toLowerCase());
+  const context = review.where_it_applies?.context || {};
+  const format = review.artifact_and_protocol?.format_spec || {};
+  const keys = Object.keys(format);
+  const supported = applies.length === 1 && applies[0] === "email"
+    && typeof context.audience === "string"
+    && context.audience.trim().length > 0
+    && keys.length > 0
+    && keys.every((key) =>
+      (COMMUNICATION_FORMAT_KEYS as readonly string[]).includes(key))
+    && keys.every((key) => typeof format[key] === "string"
+      && String(format[key]).trim().length > 0);
+  return supported
+    ? { audience: context.audience as string,
+        format: format as Record<string, string> }
+    : null;
+}
+
+/**
+ * Keep loaded email guidance editable as ordinary fields only when the saved
+ * rule uses the supported communication keys and is already guidance-only.
+ */
+function isCommunicationGuidanceReview(review: LearningReview): boolean {
+  return Boolean(communicationGuidanceSummary(review))
+    && review.method_and_assumptions?.method_status === "not_applicable"
+    && !hasTermValues(commercialTermsFromReview(review.commercial_terms));
+}
+
+/**
+ * Communication guidance is one exclusive format mode: the structured fields
+ * replace advanced format JSON instead of mirroring it. Every saved
+ * communication rule needs a real format field, an audience and email scope.
+ */
+function communicationGuidanceError(
+  draft: CommunicationGuidanceDraft,
+): string | null {
+  if (!draft.communicationGuidance) return null;
+  if (!draft.audience.trim()) {
+    return "Audience is required for email communication guidance.";
+  }
+  const labels = commaList(draft.appliesTo)
+    .map((item) => item.toLowerCase());
+  if (labels.length !== 1 || labels[0] !== "email") {
+    return "Email communication guidance applies only to email. Remove other applies-to labels.";
+  }
+  if (hasTermValues(draft.commercialTerms)) {
+    return "Email communication guidance is guidance-only. Clear business terms or turn off communication guidance.";
+  }
+  if (!Object.keys(communicationFormatSpec(draft)).length) {
+    return "Enter at least one email format field: greeting, sign-off or subject prefix.";
+  }
+  return null;
+}
+
+function CommunicationGuidanceFields({
+  prefix,
+  draft,
+  onChange,
+}: {
+  prefix: string;
+  draft: CommunicationGuidanceDraft;
+  onChange: (
+    field: CommunicationFormatField | "audience",
+    value: string,
+  ) => void;
+}) {
+  return (
+    <div
+      className="space-y-2 rounded border border-slate-200 p-2"
+      data-testid={`${prefix}-communication-fields`}
+    >
+      <p className="text-slate-500">
+        Enter at least one format field. These fields replace advanced format
+        JSON while communication guidance is on.
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block">
+          Audience (required)
+          <input
+            className="mt-1 w-full rounded border p-1"
+            data-testid={`${prefix}-communication-audience`}
+            aria-label="Audience (required)"
+            required
+            value={draft.audience}
+            onChange={(event) => onChange("audience", event.target.value)}
+            placeholder="e.g. new mentors"
+          />
+        </label>
+        {COMMUNICATION_FORMAT_FIELDS.map((field) => (
+          <label key={field.key} className="block">
+            {field.label}
+            <input
+              className="mt-1 w-full rounded border p-1"
+              data-testid={`${prefix}-communication-${field.testId}`}
+              value={draft[field.field]}
+              onChange={(event) => onChange(field.field, event.target.value)}
+              placeholder={field.placeholder}
+            />
+          </label>
+        ))}
+      </div>
+      <p className="text-slate-500">
+        Formatting guidance only. Recipients are not changed.
+      </p>
+    </div>
+  );
+}
+
 function CommercialTermsFields({
   prefix,
   terms,
@@ -436,9 +618,8 @@ function CommercialTermsFields({
   );
 }
 
-type LearningEditDraft = {
+type LearningEditDraft = CommunicationGuidanceDraft & {
   lesson: string;
-  appliesTo: string;
   guidanceOnly: boolean;
   operation: string;
   concept1: string;
@@ -447,13 +628,18 @@ type LearningEditDraft = {
   concept2: string;
   column2: string;
   unit2: string;
-  formatSpec: string;
   conditions: string;
   decisionOptions: string;
   customer: string;
   qualification: string;
-  commercialTerms: CommercialTermsForm;
 };
+
+function isGuidanceOnlyDraft(draft: {
+  guidanceOnly: boolean;
+  communicationGuidance: boolean;
+}): boolean {
+  return draft.guidanceOnly || draft.communicationGuidance;
+}
 
 function editDraftFromReview(review: LearningReview): LearningEditDraft {
   const method = review.method_and_assumptions.method || {};
@@ -464,8 +650,19 @@ function editDraftFromReview(review: LearningReview): LearningEditDraft {
   const context = review.where_it_applies.context || {};
   const second = inputs[1] || {};
   const first = inputs[0] || {};
+  const communicationGuidance = isCommunicationGuidanceReview(review);
+  const formatValue = (key: string) => (
+    communicationGuidance && typeof formatSpec[key] === "string"
+      ? String(formatSpec[key]) : ""
+  );
   return {
     lesson: review.proposed_lesson,
+    communicationGuidance,
+    greeting: formatValue("greeting"),
+    signOff: formatValue("sign_off"),
+    subjectPrefix: formatValue("subject_prefix"),
+    audience:
+      typeof context.audience === "string" ? context.audience : "",
     appliesTo: (review.where_it_applies.applies_to || []).join(", "),
     guidanceOnly: !String(method.operation || "") && !inputs.length,
     operation: String(method.operation || "sum"),
@@ -494,17 +691,16 @@ function contextWithDraft(
   const next = { ...(context || {}) };
   const customer = draft.customer.trim();
   const qualification = draft.qualification.trim();
+  const audience = draft.audience.trim();
   if (customer) next.customer = customer;
   else if (typeof next.customer === "string") delete next.customer;
   if (qualification) next.qualification = qualification;
   else if (typeof next.qualification === "string") {
     delete next.qualification;
   }
+  if (audience) next.audience = audience;
+  else if (typeof next.audience === "string") delete next.audience;
   return next;
-}
-
-function commaList(raw: string): string[] {
-  return raw.split(",").map((item) => item.trim()).filter(Boolean);
 }
 
 /**
@@ -544,9 +740,15 @@ function revisionPayload(
     payload.commercial_terms = currentTerms;
   }
 
-  const initialFormat = parseObjectInput(initial.formatSpec, "Format spec");
-  const currentFormat = parseObjectInput(current.formatSpec, "Format spec");
-  if (JSON.stringify(currentFormat) !== JSON.stringify(initialFormat)) {
+  // Structured communication fields are the only format source in that mode;
+  // legacy JSON is read only while that mode is off.
+  const initialFormat = initial.communicationGuidance
+    ? communicationFormatSpec(initial)
+    : parseObjectInput(initial.formatSpec, "Format spec");
+  const currentFormat = current.communicationGuidance
+    ? communicationFormatSpec(current)
+    : parseObjectInput(current.formatSpec, "Format spec");
+  if (stableValue(currentFormat) !== stableValue(initialFormat)) {
     payload.format_spec = currentFormat;
   }
 
@@ -562,8 +764,10 @@ function revisionPayload(
     payload.decision_options = currentDecisions;
   }
 
+  const initialGuidanceOnly = isGuidanceOnlyDraft(initial);
+  const currentGuidanceOnly = isGuidanceOnlyDraft(current);
   const methodChanged = (
-    current.guidanceOnly !== initial.guidanceOnly
+    currentGuidanceOnly !== initialGuidanceOnly
     || current.operation !== initial.operation
     || current.concept1 !== initial.concept1
     || current.column1 !== initial.column1
@@ -573,7 +777,7 @@ function revisionPayload(
     || current.unit2 !== initial.unit2
   );
   if (methodChanged) {
-    if (current.guidanceOnly) {
+    if (currentGuidanceOnly) {
       payload.method = {};
       payload.method_status = "not_applicable";
     } else {
@@ -706,6 +910,11 @@ function ScopedConversationLearningReview({
   const [draft, setDraft] = useState({
     agentId: "",
     lesson: "",
+    communicationGuidance: false,
+    greeting: "",
+    signOff: "",
+    subjectPrefix: "",
+    audience: "",
     appliesTo: "pricing",
     outcome: "",
     operation: "sum",
@@ -826,6 +1035,11 @@ function ScopedConversationLearningReview({
   const editTermsScopeMissing = editDraft && editTermsEntered
     ? !hasTypedLessonScope(editDraft.customer, editDraft.qualification)
     : false;
+  const communicationError = communicationGuidanceError(draft);
+  const editCommunicationError = editDraft
+    ? communicationGuidanceError(editDraft) : null;
+  const communicationGuidanceReview = review
+    ? isCommunicationGuidanceReview(review) : false;
 
   const resourceOptions = useMemo(() => {
     const out: Array<{ id: string; label: string }> = [];
@@ -1091,21 +1305,18 @@ function ScopedConversationLearningReview({
             }]
           : []),
       ];
-      const parseObject = (raw: string, label: string) => {
-        if (!raw.trim()) return {};
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          throw new Error(`${label} must be a JSON object`);
-        }
-        return parsed;
-      };
-      const formatSpec = parseObject(draft.formatSpec, "Format spec");
-      const conditions = parseObject(draft.conditions, "Conditions");
-      const decisionOptions = draft.decisionOptions
-        .split(",").map((item) => item.trim()).filter(Boolean);
+      const communicationProblem = communicationGuidanceError(draft);
+      if (communicationProblem) throw new Error(communicationProblem);
+      const formatSpec = draft.communicationGuidance
+        ? communicationFormatSpec(draft)
+        : parseObjectInput(draft.formatSpec, "Format spec");
+      const conditions = parseObjectInput(draft.conditions, "Conditions");
+      const decisionOptions = commaList(draft.decisionOptions);
       const commercialTerms = commercialTermsPayload(draft.commercialTerms);
       const typedCustomer = draft.customer.trim();
       const typedQualification = draft.qualification.trim();
+      const typedAudience = draft.audience.trim();
+      const guidanceOnly = isGuidanceOnlyDraft(draft);
       if (Object.keys(commercialTerms).length
           && !hasTypedLessonScope(typedCustomer, typedQualification)) {
         throw new Error(
@@ -1125,13 +1336,14 @@ function ScopedConversationLearningReview({
         source_kind: sourceKind,
         agent_id: selectedAgentId,
         proposed_lesson: draft.lesson,
-        applies_to: draft.appliesTo
-          .split(",").map((item) => item.trim()).filter(Boolean),
-        context: {
-          ...(typedCustomer ? { customer: typedCustomer } : {}),
-          ...(typedQualification
-            ? { qualification: typedQualification } : {}),
-        },
+        applies_to: commaList(draft.appliesTo),
+        context: draft.communicationGuidance
+          ? { audience: typedAudience }
+          : {
+              ...(typedCustomer ? { customer: typedCustomer } : {}),
+              ...(typedQualification
+                ? { qualification: typedQualification } : {}),
+            },
         ...(Object.keys(formatSpec).length
           ? { format_spec: formatSpec } : {}),
         ...(Object.keys(conditions).length
@@ -1140,7 +1352,7 @@ function ScopedConversationLearningReview({
           ? { decision_options: decisionOptions } : {}),
         ...(Object.keys(commercialTerms).length
           ? { commercial_terms: commercialTerms } : {}),
-        ...(draft.guidanceOnly
+        ...(guidanceOnly
           ? { method: {}, method_status: "not_applicable" }
           : {
               method: {
@@ -1342,6 +1554,11 @@ function ScopedConversationLearningReview({
     setError(null);
     setNotice(null);
     try {
+      // A correction still goes through the existing revision boundary below:
+      // no last format field may be cleared, and scope changes require a new
+      // revision/confirmation rather than a direct write.
+      const communicationProblem = communicationGuidanceError(editDraft);
+      if (communicationProblem) throw new Error(communicationProblem);
       const body = revisionPayload(review, editInitial, editDraft);
       const bodyTerms = body?.commercial_terms;
       if (bodyTerms && typeof bodyTerms === "object"
@@ -1496,8 +1713,46 @@ function ScopedConversationLearningReview({
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
+              data-testid="learning-communication-mode"
+              checked={draft.communicationGuidance}
+              onChange={(event) => setDraft({
+                ...draft,
+                communicationGuidance: event.target.checked,
+                ...(event.target.checked ? { appliesTo: "email" } : {}),
+              })}
+            />
+            Email communication guidance
+          </label>
+          {draft.communicationGuidance ? (
+            <>
+              <p className="text-slate-500">
+                Teaches email wording and format only. Recipients stay unchanged.
+              </p>
+              <CommunicationGuidanceFields
+                prefix="learning"
+                draft={draft}
+                onChange={(field, value) => setDraft({
+                  ...draft,
+                  [field]: value,
+                })}
+              />
+              {communicationError ? (
+                <p
+                  className="text-amber-700"
+                  data-testid="learning-communication-hint"
+                  role="status"
+                >
+                  {communicationError}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
               data-testid="learning-guidance-only"
-              checked={draft.guidanceOnly}
+              checked={isGuidanceOnlyDraft(draft)}
+              disabled={draft.communicationGuidance}
               onChange={(event) => setDraft({
                 ...draft,
                 guidanceOnly: event.target.checked,
@@ -1518,81 +1773,91 @@ function ScopedConversationLearningReview({
                 onChange={(event) => setDraft({ ...draft, appliesTo: event.target.value })}
               />
             </label>
-            <label>
-              Operation
-              <select
-                className="mt-1 w-full rounded border p-1"
-                data-testid="learning-operation-select"
-                value={draft.operation}
-                onChange={(event) => setDraft({ ...draft, operation: event.target.value })}
-              >
-                <option value="sum">sum</option>
-                <option value="count">count</option>
-                <option value="multiply_sum">multiply_sum</option>
-                <option value="percentage">percentage</option>
-                <option value="ratio">ratio</option>
-              </select>
-            </label>
+            {!draft.communicationGuidance ? (
+              <label>
+                Operation
+                <select
+                  className="mt-1 w-full rounded border p-1"
+                  data-testid="learning-operation-select"
+                  value={draft.operation}
+                  onChange={(event) => setDraft({ ...draft, operation: event.target.value })}
+                >
+                  <option value="sum">sum</option>
+                  <option value="count">count</option>
+                  <option value="multiply_sum">multiply_sum</option>
+                  <option value="percentage">percentage</option>
+                  <option value="ratio">ratio</option>
+                </select>
+              </label>
+            ) : null}
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            <input className="rounded border p-1" data-testid="learning-concept-1" value={draft.concept1} onChange={(e) => setDraft({ ...draft, concept1: e.target.value })} placeholder="input concept" />
-            <input className="rounded border p-1" data-testid="learning-column-1" value={draft.column1} onChange={(e) => setDraft({ ...draft, column1: e.target.value })} placeholder="column" />
-            <input className="rounded border p-1" data-testid="learning-unit-1" value={draft.unit1} onChange={(e) => setDraft({ ...draft, unit1: e.target.value })} placeholder="unit" />
-          </div>
+          {!draft.communicationGuidance ? (
+            <div className="grid grid-cols-3 gap-2">
+              <input className="rounded border p-1" data-testid="learning-concept-1" value={draft.concept1} onChange={(e) => setDraft({ ...draft, concept1: e.target.value })} placeholder="input concept" />
+              <input className="rounded border p-1" data-testid="learning-column-1" value={draft.column1} onChange={(e) => setDraft({ ...draft, column1: e.target.value })} placeholder="column" />
+              <input className="rounded border p-1" data-testid="learning-unit-1" value={draft.unit1} onChange={(e) => setDraft({ ...draft, unit1: e.target.value })} placeholder="unit" />
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-2">
-            <input className="rounded border p-1" data-testid="learning-format-input" value={draft.formatSpec} onChange={(e) => setDraft({ ...draft, formatSpec: e.target.value })} placeholder='format spec JSON, e.g. {"greeting":"Dear colleague,"}' />
+            {!draft.communicationGuidance ? (
+              <input className="rounded border p-1" data-testid="learning-format-input" value={draft.formatSpec} onChange={(e) => setDraft({ ...draft, formatSpec: e.target.value })} placeholder='format spec JSON, e.g. {"greeting":"Dear colleague,"}' />
+            ) : null}
             <input className="rounded border p-1" data-testid="learning-conditions-input" value={draft.conditions} onChange={(e) => setDraft({ ...draft, conditions: e.target.value })} placeholder='conditions JSON, e.g. {"recipient":"@example.com"}' />
           </div>
           <input className="w-full rounded border p-1" data-testid="learning-decisions-input" value={draft.decisionOptions} onChange={(e) => setDraft({ ...draft, decisionOptions: e.target.value })} placeholder="review decision labels, comma separated (optional)" />
-          <div className="grid grid-cols-2 gap-2">
-            <label>
-              Customer (typed scope)
-              <input className="mt-1 w-full rounded border p-1" data-testid="learning-customer-input" value={draft.customer} onChange={(e) => setDraft({ ...draft, customer: e.target.value })} placeholder="e.g. Acme" />
-            </label>
-            <label>
-              Qualification (typed scope)
-              <input className="mt-1 w-full rounded border p-1" data-testid="learning-qualification-input" value={draft.qualification} onChange={(e) => setDraft({ ...draft, qualification: e.target.value })} placeholder="e.g. enterprise" />
-            </label>
-          </div>
-          <div
-            className="space-y-2 rounded border bg-white p-2"
-            data-testid="learning-terms-form"
-          >
-            <p className="font-semibold">Business terms (optional)</p>
-            <p className="text-slate-500">
-              Business terms need a typed scope: enter a customer or
-              qualification above. Applies-to labels alone are not context.
-            </p>
-            <CommercialTermsFields
-              prefix="learning-terms"
-              terms={draft.commercialTerms}
-              onChange={(key, entry) => setDraft({
-                ...draft,
-                commercialTerms: {
-                  ...draft.commercialTerms,
-                  [key]: entry,
-                },
-              })}
-            />
-            {draftTermsScopeMissing ? (
-              <p
-                className="text-amber-700"
-                data-testid="learning-terms-scope-hint"
+          {!draft.communicationGuidance ? (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <label>
+                  Customer (typed scope)
+                  <input className="mt-1 w-full rounded border p-1" data-testid="learning-customer-input" value={draft.customer} onChange={(e) => setDraft({ ...draft, customer: e.target.value })} placeholder="e.g. Acme" />
+                </label>
+                <label>
+                  Qualification (typed scope)
+                  <input className="mt-1 w-full rounded border p-1" data-testid="learning-qualification-input" value={draft.qualification} onChange={(e) => setDraft({ ...draft, qualification: e.target.value })} placeholder="e.g. enterprise" />
+                </label>
+              </div>
+              <div
+                className="space-y-2 rounded border bg-white p-2"
+                data-testid="learning-terms-form"
               >
-                Add a customer or qualification above before saving these
-                terms. The server validates the final typed scope.
-              </p>
-            ) : null}
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <input className="rounded border p-1" data-testid="learning-concept-2" value={draft.concept2} onChange={(e) => setDraft({ ...draft, concept2: e.target.value })} placeholder="second input concept (optional)" />
-            <input className="rounded border p-1" data-testid="learning-column-2" value={draft.column2} onChange={(e) => setDraft({ ...draft, column2: e.target.value })} placeholder="second column" />
-            <input className="rounded border p-1" data-testid="learning-unit-2" value={draft.unit2} onChange={(e) => setDraft({ ...draft, unit2: e.target.value })} placeholder="second unit" />
-          </div>
+                <p className="font-semibold">Business terms (optional)</p>
+                <p className="text-slate-500">
+                  Business terms need a typed scope: enter a customer or
+                  qualification above. Applies-to labels alone are not context.
+                </p>
+                <CommercialTermsFields
+                  prefix="learning-terms"
+                  terms={draft.commercialTerms}
+                  onChange={(key, entry) => setDraft({
+                    ...draft,
+                    commercialTerms: {
+                      ...draft.commercialTerms,
+                      [key]: entry,
+                    },
+                  })}
+                />
+                {draftTermsScopeMissing ? (
+                  <p
+                    className="text-amber-700"
+                    data-testid="learning-terms-scope-hint"
+                  >
+                    Add a customer or qualification above before saving these
+                    terms. The server validates the final typed scope.
+                  </p>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <input className="rounded border p-1" data-testid="learning-concept-2" value={draft.concept2} onChange={(e) => setDraft({ ...draft, concept2: e.target.value })} placeholder="second input concept (optional)" />
+                <input className="rounded border p-1" data-testid="learning-column-2" value={draft.column2} onChange={(e) => setDraft({ ...draft, column2: e.target.value })} placeholder="second column" />
+                <input className="rounded border p-1" data-testid="learning-unit-2" value={draft.unit2} onChange={(e) => setDraft({ ...draft, unit2: e.target.value })} placeholder="second unit" />
+              </div>
+            </>
+          ) : null}
           <Button
             data-testid="learning-draft-button"
             disabled={changeBlocked || !selectedAgentId || !draft.lesson
-              || draftTermsScopeMissing}
+              || draftTermsScopeMissing || Boolean(communicationError)}
             onClick={create}
           >
             Draft candidate
@@ -1648,6 +1913,36 @@ function ScopedConversationLearningReview({
               ))}
             </p>
           ) : null}
+          {communicationGuidanceReview ? (
+            <div
+              className="rounded border border-sky-200 bg-sky-50 p-2 text-slate-700"
+              data-testid="learning-communication-guidance"
+            >
+              <p className="font-semibold">Email communication guidance</p>
+              <dl className="mt-1 grid gap-x-3 gap-y-1 sm:grid-cols-2">
+                <div className="flex flex-wrap gap-1">
+                  <dt className="font-semibold">Audience:</dt>{" "}
+                  <dd>
+                    {String(review.where_it_applies.context?.audience || "")}
+                  </dd>
+                </div>
+                {COMMUNICATION_FORMAT_FIELDS.map((field) => {
+                  const value =
+                    review.artifact_and_protocol?.format_spec?.[field.key];
+                  if (typeof value !== "string" || !value) return null;
+                  return (
+                    <div key={field.key} className="flex flex-wrap gap-1">
+                      <dt className="font-semibold">{field.label}:</dt>{" "}
+                      <dd>{value}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+              <p className="mt-1 text-slate-500">
+                Guidance only. Recipients are not changed.
+              </p>
+            </div>
+          ) : null}
 
           {editing && editDraft && editInitial ? (
             <div
@@ -1686,11 +1981,48 @@ function ScopedConversationLearningReview({
                   assumed or filled in.
                 </span>
               </label>
+              {editDraft.communicationGuidance ? (
+                <>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      data-testid="learning-edit-communication-mode"
+                      checked
+                      disabled
+                      readOnly
+                    />
+                    Email communication guidance
+                  </label>
+                  <p className="text-slate-600">
+                    Teaches email wording and format only. Recipients stay
+                    unchanged. Scope and audience changes still use the normal
+                    correction and reconfirmation flow.
+                  </p>
+                  <CommunicationGuidanceFields
+                    prefix="learning-edit"
+                    draft={editDraft}
+                    onChange={(field, value) => setEditDraft({
+                      ...editDraft,
+                      [field]: value,
+                    })}
+                  />
+                  {editCommunicationError ? (
+                    <p
+                      className="text-amber-700"
+                      data-testid="learning-edit-communication-hint"
+                      role="status"
+                    >
+                      {editCommunicationError}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
                   data-testid="learning-edit-guidance-only"
-                  checked={editDraft.guidanceOnly}
+                  checked={isGuidanceOnlyDraft(editDraft)}
+                  disabled={editDraft.communicationGuidance}
                   onChange={(event) => setEditDraft({
                     ...editDraft, guidanceOnly: event.target.checked,
                   })}
@@ -1710,26 +2042,28 @@ function ScopedConversationLearningReview({
                     })}
                   />
                 </label>
-                <label>
-                  Operation
-                  <select
-                    className="mt-1 w-full rounded border p-1"
-                    data-testid="learning-edit-operation-select"
-                    value={editDraft.operation}
-                    disabled={editDraft.guidanceOnly}
-                    onChange={(event) => setEditDraft({
-                      ...editDraft, operation: event.target.value,
-                    })}
-                  >
-                    <option value="sum">sum</option>
-                    <option value="count">count</option>
-                    <option value="multiply_sum">multiply_sum</option>
-                    <option value="percentage">percentage</option>
-                    <option value="ratio">ratio</option>
-                  </select>
-                </label>
+                {!editDraft.communicationGuidance ? (
+                  <label>
+                    Operation
+                    <select
+                      className="mt-1 w-full rounded border p-1"
+                      data-testid="learning-edit-operation-select"
+                      value={editDraft.operation}
+                      disabled={editDraft.guidanceOnly}
+                      onChange={(event) => setEditDraft({
+                        ...editDraft, operation: event.target.value,
+                      })}
+                    >
+                      <option value="sum">sum</option>
+                      <option value="count">count</option>
+                      <option value="multiply_sum">multiply_sum</option>
+                      <option value="percentage">percentage</option>
+                      <option value="ratio">ratio</option>
+                    </select>
+                  </label>
+                ) : null}
               </div>
-              {!editDraft.guidanceOnly ? (
+              {!isGuidanceOnlyDraft(editDraft) ? (
                 <>
                   <div className="grid grid-cols-3 gap-2">
                     <input className="rounded border p-1" data-testid="learning-edit-concept-1" value={editDraft.concept1} onChange={(e) => setEditDraft({ ...editDraft, concept1: e.target.value })} placeholder="input concept" />
@@ -1744,16 +2078,18 @@ function ScopedConversationLearningReview({
                 </>
               ) : null}
               <div className="grid grid-cols-2 gap-2">
-                <textarea
-                  className="rounded border p-1"
-                  data-testid="learning-edit-format-input"
-                  value={editDraft.formatSpec}
-                  onChange={(event) => setEditDraft({
-                    ...editDraft, formatSpec: event.target.value,
-                  })}
-                  rows={2}
-                  placeholder='format spec JSON, e.g. {"greeting":"Dear colleague,"}'
-                />
+                {!editDraft.communicationGuidance ? (
+                  <textarea
+                    className="rounded border p-1"
+                    data-testid="learning-edit-format-input"
+                    value={editDraft.formatSpec}
+                    onChange={(event) => setEditDraft({
+                      ...editDraft, formatSpec: event.target.value,
+                    })}
+                    rows={2}
+                    placeholder='format spec JSON, e.g. {"greeting":"Dear colleague,"}'
+                  />
+                ) : null}
                 <textarea
                   className="rounded border p-1"
                   data-testid="learning-edit-conditions-input"
@@ -1774,64 +2110,69 @@ function ScopedConversationLearningReview({
                 })}
                 placeholder="review decision labels, comma separated (optional)"
               />
-              <div className="grid grid-cols-2 gap-2">
-                <label>
-                  Customer (typed scope)
-                  <input className="mt-1 w-full rounded border p-1" data-testid="learning-edit-customer-input" value={editDraft.customer} onChange={(event) => setEditDraft({ ...editDraft, customer: event.target.value })} placeholder="e.g. Acme" />
-                </label>
-                <label>
-                  Qualification (typed scope)
-                  <input className="mt-1 w-full rounded border p-1" data-testid="learning-edit-qualification-input" value={editDraft.qualification} onChange={(event) => setEditDraft({ ...editDraft, qualification: event.target.value })} placeholder="e.g. enterprise" />
-                </label>
-              </div>
-              <div
-                className="space-y-2 rounded border bg-white p-2"
-                data-testid="learning-edit-terms-form"
-              >
-                <p className="font-semibold">Business terms (optional)</p>
-                <p className="text-slate-500">
-                  Business terms need a customer or qualification as typed
-                  scope. Leave a field blank to remove that term from the saved
-                  revision.
-                </p>
-                <CommercialTermsFields
-                  prefix="learning-edit-terms"
-                  terms={editDraft.commercialTerms}
-                  onChange={(key, entry) => setEditDraft({
-                    ...editDraft,
-                    commercialTerms: {
-                      ...editDraft.commercialTerms,
-                      [key]: entry,
-                    },
-                  })}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  data-testid="learning-edit-terms-clear"
-                  disabled={changeBlocked || !hasTermValues(editDraft.commercialTerms)}
-                  onClick={() => setEditDraft({
-                    ...editDraft,
-                    commercialTerms: blankCommercialTerms(),
-                  })}
-                >
-                  Clear terms
-                </Button>
-                {editTermsScopeMissing ? (
-                  <p
-                    className="text-amber-700"
-                    data-testid="learning-edit-terms-scope-hint"
+              {!editDraft.communicationGuidance ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label>
+                      Customer (typed scope)
+                      <input className="mt-1 w-full rounded border p-1" data-testid="learning-edit-customer-input" value={editDraft.customer} onChange={(event) => setEditDraft({ ...editDraft, customer: event.target.value })} placeholder="e.g. Acme" />
+                    </label>
+                    <label>
+                      Qualification (typed scope)
+                      <input className="mt-1 w-full rounded border p-1" data-testid="learning-edit-qualification-input" value={editDraft.qualification} onChange={(event) => setEditDraft({ ...editDraft, qualification: event.target.value })} placeholder="e.g. enterprise" />
+                    </label>
+                  </div>
+                  <div
+                    className="space-y-2 rounded border bg-white p-2"
+                    data-testid="learning-edit-terms-form"
                   >
-                    Add a customer or qualification above before saving these
-                    terms. The server validates the final typed scope.
-                  </p>
-                ) : null}
-              </div>
+                    <p className="font-semibold">Business terms (optional)</p>
+                    <p className="text-slate-500">
+                      Business terms need a customer or qualification as typed
+                      scope. Leave a field blank to remove that term from the saved
+                      revision.
+                    </p>
+                    <CommercialTermsFields
+                      prefix="learning-edit-terms"
+                      terms={editDraft.commercialTerms}
+                      onChange={(key, entry) => setEditDraft({
+                        ...editDraft,
+                        commercialTerms: {
+                          ...editDraft.commercialTerms,
+                          [key]: entry,
+                        },
+                      })}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      data-testid="learning-edit-terms-clear"
+                      disabled={changeBlocked || !hasTermValues(editDraft.commercialTerms)}
+                      onClick={() => setEditDraft({
+                        ...editDraft,
+                        commercialTerms: blankCommercialTerms(),
+                      })}
+                    >
+                      Clear terms
+                    </Button>
+                    {editTermsScopeMissing ? (
+                      <p
+                        className="text-amber-700"
+                        data-testid="learning-edit-terms-scope-hint"
+                      >
+                        Add a customer or qualification above before saving these
+                        terms. The server validates the final typed scope.
+                      </p>
+                    ) : null}
+                  </div>
+                </>
+              ) : null}
               <div className="flex flex-wrap gap-2">
                 <Button
                   data-testid="learning-revise-save"
                   disabled={changeBlocked || !editDraft.lesson.trim()
-                    || editTermsScopeMissing}
+                    || editTermsScopeMissing
+                    || Boolean(editCommunicationError)}
                   onClick={saveRevision}
                 >
                   Save revision

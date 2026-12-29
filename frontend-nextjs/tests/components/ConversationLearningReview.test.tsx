@@ -30,6 +30,8 @@ const listEmployees = learningApi.listLearningEmployees as jest.Mock;
 const listCandidates = learningApi.listLearningCandidates as jest.Mock;
 const createCandidate = learningApi.createLearningCandidate as jest.Mock;
 const reviseCandidate = learningApi.reviseLearningCandidate as jest.Mock;
+const confirmCandidate = learningApi.confirmLearningCandidate as jest.Mock;
+const promoteCandidate = learningApi.promoteLearningCandidate as jest.Mock;
 const historyFor = learningApi.getLearningCandidateHistory as jest.Mock;
 
 function review(overrides: Record<string, any> = {}) {
@@ -953,5 +955,220 @@ describe("ConversationLearningReview correction", () => {
     expect(body.commercial_terms).toEqual({});
     expect(screen.getByTestId("learning-commercial-terms"))
       .toHaveTextContent("No business terms stated.");
+  });
+
+  test("communication guidance sends only the existing email format fields and still needs explicit confirmation", async () => {
+    const communicationFields = {
+      where_it_applies: {
+        applies_to: ["email"],
+        context: { audience: "new mentors" },
+      },
+      artifact_and_protocol: {
+        format_spec: {
+          greeting: "Dear mentor,",
+          sign_off: "Best,",
+          subject_prefix: "[Mentor]",
+        },
+        conditions: {},
+        decision_options: [],
+      },
+      method_and_assumptions: { method_status: "not_applicable", method: {} },
+    };
+    listCandidates.mockResolvedValue([]);
+    createCandidate.mockResolvedValue(payload(communicationFields));
+    confirmCandidate.mockResolvedValue(payload({
+      ...communicationFields,
+      status: "confirmed",
+      confirmed_by: "owner",
+      confirmed_revision: 1,
+    }));
+
+    render(
+      <ConversationLearningReview
+        threadId="thread-1"
+        sourceKind="email"
+        reviewer="owner"
+      />,
+    );
+    await screen.findByTestId("learning-draft-form");
+    fireEvent.change(screen.getByTestId("learning-lesson-input"), {
+      target: {
+        value: "Open mentor emails with the approved greeting and closing.",
+      },
+    });
+    // Legacy JSON is set aside while the exclusive structured mode is on.
+    fireEvent.change(screen.getByTestId("learning-format-input"), {
+      target: { value: '{"greeting":"Legacy"}' },
+    });
+    fireEvent.click(screen.getByTestId("learning-communication-mode"));
+
+    expect(screen.queryByTestId("learning-operation-select"))
+      .not.toBeInTheDocument();
+    expect(screen.queryByTestId("learning-concept-1"))
+      .not.toBeInTheDocument();
+    expect(screen.queryByTestId("learning-terms-form"))
+      .not.toBeInTheDocument();
+    expect(screen.queryByTestId("learning-format-input"))
+      .not.toBeInTheDocument();
+    expect(screen.getByTestId("learning-guidance-only")).toBeChecked();
+    expect(screen.getByTestId("learning-guidance-only")).toBeDisabled();
+    expect(screen.getByTestId("learning-draft-button")).toBeDisabled();
+    expect(screen.getByTestId("learning-communication-hint"))
+      .toHaveTextContent("Audience is required");
+
+    fireEvent.change(screen.getByTestId("learning-communication-audience"), {
+      target: { value: "new mentors" },
+    });
+    // Audience scope alone is not a communication format rule.
+    expect(screen.getByTestId("learning-communication-hint"))
+      .toHaveTextContent("at least one email format field");
+    expect(screen.getByTestId("learning-draft-button")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("learning-draft-button"));
+    expect(createCandidate).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("learning-communication-greeting"), {
+      target: { value: "Dear mentor," },
+    });
+    fireEvent.change(screen.getByTestId("learning-communication-signoff"), {
+      target: { value: "Best," },
+    });
+    fireEvent.change(
+      screen.getByTestId("learning-communication-subject-prefix"),
+      { target: { value: "[Mentor]" } },
+    );
+    await waitFor(() => expect(screen.getByTestId("learning-draft-button"))
+      .toBeEnabled());
+
+    fireEvent.click(screen.getByTestId("learning-draft-button"));
+    await waitFor(() => expect(createCandidate).toHaveBeenCalledTimes(1));
+    expect(createCandidate.mock.calls[0][0]).toEqual({
+      operation_id: expect.any(String),
+      thread_id: "thread-1",
+      source_kind: "email",
+      agent_id: "agent-1",
+      proposed_lesson:
+        "Open mentor emails with the approved greeting and closing.",
+      applies_to: ["email"],
+      context: { audience: "new mentors" },
+      format_spec: {
+        greeting: "Dear mentor,",
+        sign_off: "Best,",
+        subject_prefix: "[Mentor]",
+      },
+      method: {},
+      method_status: "not_applicable",
+    });
+
+    const summary = await screen.findByTestId(
+      "learning-communication-guidance");
+    expect(summary).toHaveTextContent("Audience: new mentors");
+    expect(summary).toHaveTextContent("Greeting: Dear mentor,");
+    expect(summary).toHaveTextContent("Sign-off: Best,");
+    expect(summary).toHaveTextContent("Subject prefix: [Mentor]");
+    expect(summary).toHaveTextContent("Recipients are not changed.");
+    expect(screen.getByTestId("learning-supporting-messages"))
+      .toHaveTextContent("Authority excerpt: Use the approved workbook");
+
+    // Drafting teaches only a format; it does not confirm or promote.
+    expect(confirmCandidate).not.toHaveBeenCalled();
+    expect(promoteCandidate).not.toHaveBeenCalled();
+    expect(screen.getByTestId("learning-promote")).toBeDisabled();
+    expect(screen.getByTestId("learning-confirm")).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId("learning-confirm"));
+    await waitFor(() => expect(confirmCandidate).toHaveBeenCalledTimes(1));
+    expect(confirmCandidate).toHaveBeenCalledWith(
+      "thread-1", "cand/1", "owner", 1, "email", "review_ready");
+    expect(promoteCandidate).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId("learning-promote"))
+      .toBeEnabled());
+  });
+
+  test("correcting a communication rule keeps a format field, scope and reconfirmation", async () => {
+    const communicationFields = {
+      where_it_applies: {
+        applies_to: ["email"],
+        context: { audience: "new mentors" },
+      },
+      artifact_and_protocol: {
+        format_spec: { greeting: "Dear mentor," },
+        conditions: {},
+        decision_options: [],
+      },
+      method_and_assumptions: { method_status: "not_applicable", method: {} },
+    };
+    listCandidates.mockResolvedValue([payload({
+      ...communicationFields,
+      status: "confirmed",
+      confirmed_by: "owner",
+      confirmed_revision: 1,
+    })]);
+    reviseCandidate.mockResolvedValue(payload({
+      ...communicationFields,
+      artifact_and_protocol: {
+        format_spec: { greeting: "Hello mentor," },
+        conditions: {},
+        decision_options: [],
+      },
+      status: "review_ready",
+      revision: 2,
+    }));
+
+    render(
+      <ConversationLearningReview
+        threadId="thread-1"
+        sourceKind="email"
+        reviewer="owner"
+      />,
+    );
+    fireEvent.click(await screen.findByTestId("learning-revise"));
+
+    // A saved communication rule stays in its one structured format mode.
+    expect(screen.getByTestId("learning-edit-communication-mode"))
+      .toBeChecked();
+    expect(screen.getByTestId("learning-edit-communication-mode"))
+      .toBeDisabled();
+    expect(screen.queryByTestId("learning-edit-format-input"))
+      .not.toBeInTheDocument();
+    expect(screen.getByTestId("learning-edit-applies-input"))
+      .toHaveValue("email");
+
+    fireEvent.change(screen.getByTestId("learning-edit-communication-greeting"), {
+      target: { value: "" },
+    });
+    expect(screen.getByTestId("learning-edit-communication-hint"))
+      .toHaveTextContent("at least one email format field");
+    expect(screen.getByTestId("learning-revise-save")).toBeDisabled();
+
+    fireEvent.change(screen.getByTestId("learning-edit-communication-audience"), {
+      target: { value: "" },
+    });
+    expect(screen.getByTestId("learning-edit-communication-hint"))
+      .toHaveTextContent("Audience is required");
+    expect(screen.getByTestId("learning-revise-save")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("learning-revise-save"));
+    expect(reviseCandidate).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("learning-edit-communication-audience"), {
+      target: { value: "new mentors" },
+    });
+    fireEvent.change(screen.getByTestId("learning-edit-communication-greeting"), {
+      target: { value: "Hello mentor," },
+    });
+    await waitFor(() => expect(screen.getByTestId("learning-revise-save"))
+      .toBeEnabled());
+    fireEvent.click(screen.getByTestId("learning-revise-save"));
+
+    await waitFor(() => expect(reviseCandidate).toHaveBeenCalledTimes(1));
+    const body = reviseCandidate.mock.calls[0][2];
+    expect(body).toEqual({
+      format_spec: { greeting: "Hello mentor," },
+      expected_revision: 1,
+      expected_status: "confirmed",
+    });
+    expect(screen.getByTestId("learning-notice"))
+      .toHaveTextContent("confirmation was cleared");
+    expect(screen.getByTestId("learning-confirm")).toBeEnabled();
+    expect(screen.getByTestId("learning-promote")).toBeDisabled();
   });
 });
