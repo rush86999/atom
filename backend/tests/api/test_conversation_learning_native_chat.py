@@ -886,9 +886,9 @@ def test_mentor_native_feedback_typed_email_guidance_promotes_safely(world):
 _GUIDANCE_EXCERPT = "Greeting: Dear customer. Signature: Best regards, Alex."
 
 
-def _guidance_world_message(world):
+def _guidance_world_message(world, excerpt=_GUIDANCE_EXCERPT):
     with world.Session() as db:
-        db.get(ChatMessage, world.user_msg).content = _GUIDANCE_EXCERPT
+        db.get(ChatMessage, world.user_msg).content = excerpt
         db.commit()
 
 
@@ -1141,4 +1141,161 @@ def test_communication_suggestion_rejects_peer_source_access_before_model(
     assert response.status_code == 404, response.text
     assert response.json()["detail"] == "source_missing"
     assert calls == []
+    assert _event_count(world) == before
+
+
+@pytest.mark.parametrize("excerpt, wrong_fields, wrong_literal", [
+    (
+        "Never use Signature: Kind regards. Leave it blank.",
+        {"signature": "Kind regards"},
+        "Kind regards",
+    ),
+    (
+        "Our client wrote: Greeting: Good morning. This is not our house style.",
+        {"greeting": "Good morning"},
+        "Good morning",
+    ),
+    (
+        "Subject prefix: [Old] is obsolete. Use [New] instead.",
+        {"subject_prefix": "[Old]"},
+        "[Old]",
+    ),
+    (
+        "The sample greeting was Hi Pat. Do not copy it.",
+        {"greeting": "Hi Pat"},
+        "Hi Pat",
+    ),
+    (
+        "Do not use the greeting Dear customer anymore.",
+        {"greeting": "Dear customer"},
+        "Dear customer",
+    ),
+])
+def test_communication_suggestion_rejects_adversarial_wrong_outputs(
+        world, monkeypatch, excerpt, wrong_fields, wrong_literal):
+    _guidance_world_message(world, excerpt)
+    calls, _production_signature = _capture_guidance_model_calls(
+        monkeypatch, CommunicationGuidanceExtraction(**wrong_fields))
+    c = world.client()
+    token = world.token(world.user)
+    revision = _guidance_revision(world, c, token)
+    before = _event_count(world)
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        token, json=_guidance_payload(world, revision, excerpt))
+    assert response.status_code == 200, response.text
+    assert len(calls) == 1
+    assert response.json() == {
+        "available": False,
+        "prefill": None,
+        "reason": "invented_guidance",
+    }
+    assert wrong_literal not in response.text
+    assert _event_count(world) == before
+
+
+@pytest.mark.parametrize("excerpt, expected_spec", [
+    (
+        _GUIDANCE_EXCERPT,
+        {"greeting": "Dear customer", "signature": "Best regards, Alex"},
+    ),
+    ("Subject prefix: [Repairs]", {"subject_prefix": "[Repairs]"}),
+    ("Always use 'Hi Pat' as the greeting.", {"greeting": "Hi Pat"}),
+    (
+        'Please sign emails with "Best regards, Alex".',
+        {"signature": "Best regards, Alex"},
+    ),
+    ("Prefix the subject with [Repairs].", {"subject_prefix": "[Repairs]"}),
+    ("The greeting should be Dear customer.", {"greeting": "Dear customer"}),
+    ("Subject lines should start with [Repairs].",
+     {"subject_prefix": "[Repairs]"}),
+])
+def test_communication_suggestion_accepts_positive_labelled_and_natural_guidance(
+        world, monkeypatch, excerpt, expected_spec):
+    _guidance_world_message(world, excerpt)
+    calls, _production_signature = _capture_guidance_model_calls(
+        monkeypatch, CommunicationGuidanceExtraction(**expected_spec))
+    c = world.client()
+    token = world.token(world.user)
+    revision = _guidance_revision(world, c, token)
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        token, json=_guidance_payload(world, revision, excerpt))
+    assert response.status_code == 200, response.text
+    assert len(calls) == 1
+    body = response.json()
+    assert body["available"] is True
+    assert body["prefill"]["format_spec"] == expected_spec
+
+
+def test_communication_suggestion_replacement_accepts_only_new_literal(
+        world, monkeypatch):
+    excerpt = "Subject prefix: [Old] is obsolete. Use [New] instead."
+    _guidance_world_message(world, excerpt)
+    calls, _production_signature = _capture_guidance_model_calls(
+        monkeypatch, CommunicationGuidanceExtraction(subject_prefix="[New]"))
+    c = world.client()
+    token = world.token(world.user)
+    revision = _guidance_revision(world, c, token)
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        token, json=_guidance_payload(world, revision, excerpt))
+    assert response.status_code == 200, response.text
+    assert len(calls) == 1
+    body = response.json()
+    assert body["available"] is True
+    assert body["prefill"]["format_spec"] == {"subject_prefix": "[New]"}
+    assert "[Old]" not in body["prefill"]["proposed_lesson"]
+
+
+@pytest.mark.parametrize("excerpt, wrong_fields", [
+    (
+        _GUIDANCE_EXCERPT,
+        {"greeting": "Best regards, Alex", "signature": "Dear customer"},
+    ),
+    ("Greeting: Dear customer.", {"greeting": "Dear"}),
+    (
+        "Always use 'Hi Pat' as the greeting.",
+        {"signature": "Hi Pat"},
+    ),
+    (
+        "Always use 'Hi Pat' as the greeting.",
+        {"greeting": "Hi"},
+    ),
+    (
+        "Use 'Hi Pat' or 'Hello' as the greeting.",
+        {"greeting": "Hi Pat"},
+    ),
+    (
+        "For example, use 'Hi Pat' as the greeting.",
+        {"greeting": "Hi Pat"},
+    ),
+    (
+        "We used to use 'Hi Pat' as the greeting.",
+        {"greeting": "Hi Pat"},
+    ),
+    (
+        "A colleague wrote that we should use 'Hi Pat' as the greeting.",
+        {"greeting": "Hi Pat"},
+    ),
+])
+def test_communication_suggestion_rejects_cross_field_substring_and_weak_sources(
+        world, monkeypatch, excerpt, wrong_fields):
+    _guidance_world_message(world, excerpt)
+    calls, _production_signature = _capture_guidance_model_calls(
+        monkeypatch, CommunicationGuidanceExtraction(**wrong_fields))
+    c = world.client()
+    token = world.token(world.user)
+    revision = _guidance_revision(world, c, token)
+    before = _event_count(world)
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        token, json=_guidance_payload(world, revision, excerpt))
+    assert response.status_code == 200, response.text
+    assert len(calls) == 1
+    assert response.json() == {
+        "available": False,
+        "prefill": None,
+        "reason": "invented_guidance",
+    }
     assert _event_count(world) == before
