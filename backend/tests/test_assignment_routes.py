@@ -5977,6 +5977,95 @@ def test_quote_waits_for_owner_freight_and_resumes_original(
 
 
 @pytest.mark.parametrize(
+    "actor_scope, run_scope, requester_id, started_from, allowed",
+    [
+        ((None, None), ("default", "default"), "lead-1",
+         "employee_objective", True),
+        ((None, None), ("ws-2", "default"), "lead-1",
+         "employee_objective", False),
+        ((None, None), ("default", "tenant-2"), "lead-1",
+         "employee_objective", False),
+        ((None, None), ("ws-2", "tenant-2"), "lead-1",
+         "employee_objective", False),
+        (("ws-2", "tenant-2"), ("default", "default"), "lead-1",
+         "employee_objective", False),
+        ((None, None), ("default", "default"), "lead-2",
+         "employee_objective", False),
+        ((None, None), ("default", "default"), "lead-1", "chat", False),
+    ],
+    ids=[
+        "null-scope-default-owner",
+        "other-run-workspace",
+        "other-run-tenant",
+        "other-run-scope",
+        "other-actor-scope",
+        "other-requester",
+        "non-employee-launch",
+    ],
+)
+def test_quote_freight_gap_scope_uses_default_for_null_actor_scope(
+        monkeypatch, actor_scope, run_scope, requester_id, started_from,
+        allowed):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from api import assignment_routes as routes
+    import core.audit_access as audit_access
+
+    actor = SimpleNamespace(
+        id="lead-1", workspace_id=actor_scope[0], tenant_id=actor_scope[1])
+    run = {
+        "workspace_id": run_scope[0],
+        "tenant_id": run_scope[1],
+        "created_by": actor.id,
+    }
+    record = {
+        "task_revision": {"unresolved": [{
+            "question_id": "freight-gap",
+            "status": "open",
+            "inputs": {"answer_contract": "quote_freight_amount_v1"},
+        }]},
+        "assignment": {"provenance": {
+            "started_from": started_from,
+            "requester_id": requester_id,
+        }},
+    }
+    resolve_calls = []
+
+    def resolve_gap(*args, **kwargs):
+        resolve_calls.append((args, kwargs))
+        return {"status": "probe_passed"}
+
+    executor = SimpleNamespace(
+        lifecycle=SimpleNamespace(get_task=lambda _run_id: record),
+        resolve_gap=resolve_gap,
+        status=lambda _run_id: {"assignment": {"status": "waiting"},
+                                "open_gaps": []},
+    )
+    monkeypatch.setattr(
+        audit_access, "authoritative_actor", lambda _db, _user: actor)
+    monkeypatch.setattr(routes, "_scoped_run", lambda *_args: run)
+    monkeypatch.setattr(routes, "_executor", lambda *_args: executor)
+    current_user = SimpleNamespace(
+        id=actor.id, workspace_id=None, tenant_id=None)
+
+    async def resolve():
+        return await routes.resolve_assignment_gap(
+            "run-default-scope", "freight-gap",
+            routes.AssignmentGapResolution(resolution="2.00 USD"),
+            current_user=current_user, db=None)
+
+    if allowed:
+        assert _run(resolve()) == {"status": "probe_passed"}
+        assert len(resolve_calls) == 1
+    else:
+        with pytest.raises(HTTPException) as denied:
+            _run(resolve())
+        assert denied.value.status_code == 404
+        assert denied.value.detail == "Gap not found"
+        assert resolve_calls == []
+
+
+@pytest.mark.parametrize(
     "requested_ids, expect_verified_read, expect_completed_quote",
     [
         (["SC-1"], True, True),
