@@ -13628,3 +13628,50 @@ test("quote item correction leaves plain quote_item and other mentor answers unc
   ));
   expect(resolveAssignmentGap).toHaveBeenCalledTimes(2);
 });
+
+test("quote item correction submits replacements for all 51 affected IDs", async () => {
+  const gapped = quoteItemCorrectionDetail();
+  const missingItems = Array.from(
+    { length: 51 },
+    (_, index) => `MISSING-${index + 1}`,
+  );
+  gapped.open_gaps[0].inputs = {
+    missing_items: missingItems,
+    duplicate_items: [],
+  };
+  const resolved = JSON.parse(JSON.stringify(gapped));
+  resolved.open_gaps = [];
+  (getAssignment as jest.Mock)
+    .mockResolvedValueOnce(gapped)
+    .mockResolvedValue(resolved);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const gap = await waitFor(() => {
+    const node = document.getElementById("assignment-question-q-item");
+    expect(node).not.toBeNull();
+    return node as HTMLElement;
+  });
+
+  expect(within(gap).getAllByPlaceholderText("Corrected item ID")).toHaveLength(51);
+  const last = within(gap).getByLabelText("MISSING-51") as HTMLInputElement;
+  expect(last).toBeVisible();
+  expect(last).toHaveValue("MISSING-51");
+  expect(within(gap).getByTestId("assignment-quote-item-missing-50")).toBe(last);
+
+  const replacements = Object.fromEntries(
+    missingItems.map((id, index) => [id, `FOUND-${index + 1}`]),
+  );
+  for (const [itemId, replacement] of Object.entries(replacements)) {
+    fireEvent.change(within(gap).getByLabelText(itemId), {
+      target: { value: replacement },
+    });
+  }
+  fireEvent.click(within(gap).getByTestId("assignment-quote-item-submit"));
+  await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledTimes(1));
+  expect(resolveAssignmentGap).toHaveBeenCalledWith(
+    "run-1",
+    "q-item",
+    "",
+    "",
+    replacements,
+  );
+});

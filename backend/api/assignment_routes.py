@@ -6493,14 +6493,102 @@ async def _resolve_quote_item_gap_correction(
             or run.get("tenant_id") != actor.tenant_id):
         raise HTTPException(status_code=404, detail="Gap not found")
     effective_resolution = str(body.resolution or "").strip()
-    if not effective_resolution and isinstance(body.item_ids, Mapping):
-        effective_resolution = (
-            "Corrected quote item IDs "
-            + json.dumps(dict(body.item_ids), sort_keys=True))
+    raw_structured_mapping: Any = None
+    structured_resolution = body.item_ids is not None
+    if structured_resolution:
+        raw_structured_mapping = body.item_ids
+    elif effective_resolution.startswith("{"):
+        try:
+            parsed_structured = json.loads(effective_resolution)
+        except (TypeError, ValueError):
+            parsed_structured = None
+        if (isinstance(parsed_structured, Mapping)
+                and set(parsed_structured) == {"item_ids"}
+                and isinstance(parsed_structured.get("item_ids"), Mapping)):
+            raw_structured_mapping = parsed_structured.get("item_ids")
+            structured_resolution = True
+
+    def _normalized_item_mapping(value: Any) -> Optional[Dict[str, str]]:
+        if not isinstance(value, Mapping) or not value:
+            return None
+        normalized: Dict[str, str] = {}
+        for raw_old, raw_new in value.items():
+            if not isinstance(raw_old, str) or not isinstance(raw_new, str):
+                return None
+            old, new = raw_old.strip(), raw_new.strip()
+            if not old or not new:
+                return None
+            if old in normalized and normalized[old] != new:
+                return None
+            normalized[old] = new
+        return normalized
+
+    def _resolution_identity(
+            normalized_mapping: Optional[Mapping[str, str]],
+    ) -> str:
+        text = str(body.resolution or "").strip()
+        if not text and normalized_mapping is not None:
+            text = (
+                "Corrected quote item IDs "
+                + json.dumps(dict(normalized_mapping), sort_keys=True))
+        if not text:
+            return ""
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def _saved_correction_matches(saved_assignment: Mapping[str, Any]) -> bool:
+        if not structured_resolution:
+            return False
+        incoming_mapping = _normalized_item_mapping(raw_structured_mapping)
+        if incoming_mapping is None:
+            return False
+        incoming_identity = _resolution_identity(incoming_mapping)
+        saved_provenance = (
+            saved_assignment.get("provenance")
+            if isinstance(saved_assignment, Mapping) else None)
+        history = (
+            saved_provenance.get("quote_item_corrections")
+            if isinstance(saved_provenance, Mapping) else None)
+        if not isinstance(history, list) or not incoming_identity:
+            return False
+        incoming_canonical = json.dumps(
+            incoming_mapping, sort_keys=True, separators=(",", ":"))
+        for entry in reversed(history):
+            if not isinstance(entry, Mapping):
+                continue
+            if str(entry.get("question_id") or "") != question_id:
+                continue
+            if str(entry.get("corrected_by") or "") != str(actor.id):
+                continue
+            saved_mapping = _normalized_item_mapping(
+                entry.get("item_corrections"))
+            if saved_mapping is None:
+                saved_mapping = _normalized_item_mapping(
+                    entry.get("corrected_item_ids"))
+            if saved_mapping is None:
+                continue
+            if (json.dumps(saved_mapping, sort_keys=True, separators=(",", ":"))
+                    != incoming_canonical):
+                continue
+            saved_identity = entry.get("resolution_identity")
+            if isinstance(saved_identity, str) and saved_identity:
+                if saved_identity != incoming_identity:
+                    continue
+                return True
+            # Older durable entries predate the exact identity field. The
+            # normalized resolution derived solely from the canonical mapping
+            # is still exact; a custom resolution cannot be proven untruncated.
+            if not str(body.resolution or "").strip():
+                return True
+        return False
+
     if question.get("status") != "open":
-        if resolution_matches(
+        if structured_resolution:
+            already_resolved = _saved_correction_matches(assignment)
+        else:
+            already_resolved = resolution_matches(
                 question.get("resolution"), effective_resolution,
-                question.get("resolution_value")):
+                question.get("resolution_value"))
+        if already_resolved:
             current = executor.status(run_id)
             return {
                 "status": "already_resolved",
@@ -6554,6 +6642,8 @@ async def _resolve_quote_item_gap_correction(
         effective_resolution = (
             "Corrected quote item IDs "
             + json.dumps(mapping, sort_keys=True))
+    resolution_identity = hashlib.sha256(
+        effective_resolution.encode("utf-8")).hexdigest()
 
     requested = provenance.get("requested_quote_lines")
     lines = requested.get("lines") if isinstance(requested, Mapping) else None
@@ -6705,10 +6795,13 @@ async def _resolve_quote_item_gap_correction(
                 and item.get("status") == "resolved"
             ]
             if (len(resolved_questions) == 1
-                    and resolution_matches(
-                        resolved_questions[0].get("resolution"),
-                        effective_resolution,
-                        resolved_questions[0].get("resolution_value"))):
+                    and (
+                        _saved_correction_matches(fresh_assignment)
+                        if structured_resolution else
+                        resolution_matches(
+                            resolved_questions[0].get("resolution"),
+                            effective_resolution,
+                            resolved_questions[0].get("resolution_value")))):
                 raise _QuoteItemCorrectionReplay()
             raise _QuoteItemCorrectionRefused(
                 "The quote-item gap is no longer open.")
@@ -6777,6 +6870,7 @@ async def _resolve_quote_item_gap_correction(
             "previous_read_result_digest": fresh_old_result_digest,
             "corrected_by": str(actor.id),
             "corrected_at": corrected_at,
+            "resolution_identity": resolution_identity,
             "evidence": body.evidence,
         }
 
@@ -6933,7 +7027,15 @@ async def _resolve_quote_item_gap_correction(
     except _QuoteItemCorrectionRefused as exc:
         raise HTTPException(status_code=409, detail=exc.detail) from None
     except TaskLifecycleError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from None
+        logger.warning(
+            "assignment %s: quote-item correction conflict for gap %s: %s",
+            run_id, question_id, exc)
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The assignment changed while the quote-item correction "
+                "was being saved; refresh the assignment and retry."),
+        ) from None
 
     waiting = question.get("waiting") if isinstance(
         question.get("waiting"), Mapping) else {}
@@ -6961,7 +7063,16 @@ async def _resolve_quote_item_gap_correction(
         rounds = await _continue_employee_after_answer(
             executor, run_id, actor, db)
     except Exception as exc:  # noqa: BLE001 - correction is already durable
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        logger.exception(
+            "assignment %s: quote-item correction saved for gap %s but "
+            "continuation failed: %s", run_id, question_id, exc)
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The quote-item correction was saved, but the assignment "
+                "could not continue; refresh the assignment to see its "
+                "current state."),
+        ) from None
     if rounds:
         projection = executor.status(run_id)
         return {

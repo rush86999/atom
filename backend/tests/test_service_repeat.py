@@ -990,3 +990,86 @@ def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
     ), refreshed.get("prior_results")
     _assert_word_document(
         final, expected[2], lines=corrected_lines, rates=corrected_rates)
+
+
+def test_quote_item_gap_long_mapping_retry_is_idempotent(
+        route_env, tmp_path, monkeypatch):
+    """A long structured mapping replays by durable identity, not a 400-char prefix."""
+    lines = [
+        {**REPEAT_LINES[0], "item_id": f"OLD-LAB-{number}"}
+        for number in range(1, 6)
+    ]
+    mapping = {
+        line["item_id"]: f"NEW-LAB-{number}-" + ("X" * 85)
+        for number, line in enumerate(lines, 1)
+    }
+    rows = [
+        {
+            "Item Number": replacement,
+            "Description": "Replacement labour ID",
+            "Unit": "hour", "Unit Price": 150.0, "Currency": "CAD",
+            "__sheet_row": number + 1,
+        }
+        for number, replacement in enumerate(mapping.values(), 1)
+    ]
+    lines.append(dict(REPEAT_LINES[1]))
+    rows.append({
+        **next(row for row in _service_rate_rows() if row["Item Number"] == "VISIT-01"),
+        "__sheet_row": 7,
+    })
+    _write_service_rate_card(route_env, tmp_path, monkeypatch, rows)
+    _install_deterministic_quote_agent(monkeypatch)
+    response = _request_service_quote(
+        route_env, lines, requested_output="document",
+        objective=(
+            "Prepare the repair-service quote with several corrected item IDs"))
+    assert response.status_code == 200, response.text
+    run_id = response.json()["run_id"]
+    lifecycle = route_env["lifecycle"]
+    questions = open_unresolved_questions(lifecycle.get_task(run_id))
+    assert len(questions) == 1, questions
+    question = questions[0]
+    assert (question.get("inputs") or {}).get("missing_items") == list(mapping)
+    payload = {
+        "item_ids": mapping,
+        "evidence": "Requester confirmed all five replacement IDs against the rate card.",
+    }
+    assert len(
+        "Corrected quote item IDs "
+        + json.dumps(payload["item_ids"], sort_keys=True)) > 400
+    url = f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve"
+    first = route_env["client"].post(url, json=payload)
+    assert first.status_code == 200, first.text
+    final = lifecycle.get_assignment(run_id)
+    assert final["status"] == "completed", (
+        final["status"], _step_summary_for_test(final), first.text)
+    corrections = final["provenance"]["quote_item_corrections"]
+    assert len(corrections) == 1, corrections
+    assert corrections[0]["item_corrections"] == mapping
+    assert corrections[0]["resolution_identity"], corrections[0]
+    task = lifecycle.get_task(run_id)
+    resolved_question = next(
+        item for item in (task.get("task_revision") or {}).get(
+            "unresolved") or []
+        if item.get("question_id") == question["question_id"])
+    assert resolved_question["status"] == "resolved"
+    assert len(str(resolved_question.get("resolution") or "")) <= 400
+    assert len(str(resolved_question.get("resolution_value") or "")) <= 400
+
+    retried = route_env["client"].post(url, json=payload)
+    assert retried.status_code == 200, retried.text
+    retried_body = retried.json()
+    assert retried_body.get("status") == "already_resolved", retried_body
+    assert (retried_body.get("assignment") or {}).get("status") == "completed"
+    assert retried_body.get("open_gaps") == []
+    after = lifecycle.get_assignment(run_id)
+    assert after["plan_revision"] == final["plan_revision"]
+    assert len(after["provenance"]["quote_item_corrections"]) == 1
+
+    changed_resolution = route_env["client"].post(
+        url, json={**payload, "resolution": "A different answer for the mapping."})
+    assert changed_resolution.status_code == 409, changed_resolution.text
+    assert changed_resolution.json()["detail"] == (
+        "The gap was already resolved with a different answer")
+    assert len(lifecycle.get_assignment(run_id)["provenance"][
+        "quote_item_corrections"]) == 1

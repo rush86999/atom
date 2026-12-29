@@ -2358,7 +2358,6 @@ function quoteItemCorrectionIdList(value: unknown): string[] {
     if (typeof raw !== "string" || !raw.trim() || seen.has(raw)) continue;
     seen.add(raw);
     ids.push(raw);
-    if (ids.length >= 50) break;
   }
   return ids;
 }
