@@ -4281,6 +4281,27 @@ export function AssignmentPanel({
             className="min-w-0 flex-1 text-[10px] text-slate-900 dark:text-slate-100"
           />
         </div>
+        <details
+          className="min-w-0 rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          data-testid="assignment-source-fallback"
+        >
+          <summary className="cursor-pointer text-sm font-medium">
+            Source unavailable?
+          </summary>
+          <div className="mt-1 space-y-1 [overflow-wrap:anywhere]">
+            <ol className="list-decimal space-y-1 pl-4">
+              <li>
+                Open the authorized page in Chrome and click Preview selection
+                in the Selection Evidence extension.
+              </li>
+              <li>
+                Review the preview, then click Save evidence to save the
+                selection as a text file.
+              </li>
+            </ol>
+            <p>Upload the saved text file using the upload above.</p>
+          </div>
+        </details>
         {startDraft.employeeDecides && !startDraft.discover ? (
           <div
             className="max-h-28 space-y-1 overflow-auto rounded border bg-white p-1 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"

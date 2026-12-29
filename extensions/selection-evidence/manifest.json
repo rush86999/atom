@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Selection Evidence",
+  "version": "1.0.0",
+  "description": "Preview selected text from the active web tab and save it as a local text file for manual upload.",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_title": "Selection Evidence",
+    "default_popup": "popup.html"
+  }
+}
