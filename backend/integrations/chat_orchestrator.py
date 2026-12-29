@@ -36096,6 +36096,11 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             r"|no\s+(?:further\s+|additional\s+)?actions?"
             r"|no\s+(?:tools?|tool\s+calls?)\s+or\s+external\s+actions?"
             r"|no\s+external\s+actions?"
+            r"|(?:"
+            r"(?:produce|return|write)\s+text\s+for\s+review\s+only"
+            r"|return\s+text\s+only\s+for\s+review"
+            r"|(?:respond|reply)\s+with\s+text\s+only"
+            r")"
             r")\s*[.!?;:,]*\s*"
             r"(?:(?:please|thanks|thank\s+you)\s*[.!?;:,]*)?",
             re.IGNORECASE,

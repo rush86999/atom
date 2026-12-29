@@ -27,6 +27,9 @@ def _orch_with_nlp(nlp_result=None):
         "take any action.",
         "Write an internal update. Do not use tools, send anything, or "
         "modify records.",
+        "Produce text for review only.",
+        "Return text only for review.",
+        "Respond with text only.",
     ],
 )
 async def test_no_action_instruction_skips_nlp(message):
@@ -80,6 +83,8 @@ def test_fallback_search_read_intent_is_preserved(message):
         'Create a reminder titled "No tools".',
         "Create a reminder to take no action.",
         "Find the latest sales report.",
+        'Create a reminder titled "Reply with text only".',
+        "Create a task for review only.",
     ],
 )
 async def test_regular_messages_parse_with_nlp(message):
