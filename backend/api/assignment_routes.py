@@ -6111,10 +6111,13 @@ async def resolve_assignment_gap(
         except AuditAccessDenied as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from None
         provenance = (record.get("assignment") or {}).get("provenance") or {}
+        workspace_id = str(run.get("workspace_id") or "").strip()
+        tenant_id = str(run.get("tenant_id") or "").strip()
         if (provenance.get("started_from") != "employee_objective"
                 or provenance.get("requester_id") != actor.id
-                or run.get("workspace_id") != actor.workspace_id
-                or run.get("tenant_id") != actor.tenant_id):
+                or not workspace_id or not tenant_id
+                or workspace_id != (actor.workspace_id or "default")
+                or tenant_id != (actor.tenant_id or "default")):
             raise HTTPException(status_code=404, detail="Gap not found")
 
     if question.get("status") != "open":
