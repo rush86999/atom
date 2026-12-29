@@ -465,11 +465,16 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
 
     from openpyxl import Workbook
 
+    from core.student_learning_service import deliver_teacher_lesson
     from core.models import IntegrationToken
     from core.task_lifecycle import open_unresolved_questions
     from tests.test_assignment_routes import (
         _commercial_terms_agent, _journal_commercial_terms, _scotch_catalog,
     )
+
+    email_subject_prefix = "ACME-EMAIL-TEACHING"
+    email_greeting = "Hello Acme quote team,"
+    email_signature = "-- Scoped Acme email teaching signature"
 
     async def ignore_learning(*args, **kwargs):
         pass
@@ -495,6 +500,23 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     monkeypatch.setattr("core.pricing_calculation._download_workbook_bytes",
                         AsyncMock(return_value=content))
     agent_id = _commercial_terms_agent(route_env)
+    email_format = {
+        "subject_prefix": email_subject_prefix,
+        "greeting": email_greeting,
+        "signature": email_signature,
+        "prohibited_terms": ["EMAIL-ONLY-SYNTHETIC"],
+    }
+    email_lesson = deliver_teacher_lesson(
+        route_env["db"], agent_id, "Use the Acme quote email standard.",
+        topic="email format", applies_to=["email"], format_spec=email_format,
+        context={"customer": "Acme"}, workspace_id="ws-1",
+    )["entry"]
+    document_format = {"prohibited_terms": ["DOCUMENT-ONLY-SYNTHETIC"]}
+    deliver_teacher_lesson(
+        route_env["db"], agent_id, "Use the Acme quote document standard.",
+        topic="document format", applies_to=["document"], format_spec=document_format,
+        context={"customer": "Acme"}, workspace_id="ws-1",
+    )
     _journal_commercial_terms(route_env, agent_id, {
         "currency": {"value": "USD"},
         "tax_basis": {"value": "none"},
@@ -588,6 +610,13 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
         return {**record, "test_rounds": result["adaptive_rounds"]}
 
     original = start(2, "machinery")
+    if paired:
+        initial_snapshot = original["assignment"]["teaching_snapshot"]
+        assert {"id": email_lesson["id"], "revision": email_lesson["revision"]} in (
+            initial_snapshot["effective_lesson_ids"])
+        assert initial_snapshot["source_versions"][email_lesson["id"]] == email_lesson["revision"]
+        assert initial_snapshot["output_format_by_type"]["email"] == email_format
+        assert initial_snapshot["output_format_by_type"]["document"] == document_format
     question, = open_unresolved_questions(original)
     assert question["concept"] == "quote_freight"
     assert "workbook formula" in question["question"]
@@ -687,6 +716,12 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
         return contents
 
     before_deliverables = deliverable_bytes() if paired else None
+    if before_deliverables is not None:
+        draft_text = before_deliverables["email_draft"].decode("utf-8")
+        assert draft_text.startswith(f"Subject: {email_subject_prefix}")
+        assert email_greeting in draft_text
+        assert email_signature in draft_text
+        assert route_env["calls"]["send"] == 0
 
     parts = start(4, "parts")
     parts_question, = open_unresolved_questions(parts)
