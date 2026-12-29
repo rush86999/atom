@@ -112,6 +112,19 @@ function isConnectedReadPlanningUnavailable(err: unknown): boolean {
   );
 }
 
+function isArtifactContentRequired(err: unknown): boolean {
+  const anyErr = err as any;
+  const response = anyErr?.response || anyErr?.technical?.response;
+  if (response?.status !== 409) return false;
+  const data = response?.data;
+  return [data, data?.detail].some(
+    (body) =>
+      body !== null
+      && typeof body === "object"
+      && body.error === "artifact_content_required",
+  );
+}
+
 function summaryTimestamp(
   value?: string | null,
 ): { iso: string; text: string } | null {
@@ -3568,7 +3581,27 @@ export function AssignmentPanel({
       const scope = await currentLaunchScope();
       const intent = beginLaunchIntent(scope, payload);
       setPendingLaunch(intent);
-      const result = await runLaunchIntent(intent, "submit");
+      let result: any;
+      try {
+        result = await runLaunchIntent(intent, "submit");
+      } catch (err) {
+        if (isArtifactContentRequired(err)) {
+          finishLaunchIntent(intent);
+          setPendingLaunch(null);
+          const rejectedMessage = userFacingError(
+            err,
+            "Artifact content is required before starting.",
+          ).trim();
+          const sentence = /[.!?]$/.test(rejectedMessage)
+            ? rejectedMessage
+            : `${rejectedMessage}.`;
+          setError(
+            `${sentence} Enter artifact content under Advanced (optional), then start again.`,
+          );
+          return;
+        }
+        throw err;
+      }
       finishLaunchIntent(intent);
       setPendingLaunch(null);
       if (result.cancelled === true) {

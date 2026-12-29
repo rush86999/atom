@@ -4971,6 +4971,51 @@ test("lost guided response survives remount and Check original never posts anoth
   expect(readLaunchIntent(launchScope)).toBeNull();
 });
 
+test("guided artifact content rejection clears the pending launch and keeps the draft", async () => {
+  const rejection: any = new Error("Artifact content is required before starting.");
+  rejection.response = {
+    status: 409,
+    data: {
+      error: "artifact_content_required",
+      message: "Artifact content is required before starting.",
+      clarifications: [{ missing: ["content"] }],
+    },
+  };
+  (apiClient.post as jest.Mock)
+    .mockRejectedValueOnce(rejection)
+    .mockImplementationOnce(async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Guided report that needs artifact content" },
+  });
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+
+  await screen.findByText(/Artifact content is required before starting/);
+  expect(screen.getByText(/missing content/)).toBeInTheDocument();
+  expect(screen.getByText(/Enter artifact content under Advanced \(optional\)/))
+    .toBeInTheDocument();
+  expect(readLaunchIntent(launchScope)).toBeNull();
+  expect(screen.queryByText(
+    "An original task submission needs confirmation",
+  )).not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-objective-input"))
+    .toHaveValue("Guided report that needs artifact content");
+  expect(start).toBeEnabled();
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByText("Advanced (optional)"));
+  fireEvent.change(screen.getByLabelText("Artifact content"), {
+    target: { value: "Prepared report body" },
+  });
+  fireEvent.click(start);
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(2));
+  const retried = (apiClient.post as jest.Mock).mock.calls[1][1];
+  expect(retried.deliverables[0].content).toBe("Prepared report body");
+  await waitFor(() => expect(readLaunchIntent(launchScope)).toBeNull());
+});
+
 test("uncertain discard keeps the original and blocks a replacement", async () => {
   const intent = beginLaunchIntent(launchScope, { objective: "Keep this task", sources: [], deliverables: [] });
   (apiClient.post as jest.Mock).mockRejectedValue(new Error("cancellation unknown"));

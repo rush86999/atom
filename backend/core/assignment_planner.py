@@ -36,6 +36,8 @@ from core.assignment_plan import (
     new_deliverable,
     new_step,
     new_teaching_snapshot,
+    normalize_output_type,
+    select_output_format,
     validate_assignment,
 )
 from core.action_effects import MUTATING_EFFECTS
@@ -625,6 +627,7 @@ def _deliverable_step(
                     "an email draft requires explicit body content or a "
                     "validated result to compose from")
         draft_depends = list(depends_on)
+        format_spec = select_output_format(teaching, "email")
         inputs = {
             "to": deliverable.get("to") or [],
             "cc": deliverable.get("cc") or [],
@@ -633,6 +636,7 @@ def _deliverable_step(
                 else _bounded(objective, 200)),
             "body": body,
             "compose_from_results": compose,
+            "format_spec": format_spec,
             "deliverable_id": str(
                 deliverable.get("deliverable_id")
                 or f"del-{step_id}"),
@@ -658,10 +662,12 @@ def _deliverable_step(
         return [draft]
 
     adapter = _DELIVERABLE_ADAPTERS[kind]
+    format_spec = select_output_format(
+        teaching, normalize_output_type(kind))
     inputs: Dict[str, Any] = {
         "path": deliverable.get("path"),
         "title": deliverable.get("title") or _bounded(objective, 200),
-        "format_spec": (teaching.get("output_requirements") or {}),
+        "format_spec": format_spec,
         "deliverable_id": str(
             deliverable.get("deliverable_id") or f"del-{step_id}"),
     }
@@ -710,6 +716,7 @@ def _send_step(
     depends_on: Sequence[str],
     draft_step: Optional[str],
     transport_adapter: Optional[str],
+    teaching: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     adapter = transport_adapter or "email.send_outlook"
     if adapter == "email.send_outlook" and os.getenv(
@@ -741,6 +748,7 @@ def _send_step(
     if set(attachment_hashes) != set(attachment_ids):
         raise AssignmentPlanError(
             "attachment sha256 bindings must name exactly the sent attachments")
+    format_spec = select_output_format(teaching or {}, "email")
     inputs: Dict[str, Any] = {
         "to": outbound.get("to") or [],
         "cc": outbound.get("cc") or [],
@@ -748,6 +756,7 @@ def _send_step(
         "body": str(outbound.get("body") or ""),
         "attachment_ids": attachment_ids,
         "attachment_hashes": attachment_hashes,
+        "format_spec": format_spec,
         "deliverable_id": str(
             outbound.get("deliverable_id") or "del-send"),
     }
@@ -1228,6 +1237,7 @@ def plan_assignment(
                 step["step_id"] for step in deliverable_steps
                 if step["adapter"] == "email.draft"), None),
             transport_adapter=transport_adapter,
+            teaching=teaching,
         )]
         deliverable_records.append(new_deliverable(
             deliverable_id=str(

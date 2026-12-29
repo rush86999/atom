@@ -460,6 +460,7 @@ def _teaching_snapshot_for_start(
     from core.artifact_teaching import resolve_artifact_teaching
 
     merged: Dict[str, Any] = {}
+    output_format_by_type: Dict[str, Dict[str, Any]] = {}
     sources: List[Dict[str, Any]] = []
     revisions: List[str] = []
     field_mappings: List[Dict[str, Any]] = []
@@ -479,7 +480,13 @@ def _teaching_snapshot_for_start(
             unresolved.extend(resolution.get("clarifications") or [])
             conflicts.extend(resolution.get("conflicts") or [])
             continue
-        merged.update(resolution.get("spec") or {})
+        # Pin one entry per requested output, even when that output resolved
+        # to no format requirements. The legacy flat field stays additive for
+        # calculation/discount consumers and older readers.
+        resolved_spec = resolution.get("spec")
+        output_format_by_type[output_type] = (
+            dict(resolved_spec) if isinstance(resolved_spec, Mapping) else {})
+        merged.update(resolved_spec or {})
         field_mappings.extend(resolution.get("field_mappings") or [])
         sources.extend(resolution.get("sources") or [])
         if resolution.get("revision"):
@@ -505,6 +512,7 @@ def _teaching_snapshot_for_start(
         matched_context=dict(task_context or {}),
         field_mappings=field_mappings,
         output_requirements=merged,
+        output_format_by_type=output_format_by_type,
         source_versions={
             str(item.get("id")): item.get("revision")
             for item in sources if item.get("id")
@@ -4259,12 +4267,17 @@ async def _prepare_employee_objective(body, current_user, db):
     teaching_scope = str(
         (body.task_context or {}).get("task_scope") or "") or None
     teaching_now = datetime.now(timezone.utc).isoformat()
+    if requested_reply:
+        requested_output_types = ["document", "email"]
+    elif requested_artifact_kind:
+        requested_output_types = [requested_artifact_kind]
+    else:
+        requested_output_types = []
     teaching = _teaching_snapshot_for_start(
         db,
         agent_id=body.agent_id,
         workspace_id=workspace_id,
-        output_types=(
-            [requested_artifact_kind] if requested_artifact_kind else []),
+        output_types=requested_output_types,
         task_context=body.task_context,
         recipient=teaching_recipient,
         task_scope=teaching_scope,

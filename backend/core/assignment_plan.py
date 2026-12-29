@@ -19,7 +19,7 @@ import json
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from core.assignment_readiness import (
     evaluate_step_readiness,
@@ -75,6 +75,72 @@ TERMINAL_ASSIGNMENT_STATES = frozenset({
 
 _ADAPTER_RE = re.compile(r"^[a-z][a-z0-9_.-]{0,80}$")
 _GAP_KINDS = ("business_decision", "verification", "missing_evidence")
+
+_OUTPUT_TYPE_ALIASES = {
+    "document": "document",
+    "spreadsheet": "spreadsheet",
+    "presentation": "presentation",
+    "email": "email",
+    "email_draft": "email",
+}
+_OUTPUT_TYPE_BY_ADAPTER = {
+    "artifact.document": "document",
+    "artifact.spreadsheet": "spreadsheet",
+    "artifact.presentation": "presentation",
+    "email.draft": "email",
+    "email.send_outlook": "email",
+    "assignment.controlled_outbox": "email",
+}
+
+
+def normalize_output_type(value: Any) -> str:
+    """Canonical output type used as the key in ``output_format_by_type``."""
+    key = str(value or "").strip().lower()
+    return _OUTPUT_TYPE_ALIASES.get(key, key)
+
+
+def output_type_for_adapter(adapter: Any) -> str:
+    """Map one registered output adapter to its canonical output type."""
+    return _OUTPUT_TYPE_BY_ADAPTER.get(str(adapter or "").strip(), "")
+
+
+def select_output_format(
+    teaching: Any,
+    output_type: Any = None,
+    *,
+    adapter: Any = None,
+    kind: Any = None,
+) -> Dict[str, Any]:
+    """Select one output's pinned format, with legacy flat fallback.
+
+    A key that is PRESENT in ``output_format_by_type`` is authoritative even
+    when its value is empty: an output with no teaching must not inherit
+    another output's requirements through the legacy flattened field. Legacy
+    snapshots (and a type absent from an older partial map) keep reading the
+    historical flat ``output_requirements``/``artifact_requirements`` fields.
+    """
+    snapshot = teaching if isinstance(teaching, Mapping) else {}
+    requested = output_type if output_type not in (None, "") else (
+        kind if kind not in (None, "") else output_type_for_adapter(adapter))
+    key = normalize_output_type(requested)
+    by_type = snapshot.get("output_format_by_type")
+    if key and isinstance(by_type, Mapping):
+        matched = False
+        selected: Any = None
+        if key in by_type:
+            matched, selected = True, by_type.get(key)
+        else:
+            for raw_key, value in by_type.items():
+                if normalize_output_type(raw_key) == key:
+                    matched, selected = True, value
+                    break
+        if matched:
+            return dict(selected) if isinstance(selected, Mapping) else {}
+    for legacy_key in ("output_requirements", "artifact_requirements"):
+        value = snapshot.get(legacy_key)
+        if isinstance(value, Mapping) and value:
+            return dict(value)
+    return {}
 
 
 def _utc_now_iso() -> str:
@@ -270,6 +336,7 @@ def new_teaching_snapshot(
     field_mappings: Optional[Sequence[Dict[str, Any]]] = None,
     source_versions: Optional[Dict[str, Any]] = None,
     output_requirements: Optional[Dict[str, Any]] = None,
+    output_format_by_type: Optional[Dict[str, Any]] = None,
     decision_schema: Optional[Sequence[Dict[str, Any]]] = None,
     artifact_requirements: Optional[Dict[str, Any]] = None,
     captured_at: Optional[str] = None,
@@ -302,6 +369,13 @@ def new_teaching_snapshot(
         ][:40],
         "source_versions": _clean_dict(source_versions),
         "output_requirements": _clean_dict(output_requirements),
+        "output_format_by_type": {
+            str(key): _clean_dict(value)
+            for key, value in list(
+                (output_format_by_type
+                 if isinstance(output_format_by_type, Mapping) else {}).items())[:40]
+            if str(key)
+        },
         "decision_schema": [
             _clean_dict(item) for item in (decision_schema or [])
             if isinstance(item, dict)
