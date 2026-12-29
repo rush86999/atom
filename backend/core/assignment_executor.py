@@ -1209,6 +1209,187 @@ def _evidence_rows(result: Dict[str, Any]) -> List[Dict[str, Any]]:
         rows, list) else []
 
 
+def _document_text_evidence_entry(
+    step_id: Any,
+    result: Dict[str, Any],
+    context: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Return one verified document-text read bound to its actual source.
+
+    This is deliberately narrower than the row/fact evidence collector.  It
+    admits only an applied document read whose durable result and verification
+    receipt agree, whose text is non-empty, and whose actual filename/source
+    can be tied back to a declared assignment source.
+    """
+    if not isinstance(result, dict):
+        return None
+    assignment = context.get("assignment")
+    assignment = assignment if isinstance(assignment, dict) else {}
+    step = next((
+        item for item in assignment.get("steps") or []
+        if isinstance(item, dict)
+        and str(item.get("step_id") or "") == str(step_id)
+    ), None)
+    if not isinstance(step, dict):
+        return None
+    if str(step.get("adapter") or "") not in ("document.text", "document.read"):
+        return None
+    if str(step.get("status") or "") not in ("applied", "skipped"):
+        return None
+    durable = step.get("result")
+    if not isinstance(durable, dict):
+        return None
+    for key in ("text", "verification", "resource_id", "source_version"):
+        if durable.get(key) != result.get(key):
+            return None
+    verification = result.get("verification")
+    if not isinstance(verification, dict) or str(
+            verification.get("status") or "") != "verified":
+        return None
+    resource_id = str(result.get("resource_id") or "").strip()
+    verification_id = str(verification.get("resource_id") or "").strip()
+    if not resource_id or resource_id != verification_id:
+        return None
+    source_version = str(result.get("source_version") or "").strip()
+    verification_version = str(verification.get("version") or "").strip()
+    if not source_version or source_version != verification_version:
+        return None
+    text = result.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    if _evidence_rows(result) or result.get("data"):
+        return None
+
+    inputs = step.get("inputs") if isinstance(step.get("inputs"), dict) else {}
+    step_binding = inputs.get("resource_binding") if isinstance(
+        inputs.get("resource_binding"), dict) else {}
+    names: set = set()
+    urls: set = set()
+    paths: List[str] = []
+
+    def add_name(value: Any) -> None:
+        if not isinstance(value, str) or not value.strip():
+            return
+        base = re.split(r"[\\/]", value.strip())[-1].strip()
+        if base and base not in (".", ".."):
+            names.add(base)
+
+    def add_source_hint(value: Any) -> None:
+        if not isinstance(value, str) or not value.strip():
+            return
+        hint = value.strip()
+        if hint.lower() in {
+                "upload", "manual_upload", "file", "local", "outlook",
+                "onedrive", "sharepoint", "dropbox", "google_drive",
+                "connected", "external"}:
+            return
+        if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", hint):
+            urls.add(hint)
+        else:
+            add_name(hint)
+
+    for key in ("file_name", "original_file_name", "document_name",
+                "filename"):
+        add_name(result.get(key))
+        add_name(step_binding.get(key))
+        add_name(inputs.get(key))
+    for evidence in result.get("evidence") or []:
+        if not isinstance(evidence, dict):
+            continue
+        evidence_path = str(evidence.get("path") or "").strip()
+        if evidence_path:
+            paths.append(evidence_path)
+            add_name(evidence_path)
+        for key in ("file_name", "original_file_name", "source_url", "url"):
+            value = evidence.get(key)
+            if key in ("source_url", "url"):
+                add_source_hint(value)
+            else:
+                add_name(value)
+    for key in ("path",):
+        for container in (inputs, step_binding):
+            value = str(container.get(key) or "").strip()
+            if value:
+                paths.append(value)
+                add_name(value)
+    add_source_hint(result.get("source"))
+    add_source_hint(result.get("source_url"))
+    add_source_hint(verification.get("source"))
+    add_source_hint(verification.get("source_url"))
+
+    result_ids = {resource_id, verification_id}
+    for key in ("resource_id", "document_id", "source_id", "id"):
+        for container in (inputs, step_binding):
+            value = str(container.get(key) or "").strip()
+            if value:
+                result_ids.add(value)
+
+    binding_matched = False
+    for source in context.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        binding = source.get("binding") if isinstance(
+            source.get("binding"), dict) else source
+        containers = (source, binding)
+        binding_ids = set()
+        binding_paths: List[str] = []
+        binding_names = set()
+        for container in containers:
+            for key in ("resource_id", "document_id", "source_id", "id",
+                        "external_id"):
+                value = str(container.get(key) or "").strip()
+                if value:
+                    binding_ids.add(value)
+            value = str(container.get("path") or "").strip()
+            if value:
+                binding_paths.append(value)
+            for key in ("original_file_name", "file_name", "document_name",
+                        "filename"):
+                raw = container.get(key)
+                if isinstance(raw, str) and raw.strip():
+                    binding_names.add(
+                        re.split(r"[\\/]", raw.strip())[-1].strip())
+            for key in ("source_url", "url"):
+                add_source_hint(container.get(key))
+        matched = bool(result_ids & binding_ids)
+        if not matched and paths and binding_paths:
+            matched = any(
+                os.path.normpath(path) in {
+                    os.path.normpath(item) for item in binding_paths}
+                for path in paths)
+        if not matched and names and binding_names:
+            matched = bool(names & binding_names)
+        if not matched:
+            continue
+        binding_matched = True
+        for name in binding_names:
+            add_name(name)
+        for item in binding_paths:
+            add_name(item)
+        for container in containers:
+            add_source_hint(container.get("source"))
+            add_source_hint(container.get("source_name"))
+    if not binding_matched:
+        return None
+
+    # A URL captured in the user-provided text is itself source evidence; it
+    # may be quoted or used as the document's attribution.
+    for match in re.finditer(r"https?://[^\s<>\"']+", text):
+        url = match.group(0).rstrip(".,;:)")
+        if url:
+            urls.add(url)
+    if not names and not urls:
+        return None
+    return {
+        "step_id": str(step_id),
+        "text": text,
+        "file_names": sorted(names),
+        "source_urls": sorted(urls),
+        "resource_id": resource_id,
+        "source_version": source_version,
+    }
+
+
 def _collect_evidence(
     context: Dict[str, Any],
     only_step_ids: Optional[Sequence[str]] = None,
@@ -1218,6 +1399,7 @@ def _collect_evidence(
     labels: List[str] = []
     sources: List[Dict[str, Any]] = []
     calculations: List[Dict[str, Any]] = []
+    text_evidence: List[Dict[str, Any]] = []
     source_index: Dict[Tuple[str, ...], Dict[str, Any]] = {}
     selected = {
         str(item) for item in (only_step_ids or []) if str(item).strip()}
@@ -1343,6 +1525,7 @@ def _collect_evidence(
                     "required": True,
                 })
         rows = _evidence_rows(result)
+        text_derived = False
         if not rows:
             text = str(result.get("text") or "")
             if text.strip():
@@ -1350,6 +1533,10 @@ def _collect_evidence(
                     {"excerpt": line.strip()}
                     for line in text.splitlines() if line.strip()
                 ][:40]
+                text_derived = True
+                entry = _document_text_evidence_entry(step_id, result, context)
+                if entry is not None:
+                    text_evidence.append(entry)
         if rows:
             row_label = str(result.get("source_label") or "").strip()
             if not row_label:
@@ -1366,6 +1553,10 @@ def _collect_evidence(
                 "schema": list(result.get("schema") or []),
                 "source_label": row_label,
                 "source": result.get("source") or {},
+                **({
+                    "text_only": True,
+                    "document_text_only": not result.get("data"),
+                } if text_derived else {}),
             })
         per_source = result.get("per_source")
         source_block = result.get("source") if isinstance(
@@ -1462,6 +1653,7 @@ def _collect_evidence(
         "sources": sources,
         "calculations": calculations,
         "population": population,
+        "text_evidence": text_evidence,
     }
 
 
@@ -2932,6 +3124,180 @@ def _label_in_text(label: str, text: str) -> bool:
     return any(token in lowered for token in tokens)
 
 
+def _normalized_text_evidence(value: Any) -> str:
+    """Whitespace/Unicode-normalized text for exact excerpt comparison."""
+    import unicodedata
+
+    text = unicodedata.normalize("NFKC", str(value or ""))
+    text = text.translate(str.maketrans({
+        "\u2018": "'", "\u2019": "'",
+        "\u201c": '"', "\u201d": '"',
+        "\u2013": "-", "\u2014": "-", "\u2212": "-",
+        "\u00a0": " ",
+    }))
+    return " ".join(text.split()).casefold()
+
+
+def _document_evidence_line_text(value: Any) -> str:
+    text = str(value or "").strip()
+    return re.sub(r"^\s*(?:[-*+\u2022]|\d+[.)])\s+", "", text)
+
+
+_DOCUMENT_TEMPLATE_HEADINGS = frozenset({
+    "objective", "summary", "findings", "sources", "audit", "result",
+    "results", "reference", "references", "notes", "source", "file",
+    "filename", "document", "revision", "version", "sheet", "rows",
+    "total", "details",
+})
+_DOCUMENT_ATTRIBUTION_RE = re.compile(
+    r"^(?:source(?:\s+(?:url|file|document|link|reference))?"
+    r"|file(?:name)?|document|reference|ref|attribution|url|link)"
+    r"\s*[:\-]\s*(.+)$"
+)
+
+
+def _document_artifact_blocks(path: str) -> List[Tuple[str, bool]]:
+    import docx
+
+    document = docx.Document(path)
+    blocks: List[Tuple[str, bool]] = []
+
+    def add(paragraph: Any) -> None:
+        text = str(getattr(paragraph, "text", "") or "").strip()
+        if not text:
+            return
+        style = getattr(getattr(paragraph, "style", None), "name", "") or ""
+        style = str(style).strip().lower()
+        heading = (
+            style.startswith("heading") or style == "title"
+            or style.startswith("subtitle"))
+        blocks.append((text, heading))
+
+    for paragraph in document.paragraphs:
+        add(paragraph)
+    for table in document.tables:
+        for row in table.rows:
+            seen_cells = set()
+            for cell in row.cells:
+                marker = id(getattr(cell, "_tc", cell))
+                if marker in seen_cells:
+                    continue
+                seen_cells.add(marker)
+                for paragraph in cell.paragraphs:
+                    add(paragraph)
+    return blocks
+
+
+def _document_heading_allowed(
+    normalized: str,
+    inputs: Dict[str, Any],
+    context: Dict[str, Any],
+) -> bool:
+    if not normalized:
+        return False
+    if normalized in _DOCUMENT_TEMPLATE_HEADINGS:
+        return True
+    allowed = set()
+
+    def add(value: Any) -> None:
+        item = _normalized_text_evidence(value)
+        if item:
+            allowed.add(item)
+
+    add(inputs.get("title"))
+    add(inputs.get("description"))
+    add(inputs.get("name"))
+    add(context.get("objective"))
+    assignment = context.get("assignment")
+    if isinstance(assignment, dict):
+        add(assignment.get("objective"))
+    step = context.get("step")
+    if isinstance(step, dict):
+        add(step.get("title"))
+        add(step.get("instruction"))
+    for deliverable in context.get("deliverables") or []:
+        if not isinstance(deliverable, dict):
+            continue
+        add(deliverable.get("description"))
+        add(deliverable.get("title"))
+        add(deliverable.get("name"))
+    return normalized in allowed
+
+
+def _verify_attributed_text_evidence(
+    path: str,
+    inputs: Dict[str, Any],
+    context: Dict[str, Any],
+    entries: Sequence[Dict[str, Any]],
+) -> Tuple[bool, bool]:
+    """Check rendered prose is verbatim source text and attributed.
+
+    Every substantive rendered paragraph/cell must occur as one contiguous
+    normalized excerpt in at least one verified document-text result that is
+    also attributed.  A matching passage elsewhere cannot authorize an
+    invented sentence.  An excerpt shared by several verified sources needs
+    only one valid cited supporting source, and each contributing source must
+    be named through its actual filename or captured/verified source URL in
+    an attribution line.
+    """
+    source_norms: List[str] = []
+    identifier_sources: Dict[str, set] = {}
+    for entry in entries:
+        source_norm = _normalized_text_evidence(entry.get("text"))
+        if not source_norm:
+            continue
+        index = len(source_norms)
+        source_norms.append(source_norm)
+        values = list(entry.get("file_names") or []) + list(
+            entry.get("source_urls") or [])
+        for value in values:
+            identifier = _normalized_text_evidence(value)
+            if identifier:
+                identifier_sources.setdefault(identifier, set()).add(index)
+    if not source_norms:
+        return False, False
+
+    passage_matches: List[set] = []
+    attributed_sources: set = set()
+    prose_count = 0
+    failed = False
+    for raw, _is_heading in _document_artifact_blocks(path):
+        line = _document_evidence_line_text(raw)
+        normalized = _normalized_text_evidence(line)
+        if not normalized:
+            continue
+        attribution_id = None
+        if normalized in identifier_sources:
+            attribution_id = normalized
+        else:
+            match = _DOCUMENT_ATTRIBUTION_RE.match(normalized)
+            if match:
+                candidate = match.group(1).strip()
+                for option in (candidate, candidate.rstrip(".,;:)")):
+                    if option in identifier_sources:
+                        attribution_id = option
+                        break
+        if attribution_id is not None:
+            attributed_sources.update(identifier_sources[attribution_id])
+            continue
+        matches = {
+            index for index, source_norm in enumerate(source_norms)
+            if normalized in source_norm}
+        if matches:
+            passage_matches.append(matches)
+            prose_count += 1
+            continue
+        if _document_heading_allowed(normalized, inputs, context):
+            continue
+        # Any remaining rendered paragraph/table cell is substantive prose.
+        failed = True
+        break
+    grounded = prose_count > 0 and not failed
+    attributed = bool(passage_matches) and all(
+        bool(matches & attributed_sources) for matches in passage_matches)
+    return grounded, attributed
+
+
 def _verify_artifact_substance(
     kind: str,
     path: str,
@@ -2952,6 +3318,29 @@ def _verify_artifact_substance(
     facts = evidence["facts"]
     row_sets = evidence["row_sets"]
     labels = evidence["labels"]
+    text_evidence = evidence.get("text_evidence") or []
+    assignment_context = context.get("assignment")
+    assignment_context = (
+        assignment_context if isinstance(assignment_context, dict) else {})
+    document_text_step_ids = {
+        str(step.get("step_id"))
+        for step in assignment_context.get("steps") or []
+        if isinstance(step, dict)
+        and str(step.get("adapter") or "") in (
+            "document.text", "document.read")
+    }
+    has_document_text_rows = any(
+        entry.get("text_only") and entry.get("document_text_only")
+        and str(entry.get("step_id")) in document_text_step_ids
+        for entry in row_sets)
+    text_only_mode = (
+        kind == "document"
+        and not facts
+        and bool(str(inputs.get("content") or "").strip())
+        and not any(not entry.get("text_only") for entry in row_sets)
+        and (bool(text_evidence) or has_document_text_rows)
+    )
+    text_attributed = False
     checks: Dict[str, Any] = {
         "result_present": False,
         "source_reference_present": not labels,
@@ -2998,9 +3387,21 @@ def _verify_artifact_substance(
             checks["result_present"] = bool(single_found)
         else:
             checks["subjects_covered"] = checks["result_present"]
+    if text_only_mode:
+        try:
+            text_grounded, text_attributed = (
+                _verify_attributed_text_evidence(
+                    path, inputs, context, text_evidence))
+        except Exception:  # noqa: BLE001 — unreadable artifact is a gap
+            text_grounded, text_attributed = False, False
+        checks["result_present"] = text_grounded
+        checks["subjects_covered"] = text_grounded and text_attributed
     if labels:
         checks["source_reference_present"] = any(
             _label_in_text(label, text) for label in labels)
+    if text_only_mode:
+        checks["source_reference_present"] = (
+            bool(checks["source_reference_present"]) and text_attributed)
     format_spec = _office_format_spec(inputs, context, output_type=kind)
     if format_spec:
         checks["teaching_spec_applied"] = True
@@ -13084,6 +13485,13 @@ async def _document_text_read(
                 payload = None
             if isinstance(payload, dict):
                 result["data"] = payload
+        file_name = Path(path).name
+        result["file_name"] = file_name
+        result["source"] = str(
+            binding.get("original_file_name") or file_name)
+        for evidence in result.get("evidence") or []:
+            if isinstance(evidence, dict):
+                evidence.setdefault("file_name", file_name)
         return result
     if not document_id:
         raise NeedsContext({
@@ -13252,16 +13660,23 @@ async def _document_text_read(
     coverage = {"complete": not truncated, "known": True,
                 "truncated": truncated}
     text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    file_name = str(
+        getattr(row, "file_name", "") or document.get("file_name")
+        or Path(str(getattr(row, "file_path", "") or "")).name or "").strip()
+    source_identity = str(
+        document.get("source") or file_name or document_id).strip()
     # ``indexed_version`` may carry an extraction-format prefix (ev3:/ev4:);
     # the source version consumed by readiness is the normalized authoritative
     # source hash. The raw indexed label stays in the extraction lineage.
     result = {
         "status": "applied",
-        "summary": f"read extracted text from {document.get('source') or document_id}",
+        "summary": f"read extracted text from {source_identity or document_id}",
         "text": text[:20000],
         "truncated": truncated,
         "source_version": source_version,
         "resource_id": document_id,
+        "file_name": file_name,
+        "source": source_identity,
         "coverage": coverage,
         "extraction": {
             "indexed_version": indexed_version,
@@ -13284,6 +13699,7 @@ async def _document_text_read(
             "resource_id": document_id,
             "version": source_version,
             "text_sha256": text_hash,
+            **({"file_name": file_name} if file_name else {}),
         }],
     }
     if data is not None:
