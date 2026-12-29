@@ -17,6 +17,8 @@ jest.mock("@/lib/conversation-learning-api", () => ({
   listLearningCandidates: jest.fn(),
   getLearningCandidate: jest.fn(),
   getLearningCandidateHistory: jest.fn(),
+  getConversationEvidence: jest.fn(),
+  suggestCommunicationFromFeedback: jest.fn(),
   createLearningCandidate: jest.fn(),
   reviseLearningCandidate: jest.fn(),
   resolveLearningDependency: jest.fn(),
@@ -33,6 +35,9 @@ const reviseCandidate = learningApi.reviseLearningCandidate as jest.Mock;
 const confirmCandidate = learningApi.confirmLearningCandidate as jest.Mock;
 const promoteCandidate = learningApi.promoteLearningCandidate as jest.Mock;
 const historyFor = learningApi.getLearningCandidateHistory as jest.Mock;
+const getEvidence = learningApi.getConversationEvidence as jest.Mock;
+const suggestFromFeedback =
+  learningApi.suggestCommunicationFromFeedback as jest.Mock;
 
 function review(overrides: Record<string, any> = {}) {
   return {
@@ -1170,5 +1175,376 @@ describe("ConversationLearningReview correction", () => {
       .toHaveTextContent("confirmation was cleared");
     expect(screen.getByTestId("learning-confirm")).toBeEnabled();
     expect(screen.getByTestId("learning-promote")).toBeDisabled();
+  });
+
+  test("native Chat suggestion uses one selected passage, stays read-only, and is cited only after explicit adoption and save", async () => {
+    const selectedExcerpt =
+      "When emailing new mentors, greet them with Dear mentor, and sign off Best.";
+    const suggestedLesson =
+      "Open mentor emails with the approved greeting and closing.";
+    listCandidates.mockResolvedValue([]);
+    getEvidence.mockResolvedValue({
+      thread_id: "chat-thread-1",
+      source_kind: "native_chat",
+      source_revision: "chat-rev-17",
+      messages: [
+        {
+          message_id: "chat-user-1",
+          role: "user",
+          authored_segments: [selectedExcerpt],
+          body: "GENERIC BODY MUST NEVER BE USED",
+        },
+        {
+          message_id: "chat-assistant-1",
+          role: "assistant",
+          authored_segments: ["ASSISTANT SEGMENT MUST NOT BE SELECTED"],
+          body: "ASSISTANT BODY MUST NOT BE SELECTED",
+        },
+        {
+          message_id: "chat-tool-1",
+          role: "tool",
+          authored_segments: ["TOOL SEGMENT MUST NOT BE SELECTED"],
+        },
+      ],
+    });
+    suggestFromFeedback.mockResolvedValue({
+      available: true,
+      prefill: {
+        proposed_lesson: suggestedLesson,
+        format_spec: {
+          greeting: "Dear mentor,",
+          signature: "Best,",
+          subject_prefix: "[Mentor]",
+        },
+      },
+      source_provenance: {
+        message_id: "chat-user-1",
+        source_revision: "chat-rev-17",
+      },
+    });
+    createCandidate.mockResolvedValue(payload({
+      proposed_lesson: suggestedLesson,
+      where_it_applies: {
+        applies_to: ["email"],
+        context: { audience: "new mentors" },
+      },
+      artifact_and_protocol: {
+        format_spec: {
+          greeting: "Dear mentor,",
+          sign_off: "Best,",
+          subject_prefix: "[Mentor]",
+        },
+        conditions: {},
+        decision_options: [],
+      },
+      method_and_assumptions: { method_status: "not_applicable", method: {} },
+    }));
+
+    render(
+      <ConversationLearningReview
+        threadId="chat-thread-1"
+        sourceKind="native_chat"
+        reviewer="owner"
+      />,
+    );
+    await screen.findByTestId("learning-draft-form");
+    await waitFor(() => expect(screen.getByTestId("learning-employee-select"))
+      .toHaveValue("agent-1"));
+    // Rendering the fresh native Chat form loads nothing and saves nothing.
+    expect(getEvidence).not.toHaveBeenCalled();
+    expect(suggestFromFeedback).not.toHaveBeenCalled();
+    expect(createCandidate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("learning-communication-mode"));
+    fireEvent.change(screen.getByTestId("learning-communication-audience"), {
+      target: { value: "new mentors" },
+    });
+    expect(getEvidence).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    await waitFor(() => expect(getEvidence).toHaveBeenCalledTimes(1));
+    expect(getEvidence).toHaveBeenCalledWith("chat-thread-1", "native_chat");
+    expect(suggestFromFeedback).not.toHaveBeenCalled();
+
+    const firstExcerpt = await screen.findByTestId(
+      "learning-feedback-excerpt-chat-user-1-0");
+    expect(firstExcerpt).not.toBeChecked();
+    expect(screen.queryByText("ASSISTANT SEGMENT MUST NOT BE SELECTED"))
+      .not.toBeInTheDocument();
+    expect(screen.queryByText("TOOL SEGMENT MUST NOT BE SELECTED"))
+      .not.toBeInTheDocument();
+    expect(screen.queryByText("GENERIC BODY MUST NEVER BE USED"))
+      .not.toBeInTheDocument();
+
+    fireEvent.click(firstExcerpt);
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    await waitFor(() => expect(suggestFromFeedback).toHaveBeenCalledTimes(1));
+    expect(suggestFromFeedback).toHaveBeenCalledWith({
+      thread_id: "chat-thread-1",
+      source_kind: "native_chat",
+      agent_id: "agent-1",
+      message_id: "chat-user-1",
+      excerpt: selectedExcerpt,
+      source_revision: "chat-rev-17",
+      audience: "new mentors",
+    });
+
+    const preview = await screen.findByTestId("learning-suggestion-preview");
+    expect(preview).toHaveTextContent(suggestedLesson);
+    expect(preview).toHaveTextContent("Dear mentor,");
+    expect(preview).toHaveTextContent("Best,");
+    expect(preview).toHaveTextContent("[Mentor]");
+    expect(preview).toHaveTextContent("Fills blank fields only.");
+    expect(screen.getByTestId("learning-suggestion-provenance"))
+      .toHaveTextContent("chat-user-1");
+    expect(screen.getAllByRole("button", { name: "Use suggestion" }))
+      .toHaveLength(1);
+    expect(screen.queryByTestId("learning-suggestion-fill-blanks"))
+      .not.toBeInTheDocument();
+    // The suggestion is read-only until the mentor explicitly chooses to use it.
+    expect(screen.getByTestId("learning-lesson-input")).toHaveValue("");
+    expect(screen.getByTestId("learning-communication-greeting")).toHaveValue("");
+    expect(screen.getByTestId("learning-communication-audience"))
+      .toHaveValue("new mentors");
+    expect(createCandidate).not.toHaveBeenCalled();
+    expect(confirmCandidate).not.toHaveBeenCalled();
+    expect(promoteCandidate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("learning-suggestion-use"));
+    expect(screen.getByTestId("learning-lesson-input")).toHaveValue(suggestedLesson);
+    expect(screen.getByTestId("learning-communication-greeting"))
+      .toHaveValue("Dear mentor,");
+    expect(screen.getByTestId("learning-communication-signoff"))
+      .toHaveValue("Best,");
+    expect(screen.getByTestId("learning-communication-subject-prefix"))
+      .toHaveValue("[Mentor]");
+    expect(screen.getByTestId("learning-communication-audience"))
+      .toHaveValue("new mentors");
+    expect(screen.getByTestId("learning-suggestion-notice"))
+      .toHaveTextContent("Nothing is saved until you draft the candidate.");
+    expect(createCandidate).not.toHaveBeenCalled();
+    expect(confirmCandidate).not.toHaveBeenCalled();
+    expect(promoteCandidate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("learning-draft-button"));
+    await waitFor(() => expect(createCandidate).toHaveBeenCalledTimes(1));
+    expect(createCandidate.mock.calls[0][0]).toMatchObject({
+      thread_id: "chat-thread-1",
+      source_kind: "native_chat",
+      agent_id: "agent-1",
+      proposed_lesson: suggestedLesson,
+      applies_to: ["email"],
+      context: { audience: "new mentors" },
+      format_spec: {
+        greeting: "Dear mentor,",
+        sign_off: "Best,",
+        subject_prefix: "[Mentor]",
+      },
+      method: {},
+      method_status: "not_applicable",
+      authority_message_id: "chat-user-1",
+      authority_excerpt: selectedExcerpt,
+    });
+    expect(confirmCandidate).not.toHaveBeenCalled();
+    expect(promoteCandidate).not.toHaveBeenCalled();
+  });
+
+  test("Use suggestion fills only blanks and preserves manual native Chat work and audience", async () => {
+    const selectedExcerpt =
+      "Greet new mentors with Dear mentor, and sign off Best.";
+    listCandidates.mockResolvedValue([]);
+    getEvidence.mockResolvedValue({
+      source_revision: "chat-rev-manual",
+      messages: [{
+        message_id: "chat-user-2",
+        role: "user",
+        authored_segments: [selectedExcerpt],
+      }],
+    });
+    suggestFromFeedback.mockResolvedValue({
+      prefill: {
+        proposed_lesson: "SUGGESTED LESSON MUST NOT REPLACE MANUAL WORK",
+        format_spec: {
+          greeting: "Suggested greeting",
+          signature: "Best,",
+          subject_prefix: "[Mentor]",
+        },
+      },
+      source_provenance: { message_id: "chat-user-2" },
+    });
+    createCandidate.mockResolvedValue(payload({
+      where_it_applies: {
+        applies_to: ["email"],
+        context: { audience: "manual audience" },
+      },
+    }));
+
+    render(
+      <ConversationLearningReview
+        threadId="chat-thread-2"
+        sourceKind="native_chat"
+        reviewer="owner"
+      />,
+    );
+    await screen.findByTestId("learning-draft-form");
+    await waitFor(() => expect(screen.getByTestId("learning-employee-select"))
+      .toHaveValue("agent-1"));
+    fireEvent.click(screen.getByTestId("learning-communication-mode"));
+    fireEvent.change(screen.getByTestId("learning-lesson-input"), {
+      target: { value: "Keep my manual lesson." },
+    });
+    fireEvent.change(screen.getByTestId("learning-communication-audience"), {
+      target: { value: "manual audience" },
+    });
+    fireEvent.change(screen.getByTestId("learning-communication-greeting"), {
+      target: { value: "Hello team," },
+    });
+
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    await waitFor(() => expect(getEvidence).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByTestId(
+      "learning-feedback-excerpt-chat-user-2-0"));
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    const preview = await screen.findByTestId("learning-suggestion-preview");
+    expect(preview).toHaveTextContent("Fills blank fields only.");
+    expect(screen.getByTestId("learning-suggestion-provenance"))
+      .toHaveTextContent("chat-user-2");
+    expect(screen.getAllByRole("button", { name: "Use suggestion" }))
+      .toHaveLength(1);
+    expect(screen.queryByTestId("learning-suggestion-fill-blanks"))
+      .not.toBeInTheDocument();
+
+    // Receiving a suggestion never overwrites manual work.
+    expect(screen.getByTestId("learning-lesson-input"))
+      .toHaveValue("Keep my manual lesson.");
+    expect(screen.getByTestId("learning-communication-greeting"))
+      .toHaveValue("Hello team,");
+    expect(screen.getByTestId("learning-communication-signoff")).toHaveValue("");
+    expect(screen.getByTestId("learning-communication-subject-prefix"))
+      .toHaveValue("");
+    expect(createCandidate).not.toHaveBeenCalled();
+    expect(confirmCandidate).not.toHaveBeenCalled();
+    expect(promoteCandidate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("learning-suggestion-use"));
+    expect(screen.getByTestId("learning-lesson-input"))
+      .toHaveValue("Keep my manual lesson.");
+    expect(screen.getByTestId("learning-communication-greeting"))
+      .toHaveValue("Hello team,");
+    expect(screen.getByTestId("learning-communication-signoff"))
+      .toHaveValue("Best,");
+    expect(screen.getByTestId("learning-communication-subject-prefix"))
+      .toHaveValue("[Mentor]");
+    expect(screen.getByTestId("learning-communication-audience"))
+      .toHaveValue("manual audience");
+    expect(createCandidate).not.toHaveBeenCalled();
+    expect(confirmCandidate).not.toHaveBeenCalled();
+    expect(promoteCandidate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("learning-draft-button"));
+    await waitFor(() => expect(createCandidate).toHaveBeenCalledTimes(1));
+    expect(createCandidate.mock.calls[0][0]).toMatchObject({
+      proposed_lesson: "Keep my manual lesson.",
+      context: { audience: "manual audience" },
+      format_spec: {
+        greeting: "Hello team,",
+        sign_off: "Best,",
+        subject_prefix: "[Mentor]",
+      },
+      authority_message_id: "chat-user-2",
+      authority_excerpt: selectedExcerpt,
+    });
+    expect(confirmCandidate).not.toHaveBeenCalled();
+    expect(promoteCandidate).not.toHaveBeenCalled();
+  });
+
+  test("a stale native Chat suggestion response is discarded after scope changes", async () => {
+    let resolveSuggestion: (value: any) => void = () => {};
+    suggestFromFeedback.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveSuggestion = resolve;
+    }));
+    listCandidates.mockResolvedValue([]);
+    getEvidence.mockResolvedValue({
+      source_revision: "chat-rev-stale",
+      messages: [{
+        message_id: "chat-user-3",
+        role: "user",
+        authored_segments: [
+          "First passage for the stale request.",
+          "Second passage selected before the response.",
+        ],
+      }],
+    });
+    createCandidate.mockResolvedValue(payload({
+      proposed_lesson: "Manual lesson survives the stale response.",
+    }));
+
+    render(
+      <ConversationLearningReview
+        threadId="chat-thread-3"
+        sourceKind="native_chat"
+        reviewer="owner"
+      />,
+    );
+    await screen.findByTestId("learning-draft-form");
+    await waitFor(() => expect(screen.getByTestId("learning-employee-select"))
+      .toHaveValue("agent-1"));
+    fireEvent.click(screen.getByTestId("learning-communication-mode"));
+    fireEvent.change(screen.getByTestId("learning-lesson-input"), {
+      target: { value: "Manual lesson survives the stale response." },
+    });
+    fireEvent.change(screen.getByTestId("learning-communication-audience"), {
+      target: { value: "old audience" },
+    });
+    fireEvent.change(screen.getByTestId("learning-communication-greeting"), {
+      target: { value: "Hello mentor," },
+    });
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    await waitFor(() => expect(getEvidence).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByTestId(
+      "learning-feedback-excerpt-chat-user-3-0"));
+    fireEvent.click(screen.getByTestId("learning-suggest-from-feedback"));
+    await waitFor(() => expect(suggestFromFeedback).toHaveBeenCalledTimes(1));
+
+    // The audience and selected passage both change before the response lands.
+    fireEvent.change(screen.getByTestId("learning-communication-audience"), {
+      target: { value: "new audience" },
+    });
+    fireEvent.click(screen.getByTestId("learning-feedback-excerpt-chat-user-3-1"));
+    await act(async () => {
+      resolveSuggestion({
+        available: true,
+        prefill: {
+          proposed_lesson: "STALE SUGGESTION",
+          format_spec: { signature: "STALE SIGNATURE" },
+        },
+        source_provenance: { message_id: "chat-user-3" },
+      });
+    });
+
+    expect(screen.queryByTestId("learning-suggestion-preview"))
+      .not.toBeInTheDocument();
+    expect(screen.queryByText("STALE SUGGESTION")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use suggestion" }))
+      .not.toBeInTheDocument();
+    expect(screen.getByTestId("learning-lesson-input"))
+      .toHaveValue("Manual lesson survives the stale response.");
+    expect(screen.getByTestId("learning-communication-audience"))
+      .toHaveValue("new audience");
+    expect(screen.getByTestId("learning-communication-signoff")).toHaveValue("");
+    expect(createCandidate).not.toHaveBeenCalled();
+    expect(confirmCandidate).not.toHaveBeenCalled();
+    expect(promoteCandidate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("learning-draft-button"));
+    await waitFor(() => expect(createCandidate).toHaveBeenCalledTimes(1));
+    const body = createCandidate.mock.calls[0][0];
+    expect(body.proposed_lesson).toBe("Manual lesson survives the stale response.");
+    expect(body.context).toEqual({ audience: "new audience" });
+    expect(body.format_spec).toEqual({ greeting: "Hello mentor," });
+    expect(body).not.toHaveProperty("authority_message_id");
+    expect(body).not.toHaveProperty("authority_excerpt");
+    expect(suggestFromFeedback).toHaveBeenCalledTimes(1);
+    expect(confirmCandidate).not.toHaveBeenCalled();
   });
 });

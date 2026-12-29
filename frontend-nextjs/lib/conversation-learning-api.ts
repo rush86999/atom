@@ -126,12 +126,67 @@ export async function listLearningThreads(): Promise<LearningThread[]> {
   return data?.threads || [];
 }
 
+export interface ConversationEvidenceAuthoredSegment {
+  text: string;
+}
+
+export interface ConversationEvidenceMessage {
+  message_id: string;
+  role: string;
+  authored_segments?: Array<string | ConversationEvidenceAuthoredSegment>;
+  [key: string]: any;
+}
+
+export interface ConversationEvidence {
+  source_revision?: string;
+  messages?: ConversationEvidenceMessage[];
+  [key: string]: any;
+}
+
 export async function getConversationEvidence(
-  threadId: string
-): Promise<Record<string, any>> {
+  threadId: string,
+  sourceKind = "email"
+): Promise<ConversationEvidence> {
   const { data } = await apiClient.post("/api/conversation-learning/evidence", {
     thread_id: threadId,
+    source_kind: sourceKind,
   });
+  return data;
+}
+
+export interface CommunicationSuggestionPrefill {
+  proposed_lesson?: string;
+  format_spec?: {
+    greeting?: string;
+    signature?: string;
+    subject_prefix?: string;
+  };
+}
+
+export interface CommunicationSuggestion {
+  available?: boolean;
+  prefill?: CommunicationSuggestionPrefill | null;
+  source_provenance?: unknown;
+}
+
+export interface CommunicationSuggestionRequest {
+  thread_id: string;
+  source_kind: "native_chat";
+  agent_id: string;
+  message_id: string;
+  excerpt: string;
+  source_revision: string;
+  audience: string;
+}
+
+export async function suggestCommunicationFromFeedback(
+  payload: CommunicationSuggestionRequest
+): Promise<CommunicationSuggestion> {
+  const { data } = await apiClient.post(
+    "/api/conversation-learning/communication-suggestions",
+    payload,
+    { retry: false }
+  );
   return data;
 }
 

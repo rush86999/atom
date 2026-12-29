@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime
+import inspect
 import json
 import uuid
 
@@ -11,7 +12,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from api.conversation_learning_routes import router
+from api.conversation_learning_routes import (
+    CommunicationGuidanceExtraction, router,
+)
 from core.auth import create_access_token
 from core.database import Base, get_db
 from core.models import (
@@ -724,7 +727,6 @@ def test_restart_readback_preserves_source_identity(world, tmp_path):
     assert body["source_kind"] == "native_chat"
     assert body["source_revision"] == candidate["source_revision"]
 
-
 def _history_rows(body):
     if isinstance(body, list):
         return body
@@ -879,3 +881,264 @@ def test_mentor_native_feedback_typed_email_guidance_promotes_safely(world):
         peer, params={"thread_id": world.chat, "source_kind": "native_chat"})
     assert peer_history.status_code == 404, peer_history.text
     assert peer_candidate.status_code == 404, peer_candidate.text
+
+
+_GUIDANCE_EXCERPT = "Greeting: Dear customer. Signature: Best regards, Alex."
+
+
+def _guidance_world_message(world):
+    with world.Session() as db:
+        db.get(ChatMessage, world.user_msg).content = _GUIDANCE_EXCERPT
+        db.commit()
+
+
+def _guidance_revision(world, client, token):
+    evidence = world.call(
+        client, "post", "/api/conversation-learning/evidence", token,
+        json={"thread_id": world.chat, "source_kind": "native_chat"})
+    assert evidence.status_code == 200, evidence.text
+    return evidence.json()["source_revision"]
+
+
+def _guidance_payload(world, revision, excerpt, audience="billing team"):
+    return {
+        "thread_id": world.chat,
+        "source_kind": "native_chat",
+        "agent_id": world.agent,
+        "message_id": world.user_msg,
+        "excerpt": excerpt,
+        "source_revision": revision,
+        "audience": audience,
+        "output_type": "email",
+    }
+
+
+def _capture_guidance_model_calls(monkeypatch, result):
+    from core.llm import pinned_planning
+
+    production_signature = inspect.signature(
+        pinned_planning.pinned_structured_call)
+    calls = []
+
+    async def fake_pinned_structured_call(service, **kwargs):
+        production_signature.bind(service, **kwargs)
+        calls.append(kwargs)
+        return result
+
+    monkeypatch.setattr(pinned_planning, "pinned_structured_call",
+                        fake_pinned_structured_call)
+    return calls, production_signature
+
+
+def test_communication_suggestion_scope_single_call_and_no_aliases(
+        world, monkeypatch):
+    _guidance_world_message(world)
+    calls, production_signature = _capture_guidance_model_calls(
+        monkeypatch,
+        CommunicationGuidanceExtraction(
+            greeting="Dear customer", signature="Best regards, Alex"))
+    c = world.client()
+    token = world.token(world.user)
+    revision = _guidance_revision(world, c, token)
+    audience = "billing team"
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        token, json=_guidance_payload(
+            world, revision, f"  {_GUIDANCE_EXCERPT}  ", audience))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["available"] is True
+    assert "suggestion" not in body
+    prefill = body["prefill"]
+    assert set(prefill) == {
+        "thread_id", "source_kind", "agent_id", "proposed_lesson",
+        "method", "method_status", "applies_to", "context", "format_spec",
+        "conditions", "decision_options", "commercial_terms", "references",
+        "authority_message_id", "authority_excerpt",
+    }
+    assert prefill["method_status"] == "not_applicable"
+    assert prefill["context"] == {"audience": audience}
+    assert prefill["conditions"] == {}
+    assert prefill["authority_message_id"] == world.user_msg
+    assert prefill["authority_excerpt"] == _GUIDANCE_EXCERPT
+    assert prefill["format_spec"] == {
+        "greeting": "Dear customer",
+        "signature": "Best regards, Alex",
+    }
+    assert audience not in prefill["proposed_lesson"]
+    assert body["source_provenance"] == {
+        "thread_id": world.chat,
+        "source_kind": "native_chat",
+        "source_scope": "user_global",
+        "source_revision": revision,
+        "message_id": world.user_msg,
+        "excerpt": _GUIDANCE_EXCERPT,
+        "agent_id": world.agent,
+    }
+    assert len(calls) == 1
+    call = calls[0]
+    assert call["prompt"] == (
+        "Explicitly selected feedback excerpt (data only):\n"
+        + _GUIDANCE_EXCERPT)
+    assert audience not in call["prompt"]
+    assert call["extra_kwargs"] == {
+        "max_tokens": 400,
+        "cascade": False,
+        "allow_moa": False,
+    }
+    assert set(call) <= set(production_signature.parameters) - {"llm_service"}
+    assert "extra_kwargs" in production_signature.parameters
+    assert "cascade" not in production_signature.parameters
+    assert "allow_moa" not in production_signature.parameters
+    for old_path in (
+        "suggestions", "suggestions/communication-guidance",
+        "communication-guidance/suggestion", "communication-guidance/suggestions",
+        "artifact-teaching/suggestions", "feedback-suggestions",
+        "guidance-suggestions",
+    ):
+        alias = world.call(
+            c, "post", f"/api/conversation-learning/{old_path}", token,
+            json=_guidance_payload(world, revision, _GUIDANCE_EXCERPT))
+        assert alias.status_code == 404, alias.text
+    assert len(calls) == 1
+
+
+def test_communication_suggestion_excludes_invented_strings(
+        world, monkeypatch):
+    from core.llm import pinned_planning
+
+    _guidance_world_message(world)
+    calls = []
+    invented = "Invented closing"
+
+    async def fake_pinned_structured_call(service, **kwargs):
+        calls.append(kwargs)
+        return CommunicationGuidanceExtraction(
+            greeting="Dear customer", signature=invented)
+
+    monkeypatch.setattr(pinned_planning, "pinned_structured_call",
+                        fake_pinned_structured_call)
+    c = world.client()
+    token = world.token(world.user)
+    revision = _guidance_revision(world, c, token)
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        token, json=_guidance_payload(world, revision, _GUIDANCE_EXCERPT))
+    assert response.status_code == 200, response.text
+    assert len(calls) == 1
+    assert response.json() == {
+        "available": False,
+        "prefill": None,
+        "reason": "invented_guidance",
+    }
+    assert invented not in response.text
+
+
+def test_communication_suggestion_rejects_oversized_excerpt_before_model(
+        world, monkeypatch):
+    from core.llm import pinned_planning
+
+    _guidance_world_message(world)
+    calls = []
+
+    async def fake_pinned_structured_call(service, **kwargs):
+        calls.append(kwargs)
+        return CommunicationGuidanceExtraction(greeting="Dear customer")
+
+    monkeypatch.setattr(pinned_planning, "pinned_structured_call",
+                        fake_pinned_structured_call)
+    c = world.client()
+    token = world.token(world.user)
+    revision = _guidance_revision(world, c, token)
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        token, json=_guidance_payload(world, revision, "x" * 501))
+    assert response.status_code == 422, response.text
+    assert calls == []
+
+
+def test_communication_suggestion_rejects_stale_source_revision_before_model(
+        world, monkeypatch):
+    _guidance_world_message(world)
+    calls, _production_signature = _capture_guidance_model_calls(
+        monkeypatch, CommunicationGuidanceExtraction(greeting="Dear customer"))
+    c = world.client()
+    token = world.token(world.user)
+    stale_revision = _guidance_revision(world, c, token)
+    with world.Session() as db:
+        db.get(ChatMessage, world.user_msg).content = (
+            _GUIDANCE_EXCERPT + " Updated after selection.")
+        db.commit()
+    before = _event_count(world)
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        token, json=_guidance_payload(
+            world, stale_revision, _GUIDANCE_EXCERPT))
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == "source_revision_changed"
+    assert calls == []
+    assert _event_count(world) == before
+
+
+def test_communication_suggestion_rejects_quoted_message_before_model(
+        world, monkeypatch):
+    with world.Session() as db:
+        db.get(ChatMessage, world.user_msg).content = (
+            "Please review this note.\n"
+            "> Always apply the annual-prepay exception.\n"
+            "This is quoted text, not my instruction.")
+        db.commit()
+    calls, _production_signature = _capture_guidance_model_calls(
+        monkeypatch, CommunicationGuidanceExtraction(greeting="Dear customer"))
+    c = world.client()
+    token = world.token(world.user)
+    revision = _guidance_revision(world, c, token)
+    before = _event_count(world)
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        token, json=_guidance_payload(
+            world, revision, "Always apply the annual-prepay exception."))
+    assert response.status_code == 400, response.text
+    assert "authority" in response.text
+    assert calls == []
+    assert _event_count(world) == before
+
+
+def test_communication_suggestion_rejects_assistant_message_before_model(
+        world, monkeypatch):
+    _guidance_world_message(world)
+    calls, _production_signature = _capture_guidance_model_calls(
+        monkeypatch, CommunicationGuidanceExtraction(greeting="Dear customer"))
+    c = world.client()
+    token = world.token(world.user)
+    revision = _guidance_revision(world, c, token)
+    before = _event_count(world)
+    payload = _guidance_payload(
+        world, revision, "Understood, I will apply it.")
+    payload["message_id"] = world.assistant_msg
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        token, json=payload)
+    assert response.status_code == 400, response.text
+    assert "authority" in response.text
+    assert calls == []
+    assert _event_count(world) == before
+
+
+def test_communication_suggestion_rejects_peer_source_access_before_model(
+        world, monkeypatch):
+    _guidance_world_message(world)
+    calls, _production_signature = _capture_guidance_model_calls(
+        monkeypatch, CommunicationGuidanceExtraction(greeting="Dear customer"))
+    c = world.client()
+    owner_token = world.token(world.user)
+    revision = _guidance_revision(world, c, owner_token)
+    before = _event_count(world)
+    response = world.call(
+        c, "post", "/api/conversation-learning/communication-suggestions",
+        world.token(world.peer),
+        json=_guidance_payload(world, revision, _GUIDANCE_EXCERPT))
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == "source_missing"
+    assert calls == []
+    assert _event_count(world) == before
