@@ -60,6 +60,16 @@ The saved file is a user-controlled capture, not an independent audit. The exten
 
 No install command, package manager, or build step is required. The downloaded `.txt` file is the only output.
 
+## Tests
+
+Run the popup tests from this folder with Node's built-in test runner. No install or build step is needed:
+
+```sh
+node --test popup.test.cjs
+```
+
+The tests run the actual `popup.js` in a Node `vm` with browser doubles. They do not launch Chrome or make network requests.
+
 ## Handoff to Atom Assignments
 
 The extension does not connect to Atom. The handoff is intentionally manual:

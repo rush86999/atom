@@ -4291,8 +4291,16 @@ export function AssignmentPanel({
           <div className="mt-1 space-y-1 [overflow-wrap:anywhere]">
             <ol className="list-decimal space-y-1 pl-4">
               <li>
-                Open the authorized page in Chrome and click Preview selection
-                in the Selection Evidence extension.
+                See{" "}
+                <a
+                  className="text-indigo-600 underline dark:text-indigo-300"
+                  href="https://github.com/rush86999/atom/tree/main/extensions/selection-evidence#unpacked-install-for-development"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Selection Evidence extension setup
+                </a>{". Open the authorized page in Chrome, select text explicitly, "
+                  + "then click Preview selection."}
               </li>
               <li>
                 Review the preview, then click Save evidence to save the

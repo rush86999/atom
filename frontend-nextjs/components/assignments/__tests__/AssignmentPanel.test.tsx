@@ -326,6 +326,20 @@ test("expands the Source unavailable fallback while keeping the authorized uploa
   await user.click(within(disclosure).getByText("Source unavailable?"));
 
   expect(disclosure).toHaveAttribute("open");
+  const setupLink = within(disclosure).getByRole("link", {
+    name: "Selection Evidence extension setup",
+  });
+  expect(setupLink).toHaveAttribute(
+    "href",
+    "https://github.com/rush86999/atom/tree/main/extensions/selection-evidence#unpacked-install-for-development",
+  );
+  expect(setupLink).toHaveAttribute("target", "_blank");
+  expect(setupLink).toHaveAttribute("rel", "noopener noreferrer");
+  const fallbackText = disclosure.textContent ?? "";
+  const selectTextAt = fallbackText.indexOf("select text explicitly");
+  const previewAt = fallbackText.indexOf("Preview selection");
+  expect(selectTextAt).toBeGreaterThan(-1);
+  expect(previewAt).toBeGreaterThan(selectTextAt);
   expect(disclosure).toHaveTextContent("Open the authorized page in Chrome");
   expect(disclosure).toHaveTextContent("Preview selection");
   expect(disclosure).toHaveTextContent("Selection Evidence extension");
