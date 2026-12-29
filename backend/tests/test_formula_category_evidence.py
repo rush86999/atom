@@ -1102,3 +1102,75 @@ def test_approved_freight_column_rejects_malformed_source_and_sheet_inputs(
     assert rft.approved_freight_column(
         assignment, _launch_source(),
         ["Machine", "Notes", "Freight Total"], db=db) is None
+
+
+def test_approved_freight_column_reuses_copied_equivalent_approvals(monkeypatch):
+    rows = [{"__sheet_row": 5, "Category": "Machinery"}]
+    first_formula = "=SUM($E$2*B5)"
+    second_formula = "=SUM($E$2*B7)"
+    first = _column_lesson(formula=first_formula)
+    second = _column_lesson(
+        lesson_id="second", run_id="run-second", cell="C7",
+        formula=second_formula)
+    for lesson in (first, second):
+        lesson["provenance"]["freight_status"] = "estimate"
+        lesson["provenance"]["guidance"].update(
+            maximum="500", measurement_column="B",
+            fixed_reference_values={"E2": "0.60"},
+        )
+    runs = [
+        _source_run(_source_step(rows, formula=first_formula)),
+        _source_run(_source_step(
+            [{"__sheet_row": 7, "Category": "Machinery"}],
+            cell=f"{_SOURCE_SHEET}!C7", formula=second_formula),
+            run_id="run-second"),
+    ]
+    assignment = _base_assignment("Machinery")
+    columns = ["Machine", "Weight", "Freight Total"]
+    db = _journal_db(monkeypatch, [first, second], runs)
+    assert rft.approved_freight_column(
+        assignment, _launch_source(), columns, db=db) == "Freight Total"
+
+    second["provenance"]["guidance"]["maximum"] = "400"
+    assert rft.approved_freight_column(
+        assignment, _launch_source(), columns, db=db) is None
+
+    second["provenance"]["guidance"]["maximum"] = "500"
+    second["provenance"].pop("freight_status")
+    assert rft.approved_freight_column(
+        assignment, _launch_source(), columns, db=db) is None
+
+
+def test_reviewed_freight_reuses_copied_approvals_with_a_real_receipt(monkeypatch):
+    proof_step = _verified_step([{"__sheet_row": 9, "Category": "Machinery"}])
+    proof_step["result"]["formula_proof"].update(
+        cell=f"{_SOURCE_SHEET}!C9",
+        formula="=SUM($E$2*B9)",
+        computation="99",
+        dependencies=[
+            {"sheet": _SOURCE_SHEET, "cell": "B9", "role": "input", "value": "165"},
+            {"sheet": _SOURCE_SHEET, "cell": "E2", "role": "reference", "value": "0.60"},
+        ],
+    )
+    _patch_verified_step(monkeypatch, proof_step)
+    monkeypatch.setattr(
+        rft, "resolve_accepted_term",
+        lambda role, assignment: {"role": rft.ROLE_CURRENCY, "value": "USD"},
+    )
+    first = _column_lesson(formula="=SUM($E$2*B5)")
+    second = _column_lesson(
+        lesson_id="second", cell="C7", formula="=SUM($E$2*B7)")
+    for lesson in (first, second):
+        lesson["provenance"]["freight_status"] = "estimate"
+        lesson["provenance"]["guidance"].update(
+            maximum="500", measurement_column="B",
+            fixed_reference_values={"E2": "0.60"},
+        )
+    assignment = _base_assignment("Machinery")
+    fact = rft.reviewed_freight_fact(assignment, [second, first])
+    assert fact["value"] == "99"
+    assert fact["source_refs"][0]["id"] in {first["id"], second["id"]}
+    assert fact["source_refs"][0]["sha256"] == "proof-sha"
+
+    first["provenance"]["guidance"]["maximum"] = "400"
+    assert rft.reviewed_freight_fact(assignment, [second, first]) is None
