@@ -3198,6 +3198,231 @@ def _quote_tax_question(assignment: Optional[Dict[str, Any]] = None) -> Dict[str
     }
 
 
+def _quote_item_match_question(
+    assignment: Optional[Mapping[str, Any]],
+    projection: Optional[Mapping[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Ask one fix question when the exact quote-item read cannot cover items.
+
+    Only the sealed requester lines, exact item column, one bound applied
+    read of the single authorized source, an exact IN filter and a complete,
+    verified result can identify zero or duplicate item matches. Truncated,
+    partial or inconsistent evidence is left to the existing validation; no
+    price, amount or error text is inspected.
+    """
+    if not isinstance(assignment, Mapping):
+        return None
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return None
+    if str(provenance.get("started_from") or "") != "employee_objective":
+        return None
+    requester_id = provenance.get("requester_id")
+    requested = provenance.get("requested_quote_lines")
+    item_column = provenance.get("quote_item_column")
+    if (not isinstance(requester_id, str) or not requester_id.strip()
+            or not isinstance(requested, Mapping)
+            or requested.get("requester_id") != requester_id
+            or not isinstance(item_column, str) or not item_column.strip()
+            or _is_internal_quote_column(item_column)):
+        return None
+    lines = requested.get("lines")
+    if not isinstance(lines, list) or not lines or len(lines) > 500:
+        return None
+    item_ids: List[str] = []
+    for line in lines:
+        if not isinstance(line, Mapping):
+            return None
+        item_id = line.get("item_id")
+        if (not isinstance(item_id, str) or not item_id.strip()
+                or item_id in item_ids):
+            return None
+        item_ids.append(item_id)
+
+    sources = assignment.get("sources")
+    if not isinstance(sources, list) or len(sources) != 1:
+        return None
+    raw_source = sources[0]
+    if not isinstance(raw_source, Mapping):
+        return None
+    source_binding = raw_source.get("binding")
+    if not isinstance(source_binding, Mapping):
+        return None
+    source_identity = _source_identity(source_binding)
+    if (source_identity is None
+            or not source_identity.get("resource_id")
+            or not source_identity.get("source_version")
+            or not source_identity.get("sheet")):
+        return None
+
+    steps = assignment.get("steps")
+    if not isinstance(steps, list):
+        return None
+    reads = [
+        step for step in steps
+        if isinstance(step, Mapping)
+        and str(step.get("adapter") or "") == "dataset.read"
+    ]
+    if len(reads) != 1:
+        return None
+    step = reads[0]
+    step_id = step.get("step_id")
+    if (not isinstance(step_id, str) or not step_id.strip()
+            or step.get("historical_result")
+            or step.get("status") != "applied"):
+        return None
+    if projection is None:
+        try:
+            from core.assignment_plan import assignment_projection
+
+            projection = assignment_projection(assignment)
+        except Exception:  # noqa: BLE001 - projection errors fail closed
+            return None
+    if not isinstance(projection, Mapping):
+        return None
+    try:
+        visible = [
+            item for item in projection.get("steps") or []
+            if isinstance(item, Mapping) and item.get("step_id") == step_id
+        ]
+    except Exception:  # noqa: BLE001 - malformed projection fails closed
+        return None
+    if len(visible) != 1 or visible[0].get("historical_result"):
+        return None
+    inputs = step.get("inputs")
+    if not isinstance(inputs, Mapping):
+        return None
+    binding = inputs.get("resource_binding")
+    if _source_identity(binding) != source_identity:
+        return None
+    predicate = {
+        "column": item_column,
+        "operator": "in",
+        "value": list(item_ids),
+    }
+    filters = inputs.get("filters")
+    if (not isinstance(filters, list) or len(filters) != 1
+            or not isinstance(filters[0], Mapping)
+            or dict(filters[0]) != predicate):
+        return None
+
+    result = step.get("result")
+    if not isinstance(result, Mapping):
+        return None
+    coverage = result.get("coverage")
+    if not isinstance(coverage, Mapping):
+        return None
+    complete = coverage.get("complete")
+    expected_count = coverage.get("expected_count")
+    observed_count = coverage.get("observed_count")
+    if (coverage.get("known") is not True
+            or coverage.get("truncated") is not False
+            or not isinstance(complete, bool)
+            or type(expected_count) is not int
+            or type(observed_count) is not int
+            or expected_count < 0
+            or observed_count < 0):
+        return None
+    resource_id = source_identity["resource_id"]
+    source_version = source_identity["source_version"]
+    verification = result.get("verification")
+    if (not isinstance(verification, Mapping)
+            or verification.get("status") != "verified"
+            or verification.get("resource_id") != resource_id
+            or verification.get("version") != source_version):
+        return None
+    if (result.get("resource_id") != resource_id
+            or result.get("source_version") != source_version):
+        return None
+    rows = result.get("rows")
+    matched_count = result.get("matched_count")
+    if (not isinstance(rows, list)
+            or not isinstance(matched_count, int)
+            or isinstance(matched_count, bool)
+            or matched_count != len(rows)):
+        return None
+    occurrences = {item_id: 0 for item_id in item_ids}
+    for row in rows:
+        if not isinstance(row, Mapping):
+            return None
+        value = row.get(item_column)
+        if not isinstance(value, str) or value not in occurrences:
+            return None
+        occurrences[value] += 1
+    missing = [item_id for item_id in item_ids if occurrences[item_id] == 0]
+    duplicate_counts = {
+        item_id: occurrences[item_id]
+        for item_id in item_ids if occurrences[item_id] > 1
+    }
+    if (expected_count != len(item_ids)
+            or expected_count != len(occurrences)
+            or observed_count != sum(
+                1 for count in occurrences.values() if count > 0)
+            or matched_count != sum(occurrences.values())
+            or complete != (not missing)):
+        return None
+    if not missing and not duplicate_counts:
+        return None
+
+    question_item_limit = 5
+
+    def _question_items(values: List[str]) -> str:
+        shown = ", ".join(
+            str(item_id) for item_id in values[:question_item_limit])
+        remaining = len(values) - question_item_limit
+        if remaining > 0:
+            return f"{shown} (+{remaining} more)"
+        return shown
+
+    place = f"{source_identity.get('sheet') or 'source'} ({item_column})"
+    clauses: List[str] = []
+    if missing:
+        verb = "has" if len(missing) == 1 else "have"
+        noun = "row" if len(missing) == 1 else "rows"
+        clauses.append(
+            f"{_question_items(missing)} {verb} no matching {noun} in "
+            f"{place}")
+    if duplicate_counts:
+        duplicate_ids = list(duplicate_counts)
+        verb = "has" if len(duplicate_ids) == 1 else "have"
+        clauses.append(
+            f"{_question_items(duplicate_ids)} {verb} multiple matching "
+            f"rows in {place}")
+    question_text = (
+        f"{'. '.join(clauses)}. Which ID should I use, or should the rate "
+        "card be corrected?")
+    next_action = (
+        "Fix the authorized source so each requested item has exactly one "
+        "matching row, or correct the requested quote item IDs or item "
+        "column to match the source, then retry.")
+    return {
+        "kind": "business_decision",
+        "concept": "quote_item",
+        "question": question_text,
+        "reason": (
+            f"The exact quote-item read for step {step_id} cannot provide "
+            "exactly one verified row for every requested item."),
+        "next_action": next_action,
+        "next_retrieval": (
+            "An authorized source row for each requested quote item, or a "
+            "corrected quote item selection."),
+        "inputs": {
+            "source_step_id": step_id,
+            "resource_id": resource_id,
+            "source_version": source_version,
+            "sheet": source_identity.get("sheet") or "",
+            "item_column": item_column,
+            "requested_items": list(item_ids),
+            "requested_item_count": len(item_ids),
+            "observed_distinct_matched_count": sum(
+                1 for count in occurrences.values() if count > 0),
+            "missing_items": missing,
+            "duplicate_items": list(duplicate_counts),
+            "duplicate_match_counts": duplicate_counts,
+        },
+    }
+
+
 class _FormulaFollowThroughRefused(Exception):
     """A reviewed formula fact cannot settle this run's open freight question."""
 
@@ -3805,6 +4030,22 @@ async def _advance_employee_work(
                     "source": "deterministic",
                     "decision": "clarify",
                     "obligation": question,
+                    "obligation_source": "deterministic_missing_prerequisite",
+                    "progress": "no_progress",
+                })
+                break
+        if (not unread and not waiting_open
+                and not open_unresolved_questions(record)
+                and (assignment.get("provenance") or {}).get("started_from")
+                == "employee_objective"):
+            item_question = _quote_item_match_question(assignment)
+            if item_question:
+                await _record_information_wait(
+                    executor, run_id, [item_question])
+                rounds.append({
+                    "source": "deterministic",
+                    "decision": "clarify",
+                    "obligation": item_question,
                     "obligation_source": "deterministic_missing_prerequisite",
                     "progress": "no_progress",
                 })
