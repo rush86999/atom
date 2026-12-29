@@ -11,6 +11,9 @@ from core.employee_money_terms import (
     resolve_accepted_term,
     validate_role_value,
 )
+from openpyxl.formula.tokenizer import TokenizerError
+from openpyxl.formula.translate import Translator, TranslatorError
+
 from core.formula_output_contract import (
     FormulaOutputContract,
     OutputContractError,
@@ -367,6 +370,12 @@ def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
         version = evidence["version"]
         if formula_category_conflict(rows, scope.get("category")):
             continue
+        receipt_key = (
+            evidence["step"].get("step_id"),
+            canonical_sha256(proof),
+            resource_id,
+            version,
+        )
         for lesson in lessons:
             approval = _current_approval(
                 lesson, role=ROLE_FREIGHT_AMOUNT,
@@ -386,18 +395,32 @@ def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
                 lesson, evidence["step"], proof, resource_id, version)
             if approval.get("freight_status") == "estimate":
                 source_ref["freight_status"] = "estimate"
-            candidates.append({
-                "fact_id": "freight",
-                "authority_ref": "freight",
-                "field_id": ROLE_FREIGHT_AMOUNT,
-                "value": value,
-                "value_type": "decimal",
-                "evidence_state": "established",
-                "subject": dict(scope_identity),
-                "validity": {"currency": output_currency},
-                "source_refs": [source_ref],
-            })
-    return candidates[0] if len(candidates) == 1 else None
+            candidates.append((
+                {
+                    "fact_id": "freight",
+                    "authority_ref": "freight",
+                    "field_id": ROLE_FREIGHT_AMOUNT,
+                    "value": value,
+                    "value_type": "decimal",
+                    "evidence_state": "established",
+                    "subject": dict(scope_identity),
+                    "validity": {"currency": output_currency},
+                    "source_refs": [source_ref],
+                },
+                approval,
+                guidance,
+                receipt_key,
+            ))
+    if not candidates:
+        return None
+    fact, approval, guidance, receipt_key = candidates[0]
+    for _, other_approval, other_guidance, other_receipt_key in candidates[1:]:
+        if other_receipt_key != receipt_key:
+            return None
+        if not _freight_guidance_equivalent(
+                approval, guidance, other_approval, other_guidance):
+            return None
+    return fact
 
 
 def current_reviewed_freight(assignment: dict) -> dict | None:
@@ -473,6 +496,133 @@ def _freight_column_matches(
     )
 
 
+def _normalized_freight_formula(formula: Any) -> str | None:
+    """Validate formula text without rewriting its whitespace or case."""
+    if not isinstance(formula, str) or not formula.startswith("="):
+        return None
+    return formula if len(formula.strip()) >= 2 else None
+
+
+def _translated_freight_formula(
+    formula: str, origin: str, target: str,
+) -> str | None:
+    try:
+        translated = Translator(
+            formula, origin=origin).translate_formula(target)
+    except (KeyError, TypeError, ValueError, IndexError,
+            TokenizerError, TranslatorError):
+        return None
+    return _normalized_freight_formula(translated)
+
+
+def _semantic_decimal(value: Any) -> Decimal | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        number = Decimal(value.strip())
+    except (ArithmeticError, ValueError):
+        return None
+    return number if number.is_finite() else None
+
+
+def _normalized_freight_column(value: Any) -> str | None:
+    if (not isinstance(value, str)
+            or re.fullmatch(r"[A-Z]{1,3}", value) is None):
+        return None
+    return value
+
+
+def _normalized_freight_references(
+    value: Any,
+) -> tuple[tuple[str, str], ...] | None:
+    if not isinstance(value, Mapping):
+        return None
+    references: dict[str, str] = {}
+    for cell, raw in value.items():
+        if (not isinstance(cell, str) or _A1_CELL.fullmatch(cell) is None
+                or _semantic_decimal(raw) is None):
+            return None
+        references[cell] = raw
+    return tuple(sorted(references.items()))
+
+
+def _freight_guidance_semantics(
+    approval: Any, guidance: Any,
+) -> dict[str, Any] | None:
+    if (not isinstance(approval, Mapping)
+            or not isinstance(guidance, Mapping)
+            or approval.get("output_role") != ROLE_FREIGHT_AMOUNT):
+        return None
+    resource_id = guidance.get("resource_id")
+    revision = guidance.get("revision")
+    sheet = guidance.get("sheet")
+    task = guidance.get("task")
+    category = guidance.get("category")
+    unit = guidance.get("unit")
+    maximum = guidance.get("maximum")
+    bound = _semantic_decimal(maximum)
+    measurement_column = _normalized_freight_column(
+        guidance.get("measurement_column"))
+    fixed_references = _normalized_freight_references(
+        guidance.get("fixed_reference_values"))
+    cell = guidance.get("cell")
+    cell_match = _A1_CELL.fullmatch(cell) if isinstance(cell, str) else None
+    formula = _normalized_freight_formula(guidance.get("formula"))
+    currency = approval.get("output_currency")
+    estimate_status = approval.get("freight_status")
+    if (not isinstance(resource_id, str) or not resource_id.strip()
+            or not isinstance(revision, str) or not revision.strip()
+            or not isinstance(sheet, str) or not sheet.strip()
+            or not isinstance(task, str) or not task.strip()
+            or not isinstance(category, str) or not category.strip()
+            or not isinstance(unit, str) or not unit.strip()
+            or bound is None or bound <= 0
+            or measurement_column is None or fixed_references is None
+            or cell_match is None or formula is None
+            or not isinstance(currency, str) or not currency.strip()
+            or not isinstance(estimate_status, str)
+            or not estimate_status.strip()):
+        return None
+    return {
+        "role": ROLE_FREIGHT_AMOUNT,
+        "currency": currency,
+        "estimate_status": estimate_status,
+        "source": (resource_id, revision, sheet),
+        "scope": (task, category, unit),
+        "maximum": maximum,
+        "measurement_column": measurement_column,
+        "fixed_references": fixed_references,
+        "column": cell_match.group(1),
+        "cell": cell,
+        "formula": formula,
+    }
+
+
+def _freight_guidance_equivalent(
+    first_approval: Any, first_guidance: Any,
+    second_approval: Any, second_guidance: Any,
+) -> bool:
+    """Compare exact canonical freight fields except row coordinates/formula."""
+    first = _freight_guidance_semantics(first_approval, first_guidance)
+    second = _freight_guidance_semantics(second_approval, second_guidance)
+    if first is None or second is None:
+        return False
+    for field in (
+        "role", "currency", "estimate_status", "source", "scope",
+        "maximum", "measurement_column", "fixed_references", "column",
+    ):
+        if first[field] != second[field]:
+            return False
+    if first["cell"] == second["cell"]:
+        return False
+    return (
+        _translated_freight_formula(
+            second["formula"], second["cell"], first["cell"]) == first["formula"]
+        and _translated_freight_formula(
+            first["formula"], first["cell"], second["cell"]) == second["formula"]
+    )
+
+
 def _valid_header(header: Any) -> str | None:
     if (not isinstance(header, str) or not header
             or header != header.strip() or header.startswith("_")
@@ -532,8 +682,17 @@ def _approved_freight_column(
         header = _positional_header(sheet_columns, guidance.get("cell"))
         if header is None:
             continue
-        candidates.append(header)
-    return candidates[0] if len(candidates) == 1 else None
+        candidates.append((header, approval, guidance))
+    if not candidates:
+        return None
+    header, approval, guidance = candidates[0]
+    for other_header, other_approval, other_guidance in candidates[1:]:
+        if other_header != header:
+            return None
+        if not _freight_guidance_equivalent(
+                approval, guidance, other_approval, other_guidance):
+            return None
+    return header
 
 
 def _journal_freight_lessons(db: Any, assignment: dict) -> list[dict] | None:
