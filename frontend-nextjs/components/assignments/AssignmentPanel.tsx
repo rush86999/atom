@@ -125,6 +125,13 @@ function isArtifactContentRequired(err: unknown): boolean {
   );
 }
 
+function artifactContentRequiredMessage(deliverableKind: string): string {
+  const output = deliverableKind === "document_reply"
+    ? "document"
+    : deliverableKindLabel(deliverableKind).toLowerCase();
+  return `Add the text for this ${output}, then start again.`;
+}
+
 const FORMULA_FOLLOWTHROUGH_CONFLICT_MESSAGE =
   "Formula guidance was saved, but the assignment changed before it could be applied; retry is safe.";
 
@@ -3106,6 +3113,14 @@ export function AssignmentPanel({
   } | null>(null);
   const planningFailureAlertRef = useRef<HTMLDivElement>(null);
   const lastFocusedFailureRef = useRef<typeof planningFailure>(null);
+  const [artifactContentError, setArtifactContentError] = useState<{
+    detail: string;
+  } | null>(null);
+  const artifactAdvancedRef = useRef<HTMLDetailsElement>(null);
+  const artifactContentRef = useRef<HTMLTextAreaElement>(null);
+  const lastFocusedArtifactContentErrorRef = useRef<typeof artifactContentError>(
+    null,
+  );
 
   useEffect(() => {
     if (!planningFailure || pendingLaunch || busy) {
@@ -3120,10 +3135,24 @@ export function AssignmentPanel({
     alert.scrollIntoView?.({ block: "nearest" });
   }, [planningFailure, pendingLaunch, busy]);
 
+  useEffect(() => {
+    if (!artifactContentError || busy) return;
+    if (lastFocusedArtifactContentErrorRef.current === artifactContentError) {
+      return;
+    }
+    const input = artifactContentRef.current;
+    if (!input) return;
+    lastFocusedArtifactContentErrorRef.current = artifactContentError;
+    if (artifactAdvancedRef.current) artifactAdvancedRef.current.open = true;
+    input.focus();
+    input.scrollIntoView?.({ block: "center" });
+  }, [artifactContentError, busy]);
+
   const start = async () => {
     setBusy(true);
     setError(null);
     setPlanningFailure(null);
+    setArtifactContentError(null);
     try {
       if (!launchReady || pendingLaunch) {
         throw new Error("Check the original submission before starting another task.");
@@ -3615,12 +3644,8 @@ export function AssignmentPanel({
             err,
             "Artifact content is required before starting.",
           ).trim();
-          const sentence = /[.!?]$/.test(rejectedMessage)
-            ? rejectedMessage
-            : `${rejectedMessage}.`;
-          setError(
-            `${sentence} Enter artifact content under Advanced (optional), then start again.`,
-          );
+          if (artifactAdvancedRef.current) artifactAdvancedRef.current.open = true;
+          setArtifactContentError({ detail: rejectedMessage });
           return;
         }
         throw err;
@@ -5487,22 +5512,61 @@ export function AssignmentPanel({
             data-testid="assignment-scope-input"
           />
         ) : null}
-        <details className="rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+        <details
+          ref={artifactAdvancedRef}
+          className="rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          data-testid="assignment-advanced"
+        >
           <summary className="cursor-pointer text-[10px] font-medium">
             Advanced (optional)
           </summary>
           <div className="mt-1 space-y-1">
             <textarea
+              ref={artifactContentRef}
+              id="assignment-artifact-content"
               value={startDraft.content}
-              onChange={(e) =>
-                setStartDraft((d) => ({ ...d, content: e.target.value }))
-              }
+              onChange={(e) => {
+                const content = e.target.value;
+                setStartDraft((d) => ({ ...d, content }));
+                if (content.trim()) setArtifactContentError(null);
+              }}
               placeholder="Artifact content (optional when results supply it)"
               rows={2}
-              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+              className="w-full rounded border px-1.5 py-1 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Artifact content"
+              aria-invalid={artifactContentError ? true : undefined}
+              aria-describedby={
+                artifactContentError
+                  ? "assignment-artifact-content-error"
+                  : undefined
+              }
               disabled={isDocumentReply}
             />
+            {artifactContentError ? (
+              <div className="space-y-0.5">
+                <p
+                  id="assignment-artifact-content-error"
+                  role="alert"
+                  className="break-words text-sm font-medium leading-5 text-rose-700 dark:text-rose-300"
+                  data-testid="assignment-artifact-content-error"
+                >
+                  {artifactContentRequiredMessage(startDraft.deliverableKind)}
+                </p>
+                {artifactContentError.detail
+                  && artifactContentError.detail
+                    !== artifactContentRequiredMessage(startDraft.deliverableKind) ? (
+                  <details
+                    className="text-sm leading-5 text-rose-700 dark:text-rose-300"
+                    data-testid="assignment-artifact-content-error-details"
+                  >
+                    <summary className="cursor-pointer">Error details</summary>
+                    <p className="break-words [overflow-wrap:anywhere]">
+                      {artifactContentError.detail}
+                    </p>
+                  </details>
+                ) : null}
+              </div>
+            ) : null}
             <input
               value={startDraft.expression}
               onChange={(e) =>
