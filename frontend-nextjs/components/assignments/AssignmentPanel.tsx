@@ -1066,7 +1066,7 @@ function buildOverviewArtifactActions(
     kindCounts.set(kindKey, ordinal);
     actionCounts.set(downloadLabel, (actionCounts.get(downloadLabel) || 0) + 1);
     if (descriptor) {
-      const key = `${kindKey}\u0000${descriptor.toLowerCase()}`;
+      const key = `${kindKey}^@${descriptor.toLowerCase()}`;
       descriptorCounts.set(key, (descriptorCounts.get(key) || 0) + 1);
     }
     return { deliverable, kindLabel, kindKey, descriptor, downloadLabel, ordinal };
@@ -1074,7 +1074,7 @@ function buildOverviewArtifactActions(
   const labelCounts = new Map<string, number>();
   const actions: OverviewArtifactAction[] = rows.map((row) => {
     const descriptor = row.descriptor
-      && descriptorCounts.get(`${row.kindKey}\u0000${row.descriptor.toLowerCase()}`) === 1
+      && descriptorCounts.get(`${row.kindKey}^@${row.descriptor.toLowerCase()}`) === 1
       ? row.descriptor
       : null;
     const rowFallbackLabel = !descriptor && (kindCounts.get(row.kindKey) || 0) > 1
@@ -3976,6 +3976,54 @@ export function AssignmentPanel({
   })();
 
   const ComposerContainer = linkedRunId ? "details" : "div";
+  const deliverableKindSelect = (
+    <select
+      value={
+        employeeInventoryQuantityChosen ? "" : startDraft.deliverableKind
+      }
+      disabled={employeeInventoryQuantityChosen}
+      onChange={(e) => {
+        const deliverableKind = e.target.value;
+        const guidedDocumentReply =
+          deliverableKind === "document_reply" && !catalogQuoteActive;
+        setStartDraft((d) => ({
+          ...d,
+          deliverableKind,
+          employeeDecides: guidedDocumentReply
+            ? false
+            : d.employeeDecides,
+          discover: guidedDocumentReply
+            ? false
+            : d.discover,
+        }));
+        if (guidedDocumentReply) {
+          setConnectedRead("");
+          setQuoteMode("guided");
+          setFormulaInventoryQuantity(false);
+          setFormulaOutputUnit("");
+          setCatalogQuoteEnabled(false);
+        }
+        if (guidedDocumentReply
+            && (measure === "__count__" || measure === "__custom__")) {
+          setMeasure("");
+          setCustomMeasure("");
+        }
+      }}
+      className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+      aria-label="Deliverable kind"
+      data-testid="assignment-deliverable-kind"
+    >
+      {startDraft.employeeDecides || employeeInventoryQuantityChosen ? (
+        <option value="">Answer only (no document)</option>
+      ) : null}
+      <option value="document">Document</option>
+      <option value="presentation">Presentation</option>
+      <option value="email_draft">Email draft</option>
+      {!startDraft.employeeDecides || catalogQuoteActive ? (
+        <option value="document_reply">Document + total reply</option>
+      ) : null}
+    </select>
+  );
 
   return (
     <div className={`space-y-3 text-xs text-foreground dark:[color-scheme:dark] ${className}`} data-testid="assignment-panel">
@@ -4496,52 +4544,7 @@ export function AssignmentPanel({
           </p>
         ) : null}
         <div className="flex gap-1">
-          <select
-            value={
-              employeeInventoryQuantityChosen ? "" : startDraft.deliverableKind
-            }
-            disabled={employeeInventoryQuantityChosen}
-            onChange={(e) => {
-              const deliverableKind = e.target.value;
-              const guidedDocumentReply =
-                deliverableKind === "document_reply" && !catalogQuoteActive;
-              setStartDraft((d) => ({
-                ...d,
-                deliverableKind,
-                employeeDecides: guidedDocumentReply
-                  ? false
-                  : d.employeeDecides,
-                discover: guidedDocumentReply
-                  ? false
-                  : d.discover,
-              }));
-              if (guidedDocumentReply) {
-                setConnectedRead("");
-                setQuoteMode("guided");
-                setFormulaInventoryQuantity(false);
-                setFormulaOutputUnit("");
-                setCatalogQuoteEnabled(false);
-              }
-              if (guidedDocumentReply
-                  && (measure === "__count__" || measure === "__custom__")) {
-                setMeasure("");
-                setCustomMeasure("");
-              }
-            }}
-            className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-            aria-label="Deliverable kind"
-            data-testid="assignment-deliverable-kind"
-          >
-            {startDraft.employeeDecides || employeeInventoryQuantityChosen ? (
-              <option value="">Answer only (no document)</option>
-            ) : null}
-            <option value="document">Document</option>
-            <option value="presentation">Presentation</option>
-            <option value="email_draft">Email draft</option>
-            {!startDraft.employeeDecides || catalogQuoteActive ? (
-              <option value="document_reply">Document + total reply</option>
-            ) : null}
-          </select>
+          {!catalogQuoteActive ? deliverableKindSelect : null}
           {isDocumentReply ? (
             <>
               <span className="sr-only">Total source</span>
@@ -5008,6 +5011,11 @@ export function AssignmentPanel({
                 data-testid="assignment-catalog-quote-lines"
                 aria-label="Exact requester line entries"
               >
+                {catalogQuoteActive ? (
+                  <div className="flex gap-1">
+                    {deliverableKindSelect}
+                  </div>
+                ) : null}
                 <p className="font-medium">Exact requester line entries</p>
                 <p>
                   Select exactly one source, choose its Item ID column, and

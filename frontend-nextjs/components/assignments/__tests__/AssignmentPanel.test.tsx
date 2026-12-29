@@ -3205,12 +3205,31 @@ test("employee catalog quote plus reply draft requests document_reply with exact
     target: { value: "Pair this catalog quote with a local reply draft" },
   });
   fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
-  const kind = screen.getByTestId("assignment-deliverable-kind");
-  expect(within(kind).queryByRole("option", { name: "Document + total reply" }))
+  const kindBeforeCatalog = screen.getByTestId("assignment-deliverable-kind");
+  expect(within(kindBeforeCatalog).queryByRole(
+    "option", { name: "Document + total reply" },
+  )).not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-catalog-quote-lines"))
     .not.toBeInTheDocument();
+
   fireEvent.click(screen.getByTestId("assignment-employee-catalog-quote"));
-  expect(within(kind).getByRole("option", { name: "Document + total reply" }))
-    .toBeInTheDocument();
+  const catalogSetup = screen.getByTestId("assignment-catalog-quote-lines");
+  const kind = within(catalogSetup).getByLabelText(
+    "Deliverable kind",
+  ) as HTMLSelectElement;
+  expect(kind).toBe(screen.getByTestId("assignment-deliverable-kind"));
+  expect(screen.getAllByLabelText("Deliverable kind")).toHaveLength(1);
+  expect(within(catalogSetup).getByRole(
+    "option", { name: "Document + total reply" },
+  )).toBeInTheDocument();
+  expect(within(catalogSetup).getByTestId(
+    "assignment-catalog-quote-item-column",
+  )).toBeInTheDocument();
+  expect(kindBeforeCatalog).not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-employee-catalog-quote")
+    .compareDocumentPosition(kind) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(kind).toHaveValue("document");
   fireEvent.change(screen.getByTestId("assignment-catalog-quote-item-column"), {
     target: { value: "Item" },
   });
