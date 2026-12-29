@@ -3598,6 +3598,105 @@ def test_objective_uploaded_document_is_selectable_and_readable(
     assert step["result"]["data"]["po_id"] == "PO-9"
 
 
+def test_uploaded_text_passage_attribution_completes_and_refuses_invented(
+        route_env, tmp_path):
+    import docx
+
+    passage = "Fixture order A-17 has three packages ready for collection."
+    filename = "fixture-order-A-17.txt"
+    source_path = tmp_path / filename
+    source_path.write_text(
+        "Title: Fixture order A-17 collection notice\n"
+        "Source URL: https://example.invalid/orders/A-17\n\n"
+        f"{passage}\n",
+        encoding="utf-8",
+    )
+    route_env["db"].add(IngestedDocument(
+        id="doc-upload-text-1", workspace_id="ws-1", tenant_id="tenant-1",
+        file_name=filename, file_path=str(source_path),
+        file_type="txt", integration_id="upload",
+        external_id="upload-text-1", source_content_hash="v1",
+        freshness_status="fresh"))
+    route_env["db"].commit()
+
+    def start(content):
+        response = route_env["client"].post("/api/assignments", json={
+            "objective": "Prepare a collection notice for fixture order A-17",
+            "sources": [{"kind": "document",
+                         "document_id": "doc-upload-text-1"}],
+            "deliverables": [{
+                "kind": "document",
+                "description": "Collection notice",
+                "content": content,
+            }],
+        })
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def assert_refused(content):
+        result = start(content)
+        assert result["assignment"]["assignment"]["status"] != "completed"
+        detail = route_env["client"].get(
+            f"/api/assignments/{result['run_id']}")
+        assert detail.status_code == 200, detail.text
+        state = detail.json()
+        assert state["assignment"]["status"] != "completed", state
+        steps = {
+            step["adapter"]: step
+            for step in state["assignment"]["steps"]
+        }
+        assert steps["document.text"]["status"] == "applied"
+        assert steps["artifact.document"]["status"] == "waiting"
+        gap = next(item for item in state["open_gaps"]
+                   if item.get("concept") == "artifact_substance")
+        assert gap["step_id"] == steps["artifact.document"]["step_id"]
+        deliverable = next(
+            item for item in state["assignment"]["deliverables"]
+            if item["kind"] == "document")
+        assert deliverable["status"] != "applied", deliverable
+
+    # Run every negative before the positive assertion, so a positive-state
+    # regression cannot hide an accepted invented claim.
+    assert_refused(
+        "## Summary\n\n"
+        "Fixture order A-17 has nine packages ready for collection.\n\n"
+        f"Source: {filename}\n")
+    assert_refused(
+        "## Summary\n\n"
+        f"{passage}\n\n"
+        "Fixture order A-17 includes expedited delivery.\n\n"
+        f"Source: {filename}\n")
+    assert_refused(
+        "## Summary\n\n"
+        "## Delivery schedule\n\n"
+        f"{passage}\n\n"
+        f"Source: {filename}\n")
+
+    attributed = start(
+        "## Summary\n\n"
+        f"{passage}\n\n"
+        f"Source: {filename}\n")
+    assignment = attributed["assignment"]["assignment"]
+    assert assignment["status"] == "completed", assignment
+    internal = route_env["lifecycle"].get_assignment(attributed["run_id"])
+    steps = {step["adapter"]: step for step in internal["steps"]}
+    text_step = steps["document.text"]
+    assert text_step["status"] == "applied", text_step
+    assert passage in text_step["result"]["text"]
+    artifact_step = steps["artifact.document"]
+    assert artifact_step["status"] == "applied", artifact_step
+    assert artifact_step["result"]["substantive"]["ok"] is True
+    deliverable = next(item for item in assignment["deliverables"]
+                       if item["kind"] == "document")
+    document = docx.Document(deliverable["artifact_path"])
+    text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+    for table in document.tables:
+        for row in table.rows:
+            text += "\n" + " | ".join(cell.text for cell in row.cells)
+    assert passage in text, text
+    assert filename in text, text
+
+
 def test_assignment_sources_filters_uploaded_documents_before_limit(
         route_env):
     def add(document_id, file_name, *, workspace_id="ws-1",
