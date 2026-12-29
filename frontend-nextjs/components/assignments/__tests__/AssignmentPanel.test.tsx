@@ -5156,6 +5156,521 @@ test("non-definitive artifact rejection stays pending and does not open Advanced
   expect(apiClient.post).toHaveBeenCalledTimes(1);
 });
 
+test("Advanced starts collapsed, keeps Artifact content first, and collapses each optional group", async () => {
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  const advanced = screen.getByTestId(
+    "assignment-advanced",
+  ) as HTMLDetailsElement;
+  expect(advanced.open).toBe(false);
+
+  fireEvent.click(screen.getByText("Advanced (optional)"));
+  expect(advanced.open).toBe(true);
+
+  const content = within(advanced).getByLabelText("Artifact content");
+  const contentLabel = within(advanced).getByText("Artifact content", {
+    selector: "label",
+  });
+  expect(contentLabel).toBeVisible();
+  expect(contentLabel).toHaveAttribute("for", "assignment-artifact-content");
+  expect(content).toHaveAttribute("id", "assignment-artifact-content");
+  expect(content).toHaveAttribute("rows", "4");
+  expect(content).toHaveClass(
+    "text-base",
+    "dark:border-slate-600",
+    "dark:bg-slate-950",
+    "dark:text-slate-100",
+  );
+
+  const calculations = within(advanced).getByTestId(
+    "assignment-advanced-calculations",
+  ) as HTMLDetailsElement;
+  const conditions = within(advanced).getByTestId(
+    "assignment-advanced-conditions",
+  ) as HTMLDetailsElement;
+  const sendPermissions = within(advanced).getByTestId(
+    "assignment-advanced-send-permissions",
+  ) as HTMLDetailsElement;
+  for (const [group, label] of [
+    [calculations, "Optional calculations"],
+    [conditions, "Task conditions"],
+    [sendPermissions, "Send permissions"],
+  ] as const) {
+    expect(group.tagName).toBe("DETAILS");
+    expect(group.open).toBe(false);
+    expect(group.querySelector("summary")).toHaveTextContent(label);
+    expect(group.querySelector("summary")).toHaveClass(
+      "min-h-[44px]",
+      "text-sm",
+    );
+  }
+  expect(
+    content.compareDocumentPosition(calculations)
+    & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    calculations.compareDocumentPosition(conditions)
+    & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    conditions.compareDocumentPosition(sendPermissions)
+    & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    within(advanced).queryByTestId("assignment-advanced-configured"),
+  ).not.toBeInTheDocument();
+  expect(
+    within(advanced).queryByTestId(
+      "assignment-advanced-calculations-configured",
+    ),
+  ).not.toBeInTheDocument();
+  expect(
+    within(advanced).queryByTestId("assignment-advanced-conditions-configured"),
+  ).not.toBeInTheDocument();
+  expect(
+    within(advanced).queryByTestId(
+      "assignment-advanced-send-permissions-configured",
+    ),
+  ).not.toBeInTheDocument();
+
+  expect(
+    screen.getByTestId("assignment-qualification-input").parentElement,
+  ).toHaveClass("grid-cols-1", "sm:grid-cols-2");
+  expect(
+    screen.getByTestId("assignment-correlation-input").parentElement,
+  ).toHaveClass("grid-cols-1", "sm:grid-cols-2");
+  expect(
+    screen.getByTestId("assignment-standing-recipients").parentElement,
+  ).toHaveClass("grid-cols-1", "sm:grid-cols-2");
+});
+
+test("Advanced summaries flag configured groups while their details stay collapsed", async () => {
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  const advanced = screen.getByTestId(
+    "assignment-advanced",
+  ) as HTMLDetailsElement;
+  expect(advanced.open).toBe(false);
+
+  fireEvent.change(screen.getByLabelText("Calculation expression"), {
+    target: { value: "quantity * price" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-correlation-input"), {
+    target: { value: "await-123" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-recipient-input"), {
+    target: { value: "reviewer@example.com" },
+  });
+
+  expect(advanced.open).toBe(false);
+  expect(
+    screen.getByTestId("assignment-advanced-configured"),
+  ).toHaveTextContent("Configured");
+  expect(
+    screen.getByTestId("assignment-advanced-calculations-configured"),
+  ).toHaveTextContent("Configured");
+  expect(
+    screen.getByTestId("assignment-advanced-conditions-configured"),
+  ).toHaveTextContent("Configured");
+  expect(
+    screen.getByTestId("assignment-advanced-send-permissions-configured"),
+  ).toHaveTextContent("Configured");
+
+  const calculations = screen.getByTestId(
+    "assignment-advanced-calculations",
+  ) as HTMLDetailsElement;
+  const conditions = screen.getByTestId(
+    "assignment-advanced-conditions",
+  ) as HTMLDetailsElement;
+  const sendPermissions = screen.getByTestId(
+    "assignment-advanced-send-permissions",
+  ) as HTMLDetailsElement;
+  expect(calculations.open).toBe(false);
+  expect(conditions.open).toBe(false);
+  expect(sendPermissions.open).toBe(false);
+
+  fireEvent.click(calculations.querySelector("summary")!);
+  expect(calculations.open).toBe(true);
+  expect(screen.getByLabelText("Calculation expression"))
+    .toHaveValue("quantity * price");
+});
+
+test("hidden saved quote calculation JSON stays discoverable through Optional calculations", async () => {
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-line-items-input"), {
+    target: { value: '{"line_items":[]}' },
+  });
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "document_reply" },
+  });
+  expect(screen.queryByTestId("assignment-line-items-input"))
+    .not.toBeInTheDocument();
+
+  const calculations = screen.getByTestId(
+    "assignment-advanced-calculations",
+  ) as HTMLDetailsElement;
+  expect(calculations.open).toBe(false);
+  expect(
+    screen.getByTestId("assignment-advanced-calculations-configured"),
+  ).toHaveTextContent("Configured");
+  expect(
+    screen.getByTestId("assignment-advanced-configured"),
+  ).toHaveTextContent("Configured");
+
+  fireEvent.click(calculations.querySelector("summary")!);
+  expect(calculations.open).toBe(true);
+  expect(
+    screen.getByTestId("assignment-advanced-hidden-line-items"),
+  ).toHaveTextContent(
+    "Saved quote calculation JSON is kept but is not used in this reply mode.",
+  );
+});
+
+test("configured send authority stays visible before Start and keeps the same payload", async () => {
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request));
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Send the reviewed report" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-recipient-input"), {
+    target: { value: "reviewer@example.com" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-standing-recipients"), {
+    target: { value: "ops@example.com, finance@example.com" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-standing-max"), {
+    target: { value: "3" },
+  });
+
+  const advanced = screen.getByTestId(
+    "assignment-advanced",
+  ) as HTMLDetailsElement;
+  expect(advanced.open).toBe(false);
+  const summary = screen.getByTestId("assignment-send-permissions-summary");
+  expect(summary).toBeVisible();
+  expect(summary).toHaveTextContent("reviewer@example.com");
+  expect(summary).toHaveTextContent(
+    "Standing authority: up to 3 sends to ops@example.com, finance@example.com.",
+  );
+  expect(summary).toHaveTextContent(
+    "Optional bounded authority: the named recipients and send count are "
+    + "granted now; matching sends need no per-step approval.",
+  );
+  expect(summary).toHaveTextContent(
+    "Sending stays disabled unless this local build enables the controlled "
+    + "transport or a separate live-send authorization is in force. Any send "
+    + "step still requires explicit approval.",
+  );
+  expect(screen.getAllByText(/Sending stays disabled unless/)).toHaveLength(1);
+
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+  const body = (apiClient.post as jest.Mock).mock.calls[0][1];
+  expect(body.outbound).toEqual({
+    to: ["reviewer@example.com"],
+    subject: "Send the reviewed report",
+  });
+  expect(body.standing_authority).toEqual({
+    actions: ["outbound"],
+    max_effects: 3,
+    recipients: ["ops@example.com", "finance@example.com"],
+  });
+});
+test("guided document source note appears for explicit content only in guided document mode", async () => {
+  render(<AssignmentPanel />);
+  const sourceSelect = (await screen.findByTestId(
+    "assignment-source-select",
+  )) as HTMLSelectElement;
+  const defaultKey = sourceOptionKey(
+    "supplier-invoices",
+    "Invoices",
+    "onedrive",
+    "invoice-drive-1",
+  );
+  await waitFor(() => expect(sourceSelect).toHaveValue(defaultKey));
+
+  const content = screen.getByLabelText(
+    "Artifact content",
+  ) as HTMLTextAreaElement;
+  const kindSelect = screen.getByTestId("assignment-deliverable-kind");
+  expect(screen.queryByTestId("assignment-document-source-note"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(content, { target: { value: "   " } });
+  expect(screen.queryByTestId("assignment-document-source-note"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(content, { target: { value: "Synthetic report body" } });
+  const note = screen.getByTestId("assignment-document-source-note");
+  expect(note).toHaveAttribute("role", "note");
+  expect(note).toHaveTextContent(
+    "Selected source: supplier-invoices / Invoices.",
+  );
+  expect(note).toHaveTextContent(
+    "Use facts from this source and name it in the document.",
+  );
+  expect(note).toHaveTextContent(
+    "You can upload your own .txt source instead and select it if needed.",
+  );
+  expect(note).toHaveClass(
+    "text-sm",
+    "break-words",
+    "[overflow-wrap:anywhere]",
+    "dark:border-indigo-800",
+    "dark:bg-indigo-950/40",
+    "dark:text-indigo-50",
+  );
+  expect(note.className).not.toContain("text-xs");
+  expect(within(note).getByRole("button", { name: "Change source" }))
+    .toHaveAttribute("type", "button");
+  expect(screen.getByTestId("assignment-advanced")).not.toContainElement(note);
+  expect(note.nextElementSibling?.contains(
+    screen.getByTestId("assignment-start-button"),
+  )).toBe(true);
+
+  for (const deliverableKind of [
+    "presentation",
+    "email_draft",
+    "document_reply",
+  ]) {
+    fireEvent.change(kindSelect, { target: { value: deliverableKind } });
+    expect(screen.queryByTestId("assignment-document-source-note"))
+      .not.toBeInTheDocument();
+  }
+
+  fireEvent.change(kindSelect, { target: { value: "document" } });
+  expect(screen.getByTestId("assignment-document-source-note"))
+    .toBeInTheDocument();
+  expect(content).toHaveValue("Synthetic report body");
+
+  const discover = screen.getByTestId("assignment-discover-checkbox");
+  fireEvent.click(discover);
+  expect(discover).toBeChecked();
+  expect(screen.queryByTestId("assignment-document-source-note"))
+    .not.toBeInTheDocument();
+  fireEvent.click(discover);
+  expect(screen.getByTestId("assignment-document-source-note"))
+    .toBeInTheDocument();
+
+  const employeeDecides = screen.getByTestId(
+    "assignment-employee-decides-checkbox",
+  );
+  fireEvent.click(employeeDecides);
+  expect(employeeDecides).toBeChecked();
+  expect(screen.queryByTestId("assignment-document-source-note"))
+    .not.toBeInTheDocument();
+  fireEvent.click(employeeDecides);
+  expect(screen.getByTestId("assignment-document-source-note"))
+    .toBeInTheDocument();
+});
+
+test("guided document source note appears for a missing-content error with an empty draft", async () => {
+  const rejection: any = new Error(
+    "Artifact content is required before starting.",
+  );
+  rejection.response = {
+    status: 409,
+    data: {
+      detail: {
+        error: "artifact_content_required",
+        message: "Artifact content is required before starting.",
+      },
+    },
+  };
+  (apiClient.post as jest.Mock).mockRejectedValueOnce(rejection);
+  render(<AssignmentPanel />);
+  const sourceSelect = await screen.findByTestId("assignment-source-select");
+  await waitFor(() => expect(sourceSelect).toHaveValue(sourceOptionKey(
+    "supplier-invoices",
+    "Invoices",
+    "onedrive",
+    "invoice-drive-1",
+  )));
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Synthetic report with missing content" },
+  });
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(screen.queryByTestId("assignment-document-source-note"))
+    .not.toBeInTheDocument();
+
+  fireEvent.click(start);
+
+  await screen.findByTestId("assignment-artifact-content-error");
+  const note = await screen.findByTestId("assignment-document-source-note");
+  expect(note).toHaveTextContent(
+    "Selected source: supplier-invoices / Invoices.",
+  );
+  expect(note).toHaveTextContent(
+    "Use facts from this source and name it in the document.",
+  );
+  expect(screen.getByLabelText("Artifact content")).toHaveValue("");
+  expect(screen.getByTestId("assignment-advanced")).not.toContainElement(note);
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(within(note).queryByRole("alert")).not.toBeInTheDocument();
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+});
+
+test("guided document source note stays hidden without a selected source", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([]);
+  render(<AssignmentPanel />);
+  await screen.findByRole("option", { name: "No data available yet" });
+  fireEvent.change(screen.getByLabelText("Artifact content"), {
+    target: { value: "Synthetic report body" },
+  });
+  expect(screen.queryByTestId("assignment-document-source-note"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Change source" }))
+    .not.toBeInTheDocument();
+});
+
+test("guided document source note follows the source and Change source focuses it without changing the draft", async () => {
+  const originalScrollIntoView = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "scrollIntoView",
+  );
+  const scrollIntoView = jest.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    writable: true,
+    value: scrollIntoView,
+  });
+  try {
+    const longFileName =
+      "synthetic-report-from-an-unrelated-auto-selected-workbook-with-a-very-long-file-name.xlsx";
+    const first = {
+      dataset_name: "synthetic-report",
+      sheet: "Synthetic Report",
+      file_name: longFileName,
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "synthetic-1",
+      source_version: "v1",
+    };
+    const second = {
+      dataset_name: "budget-workbook",
+      sheet: "Draft Budget",
+      file_name: "budget-draft.xlsx",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "budget-1",
+      source_version: "v2",
+    };
+    (listAssignmentSources as jest.Mock).mockResolvedValue([first, second]);
+    (apiClient.post as jest.Mock).mockImplementation(
+      async (_url, request) => launchResult(request),
+    );
+    const firstKey = sourceOptionKey(
+      first.dataset_name,
+      first.sheet,
+      first.source,
+      first.external_id,
+    );
+    const secondKey = sourceOptionKey(
+      second.dataset_name,
+      second.sheet,
+      second.source,
+      second.external_id,
+    );
+    const user = userEvent.setup();
+    render(<AssignmentPanel />);
+    const sourceSelect = (await screen.findByTestId(
+      "assignment-source-select",
+    )) as HTMLSelectElement;
+    await waitFor(() => expect(sourceSelect).toHaveValue(firstKey));
+    fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+      target: { value: "Prepare the synthetic report" },
+    });
+    const content = screen.getByLabelText(
+      "Artifact content",
+    ) as HTMLTextAreaElement;
+    fireEvent.change(content, { target: { value: "Synthetic report body" } });
+
+    const note = screen.getByTestId("assignment-document-source-note");
+    expect(note).toHaveTextContent(
+      `Selected source: ${longFileName} / Synthetic Report.`,
+    );
+    const changeSource = within(note).getByRole("button", {
+      name: "Change source",
+    });
+    changeSource.focus();
+    await user.keyboard("{Enter}");
+
+    expect(sourceSelect).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+    expect(sourceSelect).toHaveValue(firstKey);
+    expect(content).toHaveValue("Synthetic report body");
+    expect(screen.getByTestId("assignment-objective-input"))
+      .toHaveValue("Prepare the synthetic report");
+    expect(listAssignmentSources).toHaveBeenCalledTimes(1);
+    expect(apiClient.post).not.toHaveBeenCalled();
+    expect(addAssignmentSource).not.toHaveBeenCalled();
+    expect(assignQuestionRecipient).not.toHaveBeenCalled();
+    expect(uploadAssignmentSource).not.toHaveBeenCalled();
+
+    fireEvent.change(sourceSelect, { target: { value: secondKey } });
+    expect(sourceSelect).toHaveValue(secondKey);
+    const updatedNote = screen.getByTestId("assignment-document-source-note");
+    expect(updatedNote).toHaveTextContent(
+      "Selected source: budget-draft.xlsx / Draft Budget.",
+    );
+    expect(updatedNote).not.toHaveTextContent(longFileName);
+    expect(content).toHaveValue("Synthetic report body");
+    expect(screen.getByTestId("assignment-objective-input"))
+      .toHaveValue("Prepare the synthetic report");
+    expect(apiClient.post).not.toHaveBeenCalled();
+
+    const start = screen.getByTestId("assignment-start-button");
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    await waitFor(() => expect(
+      (apiClient.post as jest.Mock).mock.calls.some(
+        ([path]) => path === "/api/assignments",
+      ),
+    ).toBe(true));
+    const body = (apiClient.post as jest.Mock).mock.calls.find(
+      ([path]) => path === "/api/assignments",
+    )![1];
+    expect(body.sources).toEqual([
+      expect.objectContaining({
+        kind: "workbook",
+        dataset_name: "budget-workbook",
+        sheet: "Draft Budget",
+        source: "onedrive",
+        external_id: "budget-1",
+        source_version: "v2",
+      }),
+    ]);
+    expect(body.sources).toHaveLength(1);
+    expect(body.deliverables).toEqual([
+      {
+        kind: "document",
+        description: "Prepare the synthetic report",
+        content: "Synthetic report body",
+      },
+    ]);
+    await waitFor(() => expect(
+      screen.queryByTestId("assignment-document-source-note"),
+    ).not.toBeInTheDocument());
+  } finally {
+    if (originalScrollIntoView) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "scrollIntoView",
+        originalScrollIntoView,
+      );
+    } else {
+      delete (HTMLElement.prototype as any).scrollIntoView;
+    }
+  }
+});
+
 test("uncertain discard keeps the original and blocks a replacement", async () => {
   const intent = beginLaunchIntent(launchScope, { objective: "Keep this task", sources: [], deliverables: [] });
   (apiClient.post as jest.Mock).mockRejectedValue(new Error("cancellation unknown"));
