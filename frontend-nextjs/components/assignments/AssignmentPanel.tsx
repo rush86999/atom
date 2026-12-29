@@ -125,6 +125,39 @@ function isArtifactContentRequired(err: unknown): boolean {
   );
 }
 
+function artifactContentRequiredMessage(deliverableKind: string): string {
+  const output = deliverableKind === "document_reply"
+    ? "document"
+    : deliverableKindLabel(deliverableKind).toLowerCase();
+  return `Add the text for this ${output}, then start again.`;
+}
+
+const STANDING_AUTHORITY_EXPLANATION =
+  "Optional bounded authority: the named recipients and send count are granted "
+  + "now; matching sends need no per-step approval.";
+const SEND_PERMISSION_WARNING =
+  "Sending stays disabled unless this local build enables the controlled "
+  + "transport or a separate live-send authorization is in force. Any send step "
+  + "still requires explicit approval.";
+const ADVANCED_SUMMARY_CLASS =
+  "flex min-h-[44px] cursor-pointer flex-wrap items-center gap-2 px-3 py-2 "
+  + "text-sm font-semibold leading-5 focus-visible:outline-none "
+  + "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500";
+const ADVANCED_FIELD_CLASS =
+  "w-full min-w-0 rounded border border-slate-300 bg-white px-2 py-1.5 "
+  + "text-base leading-6 text-slate-900 placeholder:text-slate-500 "
+  + "focus:border-indigo-500 focus:outline-none focus:ring-2 "
+  + "focus:ring-indigo-500/30 dark:border-slate-600 dark:bg-slate-950 "
+  + "dark:text-slate-100 dark:placeholder:text-slate-400 "
+  + "dark:focus:border-indigo-400";
+const ADVANCED_GROUP_CLASS =
+  "rounded-md border border-slate-200 bg-slate-50 text-slate-900 "
+  + "dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-100";
+const ADVANCED_BADGE_CLASS =
+  "rounded-full border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-xs "
+  + "font-semibold leading-4 text-indigo-800 dark:border-indigo-500 "
+  + "dark:bg-indigo-950 dark:text-indigo-100";
+
 const FORMULA_FOLLOWTHROUGH_CONFLICT_MESSAGE =
   "Formula guidance was saved, but the assignment changed before it could be applied; retry is safe.";
 
@@ -1804,14 +1837,75 @@ function formulaFollowthroughConflictNotice(): string {
     + "refreshed next question. No automatic retry was sent.";
 }
 
+function localA1Cell(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const cell = value.trim();
+  const match = /^([A-Z]{1,3})([1-9]\d*)$/.exec(cell);
+  if (!match) return null;
+  let column = 0;
+  for (const character of match[1]) {
+    column = column * 26 + character.charCodeAt(0) - 64;
+  }
+  const row = Number(match[2]);
+  if (
+    column < 1
+    || column > 16384
+    || !Number.isSafeInteger(row)
+    || row > EXCEL_MAX_ROW
+  ) {
+    return null;
+  }
+  return cell;
+}
+
+function eligibleLocalA1Cells(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const cells: string[] = [];
+  for (const entry of value) {
+    const cell = localA1Cell(entry);
+    if (!cell || seen.has(cell)) continue;
+    seen.add(cell);
+    cells.push(cell);
+  }
+  return cells;
+}
+
+function quoteFreightEligiblePriceCells(
+  gap: unknown,
+  formulaProof: unknown,
+): string[] {
+  const candidate = recordValue(gap);
+  if (candidate) {
+    if (candidate.concept === "quote_freight") {
+      const inputs = recordValue(candidate.inputs);
+      const proof = recordValue(inputs?.proof) || recordValue(candidate.proof);
+      if (proof) return eligibleLocalA1Cells(proof.eligible_price_cells);
+    } else if (textValue(candidate.concept)) {
+      return [];
+    }
+  }
+  const proof = recordValue(formulaProof);
+  if (proof) {
+    if (Object.prototype.hasOwnProperty.call(proof, "eligible_price_cells")) {
+      return eligibleLocalA1Cells(proof.eligible_price_cells);
+    }
+    const nested = recordValue(proof.proof);
+    if (nested) return eligibleLocalA1Cells(nested.eligible_price_cells);
+  }
+  return [];
+}
+
 function FormulaGuidanceControl({
   step, taskVersion, canReview, completed, onSubmit, focusable = false,
+  eligiblePriceCells = [],
 }: {
   step: AssignmentStep;
   taskVersion: number;
   canReview?: boolean;
   completed?: boolean;
   focusable?: boolean;
+  eligiblePriceCells?: string[];
   onSubmit: (
     payload: Parameters<typeof approveFormulaGuidance>[1]
   ) => Promise<unknown>;
@@ -1832,16 +1926,71 @@ function FormulaGuidanceControl({
     output_role: "freight_amount",
   }));
   const [labelFreightEstimate, setLabelFreightEstimate] = useState(false);
+  const [priceCell, setPriceCell] = useState("");
+  const [priceTreatment, setPriceTreatment] = useState<
+    "" | "included" | "separate"
+  >("");
   const [submitting, setSubmitting] = useState(false);
   const [editingOpen, setEditingOpen] = useState(true);
+  const evidenceKey = JSON.stringify([
+    formula?.cell,
+    formula?.formula,
+    formula?.computation,
+    formula?.workbook_revision,
+    formula?.cached_value,
+    formula?.dependencies || [],
+    formula?.selected_for_question_id || "",
+    eligiblePriceCells,
+  ]);
+  const scopeKey = JSON.stringify([
+    draft.task,
+    draft.category,
+    draft.measurement_cell,
+    draft.unit,
+    draft.maximum,
+    draft.output_role,
+    draft.output_currency,
+    draft.output_unit,
+  ]);
   useEffect(() => {
     setDraft((current) => ({ ...current, measurement_cell: prefillCell }));
   }, [prefillCell]);
+  useEffect(() => {
+    setPriceCell("");
+    setPriceTreatment("");
+  }, [evidenceKey, scopeKey]);
   if (!formula || step.historical_result || canReview !== true) return null;
   const update = (key: keyof typeof draft, value: string) =>
     setDraft((current) => ({ ...current, [key]: value }));
   const replenishmentQuantity =
     draft.output_role === "replenishment_quantity";
+  const selectedPriceCell = eligiblePriceCells.includes(priceCell)
+    ? priceCell
+    : "";
+  const selectedPriceTreatment =
+    priceTreatment === "included" || priceTreatment === "separate"
+      ? priceTreatment
+      : null;
+  const normalizedTask = draft.task.trim().toLowerCase();
+  const priceChoiceApplies =
+    normalizedTask === "quote"
+    && draft.output_role === "freight_amount"
+    && eligiblePriceCells.length > 0;
+  const priceChoiceStarted = priceCell !== "" || priceTreatment !== "";
+  const priceChoiceComplete = priceChoiceApplies
+    && Boolean(selectedPriceCell && selectedPriceTreatment);
+  const priceChoicePartial = priceChoiceApplies
+    && priceChoiceStarted
+    && !priceChoiceComplete;
+  const priceChoiceValid = !priceChoicePartial
+    && (!priceChoiceApplies || !priceChoiceStarted || priceChoiceComplete);
+  const priceTreatmentPayload =
+    priceChoiceComplete && selectedPriceCell && selectedPriceTreatment
+      ? {
+          price_cell: selectedPriceCell,
+          price_treatment: selectedPriceTreatment,
+        }
+      : null;
   const complete =
     Boolean(draft.task.trim())
     && Boolean(draft.category.trim())
@@ -1876,6 +2025,7 @@ function FormulaGuidanceControl({
   }
   const id = step.step_id;
   const submit = async () => {
+    if (!complete || !priceChoiceValid || submitting) return;
     setSubmitting(true);
     try {
       const base = {
@@ -1899,6 +2049,7 @@ function FormulaGuidanceControl({
               output_role: "freight_amount",
               output_currency: draft.output_currency,
               ...(labelFreightEstimate ? { freight_status: "estimate" as const } : {}),
+              ...(priceTreatmentPayload || {}),
             };
       await onSubmit(payload);
     } finally {
@@ -1910,6 +2061,8 @@ function FormulaGuidanceControl({
   const labelClass =
     "mb-1 block text-sm font-semibold leading-5 text-indigo-950 dark:text-indigo-100";
   const estimateHelpId = `formula-guidance-${id}-estimate-help`;
+  const priceTreatmentHelpId = `formula-guidance-${id}-price-treatment-help`;
+  const priceChoiceVisible = priceChoiceApplies;
   return (
     <details
       id={focusable ? `assignment-formula-guidance-${id}` : undefined}
@@ -2058,6 +2211,100 @@ function FormulaGuidanceControl({
                 </p>
               </div>
             )}
+            {priceChoiceVisible && (
+              <fieldset
+                className="min-w-0 rounded-md border border-indigo-200 bg-white/70 p-3 dark:border-indigo-800 dark:bg-slate-900/50"
+                data-testid={`assignment-formula-price-choice-${id}`}
+              >
+                <legend className="px-1 text-sm font-semibold leading-5 text-indigo-950 dark:text-indigo-100">
+                  Freight for future matching prices (optional)
+                </legend>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={`formula-guidance-${id}-price-cell`}
+                      className={labelClass}
+                    >
+                      Price cell
+                    </label>
+                    <select
+                      id={`formula-guidance-${id}-price-cell`}
+                      value={selectedPriceCell}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setPriceCell(
+                          eligiblePriceCells.includes(value) ? value : "",
+                        );
+                        if (!value) setPriceTreatment("");
+                      }}
+                      className={fieldClass}
+                      aria-describedby={priceTreatmentHelpId}
+                      data-testid={`assignment-formula-guidance-price-cell-${id}`}
+                    >
+                      <option value="">Ask each time (default)</option>
+                      {eligiblePriceCells.map((cell) => (
+                        <option key={cell} value={cell}>
+                          {cell}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="min-w-0">
+                    <label
+                      htmlFor={`formula-guidance-${id}-price-treatment`}
+                      className={labelClass}
+                    >
+                      Price treatment
+                    </label>
+                    <select
+                      id={`formula-guidance-${id}-price-treatment`}
+                      value={priceTreatment}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setPriceTreatment(
+                          value === "included" || value === "separate"
+                            ? value
+                            : "",
+                        );
+                        if (!value) setPriceCell("");
+                      }}
+                      className={fieldClass}
+                      aria-describedby={
+                        priceChoicePartial
+                          ? `${priceTreatmentHelpId} ${priceTreatmentHelpId}-error`
+                          : priceTreatmentHelpId
+                      }
+                      data-testid={`assignment-formula-guidance-price-treatment-${id}`}
+                    >
+                      <option value="">Ask each time (default)</option>
+                      <option value="included">Included</option>
+                      <option value="separate">Separate</option>
+                    </select>
+                  </div>
+                </div>
+                <p
+                  id={priceTreatmentHelpId}
+                  className="mt-2 text-sm leading-6 text-indigo-900 dark:text-indigo-100"
+                  data-testid="assignment-formula-price-treatment-help"
+                >
+                  Included does not add freight; Separate adds it. This sets
+                  whether to add freight for future matching prices and is
+                  independent of the estimate label. Leave both as Ask each
+                  time (default) to omit both fields.
+                </p>
+                {priceChoicePartial && (
+                  <p
+                    id={`${priceTreatmentHelpId}-error`}
+                    role="alert"
+                    className="mt-1 text-sm font-medium leading-6 text-rose-700 dark:text-rose-300"
+                    data-testid="assignment-formula-price-treatment-error"
+                  >
+                    Choose both an eligible price cell and Included or Separate,
+                    or leave both as Ask each time (default).
+                  </p>
+                )}
+              </fieldset>
+            )}
           </div>
         </details>
         {scopePreview && (
@@ -2073,7 +2320,7 @@ function FormulaGuidanceControl({
             size="sm"
             type="button"
             className="min-h-[44px] text-base"
-            disabled={submitting || !complete}
+            disabled={submitting || !complete || !priceChoiceValid}
             onClick={submit}
             data-testid={`assignment-formula-guidance-approve-${id}`}
           >
@@ -2915,6 +3162,9 @@ export function AssignmentPanel({
     () => sourceDisplayLabels(sources),
     [sources],
   );
+  const selectedSourceLabel = selectedSource
+    ? sourceLabels.get(sourceKey(selectedSource)) || sourceBaseLabel(selectedSource)
+    : "";
   const correctionSummaries = summaries.filter(canLinkCorrection);
   const selectedCorrectsRunId = correctionSummaries.some(
     (item) => item.run_id === correctsRunId
@@ -3165,15 +3415,16 @@ export function AssignmentPanel({
     && (startDraft.employeeDecides
       ? employeeSourceKeys.includes(formulaSourceKey)
       : selectedSourceKey === formulaSourceKey);
-  const catalogQuoteFormulaReuseEligible = Boolean(formulaSource)
+  const catalogQuoteFormulaScopeAvailable = Boolean(formulaSource)
     && catalogQuoteActive
     && catalogQuoteHasOneSource
     && catalogQuotePriceSourceKey !== ""
-    && formulaSourceKey === catalogQuotePriceSourceKey
+    && formulaSourceKey === catalogQuotePriceSourceKey;
+  const catalogQuoteFormulaReuseEligible = catalogQuoteFormulaScopeAvailable
     && catalogQuoteItemColumnReady
     && requesterQuoteLines.length === 1;
   const catalogQuoteFormulaScopeOnlyEligible =
-    catalogQuoteFormulaReuseEligible
+    catalogQuoteFormulaScopeAvailable
     && formulaColumn === ""
     && formulaRow.trim() === "";
   const catalogQuoteFormulaRowOptional =
@@ -3201,6 +3452,8 @@ export function AssignmentPanel({
     && (!formulaReady
       || (manualInventoryQuantityChosen && !formulaScopeOutputUnit));
   const quoteFormulaIncomplete = formulaIncomplete && !inventoryQuantityChosen;
+  const catalogQuoteFormulaScopeHint = catalogQuoteFormulaScopeAvailable
+    && !formulaFieldsTouched;
   const requestedOutput = !employeeInventoryQuantityChosen
     && (
       startDraft.deliverableKind === "document"
@@ -3270,6 +3523,51 @@ export function AssignmentPanel({
   } | null>(null);
   const planningFailureAlertRef = useRef<HTMLDivElement>(null);
   const lastFocusedFailureRef = useRef<typeof planningFailure>(null);
+  const [artifactContentError, setArtifactContentError] = useState<{
+    detail: string;
+  } | null>(null);
+  const artifactAdvancedRef = useRef<HTMLDetailsElement>(null);
+  const artifactContentRef = useRef<HTMLTextAreaElement>(null);
+  const lastFocusedArtifactContentErrorRef = useRef<typeof artifactContentError>(
+    null,
+  );
+  const outboundRecipient = startDraft.recipient.trim();
+  const calculationsConfigured = Boolean(
+    startDraft.expression.trim() || startDraft.lineItems.trim(),
+  );
+  const conditionsConfigured = Boolean(
+    startDraft.correlation.trim() || missingFact.trim(),
+  );
+  const standingRecipientsList = standingRecipients
+    .split(/[,\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const standingMaxValue = Number(standingMax);
+  const standingAuthorityActive = Number.isInteger(standingMaxValue)
+    && standingMaxValue > 0
+    && standingRecipientsList.length > 0;
+  const standingFieldsStarted = Boolean(
+    standingRecipients.trim() || standingMax.trim(),
+  );
+  const sendPermissionsConfigured = Boolean(
+    outboundRecipient || standingFieldsStarted,
+  );
+  const sendPermissionsApply = !startDraft.employeeDecides
+    && !isDocumentReply
+    && !reviewedQuantityReady;
+  const advancedConfigured = Boolean(
+    startDraft.content.trim()
+    || calculationsConfigured
+    || conditionsConfigured
+    || sendPermissionsConfigured,
+  );
+  const showLineItemsField = !isDocumentReply || quoteMode === "json";
+  const showGuidedDocumentSourceNote =
+    startDraft.deliverableKind === "document"
+    && !startDraft.employeeDecides
+    && !startDraft.discover
+    && Boolean(selectedSource)
+    && (startDraft.content.trim() !== "" || artifactContentError !== null);
 
   useEffect(() => {
     if (!planningFailure || pendingLaunch || busy) {
@@ -3284,10 +3582,24 @@ export function AssignmentPanel({
     alert.scrollIntoView?.({ block: "nearest" });
   }, [planningFailure, pendingLaunch, busy]);
 
+  useEffect(() => {
+    if (!artifactContentError || busy) return;
+    if (lastFocusedArtifactContentErrorRef.current === artifactContentError) {
+      return;
+    }
+    const input = artifactContentRef.current;
+    if (!input) return;
+    lastFocusedArtifactContentErrorRef.current = artifactContentError;
+    if (artifactAdvancedRef.current) artifactAdvancedRef.current.open = true;
+    input.focus();
+    input.scrollIntoView?.({ block: "center" });
+  }, [artifactContentError, busy]);
+
   const start = async () => {
     setBusy(true);
     setError(null);
     setPlanningFailure(null);
+    setArtifactContentError(null);
     try {
       if (!launchReady || pendingLaunch) {
         throw new Error("Check the original submission before starting another task.");
@@ -3779,12 +4091,8 @@ export function AssignmentPanel({
             err,
             "Artifact content is required before starting.",
           ).trim();
-          const sentence = /[.!?]$/.test(rejectedMessage)
-            ? rejectedMessage
-            : `${rejectedMessage}.`;
-          setError(
-            `${sentence} Enter artifact content under Advanced (optional), then start again.`,
-          );
+          if (artifactAdvancedRef.current) artifactAdvancedRef.current.open = true;
+          setArtifactContentError({ detail: rejectedMessage });
           return;
         }
         throw err;
@@ -4069,8 +4377,14 @@ export function AssignmentPanel({
   const renderFormulaGuidance = (
     s: NonNullable<typeof detail>["assignment"]["steps"][number],
     focusable = false,
-  ) =>
-    detail && s.formula_proof && detail.task_version ? (
+    quoteFreightGap?: unknown,
+  ) => {
+    if (!detail || !s.formula_proof || !detail.task_version) return null;
+    const eligiblePriceCells = quoteFreightEligiblePriceCells(
+      quoteFreightGap,
+      s.formula_proof,
+    );
+    return (
       <FormulaGuidanceControl
         key={`${detail.run_id}:${s.step_id}:formula-guidance`}
         step={s}
@@ -4078,6 +4392,7 @@ export function AssignmentPanel({
         canReview={detail.can_review_formula}
         completed={detail.assignment.status === "completed"}
         focusable={focusable}
+        eligiblePriceCells={eligiblePriceCells}
         onSubmit={(payload) =>
           act(
             async () => {
@@ -4095,7 +4410,8 @@ export function AssignmentPanel({
           )
         }
       />
-    ) : null;
+    );
+  };
   const overviewStatusLabel = detail
     ? budgetStopped
       ? "Stopped"
@@ -4209,6 +4525,13 @@ export function AssignmentPanel({
     return "Continue with the current step.";
   })();
 
+  const openFormulaSetup = () => {
+    const setup = formulaSetupRef.current;
+    if (!setup) return;
+    setup.open = true;
+    setup.focus();
+    setup.scrollIntoView?.({ block: "nearest" });
+  };
   const ComposerContainer = linkedRunId ? "details" : "div";
   const deliverableKindSelect = (
     <select
@@ -4475,6 +4798,35 @@ export function AssignmentPanel({
             className="min-w-0 flex-1 text-[10px] text-slate-900 dark:text-slate-100"
           />
         </div>
+        <details
+          className="min-w-0 rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          data-testid="assignment-source-fallback"
+        >
+          <summary className="cursor-pointer text-sm font-medium">
+            Source unavailable?
+          </summary>
+          <div className="mt-1 space-y-1 [overflow-wrap:anywhere]">
+            <ol className="list-decimal space-y-1 pl-4">
+              <li>
+                See{" "}
+                <a
+                  className="text-indigo-600 underline dark:text-indigo-300"
+                  href="https://github.com/rush86999/atom/tree/main/extensions/selection-evidence#unpacked-install-for-development"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Selection Evidence extension setup
+                </a>{". Open the authorized page in Chrome, select text explicitly, "
+                  + "then click Preview selection."}
+              </li>
+              <li>
+                Review the preview, then click Save evidence to save the
+                selection as a text file.
+              </li>
+            </ol>
+            <p>Upload the saved text file using the upload above.</p>
+          </div>
+        </details>
         {startDraft.employeeDecides && !startDraft.discover ? (
           <div
             className="max-h-28 space-y-1 overflow-auto rounded border bg-white p-1 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
@@ -4585,8 +4937,14 @@ export function AssignmentPanel({
                     ? "Choose a formula column and enter the category and "
                       + "measurement unit, or leave Formula column and "
                       + "Formula row blank to try matching approved guidance. "
-                    : "Enter the original Excel row and the category and "
-                      + "measurement unit that apply to this workbook formula. "}
+                    : catalogQuoteFormulaScopeAvailable
+                      ? "Enter the category and measurement unit to record "
+                        + "explicit scope for mentor review. Formulas must be "
+                        + "verified per item. Leave Formula column and Formula "
+                        + "row blank, or choose a formula column and enter an "
+                        + "exact Excel row. "
+                      : "Enter the original Excel row and the category and "
+                        + "measurement unit that apply to this workbook formula. "}
                 {startDraft.employeeDecides
                   ? "For an inventory quantity, the approved mentor lesson "
                     + "supplies the output unit."
@@ -4737,9 +5095,17 @@ export function AssignmentPanel({
                             + "matching approved guidance, or choose a formula "
                             + "column and enter an exact Excel row from 1 to "
                             + "1048576. Or clear all the formula fields."
-                          : "Choose a formula column, enter an exact Excel row from 1 to "
-                            + "1048576, and enter the category and measurement unit. Or "
-                            + "clear all four fields."}
+                          : catalogQuoteFormulaScopeAvailable
+                            ? "Enter both the formula category and measurement "
+                              + "unit to record explicit scope for mentor "
+                              + "review. Formulas must be verified per item. "
+                              + "Leave Formula column and Formula row blank, or "
+                              + "choose a formula column and enter an exact "
+                              + "Excel row from 1 to 1048576. Or clear all the "
+                              + "formula fields."
+                            : "Choose a formula column, enter an exact Excel row from 1 to "
+                              + "1048576, and enter the category and measurement unit. Or "
+                              + "clear all four fields."}
                 </p>
               ) : null}
             </div>
@@ -5572,7 +5938,7 @@ export function AssignmentPanel({
             JSON. Clear one of them before starting.
           </p>
         ) : null}
-        <div className="grid grid-cols-2 gap-1">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <input
             value={qualification}
             onChange={(e) => setQualification(e.target.value)}
@@ -5651,114 +6017,286 @@ export function AssignmentPanel({
             data-testid="assignment-scope-input"
           />
         ) : null}
-        <details className="rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-          <summary className="cursor-pointer text-[10px] font-medium">
+        <details
+          ref={artifactAdvancedRef}
+          className="rounded-md border border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+          data-testid="assignment-advanced"
+        >
+          <summary className={ADVANCED_SUMMARY_CLASS}>
             Advanced (optional)
-          </summary>
-          <div className="mt-1 space-y-1">
-            <textarea
-              value={startDraft.content}
-              onChange={(e) =>
-                setStartDraft((d) => ({ ...d, content: e.target.value }))
-              }
-              placeholder="Artifact content (optional when results supply it)"
-              rows={2}
-              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-              aria-label="Artifact content"
-              disabled={isDocumentReply}
-            />
-            <input
-              value={startDraft.expression}
-              onChange={(e) =>
-                setStartDraft((d) => ({ ...d, expression: e.target.value }))
-              }
-              placeholder="Formula expression (advanced; ignored when a measure is selected)"
-              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-              aria-label="Calculation expression"
-              disabled={isDocumentReply}
-            />
-            {!isDocumentReply || quoteMode === "json" ? (
-              <textarea
-                value={startDraft.lineItems}
-                onChange={(e) =>
-                  setStartDraft((d) => ({ ...d, lineItems: e.target.value }))
-                }
-                placeholder={
-                  'Quote calculation JSON, e.g. {"line_items":[{"item_id":"A",'
-                  + '"quantity":"2","unit":"each","pack_size":"1",'
-                  + '"unit_price":"100.00","price_basis":"contract",'
-                  + '"currency":"USD"}],"currency":"USD",'
-                  + '"freight":"20.00","tax":{"basis":"amount","amount":"0"}}'
-                }
-                rows={3}
-                className="w-full rounded border px-1.5 py-1 font-mono text-[10px] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-                aria-label="Quote calculation JSON"
-                data-testid="assignment-line-items-input"
-              />
+            {advancedConfigured ? (
+              <span
+                className={ADVANCED_BADGE_CLASS}
+                data-testid="assignment-advanced-configured"
+              >
+                Configured
+              </span>
             ) : null}
-            <input
-              value={startDraft.recipient}
-              onChange={(e) =>
-                setStartDraft((d) => ({ ...d, recipient: e.target.value }))
-              }
-              placeholder="Prepare a send approval for this recipient (optional)"
-              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-              aria-label="Send recipient"
-              data-testid="assignment-recipient-input"
-              disabled={isDocumentReply}
-            />
-            <input
-              value={startDraft.correlation}
-              onChange={(e) =>
-                setStartDraft((d) => ({ ...d, correlation: e.target.value }))
-              }
-              placeholder="Correlation id for an external-fact wait (optional)"
-              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-              aria-label="Correlation id"
-              data-testid="assignment-correlation-input"
-              disabled={isDocumentReply}
-            />
-            <input
-              value={missingFact}
-              onChange={(e) => setMissingFact(e.target.value)}
-              placeholder="Missing fact (for example delivery_term)"
-              className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-              aria-label="Missing fact"
-              data-testid="assignment-missing-fact-input"
-              disabled={isDocumentReply}
-            />
-            <div className="grid grid-cols-2 gap-1">
-              <input
-                value={standingRecipients}
-                onChange={(e) => setStandingRecipients(e.target.value)}
-                placeholder="Standing authority recipients"
-                className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-                aria-label="Standing authority recipients"
-                data-testid="assignment-standing-recipients"
+          </summary>
+          <div className="space-y-3 border-t border-slate-200 px-3 pb-3 pt-2 dark:border-slate-700">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="assignment-artifact-content"
+                className="block text-sm font-semibold leading-5 text-slate-900 dark:text-slate-100"
+              >
+                Artifact content
+              </label>
+              <p className="text-sm leading-5 text-slate-600 dark:text-slate-300">
+                Add the text for this artifact. Leave blank only when selected
+                results supply it.
+              </p>
+              <textarea
+                ref={artifactContentRef}
+                id="assignment-artifact-content"
+                value={startDraft.content}
+                onChange={(e) => {
+                  const content = e.target.value;
+                  setStartDraft((d) => ({ ...d, content }));
+                  if (content.trim()) setArtifactContentError(null);
+                }}
+                placeholder="Artifact content (optional when results supply it)"
+                rows={4}
+                className={ADVANCED_FIELD_CLASS}
+                aria-label="Artifact content"
+                aria-invalid={artifactContentError ? true : undefined}
+                aria-describedby={
+                  artifactContentError
+                    ? "assignment-artifact-content-error"
+                    : undefined
+                }
                 disabled={isDocumentReply}
               />
-              <input
-                value={standingMax}
-                onChange={(e) => setStandingMax(e.target.value)}
-                placeholder="Max sends"
-                inputMode="numeric"
-                className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-                aria-label="Standing authority max sends"
-                data-testid="assignment-standing-max"
-                disabled={isDocumentReply}
-              />
+              {artifactContentError ? (
+                <div className="space-y-0.5">
+                  <p
+                    id="assignment-artifact-content-error"
+                    role="alert"
+                    className="break-words text-sm font-medium leading-5 text-rose-700 dark:text-rose-300"
+                    data-testid="assignment-artifact-content-error"
+                  >
+                    {artifactContentRequiredMessage(startDraft.deliverableKind)}
+                  </p>
+                  {artifactContentError.detail
+                    && artifactContentError.detail
+                      !== artifactContentRequiredMessage(startDraft.deliverableKind) ? (
+                    <details
+                      className="text-sm leading-5 text-rose-700 dark:text-rose-300"
+                      data-testid="assignment-artifact-content-error-details"
+                    >
+                      <summary className="cursor-pointer">Error details</summary>
+                      <p className="break-words [overflow-wrap:anywhere]">
+                        {artifactContentError.detail}
+                      </p>
+                    </details>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
-            <p className="text-[10px] text-muted-foreground">
-              Optional bounded authority: the named recipients and send count
-              are granted now; matching sends need no per-step approval.
-            </p>
-            <p className="text-[10px] text-muted-foreground">
-              Sending stays disabled unless this local build enables the
-              controlled transport or a separate live-send authorization is in
-              force. Any send step still requires explicit approval.
-            </p>
+            <details
+              className={ADVANCED_GROUP_CLASS}
+              data-testid="assignment-advanced-calculations"
+            >
+              <summary className={ADVANCED_SUMMARY_CLASS}>
+                Optional calculations
+                {calculationsConfigured ? (
+                  <span
+                    className={ADVANCED_BADGE_CLASS}
+                    data-testid="assignment-advanced-calculations-configured"
+                  >
+                    Configured
+                  </span>
+                ) : null}
+              </summary>
+              <div className="space-y-2 border-t border-slate-200 px-3 py-3 dark:border-slate-700">
+                <input
+                  value={startDraft.expression}
+                  onChange={(e) =>
+                    setStartDraft((d) => ({ ...d, expression: e.target.value }))
+                  }
+                  placeholder="Formula expression (advanced; ignored when a measure is selected)"
+                  className={ADVANCED_FIELD_CLASS}
+                  aria-label="Calculation expression"
+                  disabled={isDocumentReply}
+                />
+                {showLineItemsField ? (
+                  <textarea
+                    value={startDraft.lineItems}
+                    onChange={(e) =>
+                      setStartDraft((d) => ({
+                        ...d,
+                        lineItems: e.target.value,
+                      }))
+                    }
+                    placeholder={
+                      'Quote calculation JSON, e.g. {"line_items":[{"item_id":"A",'
+                      + '"quantity":"2","unit":"each","pack_size":"1",'
+                      + '"unit_price":"100.00","price_basis":"contract",'
+                      + '"currency":"USD"}],"currency":"USD",'
+                      + '"freight":"20.00","tax":{"basis":"amount","amount":"0"}}'
+                    }
+                    rows={4}
+                    className={`${ADVANCED_FIELD_CLASS} font-mono text-sm leading-5`}
+                    aria-label="Quote calculation JSON"
+                    data-testid="assignment-line-items-input"
+                  />
+                ) : null}
+                {!showLineItemsField && startDraft.lineItems.trim() ? (
+                  <p
+                    className="text-sm leading-5 text-amber-800 dark:text-amber-200"
+                    data-testid="assignment-advanced-hidden-line-items"
+                  >
+                    Saved quote calculation JSON is kept but is not used in this
+                    reply mode. Switch the total source to Advanced quote JSON
+                    to view or edit it.
+                  </p>
+                ) : null}
+              </div>
+            </details>
+            <details
+              className={ADVANCED_GROUP_CLASS}
+              data-testid="assignment-advanced-conditions"
+            >
+              <summary className={ADVANCED_SUMMARY_CLASS}>
+                Task conditions
+                {conditionsConfigured ? (
+                  <span
+                    className={ADVANCED_BADGE_CLASS}
+                    data-testid="assignment-advanced-conditions-configured"
+                  >
+                    Configured
+                  </span>
+                ) : null}
+              </summary>
+              <div className="grid grid-cols-1 gap-2 border-t border-slate-200 px-3 py-3 dark:border-slate-700 sm:grid-cols-2">
+                <input
+                  value={startDraft.correlation}
+                  onChange={(e) =>
+                    setStartDraft((d) => ({ ...d, correlation: e.target.value }))
+                  }
+                  placeholder="Correlation id for an external-fact wait (optional)"
+                  className={ADVANCED_FIELD_CLASS}
+                  aria-label="Correlation id"
+                  data-testid="assignment-correlation-input"
+                  disabled={isDocumentReply}
+                />
+                <input
+                  value={missingFact}
+                  onChange={(e) => setMissingFact(e.target.value)}
+                  placeholder="Missing fact (for example delivery_term)"
+                  className={ADVANCED_FIELD_CLASS}
+                  aria-label="Missing fact"
+                  data-testid="assignment-missing-fact-input"
+                  disabled={isDocumentReply}
+                />
+              </div>
+            </details>
+            <details
+              className={ADVANCED_GROUP_CLASS}
+              data-testid="assignment-advanced-send-permissions"
+            >
+              <summary className={ADVANCED_SUMMARY_CLASS}>
+                Send permissions
+                {sendPermissionsConfigured ? (
+                  <span
+                    className={ADVANCED_BADGE_CLASS}
+                    data-testid="assignment-advanced-send-permissions-configured"
+                  >
+                    Configured
+                  </span>
+                ) : null}
+              </summary>
+              <div className="space-y-2 border-t border-slate-200 px-3 py-3 dark:border-slate-700">
+                <input
+                  value={startDraft.recipient}
+                  onChange={(e) =>
+                    setStartDraft((d) => ({ ...d, recipient: e.target.value }))
+                  }
+                  placeholder="Prepare a send approval for this recipient (optional)"
+                  className={ADVANCED_FIELD_CLASS}
+                  aria-label="Send recipient"
+                  data-testid="assignment-recipient-input"
+                  disabled={isDocumentReply}
+                />
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    value={standingRecipients}
+                    onChange={(e) => setStandingRecipients(e.target.value)}
+                    placeholder="Standing authority recipients"
+                    className={ADVANCED_FIELD_CLASS}
+                    aria-label="Standing authority recipients"
+                    data-testid="assignment-standing-recipients"
+                    disabled={isDocumentReply}
+                  />
+                  <input
+                    value={standingMax}
+                    onChange={(e) => setStandingMax(e.target.value)}
+                    placeholder="Max sends"
+                    inputMode="numeric"
+                    className={ADVANCED_FIELD_CLASS}
+                    aria-label="Standing authority max sends"
+                    data-testid="assignment-standing-max"
+                    disabled={isDocumentReply}
+                  />
+                </div>
+                {!sendPermissionsConfigured ? (
+                  <div className="space-y-1 text-sm leading-5 text-slate-700 dark:text-slate-300">
+                    <p>{STANDING_AUTHORITY_EXPLANATION}</p>
+                    <p>{SEND_PERMISSION_WARNING}</p>
+                  </div>
+                ) : null}
+              </div>
+            </details>
           </div>
         </details>
+        {sendPermissionsConfigured ? (
+          <section
+            aria-label="Configured send permissions"
+            className="space-y-1.5 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm leading-5 text-amber-950 dark:border-amber-600 dark:bg-amber-950/50 dark:text-amber-50"
+            data-testid="assignment-send-permissions-summary"
+          >
+            <p className="font-semibold">Send permissions are configured</p>
+            {!sendPermissionsApply ? (
+              <p data-testid="assignment-send-permissions-not-applied">
+                These send settings are not used for this task type and are not
+                included when you start.
+              </p>
+            ) : null}
+            {outboundRecipient ? (
+              <p>
+                {sendPermissionsApply
+                  ? "Send approval will be requested for "
+                  : "Send recipient: "}
+                <span className="break-words font-semibold [overflow-wrap:anywhere]">
+                  {outboundRecipient}
+                </span>
+                .
+              </p>
+            ) : null}
+            {standingAuthorityActive ? (
+              <p data-testid="assignment-standing-authority-summary">
+                {sendPermissionsApply
+                  ? "Standing authority: up to "
+                  : "Standing authority configured for up to "}
+                <span className="font-semibold">{standingMaxValue}</span>{" "}
+                {standingMaxValue === 1 ? "send" : "sends"} to{" "}
+                <span className="break-words font-semibold [overflow-wrap:anywhere]">
+                  {standingRecipientsList.join(", ")}
+                </span>
+                .
+              </p>
+            ) : null}
+            {standingFieldsStarted && !standingAuthorityActive ? (
+              <p data-testid="assignment-standing-authority-incomplete">
+                Standing authority is not active. To grant it, enter named
+                recipients and a positive whole-number max sends.
+              </p>
+            ) : null}
+            {standingAuthorityActive ? (
+              <p>{STANDING_AUTHORITY_EXPLANATION}</p>
+            ) : null}
+            <p>{SEND_PERMISSION_WARNING}</p>
+          </section>
+        ) : null}
         {planningFailure &&
           planningFailure.draft === startDraft &&
           !pendingLaunch &&
@@ -5785,6 +6323,38 @@ export function AssignmentPanel({
               </p>
             </div>
           )}
+        {showGuidedDocumentSourceNote ? (
+          <div
+            role="note"
+            className="mb-2 min-w-0 max-w-full whitespace-normal break-words rounded-md border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm leading-5 text-indigo-950 [overflow-wrap:anywhere] dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-50"
+            data-testid="assignment-document-source-note"
+          >
+            <p>
+              Selected source:{" "}
+              <span className="break-words font-semibold [overflow-wrap:anywhere]">
+                {selectedSourceLabel}
+              </span>
+              {". Use facts from this source and name it in the document."}
+            </p>
+            <p className="mt-1">
+              You can upload your own .txt source instead and select it if
+              needed.
+            </p>
+            <button
+              type="button"
+              className="mt-1 inline-flex min-h-[32px] items-center rounded-sm font-medium text-indigo-800 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 dark:text-indigo-200 dark:focus-visible:outline-indigo-300"
+              onClick={() => {
+                const select = newAssignmentSourceRef.current;
+                if (!select) return;
+                select.focus();
+                select.scrollIntoView?.({ block: "center" });
+              }}
+              data-testid="assignment-document-source-change"
+            >
+              Change source
+            </button>
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
@@ -5812,17 +6382,32 @@ export function AssignmentPanel({
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => {
-                const setup = formulaSetupRef.current;
-                if (!setup) return;
-                setup.open = true;
-                setup.focus();
-                setup.scrollIntoView?.({ block: "nearest" });
-              }}
+              onClick={openFormulaSetup}
               data-testid="assignment-formula-incomplete-action"
             >
               Complete or clear optional formula
             </Button>
+          ) : null}
+          {catalogQuoteFormulaScopeHint ? (
+            <>
+              <p
+                className="w-full text-[10px] text-muted-foreground"
+                data-testid="assignment-formula-scope-hint"
+              >
+                {"Optional: no formula scope is set. Formula guidance may need "
+                  + "scope to apply to this quote; you can still start "
+                  + "without it."}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={openFormulaSetup}
+                data-testid="assignment-formula-scope-hint-action"
+              >
+                Add formula scope
+              </Button>
+            </>
           ) : null}
         </div>
       </div>
@@ -5998,7 +6583,11 @@ export function AssignmentPanel({
             ) : null}
           </section>
           {quoteFreightFormulaReviewStep && !quoteFreightFormulaReviewLinked
-            ? renderFormulaGuidance(quoteFreightFormulaReviewStep)
+            ? renderFormulaGuidance(
+                quoteFreightFormulaReviewStep,
+                false,
+                quoteFreightFormulaReviewGap,
+              )
             : null}
           {budgetStopped ? (
             <p
@@ -6203,7 +6792,11 @@ export function AssignmentPanel({
                     </div>
                     {quoteFreightFormulaReviewPrimaryInOpenQuestion
                     && quoteFreightFormulaReviewStep ? (
-                      renderFormulaGuidance(quoteFreightFormulaReviewStep, true)
+                      renderFormulaGuidance(
+                        quoteFreightFormulaReviewStep,
+                        true,
+                        primaryOpenGap,
+                      )
                     ) : businessDecisionGap ? (
                       <Button
                         size="sm"
@@ -8088,7 +8681,11 @@ export function AssignmentPanel({
                   {linkedFormulaGuidance
                   && !quoteFreightFormulaReviewPrimaryInOpenQuestion
                   && quoteFreightFormulaReviewStep
-                    ? renderFormulaGuidance(quoteFreightFormulaReviewStep, true)
+                    ? renderFormulaGuidance(
+                        quoteFreightFormulaReviewStep,
+                        true,
+                        gap,
+                      )
                     : null}
                   <FormulaAnswerInputsDisclosure
                     secondary={linkedFormulaGuidance}

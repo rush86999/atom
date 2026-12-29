@@ -780,7 +780,7 @@ def test_second_quote_reuses_approved_formula_and_excludes_parts(
     assert route_env["calls"]["send"] == 0
 
 
-def _dake_quote_world(route_env, tmp_path, monkeypatch):
+def _dake_quote_world(route_env, tmp_path, monkeypatch, *, price_formulas=None):
     """Synthetic Dake machinery catalog, workbook rate, and reviewed agent."""
     import hashlib
     from io import BytesIO
@@ -800,6 +800,11 @@ def _dake_quote_world(route_env, tmp_path, monkeypatch):
     monkeypatch.setattr(
         "core.goals.goal_run_learning.record_run_outcome", ignore_learning)
     entry = _scotch_catalog(route_env, tmp_path, monkeypatch)
+    quantities = [2, 1, 1]
+    unit_prices = [1250.0, 980.0, 45.0]
+    for index, row in enumerate((2, 3, 4)):
+        if price_formulas and row in price_formulas:
+            unit_prices[index] = price_formulas[row][1]
     frame = pd.DataFrame({
         "Item Number": ["DAKE-75H", "DAKE-50H", "DAKE-PART-9"],
         "Description": [
@@ -807,9 +812,12 @@ def _dake_quote_world(route_env, tmp_path, monkeypatch):
             "Dake 50H hydraulic press",
             "Dake replacement die",
         ],
-        "Quantity": [2, 1, 1],
-        "Unit Price": [1250.0, 980.0, 45.0],
-        "Total": [2500.0, 980.0, 45.0],
+        "Quantity": quantities,
+        "Unit Price": unit_prices,
+        "Total": [
+            quantity * price
+            for quantity, price in zip(quantities, unit_prices)
+        ],
         "Currency": ["CAD", "CAD", "CAD"],
         "__sheet_row": [2, 3, 4],
     })
@@ -840,6 +848,8 @@ def _dake_quote_world(route_env, tmp_path, monkeypatch):
     for row, weight in ((2, 350), (3, 175), (4, 150)):
         sheet[f"G{row}"] = weight
         sheet[f"E{row}"] = f"=$H$1*G{row}"
+        if price_formulas and row in price_formulas:
+            sheet[f"D{row}"] = price_formulas[row][0]
     with BytesIO() as stream:
         workbook.save(stream)
         content = stream.getvalue()
@@ -2133,3 +2143,487 @@ def test_uploaded_workbook_formula_rechecks_original_source(
         workbook.save(original)
     with pytest.raises(FormulaEvidenceError):
         _run(connected_workbook_formula_evidence(source, 2, 3, context=context))
+
+
+def _same_row_formula_fingerprint(formula, cell):
+    import re
+
+    from openpyxl.formula.translate import Translator
+
+    from core.assignment_plan import canonical_sha256
+
+    local = str(cell or "").strip().replace("$", "").upper()
+    match = re.fullmatch(r"([A-Z]{1,3})([1-9][0-9]{0,6})", local)
+    if match is None or not isinstance(formula, str):
+        return None
+    translated = Translator(
+        formula, origin=local).translate_formula(f"{match.group(1)}1")
+    return canonical_sha256({"anchor_row": 1, "formula": translated})
+
+
+def _stored_same_row_dependents(entries):
+    dependents = []
+    fingerprints = {}
+    conflicted = set()
+    for entry in entries:
+        formula = entry.get("formula")
+        dependents.append({
+            key: value for key, value in entry.items() if key != "formula"
+        })
+        if not isinstance(formula, str):
+            continue
+        cell = str(entry.get("cell") or "").strip().replace("$", "").upper()
+        if cell in conflicted:
+            continue
+        fingerprint = _same_row_formula_fingerprint(formula, cell)
+        if fingerprint is None:
+            continue
+        previous = fingerprints.get(cell)
+        if previous is not None and previous != fingerprint:
+            fingerprints.pop(cell)
+            conflicted.add(cell)
+            continue
+        fingerprints[cell] = fingerprint
+    return dependents, fingerprints
+
+
+def _price_reuse_fixture(
+        *, treatment="included", price_cell="D2", price_formula="=E2+1000",
+        proof_cell="Rates!E2", status="dependent", version="rev-1",
+        extra_entries=()):
+    from core.assignment_plan import _eligible_price_proof_identities
+
+    dependents, fingerprints = _stored_same_row_dependents([
+        {"sheet": "Rates", "cell": price_cell, "status": status,
+         **({"formula": price_formula}
+            if price_formula is not None else {})},
+        *extra_entries,
+    ])
+    proof = {
+        "cell": proof_cell,
+        "formula": "=$H$1*G2",
+        "computation": "210",
+        "workbook_revision": version,
+        "dependencies": [],
+        "same_row_formula_dependents": dependents,
+        "_same_row_formula_fingerprints": fingerprints,
+    }
+    identity = _eligible_price_proof_identities(proof).get(price_cell)
+    if identity is not None:
+        identity = {**identity, "resource_id": "res-1"}
+    guidance = {
+        "amount": "210.00", "currency": "USD",
+        "lesson_id": "lesson-1", "lesson_revision": "1",
+        "source_step_id": "source-1", "resource_id": "res-1",
+        "workbook_revision": "rev-1",
+        "price_treatment": treatment, "price_cell": price_cell,
+        "price_proof": identity,
+    }
+    proof_sheet = proof_cell.rsplit("!", 1)[0]
+    binding = {
+        "price_cell": f"{proof_sheet}!{price_cell}",
+        "freight_cell": proof_cell, "price_status": status,
+    }
+    return guidance, binding, proof
+
+
+def test_projected_formula_proof_lists_bounded_eligible_price_cells():
+    from core.assignment_plan import _projected_formula_proof
+
+    dependents, fingerprints = _stored_same_row_dependents([
+        {"sheet": "Rates", "cell": "D2", "status": "dependent",
+         "formula": "=E2+1000"},
+        {"sheet": "Rates", "cell": "F2", "status": "dependent",
+         "formula": "=E2*2"},
+        {"sheet": "Rates", "cell": "E2", "status": "dependent",
+         "formula": "=E2"},
+        {"sheet": "Rates", "cell": "G2", "status": "unresolved",
+         "formula": "=E2*3"},
+        {"sheet": "Rates", "cell": "H2", "status": "independent",
+         "formula": "=1"},
+        {"sheet": "Other", "cell": "D2", "status": "dependent",
+         "formula": "=E2+1000"},
+        {"sheet": "Rates", "cell": "D3", "status": "dependent",
+         "formula": "=E3+1000"},
+        {"sheet": "Rates", "cell": "I2", "status": "dependent",
+         "manual": True, "formula": "=E2+1"},
+        {"sheet": "Rates", "cell": "J2", "status": "dependent"},
+        {"sheet": "Rates", "cell": "D2", "status": "dependent",
+         "formula": "=E2+1000"},
+    ])
+    step = {
+        "step_id": "source-1", "adapter": "dataset.read", "status": "applied",
+        "result": {"formula_proof": {
+            "cell": "Rates!E2", "formula": "=$H$1*G2",
+            "computation": "210", "workbook_revision": "rev-1",
+            "dependencies": [],
+            "same_row_formula_dependents": dependents,
+            "_same_row_formula_fingerprints": fingerprints,
+        }},
+    }
+    projected = _projected_formula_proof(step)
+    assert projected["eligible_price_cells"] == ["D2", "F2"]
+    serialized = repr(projected)
+    assert "=E2+1000" not in serialized
+    assert "=E2*2" not in serialized
+
+
+def test_eligible_price_formula_fingerprint_is_row_translated():
+    from core.assignment_plan import _eligible_price_proof_identities
+
+    def identity(row, formula):
+        cell = f"D{row}"
+        dependents, fingerprints = _stored_same_row_dependents([{
+            "sheet": "Rates", "cell": cell,
+            "status": "dependent", "formula": formula,
+        }])
+        proof = {
+            "cell": f"Rates!E{row}", "workbook_revision": "rev-1",
+            "same_row_formula_dependents": dependents,
+            "_same_row_formula_fingerprints": fingerprints,
+        }
+        return _eligible_price_proof_identities(proof)[cell]
+
+    first = identity(2, "=E2+1000")
+    second = identity(3, "=E3+1000")
+    changed = identity(3, "=E3+999")
+    assert first["formula_fingerprint"] == second["formula_fingerprint"]
+    assert first["formula_fingerprint"] != changed["formula_fingerprint"]
+    assert first["anchor_row"] == second["anchor_row"] == 1
+    assert first["column"] == second["column"] == "D"
+
+
+def test_formula_guidance_price_treatment_fields_must_be_paired():
+    from pydantic import ValidationError
+
+    from api.assignment_routes import AssignmentFormulaGuidance
+
+    base = {
+        "source_step_id": "source-1", "task": "quote",
+        "category": "machinery", "measurement_cell": "G2", "unit": "lb",
+        "maximum": "500", "output_currency": "CAD",
+        "output_role": "freight_amount", "expected_task_version": 1,
+    }
+    with pytest.raises(ValidationError):
+        AssignmentFormulaGuidance(**{**base, "price_treatment": "included"})
+    with pytest.raises(ValidationError):
+        AssignmentFormulaGuidance(**{**base, "price_cell": "D2"})
+    paired = AssignmentFormulaGuidance(
+        **{**base, "price_treatment": "included", "price_cell": "D2"})
+    assert paired.price_treatment == "included"
+    assert paired.price_cell == "D2"
+    legacy = AssignmentFormulaGuidance(**base)
+    assert legacy.price_treatment is None and legacy.price_cell is None
+
+
+def test_lesson_price_treatment_reuses_only_matching_single_dependent_evidence():
+    from core.assignment_quote import _lesson_reused_price_treatment
+
+    guidance, binding, proof = _price_reuse_fixture()
+    reused = _lesson_reused_price_treatment(
+        guidance=guidance, binding=binding, proof=proof)
+    assert reused is not None
+    assert reused["decision"] == "included"
+    assert reused["source"] == "lesson"
+    assert reused["actor"] == "" and reused["question_id"] == ""
+    assert reused["price_proof"]["cell"] == "D2"
+
+    # The same row-translated formula on a second eligible row matches.
+    second_guidance, second_binding, second_proof = _price_reuse_fixture(
+        price_cell="D3", price_formula="=E3+1000", proof_cell="Rates!E3")
+    second_guidance["price_proof"] = dict(reused["price_proof"])
+    second_guidance["price_cell"] = "D2"
+    reused_second = _lesson_reused_price_treatment(
+        guidance=second_guidance, binding=second_binding, proof=second_proof)
+    assert reused_second is not None
+    assert reused_second["price_proof"]["cell"] == "D3"
+
+    # Changed formula, version, missing option, manual guidance, same cell,
+    # unresolved and conflicting duplicate evidence never reuse.
+    changed = _price_reuse_fixture(
+        price_cell="D3", price_formula="=E3+999", proof_cell="Rates!E3")
+    changed[0]["price_proof"] = dict(reused["price_proof"])
+    changed[0]["price_cell"] = "D2"
+    assert _lesson_reused_price_treatment(
+        guidance=changed[0], binding=changed[1], proof=changed[2]) is None
+
+    changed_version = _price_reuse_fixture(version="rev-2")
+    assert _lesson_reused_price_treatment(
+        guidance={**guidance},
+        binding={**binding, "freight_cell": "Rates!E2"},
+        proof=changed_version[2]) is None
+
+    missing_option = {key: value for key, value in guidance.items()
+                      if key not in ("price_treatment", "price_cell", "price_proof")}
+    assert _lesson_reused_price_treatment(
+        guidance=missing_option, binding=binding, proof=proof) is None
+    assert _lesson_reused_price_treatment(
+        guidance={**guidance, "manual": True}, binding=binding, proof=proof
+    ) is None
+
+    same_cell = _price_reuse_fixture(
+        price_cell="E2", price_formula="=E2+1")
+    assert _lesson_reused_price_treatment(
+        guidance=guidance, binding={**binding, "price_cell": "Rates!E2"},
+        proof=same_cell[2]) is None
+
+    unresolved = _price_reuse_fixture(status="unresolved")
+    assert _lesson_reused_price_treatment(
+        guidance=guidance, binding=binding, proof=unresolved[2]) is None
+
+    ambiguous = _price_reuse_fixture(extra_entries=(
+        {"sheet": "Rates", "cell": "D2", "status": "dependent",
+         "formula": "=E2+999"},
+    ))
+    assert _lesson_reused_price_treatment(
+        guidance=guidance, binding=binding, proof=ambiguous[2]) is None
+
+
+def _overlap_start(client, lifecycle, entry, agent_id, row, category):
+    payload = {
+        "objective": "Quote the selected Dake machinery item",
+        "agent_id": agent_id,
+        "sources": [{
+            "kind": "workbook",
+            "dataset_name": entry.dataset_name,
+            "sheet": entry.entity_name,
+            "formula_column": "Total",
+            "formula_row": row,
+        }],
+        "task_context": {
+            "customer": "Dake",
+            "formula_scope": {
+                "task": "quote", "category": category, "unit": "lb"},
+        },
+        "authorized_actions": ["retrieve", "calculate"],
+        "use_model": True,
+    }
+    response = client.post("/api/assignments/from-objective", json=payload)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    record = lifecycle.get_task(result["run_id"])
+    return {**record, "test_rounds": result["adaptive_rounds"]}
+
+
+@pytest.mark.parametrize(
+    ("treatment", "first_total", "second_total", "first_added", "second_added"),
+    [
+        ("included", "2420.00", "1105.00", "0.00", "0.00"),
+        ("separate", "2630.00", "1210.00", "210.00", "105.00"),
+    ],
+)
+def test_reviewed_price_treatment_reuses_on_second_eligible_row(
+        route_env, tmp_path, monkeypatch, treatment, first_total,
+        second_total, first_added, second_added):
+    from decimal import Decimal
+
+    from core.student_learning_service import get_agent_lessons
+    from core.task_lifecycle import open_unresolved_questions
+
+    setup = _dake_quote_world(route_env, tmp_path, monkeypatch, price_formulas={
+        2: ("=E2+1000", 1210.0),
+        3: ("=E3+1000", 1105.0),
+        4: ("=E4+1000", 1090.0),
+    })
+    entry, agent_id = setup["entry"], setup["agent_id"]
+    client, lifecycle = route_env["client"], route_env["lifecycle"]
+    original = _overlap_start(client, lifecycle, entry, agent_id, 2, "machinery")
+    source = original["assignment"]["steps"][0]
+    proof = source["result"]["formula_proof"]
+    assert proof["cell"] == f"{entry.entity_name}!E2"
+    assert proof["formula"] == "=$H$1*G2"
+    original_view = client.get(f"/api/assignments/{original['run_id']}")
+    assert original_view.status_code == 200, original_view.text
+    projected_source = next(
+        step for step in original_view.json()["assignment"]["steps"]
+        if step.get("formula_proof"))
+    assert projected_source["formula_proof"]["eligible_price_cells"] == ["D2"]
+    question, = open_unresolved_questions(original)
+    assert question["concept"] == "quote_freight"
+
+    approval_request = {
+        "source_step_id": source["step_id"],
+        "task": "quote", "category": "machinery",
+        "measurement_cell": "G2", "unit": "lb", "maximum": "500",
+        "output_currency": "CAD", "output_role": "freight_amount",
+        "freight_status": "estimate",
+        "price_treatment": treatment, "price_cell": "D2",
+        "expected_task_version": original["task_version"],
+    }
+    approved = client.post(
+        f"/api/assignments/{original['run_id']}/formula-guidance",
+        json=approval_request)
+    assert approved.status_code == 200, approved.text
+    approved_body = approved.json()
+    lesson_id = approved_body["lesson_id"]
+    assert approved_body["price_treatment"] == treatment
+    assert approved_body["price_cell"] == "D2"
+    assert approved_body["follow_through"]["status"] == "resolved"
+
+    after = lifecycle.get_task(original["run_id"])
+    assert not open_unresolved_questions(after)
+    quote, = [step for step in after["assignment"]["steps"]
+              if step.get("adapter") == "quote.calculate"]
+    assert quote["status"] == "applied", quote
+    assert Decimal(quote["result"]["value"]) == Decimal(first_total)
+    receipt = quote["result"]["freight_guidance_receipt"]
+    assert receipt["lesson_id"] == lesson_id
+    assert receipt["decision"] == treatment
+    assert receipt["price_treatment"] == treatment
+    assert receipt["price_treatment_source"] == "lesson"
+    assert receipt["price_cell"] == f"{entry.entity_name}!D2"
+    assert receipt["freight_cell"] == f"{entry.entity_name}!E2"
+    assert receipt["original_amount"] == "210.00"
+    assert receipt["amount_added"] == first_added
+    assert receipt["actor"] == "" and receipt["question_id"] == ""
+    assert receipt["price_formula_fingerprint"]
+    assert receipt["eligible_price_cells"] == ["D2"]
+
+    with route_env["factory"]() as fresh:
+        reviewed = [
+            item for item in get_agent_lessons(
+                fresh, agent_id, include_workspace=False,
+                include_context_bound=True)
+            if item.get("id") == lesson_id
+        ]
+    assert len(reviewed) == 1
+    provenance = reviewed[0]["provenance"]
+    assert provenance["price_treatment"] == treatment
+    assert provenance["price_cell"] == "D2"
+    assert provenance["price_proof"]["column"] == "D"
+    assert provenance["price_proof"]["anchor_row"] == 1
+    assert provenance["price_proof"]["formula_fingerprint"] == (
+        receipt["price_formula_fingerprint"])
+
+    second = _overlap_start(client, lifecycle, entry, agent_id, 3, "machinery")
+    assert not open_unresolved_questions(second)
+    quote_second, = [step for step in second["assignment"]["steps"]
+                     if step.get("adapter") == "quote.calculate"]
+    assert quote_second["status"] == "applied", second.get("test_rounds")
+    assert Decimal(quote_second["result"]["value"]) == Decimal(second_total)
+    receipt_second = quote_second["result"]["freight_guidance_receipt"]
+    assert receipt_second["lesson_id"] == lesson_id
+    assert receipt_second["decision"] == treatment
+    assert receipt_second["price_treatment"] == treatment
+    assert receipt_second["price_treatment_source"] == "lesson"
+    assert receipt_second["price_cell"] == f"{entry.entity_name}!D3"
+    assert receipt_second["freight_cell"] == f"{entry.entity_name}!E3"
+    assert receipt_second["original_amount"] == "105.00"
+    assert receipt_second["amount_added"] == second_added
+    assert receipt_second["price_formula_fingerprint"] == (
+        receipt["price_formula_fingerprint"])
+    assert receipt_second["eligible_price_cells"] == ["D3"]
+    assert receipt_second["actor"] == "" and receipt_second["question_id"] == ""
+    second_detail = client.get(f"/api/assignments/{second['run_id']}")
+    assert second_detail.status_code == 200, second_detail.text
+    projected_second = next(
+        item["reviewed_freight"]
+        for item in second_detail.json()["assignment"]["steps"]
+        if item.get("reviewed_freight"))
+    assert projected_second["decision"] == treatment
+    assert projected_second["price_treatment"] == treatment
+    assert route_env["calls"]["send"] == 0
+
+    parts = _overlap_start(client, lifecycle, entry, agent_id, 4, "parts")
+    parts_question, = open_unresolved_questions(parts)
+    assert parts_question["concept"] == "quote_freight"
+    assert not any(step.get("adapter") == "quote.calculate"
+                   for step in parts["assignment"]["steps"])
+
+
+def test_changed_price_formula_falls_back_to_per_run_overlap_answer(
+        route_env, tmp_path, monkeypatch):
+    from decimal import Decimal
+
+    from core.task_lifecycle import open_unresolved_questions
+
+    setup = _dake_quote_world(route_env, tmp_path, monkeypatch, price_formulas={
+        2: ("=E2+1000", 1210.0),
+        3: ("=E3+999", 1104.0),
+        4: ("=E4+1000", 1090.0),
+    })
+    entry, agent_id = setup["entry"], setup["agent_id"]
+    client, lifecycle = route_env["client"], route_env["lifecycle"]
+    original = _overlap_start(client, lifecycle, entry, agent_id, 2, "machinery")
+    source = original["assignment"]["steps"][0]
+    approved = client.post(
+        f"/api/assignments/{original['run_id']}/formula-guidance",
+        json={
+            "source_step_id": source["step_id"],
+            "task": "quote", "category": "machinery",
+            "measurement_cell": "G2", "unit": "lb", "maximum": "500",
+            "output_currency": "CAD", "output_role": "freight_amount",
+            "price_treatment": "included", "price_cell": "D2",
+            "expected_task_version": original["task_version"],
+        })
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["follow_through"]["status"] == "resolved"
+
+    second = _overlap_start(client, lifecycle, entry, agent_id, 3, "machinery")
+    question, = open_unresolved_questions(second)
+    assert question["concept"] == "quote_component_overlap"
+    assert not any(step.get("adapter") == "quote.calculate"
+                   and step.get("status") == "applied"
+                   for step in second["assignment"]["steps"])
+
+    lead = route_env["users"]["lead"]
+    route_env["current"]["user"] = lead
+    resolved = client.post(
+        f"/api/assignments/{second['run_id']}/gaps/"
+        f"{question['question_id']}/resolve",
+        json={"resolution": "separate", "evidence": "Current row priced "
+              "separately."})
+    assert resolved.status_code == 200, resolved.text
+    after = lifecycle.get_task(second["run_id"])
+    assert not open_unresolved_questions(after)
+    quote, = [step for step in after["assignment"]["steps"]
+              if step.get("adapter") == "quote.calculate"]
+    assert quote["status"] == "applied", quote
+    # 1104 + 105 freight added exactly once from the current per-run answer.
+    assert Decimal(quote["result"]["value"]) == Decimal("1209.00")
+    receipt = quote["result"]["freight_guidance_receipt"]
+    assert receipt["decision"] == "separate"
+    assert receipt["actor"] == lead.id
+    assert receipt["question_id"] == question["question_id"]
+    assert receipt["price_treatment_source"] != "lesson"
+    assert receipt["price_cell"] == f"{entry.entity_name}!D3"
+    assert receipt["amount_added"] == "105.00"
+    assert route_env["calls"]["send"] == 0
+
+
+@pytest.mark.parametrize("option", [
+    {"price_treatment": "included"},
+    {"price_cell": "D2"},
+    {"price_treatment": "included", "price_cell": "E2"},
+    {"price_treatment": "included", "price_cell": "D3"},
+    {"price_treatment": "included", "price_cell": "d2"},
+])
+def test_formula_guidance_rejects_unpaired_or_ineligible_price_option(
+        route_env, tmp_path, monkeypatch, option):
+    setup = _dake_quote_world(route_env, tmp_path, monkeypatch, price_formulas={
+        2: ("=E2+1000", 1210.0),
+        3: ("=E3+999", 1104.0),
+        4: ("=E4+1000", 1090.0),
+    })
+    entry, agent_id = setup["entry"], setup["agent_id"]
+    client, lifecycle = route_env["client"], route_env["lifecycle"]
+    original = _overlap_start(client, lifecycle, entry, agent_id, 2, "machinery")
+    source = original["assignment"]["steps"][0]
+    request = {
+        "source_step_id": source["step_id"],
+        "task": "quote", "category": "machinery",
+        "measurement_cell": "G2", "unit": "lb", "maximum": "500",
+        "output_currency": "CAD", "output_role": "freight_amount",
+        "expected_task_version": original["task_version"],
+        **option,
+    }
+    response = client.post(
+        f"/api/assignments/{original['run_id']}/formula-guidance",
+        json=request)
+    assert response.status_code in (409, 422), response.text
+    # Current legacy repeat behavior remains available when no option is set.
+    legacy = client.post(
+        f"/api/assignments/{original['run_id']}/formula-guidance",
+        json={key: value for key, value in request.items()
+              if key not in ("price_treatment", "price_cell")})
+    assert legacy.status_code == 200, legacy.text

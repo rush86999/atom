@@ -81,6 +81,7 @@ export interface AssignmentStep {
       source: string;
     }>;
     selected_for_question_id?: string;
+    eligible_price_cells?: string[];
   };
   reviewed_freight?: {
     amount: string;
@@ -666,11 +667,15 @@ type FormulaGuidanceCommon = {
   expected_task_version: number;
 };
 
+export type FormulaPriceTreatment = "included" | "separate";
+
 export type FormulaGuidancePayload =
   | (FormulaGuidanceCommon & {
       output_role: "freight_amount";
       output_currency: string;
       freight_status?: "estimate";
+      price_cell?: string;
+      price_treatment?: FormulaPriceTreatment;
     })
   | (FormulaGuidanceCommon & {
       output_role: "replenishment_quantity";
