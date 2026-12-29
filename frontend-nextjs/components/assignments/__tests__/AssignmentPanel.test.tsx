@@ -13418,3 +13418,213 @@ test.each([
   expect(approveFormulaGuidance).not.toHaveBeenCalled();
   expect(resolveAssignmentGap).not.toHaveBeenCalled();
 });
+
+function quoteItemCorrectionDetail(
+  extraGaps: Record<string, unknown>[] = [],
+) {
+  const gapped = JSON.parse(JSON.stringify(detail));
+  gapped.open_gaps = [
+    {
+      question_id: "q-item",
+      question: "Which item IDs should the corrected quote use?",
+      reason:
+        "One requested item is missing and one item ID appears more than once.",
+      kind: "business_decision",
+      concept: "quote_item",
+      next_retrieval: "check the source item column",
+      resolver: "owner",
+      inputs: {
+        missing_items: ["MISSING-1"],
+        duplicate_items: ["DUP-1"],
+      },
+    },
+    ...extraGaps,
+  ];
+  return gapped;
+}
+
+test("quote item business decision shows affected IDs and submits only edited IDs once", async () => {
+  const gapped = quoteItemCorrectionDetail();
+  const resolved = JSON.parse(JSON.stringify(gapped));
+  resolved.open_gaps = [];
+  (getAssignment as jest.Mock)
+    .mockResolvedValueOnce(gapped)
+    .mockResolvedValue(resolved);
+  let resolveGap!: (value: any) => void;
+  (resolveAssignmentGap as jest.Mock).mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveGap = resolve;
+    }),
+  );
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const gap = await waitFor(() => {
+    const node = document.getElementById("assignment-question-q-item");
+    expect(node).not.toBeNull();
+    return node as HTMLElement;
+  });
+
+  expect(gap).toHaveTextContent("Which item IDs should the corrected quote use?");
+  expect(gap).toHaveTextContent(
+    "One requested item is missing and one item ID appears more than once.",
+  );
+  expect(gap).toHaveTextContent("check the source item column");
+  expect(gap).toHaveTextContent("Resolver: owner");
+  expect(within(gap).getByText("Missing item IDs")).toBeVisible();
+  expect(within(gap).getByText("Duplicate item IDs")).toBeVisible();
+
+  const missing = within(gap).getByLabelText("MISSING-1") as HTMLInputElement;
+  const duplicate = within(gap).getByLabelText("DUP-1") as HTMLInputElement;
+  expect(missing).toHaveValue("MISSING-1");
+  expect(duplicate).toHaveValue("DUP-1");
+  expect(within(gap).queryByLabelText("Gap answer")).not.toBeInTheDocument();
+  const submit = within(gap).getByTestId("assignment-quote-item-submit");
+  expect(submit).toBeDisabled();
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+
+  fireEvent.change(missing, { target: { value: "FOUND-1" } });
+  expect(submit).toBeEnabled();
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledTimes(1));
+  expect(resolveAssignmentGap).toHaveBeenCalledWith(
+    "run-1",
+    "q-item",
+    "",
+    "",
+    { "MISSING-1": "FOUND-1" },
+  );
+  expect(submit).toBeDisabled();
+
+  await act(async () => {
+    resolveGap(resolved);
+  });
+  await waitFor(() =>
+    expect(document.getElementById("assignment-question-q-item")).toBeNull(),
+  );
+  expect(resolveAssignmentGap).toHaveBeenCalledTimes(1);
+});
+
+test("quote item correction keeps edits and shows the server error until retry succeeds", async () => {
+  const gapped = quoteItemCorrectionDetail();
+  const resolved = JSON.parse(JSON.stringify(gapped));
+  resolved.open_gaps = [];
+  (getAssignment as jest.Mock)
+    .mockResolvedValueOnce(gapped)
+    .mockResolvedValue(resolved);
+  (resolveAssignmentGap as jest.Mock).mockRejectedValueOnce({
+    response: {
+      status: 422,
+      data: { detail: "The corrected item ID is still missing from the source." },
+    },
+  });
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const gap = await waitFor(() => {
+    const node = document.getElementById("assignment-question-q-item");
+    expect(node).not.toBeNull();
+    return node as HTMLElement;
+  });
+  const missing = within(gap).getByLabelText("MISSING-1") as HTMLInputElement;
+  const duplicate = within(gap).getByLabelText("DUP-1") as HTMLInputElement;
+  fireEvent.change(missing, { target: { value: "STILL-WRONG" } });
+  fireEvent.click(within(gap).getByTestId("assignment-quote-item-submit"));
+
+  await screen.findByText(
+    "The corrected item ID is still missing from the source.",
+  );
+  expect(resolveAssignmentGap).toHaveBeenCalledTimes(1);
+  expect(resolveAssignmentGap).toHaveBeenLastCalledWith(
+    "run-1",
+    "q-item",
+    "",
+    "",
+    { "MISSING-1": "STILL-WRONG" },
+  );
+  expect(missing).toHaveValue("STILL-WRONG");
+  expect(duplicate).toHaveValue("DUP-1");
+  const retry = within(gap).getByTestId("assignment-quote-item-submit");
+  expect(retry).toBeEnabled();
+
+  fireEvent.change(missing, { target: { value: "FOUND-1" } });
+  fireEvent.click(retry);
+  await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledTimes(2));
+  expect(resolveAssignmentGap).toHaveBeenLastCalledWith(
+    "run-1",
+    "q-item",
+    "",
+    "",
+    { "MISSING-1": "FOUND-1" },
+  );
+  await waitFor(() =>
+    expect(document.getElementById("assignment-question-q-item")).toBeNull(),
+  );
+  expect(
+    screen.queryByText("The corrected item ID is still missing from the source."),
+  ).not.toBeInTheDocument();
+});
+
+test("quote item correction leaves plain quote_item and other mentor answers unchanged", async () => {
+  const gapped = quoteItemCorrectionDetail([
+    {
+      question_id: "q-item-plain",
+      question: "What item description should the quote show?",
+      reason: "The description needs a mentor answer.",
+      kind: "business_decision",
+      concept: "quote_item",
+      inputs: { note: "plain answer" },
+    },
+    {
+      question_id: "q-other",
+      question: "What note should appear on the quote?",
+      reason: "The note needs a mentor answer.",
+      kind: "business_decision",
+      concept: "quote_note",
+      inputs: {
+        missing_items: ["NOT-APPLICABLE"],
+        duplicate_items: [],
+      },
+    },
+  ]);
+  (getAssignment as jest.Mock).mockResolvedValue(gapped);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  await screen.findByTestId("assignment-quote-item-correction");
+  expect(screen.getAllByTestId("assignment-quote-item-correction"))
+    .toHaveLength(1);
+
+  const plain = document.getElementById(
+    "assignment-question-q-item-plain",
+  ) as HTMLElement;
+  const other = document.getElementById(
+    "assignment-question-q-other",
+  ) as HTMLElement;
+  expect(plain).not.toBeNull();
+  expect(other).not.toBeNull();
+  expect(within(plain).queryByTestId("assignment-quote-item-correction"))
+    .not.toBeInTheDocument();
+  expect(within(other).queryByTestId("assignment-quote-item-correction"))
+    .not.toBeInTheDocument();
+  expect(within(plain).getByLabelText("Gap answer")).toBeVisible();
+  expect(within(other).getByLabelText("Gap answer")).toBeVisible();
+  expect(within(other).queryByLabelText("NOT-APPLICABLE"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(within(plain).getByLabelText("Gap answer"), {
+    target: { value: "Blue widget" },
+  });
+  fireEvent.click(within(plain).getByRole("button", {
+    name: /Resolve gap: What item description should the quote show/i,
+  }));
+  await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledWith(
+    "run-1", "q-item-plain", "Blue widget",
+  ));
+
+  fireEvent.change(within(other).getByLabelText("Gap answer"), {
+    target: { value: "Handle with care" },
+  });
+  fireEvent.click(within(other).getByRole("button", {
+    name: /Resolve gap: What note should appear on the quote/i,
+  }));
+  await waitFor(() => expect(resolveAssignmentGap).toHaveBeenCalledWith(
+    "run-1", "q-other", "Handle with care",
+  ));
+  expect(resolveAssignmentGap).toHaveBeenCalledTimes(2);
+});
