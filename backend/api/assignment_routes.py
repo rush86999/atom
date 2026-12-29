@@ -4479,6 +4479,9 @@ async def _prepare_employee_objective(body, current_user, db):
             } if requested_quote_lines else {}),
             **({"quote_item_formula": quote_item_formula}
                if quote_item_formula is not None else {}),
+            **({"output_intent": proposal["output_intent"]}
+               if requested_output == "document"
+               and proposal.get("output_intent") else {}),
         },
         workload_scope=_registered_workload_scope(
             body.registered_task_id, body.objective),
@@ -4580,6 +4583,108 @@ def _employee_clarification_question(clarification):
     }
 
 
+async def _complete_requested_text_output(executor, run_id):
+    """Render one requested local document from pure verified textual evidence.
+
+    This is a bounded deterministic fallback only after all ordinary model
+    adaptation has finished. It never touches commercial calculation,
+    reconciliation, dataset, invoice, formula or outbound branches, and it
+    refuses whenever any obligation is open. The compiler binds the stored
+    citation and exact accepted text; this route only adopts its local patch.
+    """
+    try:
+        record = executor.lifecycle.get_task(run_id) or {}
+        assignment = record.get("assignment") or {}
+        provenance = assignment.get("provenance") or {}
+        kind = str(provenance.get("requested_output") or "").strip().lower()
+        if kind not in ("document", "presentation", "document_reply"):
+            return None
+        if str(assignment.get("status") or "").lower() in (
+                "failed", "cancelled"):
+            return None
+        path = str(provenance.get("requested_output_path") or "").strip()
+        deliverable_id = str(
+            provenance.get("requested_output_deliverable_id") or "").strip()
+        if not path or not deliverable_id:
+            return None
+        if "present" not in {
+            str(action) for action in assignment.get("authorized_actions") or []
+        }:
+            return None
+        steps = [
+            step for step in assignment.get("steps") or []
+            if isinstance(step, Mapping)
+        ]
+        if any(
+            str(step.get("adapter") or "") in (
+                "artifact.document", "artifact.presentation")
+            and (step.get("status") or "") in (
+                "applied", "pending", "running", "waiting", "awaiting_approval")
+            and str((step.get("inputs") or {}).get("deliverable_id") or "")
+            == deliverable_id
+            for step in steps
+        ):
+            return None
+        non_text_adapters = {
+            "dataset.read", "quote.calculate", "quote.lines_from_rows",
+            "invoice.reconcile", "formula.calculate", "invoice.send_reminder",
+            "invoice.wait_for_reply", "assignment.controlled_outbox",
+        }
+        if any(
+            str(step.get("adapter") or "") in non_text_adapters
+            or str(step.get("operation_type") or "") in (
+                "calculate", "outbound")
+            or str(step.get("effect") or "") == "external"
+            for step in steps
+        ):
+            return None
+        from core.task_lifecycle import open_unresolved_questions
+
+        obligations = open_unresolved_questions(record)
+        if obligations:
+            return None
+        if any(
+            str(step.get("adapter") or "") == "assignment.wait"
+            and str(step.get("status") or "") == "waiting"
+            for step in steps
+        ):
+            return None
+        context = context_from_record(record, action_views=[])
+        context["open_obligations"] = list(obligations)
+        from core.employee_work_compiler import (
+            WorkRequestCompileError,
+            compile_requested_text_document_patch,
+        )
+
+        try:
+            patch = compile_requested_text_document_patch(
+                assignment, context=context)
+        except WorkRequestCompileError:
+            return None
+        from core.employee_patch import apply_plan_patch
+
+        adopted = apply_plan_patch(
+            executor.lifecycle, run_id, patch,
+            rationale=(
+                "render requested local document from verified accepted "
+                "textual evidence"))
+        if adopted.get("status") not in ("applied", "already_applied"):
+            return None
+        execution = await executor.execute(run_id, max_steps=12)
+        return {
+            "source": "deterministic",
+            "decision": "text_document",
+            "adoption_status": adopted.get("status"),
+            "execution_status": (
+                (execution.get("assignment") or {}).get("status")),
+        }
+    except Exception as exc:  # noqa: BLE001 - deterministic fallback is inert
+        logger.warning(
+            "assignment %s: requested text document fallback did not apply: %s",
+            run_id, exc)
+        return None
+
+
 async def _finish_employee_objective(executor, record, prepared):
     plan, proposal = prepared["plan"], prepared["proposal"]
     proposal_result, clarification = prepared["proposal_result"], prepared["clarification"]
@@ -4621,6 +4726,10 @@ async def _finish_employee_objective(executor, record, prepared):
                 extra_features={
                     "attempt_id": proposal_result.get("attempt_id"),
                 })
+    text_output_round = await _complete_requested_text_output(executor, run_id)
+    if text_output_round:
+        adaptive_rounds = [*adaptive_rounds, text_output_round]
+        status = executor.status(run_id)
     return _employee_objective_response(executor, run_id, prepared,
         status=status, adaptive_rounds=adaptive_rounds)
 
@@ -5400,6 +5509,10 @@ async def advance_assignment(
             deadline_seconds=max(0.0, float(body.deadline_seconds)),
             provider_model=_employee_provider_model(),
             force_wait_review=True)
+        text_output_round = await _complete_requested_text_output(
+            executor, run_id)
+        if text_output_round:
+            rounds = [*rounds, text_output_round]
         return {
             "run_id": run_id,
             "assignment": executor.status(run_id),
@@ -5961,24 +6074,28 @@ async def _continue_employee_after_answer(executor, run_id, current_user, db):
 
     record = executor.lifecycle.get_task(run_id) or {}
     assignment = record.get("assignment") or {}
-    if not _answer_model_enabled(assignment):
-        return []
+    rounds: List[Dict[str, Any]] = []
+    if _answer_model_enabled(assignment):
+        async def continue_work():
+            return await _advance_employee_work(
+                executor, run_id, _employee_llm(current_user, db),
+                max_rounds=1, deadline_seconds=180.0,
+                provider_model=_employee_provider_model(),
+                allow_completed_evidence=True)
 
-    async def continue_work():
-        return await _advance_employee_work(
-            executor, run_id, _employee_llm(current_user, db), max_rounds=1,
-            deadline_seconds=180.0,
-            provider_model=_employee_provider_model(),
-            allow_completed_evidence=True)
-
-    if ((assignment.get("provenance") or {}).get("started_from")
-            == "employee_objective"
-            and assignment.get("status") != "completed"
-            and not open_unresolved_questions(record)):
-        outcome = await executor._recover_accepted_evidence(
-            run_id, continue_work=continue_work)
-        return (outcome or {}).get("rounds", [])
-    return await continue_work()
+        if ((assignment.get("provenance") or {}).get("started_from")
+                == "employee_objective"
+                and assignment.get("status") != "completed"
+                and not open_unresolved_questions(record)):
+            outcome = await executor._recover_accepted_evidence(
+                run_id, continue_work=continue_work)
+            rounds = list((outcome or {}).get("rounds", []))
+        else:
+            rounds = list(await continue_work())
+    text_output_round = await _complete_requested_text_output(executor, run_id)
+    if text_output_round:
+        rounds = [*rounds, text_output_round]
+    return rounds
 
 
 @router.post("/{run_id}/responses/{correlation_id}")

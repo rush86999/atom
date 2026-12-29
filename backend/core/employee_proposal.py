@@ -71,6 +71,7 @@ class EmployeeWorkProposal(BaseModel):
     reason: str = Field(default="", max_length=800)
     evidence_reads: List[EvidenceReadProposal] = Field(default_factory=list)
     clarification: Optional[ClarificationProposal] = None
+    output_intent: Optional[Literal["source_text_document"]] = None
 
 
 def _text(value: Any, limit: int = 400) -> str:
@@ -1381,6 +1382,20 @@ def context_from_record(
         requirement_views = business_requirement_views(assignment)
     except Exception:  # noqa: BLE001 — read view must not crash
         requirement_views = []
+    provenance = assignment.get("provenance") or {}
+    if (
+        provenance.get("output_intent") == "source_text_document"
+        and provenance.get("requested_output") == "document"
+        and not requirement_views
+        and not _provenance_quote_lines(assignment)
+    ):
+        eligibility = [
+            item for item in eligibility
+            if not (
+                item.get("operation") == "quote_calculation"
+                and item.get("missing") == ["tabular price rows"]
+            )
+        ]
     completed = completed_operations(assignment)
     completed_names = {
         str(item.get("operation") or "") for item in completed}
@@ -1432,6 +1447,9 @@ def context_from_record(
         confirmed_price_currency=_provenance_confirmed_price_currency(
             assignment),
     )
+    output_intent = (assignment.get("provenance") or {}).get("output_intent")
+    if output_intent:
+        context["output_intent"] = output_intent
 
     asked_requirements = [
         question["inputs"] for question in obligations
@@ -1855,9 +1873,13 @@ def _proposal_prompt(context: Mapping[str, Any]) -> str:
         "- When context.unread_sources is non-empty, every source_id in this "
         "proposal MUST come from that list. Do not select a source whose "
         "read flag is true.\n"
+        "- Set output_intent to \"source_text_document\" only for an "
+        "evidence-only, source-grounded text document. Use null or omit it "
+        "for price estimates and all other work.\n"
         "- Return JSON matching this shape: "
         '{"proposal_kind":"evidence_read|clarification|'
         'evidence_and_clarification","reason":"...",'
+        '"output_intent":"source_text_document"|null,'
         '"evidence_reads":[{"step_id":"evidence-1","title":"...",'
         '"source_id":"..." OR "", "action":"..." OR "", '
         '"arguments":{},"requires":[],"reason":"..."}],'

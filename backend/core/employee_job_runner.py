@@ -356,6 +356,32 @@ def missing_prerequisite_question(
             for item in operation_capabilities(target)
             if str(item.get("status") or "") in ("missing", "ambiguous")
         ]
+    provenance = target.get("provenance")
+    if not isinstance(provenance, Mapping):
+        provenance = {}
+    stored_intent = provenance.get("output_intent")
+    if stored_intent is None and "missing_prerequisites" in target:
+        stored_intent = target.get("output_intent")
+    quote_record = provenance.get("requested_quote_lines")
+    requester_lines = bool(target.get("quote_lines")) or (
+        bool(quote_record.get("lines"))
+        if isinstance(quote_record, Mapping) else bool(quote_record)
+    ) or bool(provenance.get("quote_lines"))
+    unresolved = any(
+        isinstance(item, Mapping)
+        and str(item.get("status") or "") not in (
+            "satisfied", "resolved", "completed", "closed",
+            "cancelled", "dismissed", "superseded")
+        for item in (target.get("business_requirements") or [])
+    )
+    if (stored_intent == "source_text_document"
+            and not requester_lines and not unresolved):
+        missing = [
+            item for item in missing
+            if not (
+                str(item.get("operation") or "") == "quote_calculation"
+                and list(item.get("missing") or []) == ["tabular price rows"])
+        ]
     if not missing:
         return None
     chosen = next(

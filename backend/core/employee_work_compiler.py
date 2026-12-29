@@ -44,6 +44,7 @@ from core.employee_business_outcomes import (
 )
 from core.employee_work_requests import (
     AwaitEvidenceRequest,
+    GroundedTextDocumentRequest,
     InvoiceReconciliationRequest,
     QuoteCalculationRequest,
     QuoteLine,
@@ -143,6 +144,8 @@ def _evidence_ids(request: Any) -> List[str]:
         return [request.source_step_id]
     if isinstance(request, ReviewedQuantityCalculationRequest):
         return [request.source_step_id]
+    if isinstance(request, GroundedTextDocumentRequest):
+        return [request.source_step_id] if request.source_step_id else []
     if isinstance(request, InvoiceReconciliationRequest):
         return [
             item for item in (
@@ -1806,6 +1809,632 @@ def _requested_artifact_step(
     }
 
 
+_TEXT_DOCUMENT_OUTPUT_ADAPTERS = frozenset({
+    "artifact.document", "artifact.presentation", "email.draft",
+})
+_TEXT_DOCUMENT_DIRECT_FIELDS = (
+    "accepted_text", "accepted_answer", "answer_text", "text_result",
+    "extracted_text", "transcript", "text", "answer", "response", "content",
+    "body", "value",
+)
+_TEXT_DOCUMENT_PASSAGE_FIELDS = ("passage", "excerpt", "quote")
+_TEXT_DOCUMENT_LIST_FIELDS = (
+    "passages", "paragraphs", "pages", "segments", "spans", "excerpts",
+    "quotes",
+)
+_TEXT_DOCUMENT_UNIT_TEXT_FIELDS = (
+    "text", "content", "quote", "excerpt", "passage", "value",
+    "paragraph_text",
+)
+_TEXT_DOCUMENT_CITATION_KEYS = (
+    "citation", "citations", "stored_citation", "evidence_ref",
+    "evidence_refs", "source_ref", "source_refs", "reference", "references",
+    "quote_citation",
+)
+
+
+def _text_citation_items(value: Any) -> List[Any]:
+    """Preserve actual stored citation values without inventing identity."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, Mapping):
+        keys = set(value)
+        if keys and keys <= {"citations", "items", "references"}:
+            items: List[Any] = []
+            for key in value:
+                items.extend(_text_citation_items(value.get(key)))
+            return items
+        return [dict(value)]
+    if isinstance(value, (list, tuple)):
+        items = []
+        for item in value:
+            items.extend(_text_citation_items(item))
+        return items
+    return []
+
+
+def _text_citation_key(value: Any) -> str:
+    try:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                          default=str)
+    except (TypeError, ValueError):
+        return repr(value)
+
+
+def _unique_text_citations(values: Sequence[Any]) -> List[Any]:
+    unique: List[Any] = []
+    seen: set[str] = set()
+    for value in values:
+        key = _text_citation_key(value)
+        if key not in seen:
+            seen.add(key)
+            unique.append(value)
+    return unique
+
+
+def _stored_citations(
+    container: Mapping[str, Any], *, include_evidence: bool = False,
+) -> List[Any]:
+    keys = list(_TEXT_DOCUMENT_CITATION_KEYS)
+    if include_evidence:
+        keys.append("evidence")
+    values: List[Any] = []
+    for key in keys:
+        if key in container:
+            values.extend(_text_citation_items(container.get(key)))
+    return _unique_text_citations(values)
+
+
+def _text_document_units(
+    result: Mapping[str, Any],
+) -> List[Dict[str, Any]]:
+    """Collect accepted text units and their own stored passage citations."""
+    units: List[Dict[str, Any]] = []
+    seen: set[tuple[str, str, bool]] = set()
+
+    def add(
+        text: Any, citations: Sequence[Any], *, primary: bool,
+    ) -> None:
+        if not isinstance(text, str) or not text.strip():
+            return
+        citation_values = _unique_text_citations(list(citations))
+        key = (
+            text,
+            _text_citation_key(citation_values),
+            bool(primary),
+        )
+        if key in seen:
+            return
+        seen.add(key)
+        units.append({
+            "text": text,
+            "citations": citation_values,
+            "primary": bool(primary),
+        })
+
+    containers: List[Mapping[str, Any]] = [result]
+    data = result.get("data")
+    if isinstance(data, Mapping):
+        containers.append(data)
+    for container in containers:
+        container_citations = _stored_citations(
+            container, include_evidence=True)
+        for key in _TEXT_DOCUMENT_DIRECT_FIELDS:
+            value = container.get(key)
+            if isinstance(value, str) and value.strip():
+                add(value, container_citations, primary=True)
+        for key in _TEXT_DOCUMENT_PASSAGE_FIELDS:
+            value = container.get(key)
+            if isinstance(value, str) and value.strip():
+                add(value, container_citations, primary=False)
+            elif isinstance(value, Mapping):
+                text = next((
+                    value.get(field)
+                    for field in _TEXT_DOCUMENT_UNIT_TEXT_FIELDS
+                    if isinstance(value.get(field), str)
+                    and value.get(field).strip()
+                ), None)
+                citations = (
+                    _stored_citations(value, include_evidence=True)
+                    or container_citations
+                )
+                add(text, citations, primary=False)
+        for key in _TEXT_DOCUMENT_LIST_FIELDS:
+            items = container.get(key)
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if isinstance(item, str):
+                    add(item, container_citations, primary=False)
+                elif isinstance(item, Mapping):
+                    text = next((
+                        item.get(field)
+                        for field in _TEXT_DOCUMENT_UNIT_TEXT_FIELDS
+                        if isinstance(item.get(field), str)
+                        and item.get(field).strip()
+                    ), None)
+                    citations = (
+                        _stored_citations(item, include_evidence=True)
+                        or container_citations
+                    )
+                    add(text, citations, primary=False)
+    return units
+
+
+def _text_result_is_accepted(result: Mapping[str, Any]) -> bool:
+    if result.get("accepted") is False:
+        return False
+    status = str(result.get("status") or "").strip().lower()
+    if status in {
+            "rejected", "refused", "failed", "error", "cancelled", "canceled",
+            "pending", "waiting", "open", "incomplete", "conflict",
+            "unavailable", "partial"}:
+        return False
+    verification = result.get("verification")
+    if isinstance(verification, Mapping):
+        verification_status = str(
+            verification.get("status") or "").strip().lower()
+        if verification_status and verification_status not in {
+                "verified", "accepted", "ok", "complete", "passed"}:
+            return False
+    return True
+
+
+def _text_result_source_identity(
+    step: Mapping[str, Any], result: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Path-free stored source identity used only when no citation is stored."""
+    identity = {
+        key: value for key, value in _evidence_source_ref(result).items()
+        if str(value or "").strip()
+    }
+    inputs = step.get("inputs") if isinstance(step.get("inputs"), Mapping) else {}
+    binding = (
+        inputs.get("resource_binding")
+        if isinstance(inputs.get("resource_binding"), Mapping) else {})
+    for target, sources in {
+        "resource_id": (binding.get("resource_id"),),
+        "dataset_name": (binding.get("dataset_name"),),
+        "source_version": (
+            binding.get("source_version"), binding.get("version")),
+        "sha256": (
+            binding.get("sha256"), binding.get("content_sha256")),
+        "sheet": (binding.get("sheet"),),
+    }.items():
+        if identity.get(target):
+            continue
+        for value in sources:
+            if value not in (None, ""):
+                identity[target] = str(value)
+                break
+    verification = (
+        result.get("verification")
+        if isinstance(result.get("verification"), Mapping) else {})
+    source = result.get("source") if isinstance(
+        result.get("source"), Mapping) else {}
+    for key in ("document_id", "page", "page_number", "paragraph",
+                "paragraph_number"):
+        if identity.get(key):
+            continue
+        for container in (result, verification, binding, source):
+            value = container.get(key) if isinstance(container, Mapping) else None
+            if value not in (None, ""):
+                identity[key] = value
+                break
+    if any(str(value or "").strip() for value in identity.values()):
+        identity["step_id"] = str(step.get("step_id") or "")
+    return identity
+
+
+def _bound_grounded_text(
+    step: Mapping[str, Any],
+    result: Mapping[str, Any],
+    requested_passage: Optional[str],
+) -> tuple[str, List[Any], Dict[str, Any]]:
+    """Bind one exact accepted passage to its actual stored citation."""
+    units = _text_document_units(result)
+    if not units:
+        raise WorkRequestCompileError(
+            "accepted evidence step has no verified textual result to render")
+    if requested_passage is not None:
+        matched = [
+            unit for unit in units if requested_passage in unit["text"]
+        ]
+        if not matched:
+            raise WorkRequestCompileError(
+                "requested passage is not an exact substring of the verified "
+                "accepted textual result")
+        passage_text = requested_passage
+        passage_units = [
+            unit for unit in matched
+            if not unit["primary"] and unit["citations"]
+        ]
+        bound_units = passage_units or matched
+        citation_signatures = {
+            tuple(_text_citation_key(item) for item in unit["citations"])
+            for unit in bound_units if unit["citations"]
+        }
+        if len(citation_signatures) > 1:
+            raise WorkRequestCompileError(
+                "requested passage matches more than one stored citation; "
+                "bind one exact passage with an unambiguous stored citation")
+    else:
+        primary = [unit for unit in units if unit["primary"]]
+        if primary:
+            passage_text = "\n\n".join(unit["text"] for unit in primary)
+            bound_units = primary
+        else:
+            passage_text = "\n\n".join(unit["text"] for unit in units)
+            bound_units = units
+    citations = _unique_text_citations([
+        citation for unit in bound_units for citation in unit["citations"]
+    ])
+    if not citations:
+        citations = _stored_citations(result, include_evidence=True)
+        data = result.get("data")
+        if isinstance(data, Mapping):
+            citations = _unique_text_citations([
+                *citations,
+                *_stored_citations(data, include_evidence=True),
+            ])
+    identity = _text_result_source_identity(step, result)
+    if not citations:
+        if identity:
+            citations = [identity]
+        else:
+            raise WorkRequestCompileError(
+                "accepted textual evidence has no stored citation or source "
+                "identity; refusing to invent a source")
+    return passage_text, citations, identity
+
+
+def _text_document_safe_filename(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    candidate = value.strip()
+    if (not candidate or len(candidate) > 255
+            or candidate in {".", ".."}
+            or any(character in "{}[]" or ord(character) < 32
+                   or ord(character) == 127 for character in candidate)
+            or "/" in candidate or "\\" in candidate
+            or "://" in candidate):
+        return ""
+    return candidate
+
+
+def _text_document_safe_url(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    candidate = value.strip()
+    if (not candidate or len(candidate) > 2048 or "\\" in candidate
+            or any(character.isspace() or ord(character) < 32
+                   or ord(character) == 127 for character in candidate)):
+        return ""
+    try:
+        from urllib.parse import urlsplit
+        from ipaddress import ip_address
+
+        parsed = urlsplit(candidate)
+        parsed.port
+        hostname = (parsed.hostname or "").rstrip(".")
+        if (parsed.scheme.lower() not in {"http", "https"}
+                or not parsed.netloc or not hostname
+                or parsed.username is not None
+                or parsed.password is not None):
+            return ""
+        if (hostname == "localhost"
+                or hostname.endswith((".localhost", ".local"))):
+            return ""
+        try:
+            address = ip_address(hostname)
+        except ValueError:
+            address = None
+        if address is not None and (
+                address.is_private or address.is_loopback
+                or address.is_link_local or address.is_reserved
+                or address.is_multicast or address.is_unspecified):
+            return ""
+    except ValueError:
+        return ""
+    return candidate
+
+
+def _text_document_path_basename(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    candidate = value.strip()
+    if not candidate or any(
+            ord(character) < 32 or ord(character) == 127
+            for character in candidate):
+        return ""
+    basename = re.split(r"[\\/]", candidate)[-1]
+    return _text_document_safe_filename(basename)
+
+
+def _text_document_source_lines(
+    citations: Sequence[Any], source_result: Optional[Mapping[str, Any]] = None,
+) -> List[str]:
+    identifiers: List[str] = []
+    seen: set[str] = set()
+
+    def add(identifier: str) -> None:
+        if identifier and identifier not in seen:
+            seen.add(identifier)
+            identifiers.append(identifier)
+
+    def visit(value: Any, depth: int = 0) -> None:
+        if depth > 6:
+            return
+        if isinstance(value, str):
+            candidate = value.strip()
+            if candidate.startswith(("{", "[")):
+                return
+            if _text_document_safe_url(candidate):
+                add(candidate)
+            elif _text_document_safe_filename(candidate):
+                add(candidate)
+            elif ("/" in candidate or "\\" in candidate) and not any(
+                    character.isspace() for character in candidate):
+                add(_text_document_path_basename(candidate))
+            return
+        if isinstance(value, Mapping):
+            found = False
+            for key in (
+                    "file_name", "filename", "file", "document_name",
+                    "source_file", "source_file_name", "source_name"):
+                filename = _text_document_safe_filename(value.get(key))
+                if filename:
+                    add(filename)
+                    found = True
+            for key in (
+                    "captured_url", "capture_url", "url", "source_url",
+                    "final_url", "resolved_url", "document_url", "href", "uri"):
+                url = _text_document_safe_url(value.get(key))
+                if url:
+                    add(url)
+                    found = True
+            if not found:
+                for key in (
+                        "path", "file_path", "local_path", "source_path",
+                        "document_path"):
+                    basename = _text_document_path_basename(value.get(key))
+                    if basename:
+                        add(basename)
+                        break
+            for nested in value.values():
+                if isinstance(nested, (Mapping, list, tuple)):
+                    visit(nested, depth + 1)
+            return
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                visit(item, depth + 1)
+
+    for citation in citations:
+        visit(citation)
+    if not identifiers and source_result is not None:
+        visit(source_result)
+    return [f"Source: {identifier}" for identifier in identifiers]
+
+
+def _text_document_source_text_intent(
+    assignment: Mapping[str, Any],
+) -> bool:
+    """Positive gate on the stored proposal output intent for text rendering."""
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return False
+    return provenance.get("output_intent") == "source_text_document"
+
+
+def _has_active_commercial_business_requirement(
+    assignment: Mapping[str, Any],
+) -> bool:
+    """An unsatisfied business requirement still needs its verified result."""
+    for requirement in assignment.get("business_requirements") or []:
+        if not isinstance(requirement, Mapping):
+            continue
+        status = str(requirement.get("status") or "").strip().lower()
+        if status == "satisfied":
+            continue
+        operation = str(requirement.get("operation") or "").strip()
+        if operation and operation not in BUSINESS_RESULT_PROFILES:
+            continue
+        return True
+    return False
+
+
+def _text_document_artifact_step(
+    assignment: Mapping[str, Any],
+    *,
+    source_step_id: Optional[str],
+    passage: Optional[str],
+    context: Optional[Mapping[str, Any]] = None,
+) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Compile one requested local document from accepted textual evidence."""
+    if any(
+        str(item.get("status") or "open") == "open"
+        for item in (context or {}).get("open_obligations") or []
+        if isinstance(item, Mapping)
+    ):
+        raise WorkRequestCompileError(
+            "an information obligation is still open; the requested document "
+            "cannot be rendered from a partial result")
+    if any(
+        str(step.get("adapter") or "") == "assignment.wait"
+        and str(step.get("status") or "") == "waiting"
+        for step in assignment.get("steps") or []
+        if isinstance(step, Mapping)
+    ):
+        raise WorkRequestCompileError(
+            "a blocking external fact is still awaited; the requested "
+            "document cannot be rendered before it is accepted")
+    if not _text_document_source_text_intent(assignment):
+        raise WorkRequestCompileError(
+            "the source-text document path requires stored proposal intent "
+            "output_intent 'source_text_document'")
+    provenance = assignment.get("provenance") or {}
+    kind = str(provenance.get("requested_output") or "").strip().lower()
+    if kind != "document":
+        raise WorkRequestCompileError(
+            "the source-text document path only renders requested_output "
+            "'document'")
+    if _has_active_commercial_business_requirement(assignment):
+        raise WorkRequestCompileError(
+            "an active commercial business requirement still requires its "
+            "verified calculation; accepted source text alone cannot render "
+            "the requested document")
+    if _has_explicit_requester_quote_lines(assignment):
+        raise WorkRequestCompileError(
+            "authenticated requester quote_lines require the verified "
+            "commercial calculation path; accepted source text alone cannot "
+            "render the requested document")
+    adapter = "artifact.document"
+    path = str(provenance.get("requested_output_path") or "").strip()
+    deliverable_id = str(
+        provenance.get("requested_output_deliverable_id") or "").strip()
+    if not path or not deliverable_id:
+        raise WorkRequestCompileError(
+            "no accepted requested document deliverable exists for this "
+            "textual evidence")
+    authorized = {
+        str(action) for action in assignment.get("authorized_actions") or []
+    }
+    if "present" not in authorized:
+        raise WorkRequestCompileError(
+            "rendering the requested document requires accepted present "
+            "capability")
+    if source_step_id is not None:
+        step = step_by_id(dict(assignment), source_step_id)
+        if step is None:
+            raise WorkRequestCompileError(
+                f"unknown evidence step {source_step_id!r}")
+        if str(step.get("adapter") or "") in _TEXT_DOCUMENT_OUTPUT_ADAPTERS:
+            raise WorkRequestCompileError(
+                f"evidence step {source_step_id!r} is already an output "
+                "artifact, not accepted textual evidence")
+        result = _step_result(assignment, source_step_id)
+        _require_verified(assignment, source_step_id)
+        if not _text_result_is_accepted(result):
+            raise WorkRequestCompileError(
+                f"evidence step {source_step_id!r} is not an accepted textual "
+                "result")
+        source_step = step
+        source_result = result
+        bound_source_step_id = source_step_id
+    else:
+        candidates: List[tuple[str, Mapping[str, Any], Mapping[str, Any]]] = []
+        for step in assignment.get("steps") or []:
+            if not isinstance(step, Mapping):
+                continue
+            step_id = str(step.get("step_id") or "")
+            if (not step_id or str(step.get("status") or "") != "applied"
+                    or str(step.get("adapter") or "")
+                    in _TEXT_DOCUMENT_OUTPUT_ADAPTERS):
+                continue
+            result = step.get("result")
+            if (not isinstance(result, Mapping) or not result
+                    or not _text_document_units(result)):
+                continue
+            try:
+                resolved_result = _step_result(assignment, step_id)
+                _require_verified(assignment, step_id)
+                if not _text_result_is_accepted(resolved_result):
+                    continue
+            except WorkRequestCompileError:
+                continue
+            candidates.append((step_id, step, resolved_result))
+        if not candidates:
+            raise WorkRequestCompileError(
+                "no verified accepted textual result exists in this assignment")
+        if len(candidates) > 1:
+            raise WorkRequestCompileError(
+                "more than one verified accepted textual result exists; name "
+                "the exact source_step_id and passage")
+        bound_source_step_id, source_step, source_result = candidates[0]
+    passage_text, citations, identity = _bound_grounded_text(
+        source_step, source_result, passage)
+    source_lines = _text_document_source_lines(citations, source_result)
+    content = passage_text
+    if source_lines:
+        content = f"{passage_text}\n\n" + "\n".join(source_lines)
+    artifact_step = {
+        "step_id": _unique_id(assignment, "requested-artifact"),
+        "title": f"Render the requested {kind}",
+        "operation_type": "present",
+        "adapter": adapter,
+        "depends_on": [bound_source_step_id],
+        "inputs": {
+            "path": path,
+            "title": "Source note",
+            "deliverable_id": deliverable_id,
+            "content": content,
+            "compose_from_results": False,
+            "result_step_ids": [bound_source_step_id],
+        },
+        "effect": "local",
+        "requires": [{
+            "kind": "receipt", "step_id": bound_source_step_id,
+            "require": "verified",
+        }],
+        "required": True,
+    }
+    receipt = {
+        "source_step_id": bound_source_step_id,
+        "deliverable_id": deliverable_id,
+        "passage": passage_text,
+        "citations": citations,
+        "source_identity": identity,
+    }
+    return artifact_step, receipt
+
+
+def _text_document_patch(
+    request: GroundedTextDocumentRequest,
+    assignment: Mapping[str, Any],
+    context: Mapping[str, Any],
+) -> Dict[str, Any]:
+    artifact_step, receipt = _text_document_artifact_step(
+        assignment,
+        source_step_id=request.source_step_id,
+        passage=request.passage,
+        context=context,
+    )
+    patch = _base_patch(assignment, request, context)
+    if not request.source_step_id:
+        patch["observations"].insert(
+            1, {"kind": "evidence", "step_id": receipt["source_step_id"]})
+    patch["observations"].append({
+        "kind": "grounded_text_document_request",
+        "source_step_id": receipt["source_step_id"],
+        "deliverable_id": receipt["deliverable_id"],
+        "passage_sha256": hashlib.sha256(
+            str(receipt["passage"]).encode("utf-8")).hexdigest(),
+        "citation_count": len(receipt["citations"]),
+        "citations": list(receipt["citations"]),
+        "source_identity": dict(receipt["source_identity"]),
+    })
+    patch["add_steps"] = [artifact_step]
+    return patch
+
+
+def compile_requested_text_document_patch(
+    assignment: Mapping[str, Any],
+    *,
+    context: Optional[Mapping[str, Any]] = None,
+    source_step_id: Optional[str] = None,
+    passage: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Public bounded compiler seam for one requested text-grounded document."""
+    request = GroundedTextDocumentRequest(
+        operation="text_document",
+        source_step_id=source_step_id,
+        passage=passage,
+    )
+    return _text_document_patch(request, assignment, dict(context or {}))
+
+
 def _requested_reply_draft_step(
     assignment: Mapping[str, Any],
     calculation_step: str,
@@ -2640,6 +3269,9 @@ def compile_work_request_patch(
         patch = _quote_patch(request, assignment, context)
     elif isinstance(request, ReviewedQuantityCalculationRequest):
         patch = _reviewed_quantity_patch(request, assignment, context)
+    elif isinstance(request, GroundedTextDocumentRequest):
+        patch = _text_document_patch(request, assignment, context)
+        return patch
     elif isinstance(request, InvoiceReconciliationRequest):
         patch = _invoice_patch(request, assignment, context)
     elif isinstance(request, AwaitEvidenceRequest):
@@ -2652,6 +3284,12 @@ def compile_work_request_patch(
                     patch = _quote_patch(
                         QuoteCalculationRequest.model_validate(dict(request)),
                         assignment, context)
+                elif operation in ("text_document", "grounded_text_document"):
+                    patch = _text_document_patch(
+                        GroundedTextDocumentRequest.model_validate(
+                            dict(request)),
+                        assignment, context)
+                    return patch
                 elif operation == "reviewed_quantity_calculation":
                     patch = _reviewed_quantity_patch(
                         ReviewedQuantityCalculationRequest.model_validate(
@@ -2668,12 +3306,14 @@ def compile_work_request_patch(
                     raise WorkRequestCompileError(
                         "unsupported work request operation; expected "
                         "quote_calculation, invoice_reconciliation, "
-                        "reviewed_quantity_calculation or await_evidence")
+                        "reviewed_quantity_calculation, await_evidence or "
+                        "text_document")
             else:
                 raise WorkRequestCompileError(
                     "unsupported work request operation; expected "
                     "quote_calculation, invoice_reconciliation, "
-                    "reviewed_quantity_calculation or await_evidence")
+                    "reviewed_quantity_calculation, await_evidence or "
+                    "text_document")
         except ValidationError as exc:
             raise WorkRequestCompileError(
                 f"invalid work request: {exc}") from exc
