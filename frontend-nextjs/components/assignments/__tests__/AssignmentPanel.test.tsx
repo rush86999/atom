@@ -312,6 +312,47 @@ test("uploads a new assignment source and keeps the catalog selection unchanged"
   expect(sourceSelect.value).toBe(originalSourceValue);
 });
 
+test("expands the Source unavailable fallback while keeping the authorized upload available", async () => {
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+
+  const uploadInput = await screen.findByTestId("assignment-source-upload");
+  const disclosure = screen.getByTestId(
+    "assignment-source-fallback",
+  ) as HTMLDetailsElement;
+  expect(disclosure).not.toHaveAttribute("open");
+  expect(uploadInput).toBeEnabled();
+
+  await user.click(within(disclosure).getByText("Source unavailable?"));
+
+  expect(disclosure).toHaveAttribute("open");
+  const setupLink = within(disclosure).getByRole("link", {
+    name: "Selection Evidence extension setup",
+  });
+  expect(setupLink).toHaveAttribute(
+    "href",
+    "https://github.com/rush86999/atom/tree/main/extensions/selection-evidence#unpacked-install-for-development",
+  );
+  expect(setupLink).toHaveAttribute("target", "_blank");
+  expect(setupLink).toHaveAttribute("rel", "noopener noreferrer");
+  const fallbackText = disclosure.textContent ?? "";
+  const selectTextAt = fallbackText.indexOf("select text explicitly");
+  const previewAt = fallbackText.indexOf("Preview selection");
+  expect(selectTextAt).toBeGreaterThan(-1);
+  expect(previewAt).toBeGreaterThan(selectTextAt);
+  expect(disclosure).toHaveTextContent("Open the authorized page in Chrome");
+  expect(disclosure).toHaveTextContent("Preview selection");
+  expect(disclosure).toHaveTextContent("Selection Evidence extension");
+  expect(disclosure).toHaveTextContent(
+    "Review the preview, then click Save evidence",
+  );
+  expect(disclosure).toHaveTextContent("Upload the saved text file");
+  expect(screen.getByLabelText("Upload an authorized source")).toBe(
+    uploadInput,
+  );
+  expect(uploadInput).toBeEnabled();
+});
+
 test("shows a catalog refresh error after upload and clears it when Refresh data succeeds", async () => {
   const user = userEvent.setup();
   const catalog = [{

@@ -4336,6 +4336,35 @@ export function AssignmentPanel({
             className="min-w-0 flex-1 text-[10px] text-slate-900 dark:text-slate-100"
           />
         </div>
+        <details
+          className="min-w-0 rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          data-testid="assignment-source-fallback"
+        >
+          <summary className="cursor-pointer text-sm font-medium">
+            Source unavailable?
+          </summary>
+          <div className="mt-1 space-y-1 [overflow-wrap:anywhere]">
+            <ol className="list-decimal space-y-1 pl-4">
+              <li>
+                See{" "}
+                <a
+                  className="text-indigo-600 underline dark:text-indigo-300"
+                  href="https://github.com/rush86999/atom/tree/main/extensions/selection-evidence#unpacked-install-for-development"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Selection Evidence extension setup
+                </a>{". Open the authorized page in Chrome, select text explicitly, "
+                  + "then click Preview selection."}
+              </li>
+              <li>
+                Review the preview, then click Save evidence to save the
+                selection as a text file.
+              </li>
+            </ol>
+            <p>Upload the saved text file using the upload above.</p>
+          </div>
+        </details>
         {startDraft.employeeDecides && !startDraft.discover ? (
           <div
             className="max-h-28 space-y-1 overflow-auto rounded border bg-white p-1 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
