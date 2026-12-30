@@ -4239,6 +4239,7 @@ export function AssignmentPanel({
         setNotice("The original submission was discarded. No task was started.");
       } else {
         setSelected(result.run_id);
+        setEmailAudience("");
         setNotice("The original task was found. No replacement was started.");
         await refreshList(); await refreshDetail(result.run_id);
       }

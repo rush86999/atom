@@ -6022,6 +6022,30 @@ test("first task arrival preserves an in-progress original recovery click", asyn
   expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
 });
 
+test("email audience clears only when recovery finds the original submission", async () => {
+  (apiClient.post as jest.Mock).mockRejectedValueOnce(new Error("response lost"));
+  const user = userEvent.setup();
+  render(<AssignmentPanel />);
+  const kind = await screen.findByTestId("assignment-deliverable-kind");
+  await user.selectOptions(kind, "email_draft");
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {target:{value:"Prepare a customer update"}});
+  const audience = screen.getByTestId("assignment-email-audience-input");
+  await user.type(audience, "enterprise");
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  await user.click(start);
+  const retry = await screen.findByRole("button", { name: "Retry original submission" });
+  expect(audience).toHaveValue("enterprise");
+  const request = (apiClient.post as jest.Mock).mock.calls[0][1];
+  (apiClient.post as jest.Mock).mockRejectedValueOnce(new Error("original submission still unknown"));
+  await user.click(retry);
+  await screen.findByText("original submission still unknown");
+  expect(screen.getByTestId("assignment-email-audience-input")).toHaveValue("enterprise");
+  (apiClient.post as jest.Mock).mockResolvedValueOnce(launchResult(request));
+  await user.click(screen.getByRole("button", { name: "Retry original submission" }));
+  await waitFor(() => expect(screen.getByTestId("assignment-email-audience-input")).toHaveValue(""));
+});
+
 
 test("lost employee response survives remount without switching to guided transport", async () => {
   (apiClient.post as jest.Mock).mockRejectedValueOnce(new Error("employee response lost"));
