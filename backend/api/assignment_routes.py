@@ -6462,6 +6462,43 @@ async def assign_question_recipient(
         raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
+def _quote_item_correction_question(question: Mapping[str, Any]) -> bool:
+    """Whether a quote_item gap is the verified item-match correction question."""
+    if (not isinstance(question, Mapping)
+            or question.get("concept") != "quote_item"):
+        return False
+    inputs = question.get("inputs")
+    if not isinstance(inputs, Mapping):
+        return False
+    for key in ("missing_items", "duplicate_items"):
+        value = inputs.get(key)
+        if isinstance(value, str) and value.strip():
+            return True
+        if isinstance(value, Mapping) and bool(value):
+            return True
+        if isinstance(value, (list, tuple, set)) and bool(value):
+            return True
+    return False
+
+
+def _quote_item_correction_request(body: Any) -> bool:
+    """Whether an answer carries explicit structured quote-item corrections."""
+    if getattr(body, "item_ids", None) is not None:
+        return True
+    resolution = str(getattr(body, "resolution", "") or "").strip()
+    if not resolution.startswith("{"):
+        return False
+    try:
+        parsed = json.loads(resolution)
+    except (TypeError, ValueError):
+        return False
+    return (
+        isinstance(parsed, Mapping)
+        and set(parsed) == {"item_ids"}
+        and isinstance(parsed.get("item_ids"), Mapping)
+    )
+
+
 async def _resolve_quote_item_gap_correction(
     db: Session,
     current_user: User,
@@ -7118,7 +7155,9 @@ async def resolve_assignment_gap(
         raise HTTPException(status_code=404, detail="Gap not found")
     from core.assignment_executor import AssignmentError, resolution_matches
 
-    if question.get("concept") == "quote_item":
+    if (question.get("concept") == "quote_item"
+            and (_quote_item_correction_question(question)
+                 or _quote_item_correction_request(body))):
         return await _resolve_quote_item_gap_correction(
             db, current_user, run, run_id, question, question_id, body,
             executor)

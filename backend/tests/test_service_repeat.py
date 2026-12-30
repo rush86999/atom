@@ -870,6 +870,8 @@ def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
         row for row in _service_rate_rows()
         if row["Item Number"] != "LAB-01"
     ]
+    visit = next(row for row in rows if row["Item Number"] == "VISIT-01")
+    rows.append({**visit, "__sheet_row": 7})
     rows.extend([
         {
             "Item Number": "LAB-02", "Description": "Replacement rate A",
@@ -896,10 +898,11 @@ def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
     question = questions[0]
     assert question.get("concept") == "quote_item"
     assert (question.get("inputs") or {}).get("missing_items") == ["LAB-01"]
+    assert question["inputs"]["duplicate_items"] == ["VISIT-01"]
     before = copy.deepcopy(lifecycle.get_assignment(run_id))
     evidence = "Requester selected LAB-02 from the authorized rate card."
     correction_payload = {
-        "item_ids": {"LAB-01": "LAB-02"}, "evidence": evidence,
+        "item_ids": {"LAB-01": "LAB-02", "VISIT-01": "VISIT-01"}, "evidence": evidence,
     }
     url = f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve"
 
@@ -907,8 +910,8 @@ def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
     assert refused.status_code == 409, refused.text
     refused_detail = refused.json()["detail"]
     assert refused_detail.get("error") == "quote_item_correction_refused"
-    assert refused_detail.get("duplicate_items") == ["LAB-02"]
-    assert refused_detail.get("duplicate_match_counts") == {"LAB-02": 2}
+    assert set(refused_detail.get("duplicate_items") or []) == {"LAB-02", "VISIT-01"}
+    assert refused_detail.get("duplicate_match_counts") == {"LAB-02": 2, "VISIT-01": 2}
     unchanged = lifecycle.get_assignment(run_id)
     assert unchanged["status"] != "completed"
     assert unchanged["plan_revision"] == before["plan_revision"]
@@ -936,7 +939,7 @@ def test_quote_item_gap_rejects_unverified_replacement_then_retry_unique(
         "__sheet_row": 5,
     })
     _write_service_rate_card(route_env, tmp_path, monkeypatch, corrected_rows)
-    mapping = {"LAB-01": corrected_item_id}
+    mapping = {"LAB-01": corrected_item_id, "VISIT-01": "VISIT-01"}
     retried = route_env["client"].post(
         url, json={"item_ids": mapping, "evidence": "Requester corrected the rate card."})
     assert retried.status_code == 200, retried.text

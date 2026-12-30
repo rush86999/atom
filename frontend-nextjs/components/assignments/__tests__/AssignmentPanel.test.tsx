@@ -14708,7 +14708,7 @@ function quoteItemCorrectionDetail(
   return gapped;
 }
 
-test("quote item business decision shows affected IDs and submits only edited IDs once", async () => {
+test("quote item business decision submits edited and source-corrected IDs together once", async () => {
   const gapped = quoteItemCorrectionDetail();
   const resolved = JSON.parse(JSON.stringify(gapped));
   resolved.open_gaps = [];
@@ -14756,7 +14756,7 @@ test("quote item business decision shows affected IDs and submits only edited ID
     "q-item",
     "",
     "",
-    { "MISSING-1": "FOUND-1" },
+    { "MISSING-1": "FOUND-1", "DUP-1": "DUP-1" },
   );
   expect(submit).toBeDisabled();
 
@@ -14802,7 +14802,7 @@ test("quote item correction keeps edits and shows the server error until retry s
     "q-item",
     "",
     "",
-    { "MISSING-1": "STILL-WRONG" },
+    { "MISSING-1": "STILL-WRONG", "DUP-1": "DUP-1" },
   );
   expect(missing).toHaveValue("STILL-WRONG");
   expect(duplicate).toHaveValue("DUP-1");
@@ -14817,7 +14817,7 @@ test("quote item correction keeps edits and shows the server error until retry s
     "q-item",
     "",
     "",
-    { "MISSING-1": "FOUND-1" },
+    { "MISSING-1": "FOUND-1", "DUP-1": "DUP-1" },
   );
   await waitFor(() =>
     expect(document.getElementById("assignment-question-q-item")).toBeNull(),

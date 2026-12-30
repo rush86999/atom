@@ -2675,8 +2675,8 @@ function QuoteItemCorrectionFields({
   };
   const submitEdits = () => {
     const itemIds: Record<string, string> = {};
-    for (const [original, corrected] of edited) {
-      itemIds[original] = corrected;
+    for (const original of originals) {
+      itemIds[original] = rawValue(original);
     }
     return submit(itemIds);
   };
@@ -2719,8 +2719,9 @@ function QuoteItemCorrectionFields({
       data-testid="assignment-quote-item-correction"
     >
       <p className="text-sm leading-6 text-muted-foreground">
-        Correct the affected item IDs to match the source exactly. Only edited
-        IDs are submitted.
+        Correct the affected item IDs to match the source exactly. All
+        affected IDs are submitted: edited IDs use your corrections, and
+        unchanged IDs are verified as corrected in the source.
       </p>
       {missingItems.length ? (
         <div className="space-y-1.5">
