@@ -114,7 +114,9 @@
       "Run PostgreSQL driver and fresh-version controls",
       "Run SMTP certificate validation controls",
       "Run canonical login TOTP replay controls",
-      "Run document lineage upgrade and knowledge VFS scope controls",
+      "Run document lineage upgrade and knowledge VFS scope controls"
+    ],
+    "backend-core-extra-tail": [
       "Run explicit collaboration authority controls",
       "Run M3 canonical chat delivery contract controls",
       "Run chat transcript actor-scope controls",
@@ -153,6 +155,7 @@
     "backend-core-isolated": "ATOM_CI_CORE_ISOLATED_RESULT",
     "backend-core-extra": "ATOM_CI_CORE_EXTRA_RESULT",
     "backend-core-extra-isolated": "ATOM_CI_CORE_EXTRA_ISOLATED_RESULT",
+    "backend-core-extra-tail": "ATOM_CI_CORE_EXTRA_TAIL_RESULT",
     "backend-oracle": "ATOM_CI_ORACLE_RESULT",
     "backend-docker": "ATOM_CI_DOCKER_RESULT"
   },
