@@ -4477,6 +4477,17 @@ export function AssignmentPanel({
         detail.assignment.objective,
       )
     : [];
+  const modelSetupRequired = detail?.employee_job?.routing_notice?.state
+    === "configuration_required"
+    && detail?.assignment?.status === "blocked"
+    && !budgetStopped
+    && !uncertain
+    && !failedSingleIsRetrieve
+    && !primaryOpenObligation
+    && !openGaps.length
+    && step?.status !== "awaiting_approval"
+    && step?.status !== "waiting"
+    && !(formulaReviewAvailable && !completedWithCurrentFreightGuidance);
   const overviewNextAction = (() => {
     if (!detail) return "";
     if (budgetStopped) {
@@ -4549,6 +4560,9 @@ export function AssignmentPanel({
     if (formulaReviewAvailable && !completedWithCurrentFreightGuidance) {
       return "Review the formula and approve mentor guidance.";
     }
+    if (modelSetupRequired) {
+      return "Open AI Settings to add or enable a model, then resume this job.";
+    }
     if (detail.assignment.status === "failed") {
       return "Review the failure and recovery options.";
     }
@@ -4566,6 +4580,18 @@ export function AssignmentPanel({
     }
     return "Continue with the current step.";
   })();
+  const resumeButton = detail && (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={busy || ["completed", "cancelled", "failed"].includes(
+        detail.assignment.status
+      )}
+      onClick={() => act(() => resumeAssignment(detail.run_id), detail.run_id)}
+    >
+      <Play className="h-3 w-3" /> Resume
+    </Button>
+  );
 
   const openFormulaSetup = () => {
     const setup = formulaSetupRef.current;
@@ -6776,7 +6802,22 @@ export function AssignmentPanel({
                     <p className="font-semibold">
                       {detail.employee_job.routing_notice.message}
                     </p>
-                    <p className="mt-1">{detail.employee_job.routing_notice.next_action}</p>
+                    {!modelSetupRequired ? (
+                      <p className="mt-1">{detail.employee_job.routing_notice.next_action}</p>
+                    ) : null}
+                    {modelSetupRequired ? (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <a
+                          href="/settings/ai"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center rounded-md border border-rose-300 bg-white px-2.5 py-1 text-sm font-medium text-rose-900 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-100 dark:hover:bg-rose-900"
+                        >
+                          Open AI Settings (new tab)
+                        </a>
+                        {resumeButton}
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
                 {(detail.employee_job.business_requirements || [])
@@ -9183,16 +9224,7 @@ export function AssignmentPanel({
 
           {detail.assignment.status !== "completed" && !budgetStopped ? (
             <div className="flex flex-wrap gap-1">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy || ["completed", "cancelled", "failed"].includes(
-                  detail.assignment.status
-                )}
-                onClick={() => act(() => resumeAssignment(detail.run_id), detail.run_id)}
-              >
-                <Play className="h-3 w-3" /> Resume
-              </Button>
+              {!modelSetupRequired ? resumeButton : null}
               <Button
                 size="sm"
                 variant="outline"

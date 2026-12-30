@@ -2732,6 +2732,143 @@ test("shows a business-safe configuration notice without model branding", async 
   expect(notice.textContent).not.toContain("llama");
 });
 
+test("offers one resume action inside the model setup notice and opens AI settings in a new tab", async () => {
+  const setupNotice = {
+    state: "configuration_required",
+    code: "no_suitable_configured_model",
+    message:
+      "No configured model currently meets this work's requirements. "
+      + "The employee's job, completed work and questions are preserved.",
+    next_action:
+      "Add or enable an eligible model in settings, then resume the same job.",
+  };
+  (resumeAssignment as jest.Mock).mockResolvedValue(undefined);
+  (resumeAssignment as jest.Mock).mockClear();
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "blocked",
+      steps: [detail.assignment.steps[0]],
+    },
+    open_gaps: [],
+    employee_job: {
+      ...detail.employee_job,
+      steps: [detail.employee_job.steps[0]],
+      routing_notice: setupNotice,
+    },
+  });
+  render(<AssignmentPanel />);
+  const notice = await screen.findByTestId("assignment-routing-notice");
+  expect(notice.textContent).not.toContain(
+    "Add or enable an eligible model in settings, then resume the same job.",
+  );
+  expect(screen.getAllByRole("button", { name: /resume/i })).toHaveLength(1);
+  const resume = within(notice).getByRole("button", { name: /resume/i });
+  const settingsLink = within(notice).getByRole("link", {
+    name: "Open AI Settings (new tab)",
+  });
+  expect(settingsLink.getAttribute("href")).toBe("/settings/ai");
+  expect(settingsLink.getAttribute("target")).toBe("_blank");
+  expect(settingsLink.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(
+    screen.queryAllByText(
+      /Open AI Settings to add or enable a model, then resume this job\./,
+    ).length,
+  ).toBeGreaterThan(0);
+  expect(screen.queryAllByText(/Continue with the current step\./)).toHaveLength(0);
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  fireEvent.click(resume);
+  await waitFor(() => {
+    expect(resumeAssignment).toHaveBeenCalledWith(detail.run_id);
+  });
+  expect(resumeAssignment).toHaveBeenCalledTimes(1);
+});
+
+test("keeps an open question ahead of model setup guidance for a blocked job", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "blocked",
+      steps: detail.assignment.steps.map((step) => ({
+        ...step,
+        status: step.step_id === "send" ? "pending" : step.status,
+      })),
+    },
+    employee_job: {
+      ...detail.employee_job,
+      steps: detail.employee_job.steps.map((step) => ({
+        ...step,
+        status: step.step_id === "send" ? "pending" : step.status,
+      })),
+      routing_notice: {
+        state: "configuration_required",
+        code: "no_suitable_configured_model",
+        message:
+          "No configured model currently meets this work's requirements. "
+          + "The employee's job, completed work and questions are preserved.",
+        next_action:
+          "Add or enable an eligible model in settings, then resume the same job.",
+      },
+    },
+  });
+  render(<AssignmentPanel />);
+  const notice = await screen.findByTestId("assignment-routing-notice");
+  expect(
+    screen.queryAllByText(/Answer the open question to continue\./).length,
+  ).toBeGreaterThan(0);
+  expect(
+    screen.queryAllByText(/Open AI Settings to add or enable a model/).length,
+  ).toBe(0);
+  expect(
+    within(notice).queryByRole("button", { name: /resume/i }),
+  ).toBeNull();
+  expect(
+    within(notice).queryByRole("link", { name: /Open AI Settings/ }),
+  ).toBeNull();
+});
+
+test("does not offer model setup actions for a completed job with a stale routing notice", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "completed",
+      steps: [detail.assignment.steps[0]],
+    },
+    open_gaps: [],
+    employee_job: {
+      ...detail.employee_job,
+      steps: [detail.employee_job.steps[0]],
+      routing_notice: {
+        state: "configuration_required",
+        code: "no_suitable_configured_model",
+        message:
+          "No configured model currently meets this work's requirements. "
+          + "The employee's job, completed work and questions are preserved.",
+        next_action:
+          "Add or enable an eligible model in settings, then resume the same job.",
+      },
+    },
+  });
+  render(<AssignmentPanel />);
+  const notice = await screen.findByTestId("assignment-routing-notice");
+  expect(
+    within(notice).queryByRole("button", { name: /resume/i }),
+  ).toBeNull();
+  expect(
+    within(notice).queryByRole("link", { name: /Open AI Settings/ }),
+  ).toBeNull();
+  expect(screen.queryAllByRole("button", { name: /resume/i })).toHaveLength(0);
+  expect(
+    screen.queryAllByText(/Review completed work and download any available artifacts\./).length,
+  ).toBeGreaterThan(0);
+  expect(
+    screen.queryAllByText(/Open AI Settings to add or enable a model/).length,
+  ).toBe(0);
+});
+
 test("shows the unresolved business result after the question is answered", async () => {
   (getAssignment as jest.Mock).mockResolvedValue({
     ...detail,
