@@ -373,18 +373,18 @@ describe("MiniAppHarness", () => {
     expect(screen.getByText("How to build and run")).toBeInTheDocument();
     expect(screen.getByText(/give it to your agent/i)).toBeInTheDocument();
     expect(screen.getByText(/Firecracker microVM/)).toBeInTheDocument();
-    expect(screen.getByText(/docs\/mini-apps\.md/)).toBeInTheDocument();
+    expect(screen.getByText(/docs\/deployment\/FIRECRACKER_HOST_SETUP\.md/)).toBeInTheDocument();
   });
 
   const draftApp = { id: "app-reload99", name: "Draft", blueprint_canvas_id: "canvas-1" };
   const mockStatus = (status: any) => {
     rpcMock.call.mockImplementation(async (action: string) => {
       if (action === "mini_app_list") return { success: true, apps: [draftApp] };
-      if (action === "mini_app_status") return status;
+      if (action === "mini_app_run_support") return status;
       return { success: true };
     });
   };
-  const statusCalls = () => rpcMock.call.mock.calls.filter(([action]) => action === "mini_app_status");
+  const statusCalls = () => rpcMock.call.mock.calls.filter(([action]) => action === "mini_app_run_support");
 
   it("does not offer the run support check until an app is known", async () => {
     rpcMock.call.mockResolvedValue({ success: true, apps: [] });
@@ -407,8 +407,8 @@ describe("MiniAppHarness", () => {
     });
     expect(screen.getByRole("status")).not.toHaveTextContent(/Ask your administrator/i);
     expect(screen.getByRole("status")).not.toHaveTextContent(/secret/i);
-    expect(statusCalls()).toEqual([["mini_app_status", { app_id: "app-reload99" }]]);
-    expect(rpcMock.call.mock.calls.every(([action]) => action === "mini_app_list" || action === "mini_app_get_state" || action === "mini_app_status")).toBe(true);
+    expect(statusCalls()).toEqual([["mini_app_run_support", { app_id: "app-reload99" }]]);
+    expect(rpcMock.call.mock.calls.every(([action]) => action === "mini_app_list" || action === "mini_app_get_state" || action === "mini_app_run_support")).toBe(true);
     expect(apiClientMock.put).not.toHaveBeenCalled();
     expect(apiClientMock.post).not.toHaveBeenCalled();
     expect(apiClientMock.delete).not.toHaveBeenCalled();
@@ -480,7 +480,7 @@ describe("MiniAppHarness", () => {
   it("gives neutral retry advice when the check fails", async () => {
     rpcMock.call.mockImplementation(async (action: string) => {
       if (action === "mini_app_list") return { success: true, apps: [draftApp] };
-      if (action === "mini_app_status") throw new Error("boom /private/path");
+      if (action === "mini_app_run_support") throw new Error("boom /private/path");
       return { success: true };
     });
     renderHarness();
@@ -496,7 +496,7 @@ describe("MiniAppHarness", () => {
     let resolveStatus: ((value: any) => void) | undefined;
     rpcMock.call.mockImplementation((action: string) => {
       if (action === "mini_app_list") return Promise.resolve({ success: true, apps: [draftApp] });
-      if (action === "mini_app_status") {
+      if (action === "mini_app_run_support") {
         return new Promise((resolve) => {
           resolveStatus = resolve;
         });

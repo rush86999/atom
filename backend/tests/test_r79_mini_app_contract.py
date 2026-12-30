@@ -29,6 +29,7 @@ ALL_ACTIONS = [
     "mini_app_logic_history",
     "mini_app_revert_logic",
     "mini_app_status",
+    "mini_app_run_support",
 ]
 
 ARG_SETS = {
@@ -45,6 +46,7 @@ ARG_SETS = {
     "mini_app_logic_history": {"app_id": "a1"},
     "mini_app_revert_logic": {"app_id": "a1", "version": 1},
     "mini_app_status": {"app_id": "a1"},
+    "mini_app_run_support": {"app_id": "a1"},
 }
 
 APP_ID_ACTIONS = [
@@ -57,6 +59,7 @@ APP_ID_ACTIONS = [
     "mini_app_logic_history",
     "mini_app_revert_logic",
     "mini_app_status",
+    "mini_app_run_support",
 ]
 
 OWNER_MUTATIONS = [
@@ -68,6 +71,7 @@ OWNER_MUTATIONS = [
     "mini_app_logic_history",
     "mini_app_revert_logic",
     "mini_app_status",
+    "mini_app_run_support",
 ]
 
 

@@ -134,6 +134,12 @@ class TestMiniAppHarnessJourney:
         app_id = scaf["app_id"]
         blueprint = scaf["canvas_id"]
         assert scaf["logic_source"]
+        support = _rpc(client, token, "mini_app_run_support", {"app_id": app_id})
+        assert support["success"] is True, support
+        assert set(support["status"]) == {"app_id", "runtime", "rootfs"}
+        assert support["status"]["app_id"] == app_id
+        assert isinstance(support["status"]["runtime"]["available"], bool)
+        assert support["status"]["rootfs"] == {"present": False, "required": False}
 
         # 2) Harness save path — PUT/GET /api/canvas/{blueprint}/logic
         # (the real harness sends the operating agent's id — R87-R89 gate).

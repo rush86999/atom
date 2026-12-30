@@ -281,7 +281,7 @@ function RunSupportCheck({ appId }: { appId: string }) {
     pending.current = true;
     setPhase("checking");
     try {
-      const response = await rpc.call("mini_app_status", { app_id: appId });
+      const response = await rpc.call("mini_app_run_support", { app_id: appId });
       if (!mounted.current) return;
       setPhase(classifyRunSupport(response, appId));
     } catch {
@@ -1059,7 +1059,7 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
               <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-300">
                 In Agent Workspace → Run, give it to your agent. Runs execute in a Firecracker microVM;
                 on hosts without one, run support stays off. Operators can prepare a runtime using
-                docs/mini-apps.md.
+                docs/deployment/FIRECRACKER_HOST_SETUP.md.
               </p>
             </details>
           </div>
