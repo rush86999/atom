@@ -3639,11 +3639,16 @@ class MCPService(IntegrationService):
         
         # If we have a Tavily API key, use it
         if tavily_api_key:
+            unavailable = {
+                "query": query,
+                "results": [],
+                "answer": None,
+                "error": "Web search is temporarily unavailable. Please try again later.",
+            }
             try:
                 async with httpx.AsyncClient() as client:
                     if evidence_only:
                         search_payload = {
-                            "api_key": tavily_api_key,
                             "query": query,
                             "include_answer": False,
                             "include_published_date": True,
@@ -3652,16 +3657,24 @@ class MCPService(IntegrationService):
                         if include_domains:
                             search_payload["include_domains"] = list(include_domains)
                             search_payload["include_domains_mode"] = "restrict"
+                        request_kwargs = {
+                            "json": search_payload,
+                            "headers": {"Authorization": f"Bearer {tavily_api_key}"},
+                            "timeout": 10.0,
+                        }
                     else:
                         search_payload = {
                             "api_key": tavily_api_key,
                             "query": query,
                             "include_answer": True
                         }
+                        request_kwargs = {
+                            "json": search_payload,
+                            "timeout": 10.0,
+                        }
                     response = await client.post(
                         "https://api.tavily.com/search",
-                        json=search_payload,
-                        timeout=10.0
+                        **request_kwargs,
                     )
                     if response.status_code == 200:
                         return response.json()
@@ -3684,7 +3697,16 @@ class MCPService(IntegrationService):
                                 "invalid or expired."
                             ),
                         }
+                    if evidence_only:
+                        logger.error(
+                            "Tavily evidence-only search failed (HTTP %s)",
+                            response.status_code,
+                        )
+                        return unavailable
             except Exception as e:
+                if evidence_only:
+                    logger.error("Tavily evidence-only search failed")
+                    return unavailable
                 logger.error(f"Tavily search failed: {e}")
 
         # No search API key configured - return empty results with error
