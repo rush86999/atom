@@ -116,8 +116,17 @@ class AssignmentQuestionRecipient(BaseModel):
 
 
 class AssignmentGapResolution(BaseModel):
-    resolution: str
+    resolution: str = ""
     evidence: str = ""
+    # Explicit quote-item correction: ``{"OLD_ITEM_ID": "NEW_ITEM_ID"}``.
+    # No free-text guessing or alias fields are interpreted for this action.
+    item_ids: Optional[Dict[str, str]] = None
+
+    @model_validator(mode="after")
+    def _requires_an_answer(self) -> "AssignmentGapResolution":
+        if not str(self.resolution or "").strip() and self.item_ids is None:
+            raise ValueError("resolution or item_ids is required")
+        return self
 
 
 class AssignmentFormulaGuidance(BaseModel):
@@ -3212,6 +3221,345 @@ def _quote_tax_question(assignment: Optional[Dict[str, Any]] = None) -> Dict[str
     }
 
 
+def _quote_item_match_question(
+    assignment: Optional[Mapping[str, Any]],
+    projection: Optional[Mapping[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Ask one fix question when the exact quote-item read cannot cover items.
+
+    Only the sealed requester lines, exact item column, one bound applied
+    read of the single authorized source, an exact IN filter and a complete,
+    verified result can identify zero or duplicate item matches. Truncated,
+    partial or inconsistent evidence is left to the existing validation; no
+    price, amount or error text is inspected.
+    """
+    if not isinstance(assignment, Mapping):
+        return None
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return None
+    if str(provenance.get("started_from") or "") != "employee_objective":
+        return None
+    requester_id = provenance.get("requester_id")
+    requested = provenance.get("requested_quote_lines")
+    item_column = provenance.get("quote_item_column")
+    if (not isinstance(requester_id, str) or not requester_id.strip()
+            or not isinstance(requested, Mapping)
+            or requested.get("requester_id") != requester_id
+            or not isinstance(item_column, str) or not item_column.strip()
+            or _is_internal_quote_column(item_column)):
+        return None
+    lines = requested.get("lines")
+    if not isinstance(lines, list) or not lines or len(lines) > 500:
+        return None
+    item_ids: List[str] = []
+    for line in lines:
+        if not isinstance(line, Mapping):
+            return None
+        item_id = line.get("item_id")
+        if (not isinstance(item_id, str) or not item_id.strip()
+                or item_id in item_ids):
+            return None
+        item_ids.append(item_id)
+
+    sources = assignment.get("sources")
+    if not isinstance(sources, list) or len(sources) != 1:
+        return None
+    raw_source = sources[0]
+    if not isinstance(raw_source, Mapping):
+        return None
+    source_binding = raw_source.get("binding")
+    if not isinstance(source_binding, Mapping):
+        return None
+    source_identity = _source_identity(source_binding)
+    if (source_identity is None
+            or not source_identity.get("resource_id")
+            or not source_identity.get("source_version")
+            or not source_identity.get("sheet")):
+        return None
+
+    steps = assignment.get("steps")
+    if not isinstance(steps, list):
+        return None
+    reads = [
+        step for step in steps
+        if isinstance(step, Mapping)
+        and str(step.get("adapter") or "") == "dataset.read"
+    ]
+    if len(reads) != 1:
+        return None
+    step = reads[0]
+    step_id = step.get("step_id")
+    if (not isinstance(step_id, str) or not step_id.strip()
+            or step.get("historical_result")
+            or step.get("status") != "applied"):
+        return None
+    if projection is None:
+        try:
+            from core.assignment_plan import assignment_projection
+
+            projection = assignment_projection(assignment)
+        except Exception:  # noqa: BLE001 - projection errors fail closed
+            return None
+    if not isinstance(projection, Mapping):
+        return None
+    try:
+        visible = [
+            item for item in projection.get("steps") or []
+            if isinstance(item, Mapping) and item.get("step_id") == step_id
+        ]
+    except Exception:  # noqa: BLE001 - malformed projection fails closed
+        return None
+    if len(visible) != 1 or visible[0].get("historical_result"):
+        return None
+    inputs = step.get("inputs")
+    if not isinstance(inputs, Mapping):
+        return None
+    binding = inputs.get("resource_binding")
+    if _source_identity(binding) != source_identity:
+        return None
+    predicate = {
+        "column": item_column,
+        "operator": "in",
+        "value": list(item_ids),
+    }
+    filters = inputs.get("filters")
+    if (not isinstance(filters, list) or len(filters) != 1
+            or not isinstance(filters[0], Mapping)
+            or dict(filters[0]) != predicate):
+        return None
+
+    result = step.get("result")
+    if not isinstance(result, Mapping):
+        return None
+    coverage = result.get("coverage")
+    if not isinstance(coverage, Mapping):
+        return None
+    complete = coverage.get("complete")
+    expected_count = coverage.get("expected_count")
+    observed_count = coverage.get("observed_count")
+    if (coverage.get("known") is not True
+            or coverage.get("truncated") is not False
+            or not isinstance(complete, bool)
+            or type(expected_count) is not int
+            or type(observed_count) is not int
+            or expected_count < 0
+            or observed_count < 0):
+        return None
+    resource_id = source_identity["resource_id"]
+    source_version = source_identity["source_version"]
+    verification = result.get("verification")
+    if (not isinstance(verification, Mapping)
+            or verification.get("status") != "verified"
+            or verification.get("resource_id") != resource_id
+            or verification.get("version") != source_version):
+        return None
+    if (result.get("resource_id") != resource_id
+            or result.get("source_version") != source_version):
+        return None
+    rows = result.get("rows")
+    matched_count = result.get("matched_count")
+    if (not isinstance(rows, list)
+            or not isinstance(matched_count, int)
+            or isinstance(matched_count, bool)
+            or matched_count != len(rows)):
+        return None
+    occurrences = {item_id: 0 for item_id in item_ids}
+    for row in rows:
+        if not isinstance(row, Mapping):
+            return None
+        value = row.get(item_column)
+        if not isinstance(value, str) or value not in occurrences:
+            return None
+        occurrences[value] += 1
+    missing = [item_id for item_id in item_ids if occurrences[item_id] == 0]
+    duplicate_counts = {
+        item_id: occurrences[item_id]
+        for item_id in item_ids if occurrences[item_id] > 1
+    }
+    if (expected_count != len(item_ids)
+            or expected_count != len(occurrences)
+            or observed_count != sum(
+                1 for count in occurrences.values() if count > 0)
+            or matched_count != sum(occurrences.values())
+            or complete != (not missing)):
+        return None
+    if not missing and not duplicate_counts:
+        return None
+
+    question_item_limit = 5
+
+    def _question_items(values: List[str]) -> str:
+        shown = ", ".join(
+            str(item_id) for item_id in values[:question_item_limit])
+        remaining = len(values) - question_item_limit
+        if remaining > 0:
+            return f"{shown} (+{remaining} more)"
+        return shown
+
+    place = f"{source_identity.get('sheet') or 'source'} ({item_column})"
+    clauses: List[str] = []
+    if missing:
+        verb = "has" if len(missing) == 1 else "have"
+        noun = "row" if len(missing) == 1 else "rows"
+        clauses.append(
+            f"{_question_items(missing)} {verb} no matching {noun} in "
+            f"{place}")
+    if duplicate_counts:
+        duplicate_ids = list(duplicate_counts)
+        verb = "has" if len(duplicate_ids) == 1 else "have"
+        clauses.append(
+            f"{_question_items(duplicate_ids)} {verb} multiple matching "
+            f"rows in {place}")
+    question_text = (
+        f"{'. '.join(clauses)}. Which ID should I use, or should the rate "
+        "card be corrected?")
+    next_action = (
+        "Fix the authorized source so each requested item has exactly one "
+        "matching row, or correct the requested quote item IDs or item "
+        "column to match the source, then retry.")
+    return {
+        "kind": "business_decision",
+        "concept": "quote_item",
+        "question": question_text,
+        "reason": (
+            f"The exact quote-item read for step {step_id} cannot provide "
+            "exactly one verified row for every requested item."),
+        "next_action": next_action,
+        "next_retrieval": (
+            "An authorized source row for each requested quote item, or a "
+            "corrected quote item selection."),
+        "inputs": {
+            "source_step_id": step_id,
+            "resource_id": resource_id,
+            "source_version": source_version,
+            "sheet": source_identity.get("sheet") or "",
+            "item_column": item_column,
+            "requested_items": list(item_ids),
+            "requested_item_count": len(item_ids),
+            "observed_distinct_matched_count": sum(
+                1 for count in occurrences.values() if count > 0),
+            "missing_items": missing,
+            "duplicate_items": list(duplicate_counts),
+            "duplicate_match_counts": duplicate_counts,
+        },
+    }
+
+
+class _QuoteItemCorrectionRefused(Exception):
+    """A requester-supplied quote-item correction is not verified."""
+
+    def __init__(self, message: str, **detail: Any):
+        super().__init__(message)
+        self.message = message
+        self.detail = {
+            "error": "quote_item_correction_refused",
+            "message": message,
+            **detail,
+        }
+
+
+class _QuoteItemCorrectionReplay(Exception):
+    """A concurrent writer already resolved this exact correction."""
+
+
+def _quote_item_correction_refused(
+    message: str, **detail: Any,
+) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={
+            "error": "quote_item_correction_refused",
+            "message": message,
+            **detail,
+        },
+    )
+
+
+def _quote_item_correction_mapping(
+    body: Any,
+    requested_items: List[str],
+    affected_items: List[str],
+) -> Dict[str, str]:
+    """Read one explicit old->new item-ID mapping without guessing.
+
+    The structured request field ``item_ids`` is the contract. For older
+    callers that only populate ``resolution``, an exact JSON object
+    ``{"item_ids": {"OLD": "NEW"}}`` is accepted. Arbitrary prose, aliases,
+    positional lists and keyword variants are deliberately refused.
+    """
+    raw_mapping = getattr(body, "item_ids", None)
+    if raw_mapping is None:
+        resolution = str(getattr(body, "resolution", "") or "").strip()
+        if not resolution:
+            raise _quote_item_correction_refused(
+                "Provide item_ids as an object mapping requested item IDs "
+                "to corrected item IDs.")
+        try:
+            parsed = json.loads(resolution)
+        except (TypeError, ValueError):
+            raise _quote_item_correction_refused(
+                "Provide item_ids as an object mapping requested item IDs "
+                "to corrected item IDs.") from None
+        if (not isinstance(parsed, Mapping)
+                or set(parsed) != {"item_ids"}):
+            raise _quote_item_correction_refused(
+                "The resolution must be the exact JSON object "
+                '{"item_ids": {"OLD_ID": "NEW_ID"}} or use the item_ids '
+                "request field.")
+        raw_mapping = parsed.get("item_ids")
+    if not isinstance(raw_mapping, Mapping) or not raw_mapping:
+        raise _quote_item_correction_refused(
+            "item_ids must be a non-empty object mapping requested item IDs "
+            "to corrected item IDs.")
+
+    mapping: Dict[str, str] = {}
+    for raw_old, raw_new in raw_mapping.items():
+        if (not isinstance(raw_old, str) or not raw_old.strip()
+                or not isinstance(raw_new, str) or not raw_new.strip()):
+            raise _quote_item_correction_refused(
+                "Corrected quote item IDs must be non-empty strings.")
+        old, new = raw_old.strip(), raw_new.strip()
+        if old in mapping and mapping[old] != new:
+            raise _quote_item_correction_refused(
+                f"Conflicting replacements for {old!r}.")
+        mapping[old] = new
+
+    requested_set = set(requested_items)
+    unknown = [old for old in mapping if old not in requested_set]
+    if unknown:
+        raise _quote_item_correction_refused(
+            "The correction names item IDs that are not requested lines.",
+            unknown_items=unknown)
+    missing = [item_id for item_id in affected_items
+               if item_id not in mapping]
+    if missing:
+        raise _quote_item_correction_refused(
+            "Every missing or ambiguous requested item needs a replacement "
+            "item ID.",
+            missing_corrections=missing)
+    return mapping
+
+
+def _quote_item_exact_row_counts(
+    path: Path, column: str, item_ids: List[str],
+) -> Dict[str, int]:
+    """Count exact string matches in the current authorized Parquet source."""
+    import pyarrow.parquet as pq
+
+    try:
+        table = pq.read_table(str(path), columns=[column])
+    except Exception as exc:  # noqa: BLE001 - unreadable source is unverified
+        raise _quote_item_correction_refused(
+            "The current authorized source column could not be read for "
+            "verification.") from exc
+    counts = {item_id: 0 for item_id in item_ids}
+    for value in table.column(column).to_pylist():
+        if isinstance(value, str) and value in counts:
+            counts[value] += 1
+    return counts
+
+
 class _FormulaFollowThroughRefused(Exception):
     """A reviewed formula fact cannot settle this run's open freight question."""
 
@@ -3819,6 +4167,22 @@ async def _advance_employee_work(
                     "source": "deterministic",
                     "decision": "clarify",
                     "obligation": question,
+                    "obligation_source": "deterministic_missing_prerequisite",
+                    "progress": "no_progress",
+                })
+                break
+        if (not unread and not waiting_open
+                and not open_unresolved_questions(record)
+                and (assignment.get("provenance") or {}).get("started_from")
+                == "employee_objective"):
+            item_question = _quote_item_match_question(assignment)
+            if item_question:
+                await _record_information_wait(
+                    executor, run_id, [item_question])
+                rounds.append({
+                    "source": "deterministic",
+                    "decision": "clarify",
+                    "obligation": item_question,
                     "obligation_source": "deterministic_missing_prerequisite",
                     "progress": "no_progress",
                 })
@@ -6215,6 +6579,680 @@ async def assign_question_recipient(
         raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
+def _quote_item_correction_question(question: Mapping[str, Any]) -> bool:
+    """Whether a quote_item gap is the verified item-match correction question."""
+    if (not isinstance(question, Mapping)
+            or question.get("concept") != "quote_item"):
+        return False
+    inputs = question.get("inputs")
+    if not isinstance(inputs, Mapping):
+        return False
+    for key in ("missing_items", "duplicate_items"):
+        value = inputs.get(key)
+        if isinstance(value, str) and value.strip():
+            return True
+        if isinstance(value, Mapping) and bool(value):
+            return True
+        if isinstance(value, (list, tuple, set)) and bool(value):
+            return True
+    return False
+
+
+def _quote_item_correction_request(body: Any) -> bool:
+    """Whether an answer carries explicit structured quote-item corrections."""
+    if getattr(body, "item_ids", None) is not None:
+        return True
+    resolution = str(getattr(body, "resolution", "") or "").strip()
+    if not resolution.startswith("{"):
+        return False
+    try:
+        parsed = json.loads(resolution)
+    except (TypeError, ValueError):
+        return False
+    return (
+        isinstance(parsed, Mapping)
+        and set(parsed) == {"item_ids"}
+        and isinstance(parsed.get("item_ids"), Mapping)
+    )
+
+
+async def _resolve_quote_item_gap_correction(
+    db: Session,
+    current_user: User,
+    run: Mapping[str, Any],
+    run_id: str,
+    question: Mapping[str, Any],
+    question_id: str,
+    body: AssignmentGapResolution,
+    executor: Any,
+) -> Dict[str, Any]:
+    """Correct requester quote-item IDs through one quote_item gap answer.
+
+    The answer is accepted only for the authenticated original requester and
+    is verified against the current authorized source before any durable
+    change. Corrected lines, provenance/audit history, question resolution and
+    downstream invalidation commit together in one ``mutate_assignment_and_task``
+    CAS transition. Quantities, units, currency/pack fields and teaching terms
+    are copied unchanged; prior results remain in ``prior_results``.
+    """
+    from core.assignment_executor import (
+        AssignmentError,
+        _gap_question_binding_valid,
+        _invalidate_step_in_plan,
+        _operation_id_for_step,
+        _reopen_resolved_gap_steps,
+        _step_for_gap_question,
+        resolution_matches,
+    )
+    from core.audit_access import AuditAccessDenied, authoritative_actor
+    from core.task_lifecycle import TaskLifecycleError
+
+    try:
+        actor = authoritative_actor(db, current_user)
+    except AuditAccessDenied as exc:
+        raise HTTPException(
+            status_code=exc.status_code, detail=exc.message) from None
+    record = executor.lifecycle.get_task(run_id) or {}
+    assignment = record.get("assignment") or {}
+    provenance = assignment.get("provenance") or {}
+    if (provenance.get("started_from") != "employee_objective"
+            or provenance.get("requester_id") != actor.id
+            or run.get("workspace_id") != actor.workspace_id
+            or run.get("tenant_id") != actor.tenant_id):
+        raise HTTPException(status_code=404, detail="Gap not found")
+    effective_resolution = str(body.resolution or "").strip()
+    raw_structured_mapping: Any = None
+    structured_resolution = body.item_ids is not None
+    if structured_resolution:
+        raw_structured_mapping = body.item_ids
+    elif effective_resolution.startswith("{"):
+        try:
+            parsed_structured = json.loads(effective_resolution)
+        except (TypeError, ValueError):
+            parsed_structured = None
+        if (isinstance(parsed_structured, Mapping)
+                and set(parsed_structured) == {"item_ids"}
+                and isinstance(parsed_structured.get("item_ids"), Mapping)):
+            raw_structured_mapping = parsed_structured.get("item_ids")
+            structured_resolution = True
+
+    def _normalized_item_mapping(value: Any) -> Optional[Dict[str, str]]:
+        if not isinstance(value, Mapping) or not value:
+            return None
+        normalized: Dict[str, str] = {}
+        for raw_old, raw_new in value.items():
+            if not isinstance(raw_old, str) or not isinstance(raw_new, str):
+                return None
+            old, new = raw_old.strip(), raw_new.strip()
+            if not old or not new:
+                return None
+            if old in normalized and normalized[old] != new:
+                return None
+            normalized[old] = new
+        return normalized
+
+    def _resolution_identity(
+            normalized_mapping: Optional[Mapping[str, str]],
+    ) -> str:
+        text = str(body.resolution or "").strip()
+        if not text and normalized_mapping is not None:
+            text = (
+                "Corrected quote item IDs "
+                + json.dumps(dict(normalized_mapping), sort_keys=True))
+        if not text:
+            return ""
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def _saved_correction_matches(saved_assignment: Mapping[str, Any]) -> bool:
+        if not structured_resolution:
+            return False
+        incoming_mapping = _normalized_item_mapping(raw_structured_mapping)
+        if incoming_mapping is None:
+            return False
+        incoming_identity = _resolution_identity(incoming_mapping)
+        saved_provenance = (
+            saved_assignment.get("provenance")
+            if isinstance(saved_assignment, Mapping) else None)
+        history = (
+            saved_provenance.get("quote_item_corrections")
+            if isinstance(saved_provenance, Mapping) else None)
+        if not isinstance(history, list) or not incoming_identity:
+            return False
+        incoming_canonical = json.dumps(
+            incoming_mapping, sort_keys=True, separators=(",", ":"))
+        for entry in reversed(history):
+            if not isinstance(entry, Mapping):
+                continue
+            if str(entry.get("question_id") or "") != question_id:
+                continue
+            if str(entry.get("corrected_by") or "") != str(actor.id):
+                continue
+            saved_mapping = _normalized_item_mapping(
+                entry.get("item_corrections"))
+            if saved_mapping is None:
+                saved_mapping = _normalized_item_mapping(
+                    entry.get("corrected_item_ids"))
+            if saved_mapping is None:
+                continue
+            if (json.dumps(saved_mapping, sort_keys=True, separators=(",", ":"))
+                    != incoming_canonical):
+                continue
+            saved_identity = entry.get("resolution_identity")
+            if isinstance(saved_identity, str) and saved_identity:
+                if saved_identity != incoming_identity:
+                    continue
+                return True
+            # Older durable entries predate the exact identity field. The
+            # normalized resolution derived solely from the canonical mapping
+            # is still exact; a custom resolution cannot be proven untruncated.
+            if not str(body.resolution or "").strip():
+                return True
+        return False
+
+    if question.get("status") != "open":
+        if structured_resolution:
+            already_resolved = _saved_correction_matches(assignment)
+        else:
+            already_resolved = resolution_matches(
+                question.get("resolution"), effective_resolution,
+                question.get("resolution_value"))
+        if already_resolved:
+            current = executor.status(run_id)
+            return {
+                "status": "already_resolved",
+                "assignment": current.get("assignment"),
+                "open_gaps": current.get("open_gaps") or [],
+            }
+        raise HTTPException(
+            status_code=409,
+            detail="The gap was already resolved with a different answer")
+    if str((record.get("task_revision") or {}).get("authorization")
+           or "").lower() == "cancelled":
+        raise HTTPException(
+            status_code=409,
+            detail="The assignment is cancelled; a gap cannot revive it")
+
+    inputs = (
+        question.get("inputs") if isinstance(question.get("inputs"), Mapping)
+        else {}
+    )
+    generated = _quote_item_match_question(assignment)
+    if not generated:
+        raise _quote_item_correction_refused(
+            "The exact quote-item read is no longer verifiably missing or "
+            "ambiguous; refresh the assignment before correcting it.")
+    generated_inputs = generated.get("inputs") or {}
+    compare_keys = (
+        "source_step_id", "resource_id", "source_version", "sheet",
+        "item_column", "requested_items", "requested_item_count",
+        "observed_distinct_matched_count", "missing_items",
+        "duplicate_items", "duplicate_match_counts",
+    )
+    if any(inputs.get(key) != generated_inputs.get(key)
+           for key in compare_keys):
+        raise _quote_item_correction_refused(
+            "The quote-item gap no longer matches the current verified read; "
+            "refresh the assignment before correcting it.")
+    requested_items = list(generated_inputs.get("requested_items") or [])
+    missing_items = list(generated_inputs.get("missing_items") or [])
+    duplicate_items = list(generated_inputs.get("duplicate_items") or [])
+    affected_items = [
+        item_id for item_id in requested_items
+        if item_id in set(missing_items) | set(duplicate_items)
+    ]
+    if not affected_items:
+        raise _quote_item_correction_refused(
+            "The quote-item gap has no missing or ambiguous item to correct.")
+    mapping = _quote_item_correction_mapping(
+        body, requested_items, affected_items)
+    effective_resolution = str(body.resolution or "").strip()
+    if not effective_resolution:
+        effective_resolution = (
+            "Corrected quote item IDs "
+            + json.dumps(mapping, sort_keys=True))
+    resolution_identity = hashlib.sha256(
+        effective_resolution.encode("utf-8")).hexdigest()
+
+    requested = provenance.get("requested_quote_lines")
+    lines = requested.get("lines") if isinstance(requested, Mapping) else None
+    if not isinstance(lines, list) or len(lines) != len(requested_items):
+        raise _quote_item_correction_refused(
+            "The sealed requester quote lines are unavailable for correction.")
+    final_lines: List[Dict[str, Any]] = []
+    final_ids: List[str] = []
+    for line in lines:
+        if not isinstance(line, Mapping):
+            raise _quote_item_correction_refused(
+                "The sealed requester quote lines are malformed.")
+        old_id = line.get("item_id")
+        if not isinstance(old_id, str) or not old_id:
+            raise _quote_item_correction_refused(
+                "A requested quote line has no item ID.")
+        new_id = mapping.get(old_id, old_id)
+        if new_id in final_ids:
+            raise _quote_item_correction_refused(
+                "Corrected quote item IDs must remain unique.",
+                duplicate_items=[new_id])
+        copied = copy.deepcopy(dict(line))
+        copied["item_id"] = new_id
+        final_lines.append(copied)
+        final_ids.append(new_id)
+    if final_ids != [
+            mapping.get(item_id, item_id) for item_id in requested_items]:
+        raise _quote_item_correction_refused(
+            "The requested quote line order no longer matches the verified "
+            "read.")
+
+    source_step_id = str(generated_inputs.get("source_step_id") or "")
+    item_column = str(generated_inputs.get("item_column") or "")
+    raw_sources = assignment.get("sources")
+    if not isinstance(raw_sources, list) or len(raw_sources) != 1:
+        raise _quote_item_correction_refused(
+            "The quote-item correction requires one authorized source.")
+    raw_source = raw_sources[0]
+    if not isinstance(raw_source, Mapping):
+        raise _quote_item_correction_refused(
+            "The quote-item correction source is malformed.")
+    binding = raw_source.get("binding")
+    old_identity = _source_identity(binding)
+    if (old_identity is None
+            or old_identity.get("resource_id") != inputs.get("resource_id")
+            or old_identity.get("source_version") != inputs.get("source_version")
+            or old_identity.get("sheet") != inputs.get("sheet")):
+        raise _quote_item_correction_refused(
+            "The assignment source no longer matches the verified quote-item "
+            "read.")
+    reference = {
+        "dataset_name": binding.get("dataset_name"),
+        "source": raw_source.get("source"),
+        "external_id": binding.get("external_id"),
+        "sheet": binding.get("sheet"),
+    }
+    allow_internal = os.getenv(
+        "ATOM_ASSIGNMENT_ALLOW_INTERNAL_PATHS") == "1"
+    try:
+        resolved = resolve_assignment_source(
+            db, current_user, reference, allow_internal=allow_internal)
+    except AssignmentResourceError as exc:
+        raise HTTPException(
+            status_code=exc.status,
+            detail={"error": exc.code, "message": str(exc)}) from exc
+    fresh_binding = resource_binding(resolved)
+    fresh_identity = _source_identity(fresh_binding)
+    if (fresh_identity is None
+            or not fresh_identity.get("resource_id")
+            or not fresh_identity.get("source_version")
+            or fresh_identity.get("resource_id")
+            != old_identity.get("resource_id")
+            or fresh_identity.get("sheet") != old_identity.get("sheet")
+            or (old_identity.get("dataset_name")
+                and fresh_identity.get("dataset_name")
+                != old_identity.get("dataset_name"))
+            or (old_identity.get("external_id")
+                and fresh_identity.get("external_id")
+                != old_identity.get("external_id"))):
+        raise _quote_item_correction_refused(
+            "The current authorized source no longer matches this assignment.")
+    path_value = (
+        _source_field(resolved, "path")
+        or _source_field(resolved, "parquet_path"))
+    representation = str(
+        _source_field(resolved, "representation") or "").strip().lower()
+    path_is_parquet = (
+        bool(path_value)
+        and Path(str(path_value)).suffix.lower() == ".parquet")
+    if not path_value or (
+            representation != "parquet_frame" and not path_is_parquet):
+        raise _quote_item_correction_refused(
+            "The current authorized source is not a readable Parquet catalog "
+            "source.")
+    source_path = Path(str(path_value))
+    if not source_path.is_file():
+        raise _quote_item_correction_refused(
+            "The current authorized source file is unavailable.")
+    if item_column not in _authorized_source_columns(resolved, path_value):
+        raise _quote_item_correction_refused(
+            "The exact quote-item column is unavailable in the current "
+            "authorized source.")
+    counts = _quote_item_exact_row_counts(
+        source_path, item_column, final_ids)
+    unverified_missing = [
+        item_id for item_id in final_ids if counts.get(item_id) == 0
+    ]
+    unverified_duplicates = {
+        item_id: counts.get(item_id)
+        for item_id in final_ids if (counts.get(item_id) or 0) > 1
+    }
+    if unverified_missing or unverified_duplicates:
+        raise _quote_item_correction_refused(
+            "Each corrected requested item must have exactly one verified "
+            "matching row in the current authorized source.",
+            missing_items=unverified_missing,
+            duplicate_items=list(unverified_duplicates),
+            duplicate_match_counts=unverified_duplicates,
+            source_version=fresh_identity.get("source_version"),
+        )
+
+    def compute(fresh_record, fresh_assignment):
+        if str((fresh_record.get("task_revision") or {}).get(
+                "authorization") or "").lower() == "cancelled":
+            raise _QuoteItemCorrectionRefused(
+                "The assignment is cancelled; a gap cannot revive it.")
+        fresh_provenance = fresh_assignment.get("provenance") or {}
+        if (fresh_provenance.get("started_from") != "employee_objective"
+                or fresh_provenance.get("requester_id") != actor.id
+                or fresh_assignment.get("workspace_id")
+                != actor.workspace_id
+                or fresh_assignment.get("tenant_id") != actor.tenant_id):
+            raise _QuoteItemCorrectionRefused("Gap not found")
+        open_questions = [
+            item for item in (
+                (fresh_record.get("task_revision") or {}).get("unresolved")
+                or [])
+            if isinstance(item, Mapping)
+            and item.get("question_id") == question_id
+            and item.get("status") == "open"
+        ]
+        if len(open_questions) != 1:
+            resolved_questions = [
+                item for item in (
+                    (fresh_record.get("task_revision") or {}).get(
+                        "unresolved") or [])
+                if isinstance(item, Mapping)
+                and item.get("question_id") == question_id
+                and item.get("status") == "resolved"
+            ]
+            if (len(resolved_questions) == 1
+                    and (
+                        _saved_correction_matches(fresh_assignment)
+                        if structured_resolution else
+                        resolution_matches(
+                            resolved_questions[0].get("resolution"),
+                            effective_resolution,
+                            resolved_questions[0].get("resolution_value")))):
+                raise _QuoteItemCorrectionReplay()
+            raise _QuoteItemCorrectionRefused(
+                "The quote-item gap is no longer open.")
+        fresh_question = open_questions[0]
+        if (str(fresh_question.get("concept") or "") != "quote_item"
+                or not isinstance(fresh_question.get("inputs"), Mapping)
+                or dict(fresh_question.get("inputs") or {}) != dict(inputs)):
+            raise _QuoteItemCorrectionRefused(
+                "The quote-item gap changed while the correction was being "
+                "applied.")
+        if not _gap_question_binding_valid(
+                fresh_record, fresh_assignment, fresh_question,
+                _step_for_gap_question(fresh_assignment, fresh_question)):
+            raise _QuoteItemCorrectionRefused(
+                "The quote-item gap's declared step/operation binding is "
+                "unavailable.")
+        fresh_generated = _quote_item_match_question(fresh_assignment)
+        if (not fresh_generated
+                or any((fresh_generated.get("inputs") or {}).get(key)
+                       != inputs.get(key) for key in compare_keys)):
+            raise _QuoteItemCorrectionRefused(
+                "The quote-item read changed while the correction was being "
+                "applied.")
+        fresh_requested = fresh_provenance.get("requested_quote_lines")
+        fresh_lines = (
+            fresh_requested.get("lines")
+            if isinstance(fresh_requested, Mapping) else None)
+        if (not isinstance(fresh_lines, list)
+                or [line.get("item_id") for line in fresh_lines
+                    if isinstance(line, Mapping)] != requested_items):
+            raise _QuoteItemCorrectionRefused(
+                "The sealed requester quote lines changed during correction.")
+        fresh_sources = fresh_assignment.get("sources")
+        fresh_raw = (
+            fresh_sources[0]
+            if isinstance(fresh_sources, list) and len(fresh_sources) == 1
+            and isinstance(fresh_sources[0], Mapping) else None)
+        if (fresh_raw is None
+                or _source_identity(fresh_raw.get("binding")) != old_identity):
+            raise _QuoteItemCorrectionRefused(
+                "The assignment source changed during correction.")
+
+        fresh_old_read = next((
+            step for step in fresh_assignment.get("steps") or []
+            if isinstance(step, Mapping)
+            and step.get("step_id") == source_step_id
+        ), {})
+        fresh_old_result = fresh_old_read.get("result") if isinstance(
+            fresh_old_read, Mapping) else None
+        fresh_old_result_digest = (
+            canonical_sha256(fresh_old_result)
+            if isinstance(fresh_old_result, Mapping) else None)
+        corrected_at = datetime.now(timezone.utc).isoformat()
+        correction_entry: Dict[str, Any] = {
+            "question_id": question_id,
+            "source_step_id": source_step_id,
+            "resource_id": fresh_identity.get("resource_id"),
+            "source_version": fresh_identity.get("source_version"),
+            "previous_source_version": old_identity.get("source_version"),
+            "sheet": fresh_identity.get("sheet"),
+            "item_column": item_column,
+            "previous_requested_items": list(requested_items),
+            "requested_items": list(final_ids),
+            "item_corrections": dict(mapping),
+            "corrected_item_ids": dict(mapping),
+            "previous_read_result_digest": fresh_old_result_digest,
+            "corrected_by": str(actor.id),
+            "corrected_at": corrected_at,
+            "resolution_identity": resolution_identity,
+            "evidence": body.evidence,
+        }
+
+        new_assignment = copy.deepcopy(fresh_assignment)
+        new_provenance = new_assignment.get("provenance") or {}
+        new_requested = copy.deepcopy(dict(new_provenance.get(
+            "requested_quote_lines") or {}))
+        new_requested["lines"] = copy.deepcopy(final_lines)
+        new_provenance["requested_quote_lines"] = new_requested
+        legacy_lines = new_provenance.get("quote_lines")
+        if isinstance(legacy_lines, list):
+            updated_legacy = []
+            for item in legacy_lines:
+                if isinstance(item, Mapping):
+                    copied = copy.deepcopy(dict(item))
+                    old_id = copied.get("item_id")
+                    if old_id in mapping:
+                        copied["item_id"] = mapping[old_id]
+                    updated_legacy.append(copied)
+                else:
+                    updated_legacy.append(copy.deepcopy(item))
+            new_provenance["quote_lines"] = updated_legacy
+        try:
+            new_provenance["source_fingerprint"] = source_fingerprint(
+                [resolved])
+        except Exception:  # noqa: BLE001 - identity remains bound on steps
+            pass
+        formula_provenance = new_provenance.get("quote_item_formula")
+        if isinstance(formula_provenance, Mapping):
+            updated_formula = copy.deepcopy(dict(formula_provenance))
+            old_item = updated_formula.get("item_id")
+            if old_item in mapping:
+                updated_formula["item_id"] = mapping[old_item]
+            updated_formula.update({
+                "resource_id": fresh_identity.get("resource_id"),
+                "source_version": fresh_identity.get("source_version"),
+                "sheet": fresh_identity.get("sheet"),
+            })
+            new_provenance["quote_item_formula"] = updated_formula
+        new_assignment["provenance"] = new_provenance
+
+        new_sources = copy.deepcopy(new_assignment.get("sources") or [])
+        updated_source = copy.deepcopy(dict(new_sources[0]))
+        updated_source["binding"] = copy.deepcopy(fresh_binding)
+        for key in _SOURCE_IDENTITY_KEYS:
+            if key in updated_source:
+                updated_source[key] = fresh_identity.get(key)
+        if "columns" in updated_source and isinstance(
+                resolved.get("columns"), (list, tuple)):
+            updated_source["columns"] = copy.deepcopy(
+                list(resolved.get("columns")))
+        new_sources[0] = updated_source
+        new_assignment["sources"] = new_sources
+
+        target = next((
+            step for step in new_assignment.get("steps") or []
+            if isinstance(step, dict)
+            and step.get("step_id") == source_step_id
+        ), None)
+        if target is None:
+            raise _QuoteItemCorrectionRefused(
+                "The affected exact quote-item read step is unavailable.")
+        old_inputs = (
+            target.get("inputs") if isinstance(target.get("inputs"), Mapping)
+            else {})
+        from core.assignment_planner import _source_step
+
+        try:
+            source_index = int(source_step_id.rsplit("-", 1)[-1])
+        except (TypeError, ValueError):
+            source_index = 1
+        raw_step = _source_step(resolved, max(1, source_index))
+        fresh_inputs = copy.deepcopy(dict(raw_step.get("inputs") or {}))
+        if not fresh_inputs:
+            fresh_inputs = copy.deepcopy(dict(old_inputs))
+            fresh_inputs["resource_binding"] = copy.deepcopy(fresh_binding)
+        for key in (
+                "formula_column", "formula_row_from_quote_item",
+                "formula_row"):
+            if key in old_inputs:
+                fresh_inputs[key] = copy.deepcopy(old_inputs[key])
+        fresh_inputs["filters"] = [{
+            "column": item_column,
+            "operator": "in",
+            "value": list(final_ids),
+        }]
+        target["inputs"] = fresh_inputs
+        _reopen_resolved_gap_steps(
+            new_assignment, question_id, mapping={}, mapping_applied=False,
+            confirmed_mapping={})
+        invalidation_reason = (
+            f"Requester correction for quote-item gap {question_id}; "
+            "re-read the current authorized source with corrected items")
+        new_assignment, affected_steps = _invalidate_step_in_plan(
+            new_assignment, source_step_id, reason=invalidation_reason)
+        correction_entry = {
+            **copy.deepcopy(correction_entry),
+            "plan_revision": new_assignment.get("plan_revision"),
+        }
+        durable_provenance = new_assignment.setdefault("provenance", {})
+        history = durable_provenance.get("quote_item_corrections")
+        history = list(history) if isinstance(history, list) else []
+        history.append(copy.deepcopy(correction_entry))
+        durable_provenance["quote_item_corrections"] = history
+        waiting_operation_id = ""
+        for step in fresh_assignment.get("steps") or []:
+            if question_id not in (step.get("gap_ids") or []):
+                continue
+            waiting_operation_id = _operation_id_for_step(
+                fresh_record, step) or ""
+            break
+        resolution_text = (
+            f"{effective_resolution}"
+            + (f" [by {actor.id}]" if actor.id else "")
+            + (f" [evidence: {body.evidence}]" if body.evidence else "")
+        )[:400]
+        transition: Dict[str, Any] = {
+            "kind": "record_unresolved",
+            "requested_change": f"resolved {question_id}",
+            "resolutions": [{
+                "question_id": question_id,
+                "resolution": resolution_text,
+                "value": str(effective_resolution)[:400],
+            }],
+        }
+        if waiting_operation_id:
+            operation = next((
+                op for op in fresh_record.get("operations") or []
+                if isinstance(op, Mapping)
+                and op.get("operation_id") == waiting_operation_id
+            ), {})
+            if operation.get("status") == "waiting":
+                transition["supersede_operations"] = [waiting_operation_id]
+        receipt = {
+            **copy.deepcopy(correction_entry),
+            "status": "corrected",
+            "affected_steps": list(affected_steps),
+        }
+        return new_assignment, receipt, transition
+
+    rationale = (
+        f"Requester corrected quote item IDs for gap {question_id}: "
+        + ", ".join(f"{old} -> {new}" for old, new in mapping.items()))
+    try:
+        lifecycle_receipt = executor.lifecycle.mutate_assignment_and_task(
+            run_id, compute, rationale=rationale)
+    except _QuoteItemCorrectionReplay:
+        current = executor.status(run_id)
+        return {
+            "status": "already_resolved",
+            "assignment": current.get("assignment"),
+            "open_gaps": current.get("open_gaps") or [],
+        }
+    except _QuoteItemCorrectionRefused as exc:
+        raise HTTPException(status_code=409, detail=exc.detail) from None
+    except TaskLifecycleError as exc:
+        logger.warning(
+            "assignment %s: quote-item correction conflict for gap %s: %s",
+            run_id, question_id, exc)
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The assignment changed while the quote-item correction "
+                "was being saved; refresh the assignment and retry."),
+        ) from None
+
+    waiting = question.get("waiting") if isinstance(
+        question.get("waiting"), Mapping) else {}
+    executor._wake_run(run_id, {
+        "event": str(waiting.get("event") or "human_input"),
+        "correlation_id": waiting.get("correlation_id"),
+        "question_id": question_id,
+        "source": "assignment_gap_resolution",
+    })
+    correction_receipt = (
+        copy.deepcopy(lifecycle_receipt)
+        if isinstance(lifecycle_receipt, Mapping) else {})
+    try:
+        status_view = await executor.execute(run_id, max_steps=12)
+        current_assignment = (
+            executor.lifecycle.get_assignment(run_id) or {})
+        if current_assignment.get("status") == "completed":
+            if not isinstance(status_view, dict):
+                status_view = executor.status(run_id)
+            return {
+                **status_view,
+                "quote_item_correction": correction_receipt,
+            }
+        resumed = await executor.resume(run_id)
+        rounds = await _continue_employee_after_answer(
+            executor, run_id, actor, db)
+    except Exception as exc:  # noqa: BLE001 - correction is already durable
+        logger.exception(
+            "assignment %s: quote-item correction saved for gap %s but "
+            "continuation failed: %s", run_id, question_id, exc)
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The quote-item correction was saved, but the assignment "
+                "could not continue; refresh the assignment to see its "
+                "current state."),
+        ) from None
+    if rounds:
+        projection = executor.status(run_id)
+        return {
+            **projection,
+            "adaptive_rounds": rounds,
+            "quote_item_correction": correction_receipt,
+        }
+    if isinstance(resumed, dict):
+        return {**resumed, "quote_item_correction": correction_receipt}
+    return resumed
+
+
 @router.post("/{run_id}/gaps/{question_id}/resolve")
 async def resolve_assignment_gap(
     run_id: str,
@@ -6233,6 +7271,13 @@ async def resolve_assignment_gap(
     if question is None:
         raise HTTPException(status_code=404, detail="Gap not found")
     from core.assignment_executor import AssignmentError, resolution_matches
+
+    if (question.get("concept") == "quote_item"
+            and (_quote_item_correction_question(question)
+                 or _quote_item_correction_request(body))):
+        return await _resolve_quote_item_gap_correction(
+            db, current_user, run, run_id, question, question_id, body,
+            executor)
 
     if (question.get("inputs") or {}).get("answer_contract") == "quote_freight_amount_v1":
         from core.audit_access import AuditAccessDenied, authoritative_actor

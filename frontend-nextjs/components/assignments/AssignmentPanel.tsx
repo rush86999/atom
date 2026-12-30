@@ -2581,6 +2581,207 @@ function overlapPriceStatusReason(
   return "Atom could not verify whether the price includes freight. Check the source before choosing.";
 }
 
+type QuoteItemCorrection = {
+  missing: string[];
+  duplicate: string[];
+};
+
+function quoteItemCorrectionIdList(value: unknown): string[] {
+  const record = recordValue(value);
+  const entries: unknown[] = typeof value === "string"
+    ? [value]
+    : Array.isArray(value)
+      ? value
+      : record
+        ? (Array.isArray(record.items) ? record.items : Object.keys(record))
+        : [];
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const entry of entries) {
+    const item = recordValue(entry);
+    const raw = item
+      ? (item.item_id ?? item.id ?? item.value ?? item.original)
+      : entry;
+    if (typeof raw !== "string" || !raw.trim() || seen.has(raw)) continue;
+    seen.add(raw);
+    ids.push(raw);
+  }
+  return ids;
+}
+
+function quoteItemCorrectionForGap(gap: any): QuoteItemCorrection | null {
+  if (
+    !gap
+    || gap.kind !== "business_decision"
+    || gap.concept !== "quote_item"
+  ) {
+    return null;
+  }
+  const inputs = recordValue(gap.inputs);
+  if (!inputs) return null;
+  if (!("missing_items" in inputs) && !("duplicate_items" in inputs)) {
+    return null;
+  }
+  const missing = quoteItemCorrectionIdList(inputs.missing_items);
+  const duplicate = quoteItemCorrectionIdList(inputs.duplicate_items);
+  if (!missing.length && !duplicate.length) return null;
+  return { missing, duplicate };
+}
+
+function QuoteItemCorrectionFields({
+  question,
+  missingItems,
+  duplicateItems,
+  disabled,
+  onSubmit,
+}: {
+  question: string;
+  missingItems: string[];
+  duplicateItems: string[];
+  disabled: boolean;
+  onSubmit: (itemIds: Record<string, string>) => Promise<unknown>;
+}) {
+  const originals = Array.from(
+    new Set([...missingItems, ...duplicateItems]),
+  );
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    for (const original of originals) initial[original] = original;
+    return initial;
+  });
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const rawValue = (original: string) => values[original] ?? original;
+  const hasUnsavedEdits = originals.some(
+    (original) => rawValue(original) !== original,
+  );
+  const canCheckUnchanged = originals.length > 0 && !hasUnsavedEdits;
+  const edited = originals.flatMap((original) => {
+    const value = rawValue(original);
+    return value !== original && value.trim() !== ""
+      ? [[original, value] as const]
+      : [];
+  });
+  const submit = async (itemIds: Record<string, string>) => {
+    if (disabled || pendingRef.current || !Object.keys(itemIds).length) return;
+    pendingRef.current = true;
+    setPending(true);
+    try {
+      await onSubmit(itemIds);
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+    }
+  };
+  const submitEdits = () => {
+    const itemIds: Record<string, string> = {};
+    for (const original of originals) {
+      itemIds[original] = rawValue(original);
+    }
+    return submit(itemIds);
+  };
+  const submitUnchanged = () => {
+    if (!canCheckUnchanged) return;
+    const itemIds: Record<string, string> = {};
+    for (const original of originals) itemIds[original] = original;
+    return submit(itemIds);
+  };
+  const renderField = (
+    original: string,
+    kind: "missing" | "duplicate",
+    index: number,
+  ) => (
+    <label
+      key={`${kind}:${original}`}
+      className="grid min-w-0 grid-cols-1 gap-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-center"
+    >
+      <span className="break-all font-mono text-sm font-medium leading-6">
+        {original}
+      </span>
+      <input
+        value={rawValue(original)}
+        onChange={(event) =>
+          setValues((current) => ({
+            ...current,
+            [original]: event.target.value,
+          }))
+        }
+        placeholder="Corrected item ID"
+        disabled={disabled || pending}
+        className="w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-base leading-6 text-slate-900 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+        data-testid={`assignment-quote-item-${kind}-${index}`}
+      />
+    </label>
+  );
+  return (
+    <div
+      className="space-y-2 rounded-md border border-border bg-muted/30 p-3"
+      data-testid="assignment-quote-item-correction"
+    >
+      <p className="text-sm leading-6 text-muted-foreground">
+        Correct the affected item IDs to match the source exactly. All
+        affected IDs are submitted: edited IDs use your corrections, and
+        unchanged IDs are verified as corrected in the source.
+      </p>
+      {missingItems.length ? (
+        <div className="space-y-1.5">
+          <p className="text-sm font-semibold leading-6">Missing item IDs</p>
+          {missingItems.map((original, index) =>
+            renderField(original, "missing", index),
+          )}
+        </div>
+      ) : null}
+      {duplicateItems.length ? (
+        <div className="space-y-1.5">
+          <p className="text-sm font-semibold leading-6">Duplicate item IDs</p>
+          {duplicateItems.map((original, index) =>
+            renderField(original, "duplicate", index),
+          )}
+        </div>
+      ) : null}
+      <p className="text-sm leading-6 text-muted-foreground">
+        Fixed the rate card? Recheck the same item IDs.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          type="button"
+          className="min-h-[44px] min-w-[44px] text-base"
+          aria-label={`Resolve gap: ${question} — verify and apply corrections`}
+          aria-busy={pending}
+          disabled={disabled || pending || !edited.length}
+          onClick={() => void submitEdits()}
+          data-testid="assignment-quote-item-submit"
+        >
+          {pending ? (
+            <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Send className="h-3 w-3" />
+          )}
+          {pending ? "Verifying…" : "Verify and apply corrections"}
+        </Button>
+        <Button
+          size="sm"
+          type="button"
+          variant="outline"
+          className="min-h-[44px] min-w-[44px] text-base"
+          aria-busy={pending}
+          disabled={disabled || pending || !canCheckUnchanged}
+          onClick={() => void submitUnchanged()}
+          data-testid="assignment-quote-item-check-unchanged"
+        >
+          {pending ? (
+            <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Send className="h-3 w-3" />
+          )}
+          {pending ? "Checking…" : "Check corrected rate card"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function AssignmentPanel({
   className = "",
   agentId = null,
@@ -8216,6 +8417,7 @@ export function AssignmentPanel({
                   ? mapping.candidates
                   : [];
                 const pinnedPriceGap = isVerifiedPriceLookupGap(gap);
+                const quoteItemCorrection = quoteItemCorrectionForGap(gap);
                 const overlapChoiceGap =
                   gap?.inputs?.answer_contract ===
                   "guided_quote_component_overlap_choice_v1";
@@ -8687,6 +8889,27 @@ export function AssignmentPanel({
                         None of these
                       </Button>
                     </div>
+                  ) : quoteItemCorrection ? (
+                    <QuoteItemCorrectionFields
+                      key={`${detail.run_id}:${gap.question_id}:quote-item`}
+                      question={String(gap.question || "")}
+                      missingItems={quoteItemCorrection.missing}
+                      duplicateItems={quoteItemCorrection.duplicate}
+                      disabled={busy}
+                      onSubmit={(itemIds) =>
+                        act(
+                          () =>
+                            resolveAssignmentGap(
+                              detail.run_id,
+                              gap.question_id,
+                              "",
+                              "",
+                              itemIds,
+                            ),
+                          detail.run_id,
+                        )
+                      }
+                    />
                   ) : scopeDateGap ? (
                     <div className="space-y-3 rounded-md border border-border bg-muted/30 p-3">
                       <p className="text-base">

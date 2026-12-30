@@ -3053,6 +3053,75 @@ def _reopen_resolved_gap_steps(
     return reopened
 
 
+def _invalidate_step_in_plan(
+    assignment: Dict[str, Any],
+    step_id: str,
+    *,
+    reason: str,
+) -> Tuple[Dict[str, Any], List[str]]:
+    """Invalidate one step and its descendants in a copied assignment plan.
+
+    Prior operation results and artifacts stay in ``prior_results`` for audit;
+    affected steps become pending under a new plan revision so the next run
+    recomputes them from fresh inputs. This is the pure plan transform shared
+    by ``invalidate_step`` and atomic gap corrections.
+    """
+    if step_by_id(assignment, step_id) is None:
+        raise AssignmentError(f"unknown step {step_id!r}")
+    affected = downstream_step_ids(assignment, [step_id])
+    new_plan = copy.deepcopy(assignment)
+    new_plan["plan_revision"] = int(
+        assignment.get("plan_revision") or 1) + 1
+    for item in new_plan.get("steps") or []:
+        if item.get("step_id") not in affected:
+            continue
+        prior = item.get("prior_results") or []
+        if item.get("result") is not None and item.get("status") in (
+                "applied", "failed", "uncertain"):
+            prior.append({
+                "plan_revision": assignment.get("plan_revision"),
+                "status": item.get("status"),
+                "result": copy.deepcopy(item.get("result")),
+                "artifact_revision": item.get("artifact_revision"),
+                "reason": _bounded(reason, 300),
+            })
+        item["prior_results"] = prior[-10:]
+        if str(item.get("adapter") or "") in (
+                "workbook.read", "document.read"):
+            inputs = item.get("inputs") if isinstance(
+                item.get("inputs"), dict) else {}
+            source_path = str(inputs.get("path") or "")
+            if source_path and os.path.isfile(source_path):
+                refreshed = _sha256_file(source_path)
+                binding = inputs.get("resource_binding")
+                if isinstance(binding, dict) and binding.get(
+                        "source_version") not in (None, ""):
+                    binding = dict(binding)
+                    binding["source_version"] = refreshed
+                    inputs["resource_binding"] = binding
+                if inputs.get("source_version") not in (None, ""):
+                    inputs["source_version"] = refreshed
+                item["inputs"] = inputs
+        item["status"] = "pending"
+        item["operation_id"] = None
+        item["result"] = None
+        item["artifact_revision"] = None
+        item["failure"] = None
+        item["waiting"] = None
+        item["gap_ids"] = []
+        item["updated_at"] = _utc_now_iso()
+    new_plan["status"] = "planned"
+    new_plan["completed_at"] = None
+    new_plan["last_transition"] = {
+        "kind": "invalidate",
+        "reason": _bounded(reason, 500),
+        "affected_steps": affected,
+        "at": _utc_now_iso(),
+    }
+    new_plan["updated_at"] = _utc_now_iso()
+    return new_plan, affected
+
+
 def _artifact_text(kind: str, path: str) -> str:
     if kind == "document":
         import docx
@@ -5592,60 +5661,8 @@ class AssignmentExecutor:
         run recomputes them with fresh inputs/teaching.
         """
         def compute(record, assignment):
-            step = step_by_id(assignment, step_id)
-            if step is None:
-                raise AssignmentError(f"unknown step {step_id!r}")
-            affected = downstream_step_ids(assignment, [step_id])
-            new_plan = copy.deepcopy(assignment)
-            new_plan["plan_revision"] = int(
-                assignment.get("plan_revision") or 1) + 1
-            for item in new_plan.get("steps") or []:
-                if item.get("step_id") not in affected:
-                    continue
-                prior = item.get("prior_results") or []
-                if item.get("result") is not None and item.get("status") in (
-                        "applied", "failed", "uncertain"):
-                    prior.append({
-                        "plan_revision": assignment.get("plan_revision"),
-                        "status": item.get("status"),
-                        "result": copy.deepcopy(item.get("result")),
-                        "artifact_revision": item.get("artifact_revision"),
-                        "reason": _bounded(reason, 300),
-                    })
-                item["prior_results"] = prior[-10:]
-                if str(item.get("adapter") or "") in (
-                        "workbook.read", "document.read"):
-                    inputs = item.get("inputs") if isinstance(
-                        item.get("inputs"), dict) else {}
-                    source_path = str(inputs.get("path") or "")
-                    if source_path and os.path.isfile(source_path):
-                        refreshed = _sha256_file(source_path)
-                        binding = inputs.get("resource_binding")
-                        if isinstance(binding, dict) and binding.get(
-                                "source_version") not in (None, ""):
-                            binding = dict(binding)
-                            binding["source_version"] = refreshed
-                            inputs["resource_binding"] = binding
-                        if inputs.get("source_version") not in (None, ""):
-                            inputs["source_version"] = refreshed
-                        item["inputs"] = inputs
-                item["status"] = "pending"
-                item["operation_id"] = None
-                item["result"] = None
-                item["artifact_revision"] = None
-                item["failure"] = None
-                item["waiting"] = None
-                item["gap_ids"] = []
-                item["updated_at"] = _utc_now_iso()
-            new_plan["status"] = "planned"
-            new_plan["completed_at"] = None
-            new_plan["last_transition"] = {
-                "kind": "invalidate",
-                "reason": _bounded(reason, 500),
-                "affected_steps": affected,
-                "at": _utc_now_iso(),
-            }
-            new_plan["updated_at"] = _utc_now_iso()
+            new_plan, affected = _invalidate_step_in_plan(
+                assignment, step_id, reason=reason)
             return new_plan, {"affected_steps": affected}
 
         result = self.lifecycle.mutate_assignment(
