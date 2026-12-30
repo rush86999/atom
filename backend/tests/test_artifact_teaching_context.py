@@ -424,6 +424,57 @@ def test_email_teaching_html_no_mutation_prohibited_findings_and_repeat():
     assert spec == spec_before
 
 
+def test_email_teaching_html_formatted_greeting_repeat_render():
+    body = "<p>Update</p>"
+    spec = {"greeting": "<strong>Hello</strong>", "signature": "Rish"}
+    first, findings = apply_email_teaching(
+        {"subject": "Status", "body": body}, spec)
+    assert first["body"] == (
+        f"<p><strong>Hello</strong></p>{body}<p>Rish</p>")
+    assert findings == []
+    second, findings = apply_email_teaching(first, spec)
+    assert second["body"] == first["body"]
+    assert findings == []
+
+
+def test_email_teaching_html_entity_greeting_repeat_render():
+    body = "<p>Update</p>"
+    spec = {"greeting": "Hello &amp; good morning", "signature": "Rish"}
+    first, findings = apply_email_teaching(
+        {"subject": "Status", "body": body}, spec)
+    assert first["body"] == (
+        f"<p>Hello &amp; good morning</p>{body}<p>Rish</p>")
+    assert findings == []
+    second, findings = apply_email_teaching(first, spec)
+    assert second["body"] == first["body"]
+    assert findings == []
+
+
+def test_email_teaching_html_formatted_signature_styled_body():
+    body = (
+        "<p><strong>Hello</strong> team</p>"
+        "<p><strong>Rish</strong> &amp; team</p>"
+    )
+    spec = {"greeting": "<strong>Hello</strong> team",
+            "signature": "<em>Rish</em> &amp; team"}
+    first, findings = apply_email_teaching(
+        {"subject": "Status", "body": body}, spec)
+    assert first["body"] == body
+    assert findings == []
+    second, findings = apply_email_teaching(first, spec)
+    assert second["body"] == first["body"]
+    assert findings == []
+
+
+def test_email_teaching_html_empty_visible_signature_not_matched():
+    body = "<p>Hello</p><p>Update</p>"
+    spec = {"greeting": "Hello", "signature": "<em></em>"}
+    content, findings = apply_email_teaching(
+        {"subject": "Status", "body": body}, spec)
+    assert content["body"] == f"{body}<p><em></em></p>"
+    assert findings == []
+
+
 def test_presentation_teaching_reorders_slides():
     markdown = (
         "Slide 1: Findings\n- one\n\n"

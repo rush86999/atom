@@ -822,6 +822,28 @@ def resolve_artifact_teaching(
     }
 
 
+def _visible_text(value: str) -> str:
+    """Return content text with markup and hidden blocks removed."""
+    from core.communication_styling import html_to_text
+    attrs = r"""(?:[^>"']|"[^"]*"|'[^']*')*"""
+    # Strip non-content blocks and comments before comparing visible text.
+    source = re.sub(
+        r"(?is)<!--.*?-->|<(head|script|style)(?=[\s/>])"
+        + attrs + r">.*?</\1\s*>",
+        "", value)
+    # Inline tags (including anchors) add artificial spaces/markup in
+    # html_to_text, so compare their text as if the tags were not there.
+    inline = (
+        r"a|abbr|acronym|b|bdi|bdo|big|button|cite|code|data|del|dfn|"
+        r"em|font|i|ins|kbd|label|mark|q|s|samp|select|small|span|"
+        r"strike|strong|sub|sup|textarea|time|tt|u|var"
+    )
+    source = re.sub(
+        r"(?is)</?(?:" + inline + r")(?=[\s/>])" + attrs + r">",
+        "", source)
+    return re.sub(r"\s+", " ", html_to_text(source)).strip()
+
+
 def apply_email_teaching(
     content: Dict[str, Any], spec: Dict[str, Any],
 ) -> Tuple[Dict[str, Any], List[Dict[str, str]]]:
@@ -840,32 +862,16 @@ def apply_email_teaching(
     is_html = bool(greeting or signature) and bool(
         re.search(r"<[a-zA-Z][^>]*>", body))
     if is_html:
-        from core.communication_styling import html_to_text
-        attrs = r"""(?:[^>"']|"[^"]*"|'[^']*')*"""
-        # Strip non-content blocks and comments before comparing visible text.
-        source = re.sub(
-            r"(?is)<!--.*?-->|<(head|script|style)(?=[\s/>])"
-            + attrs + r">.*?</\1\s*>",
-            "", body)
-        # Inline tags (including anchors) add artificial spaces/markup in
-        # html_to_text, so compare their text as if the tags were not there.
-        inline = (
-            r"a|abbr|acronym|b|bdi|bdo|big|button|cite|code|data|del|dfn|"
-            r"em|font|i|ins|kbd|label|mark|q|s|samp|select|small|span|"
-            r"strike|strong|sub|sup|textarea|time|tt|u|var"
-        )
-        source = re.sub(
-            r"(?is)</?(?:" + inline + r")(?=[\s/>])" + attrs + r">",
-            "", source)
-        visible = re.sub(r"\s+", " ", html_to_text(source)).strip()
-        taught = re.sub(r"\s+", " ", greeting).strip().lower()
+        visible = _visible_text(body)
+        visible_lower = visible.lower()
+        taught = _visible_text(greeting).lower()
         has_greeting = (
-            bool(taught) and visible.lower().startswith(taught)
+            bool(taught) and visible_lower.startswith(taught)
         ) or (
             bool(greeting) and body.lstrip().lower().startswith(
                 greeting.lower())
         )
-        taught = re.sub(r"\s+", " ", signature).strip()
+        taught = _visible_text(signature)
         has_signature = (
             bool(taught) and taught in visible
         ) or (bool(signature) and signature in body)
