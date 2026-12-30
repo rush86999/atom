@@ -106,6 +106,76 @@ class TestContrastiveDetection:
                 "excluded_text": "",
             }
 
+    def test_negated_excl2_other_marker_is_not_an_exclusion(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        for text in (
+            "Submit the form without the other fees.",
+            "Use these items and not the other ones.",
+        ):
+            assert detect_contrastive_reference(text) is None, text
+
+        got = detect_contrastive_reference(
+            "Submit the form without the other fees. Check the other machines.")
+        assert got == {
+            "marker": "other",
+            "category": "machines",
+            "excluded_text": "",
+        }
+
+    def test_true_explicit_exclusions_are_kept(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        got = detect_contrastive_reference("check the machines without the M-1")
+        assert got == {
+            "marker": "except",
+            "category": "",
+            "excluded_text": "the M-1",
+        }
+        got = detect_contrastive_reference("everything except M-1")
+        assert got == {
+            "marker": "except",
+            "category": "",
+            "excluded_text": "M-1",
+        }
+
+    def test_negated_omission_verbs_keep_contrastive_request(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        for text, category in (
+            ("Do not skip the other machines.", "machines"),
+            ("Do not ignore remaining records.", "records"),
+            ("Do not omit the other charges.", "charges"),
+            ("Do not exclude the other items.", "items"),
+            ("Do not forget the other records.", "records"),
+            ("Don't skip the other machines.", "machines"),
+        ):
+            assert detect_contrastive_reference(text) == {
+                "marker": "other",
+                "category": category,
+                "excluded_text": "",
+            }, text
+
+    def test_skipped_negated_other_advances_past_its_marker(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        assert detect_contrastive_reference(
+            "Do not add any of the other charges.") is None
+        assert detect_contrastive_reference(
+            "Do not add any of the other charges. Check the other machines."
+        ) == {
+            "marker": "other",
+            "category": "machines",
+            "excluded_text": "",
+        }
+        assert detect_contrastive_reference(
+            "Do not add any of the other charges and check the other machines"
+        ) == {
+            "marker": "other",
+            "category": "machines",
+            "excluded_text": "",
+        }
+
     def test_no_x_or_other_is_capped_at_six_words(self):
         from core.target_set_resolution import detect_contrastive_reference
 
