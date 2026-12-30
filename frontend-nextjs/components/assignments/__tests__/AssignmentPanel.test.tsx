@@ -14418,6 +14418,45 @@ test.each([
   },
 );
 
+test.each([
+  ["a present gap proof missing eligible_price_cells", {}, true],
+  ["an explicit empty gap eligible price cell list", { eligible_price_cells: [] }, false],
+])(
+  "quote freight guidance uses the eligible step proof unless the gap owns eligible_price_cells with %s",
+  async (_label, gapProof, usesStepProof) => {
+    const reviewed = quoteFreightPriceChoiceDetail();
+    reviewed.open_gaps[0].inputs.proof = gapProof;
+    reviewed.assignment.steps[0].formula_proof.proof = {
+      ...reviewed.assignment.steps[0].formula_proof.proof,
+      eligible_price_cells: ["F2", "F4"],
+    };
+    (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+    (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const form = await screen.findByTestId("assignment-formula-guidance-doc");
+    fillQuoteFreightGuidance(form);
+    const priceCell = within(form).queryByLabelText("Price cell");
+    const priceTreatment = within(form).queryByLabelText("Price treatment");
+    if (usesStepProof) {
+      expect(priceCell).toBeInTheDocument();
+      expect(priceTreatment).toBeInTheDocument();
+    } else {
+      expect(priceCell).not.toBeInTheDocument();
+      expect(priceTreatment).not.toBeInTheDocument();
+    }
+    const approve = within(form).getByRole("button", {
+      name: "Approve formula guidance",
+    });
+    await waitFor(() => expect(approve).toBeEnabled());
+    fireEvent.click(approve);
+    await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+    const payload = (approveFormulaGuidance as jest.Mock).mock.calls[0][1];
+    expect(payload).not.toHaveProperty("price_cell");
+    expect(payload).not.toHaveProperty("price_treatment");
+  },
+);
+
 test("quote freight guidance hides the price choice on a non-freight gap even when proof lists cells", async () => {
   const reviewed = quoteFreightPriceChoiceDetail(["F2", "F4"]);
   reviewed.open_gaps[0].concept = "quote_tax";

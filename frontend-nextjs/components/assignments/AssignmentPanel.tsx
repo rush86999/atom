@@ -1880,7 +1880,12 @@ function quoteFreightEligiblePriceCells(
     if (candidate.concept === "quote_freight") {
       const inputs = recordValue(candidate.inputs);
       const proof = recordValue(inputs?.proof) || recordValue(candidate.proof);
-      if (proof) return eligibleLocalA1Cells(proof.eligible_price_cells);
+      if (
+        proof &&
+        Object.prototype.hasOwnProperty.call(proof, "eligible_price_cells")
+      ) {
+        return eligibleLocalA1Cells(proof.eligible_price_cells);
+      }
     } else if (textValue(candidate.concept)) {
       return [];
     }
