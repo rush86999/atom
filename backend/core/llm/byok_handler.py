@@ -7592,6 +7592,13 @@ class BYOKHandler:
                     if not active_provider:
                         continue
 
+                policy = getattr(self, "provider_policy", None)
+                if (
+                    policy is not None
+                    and not policy.allows(active_provider, model_id)
+                ):
+                    continue
+
                 # Ollama routes ONLY when the local runtime is available —
                 # free local models rank well on value, so an unreachable
                 # runtime sitting in the pool made every request pay its
@@ -8441,6 +8448,13 @@ class BYOKHandler:
             if provider_id in self.clients:
                 models = COST_EFFICIENT_MODELS.get(provider_id, {})
                 model = models.get(complexity, "gpt-4o-mini")
+
+                policy = getattr(self, "provider_policy", None)
+                if (
+                    policy is not None
+                    and not policy.allows(provider_id, model)
+                ):
+                    continue
 
                 # Same frontier-reserved floor as the dynamic pool: a
                 # misconfigured COST_EFFICIENT_MODELS slot must not route the
@@ -9954,6 +9968,12 @@ class BYOKHandler:
                         for fallback_model in fallback_chain:
                             if fallback_model == model:
                                 continue
+                            _fallback_policy = getattr(
+                                self, "provider_policy", None)
+                            if (_fallback_policy is not None
+                                    and not _fallback_policy.allows(
+                                        provider_id, fallback_model)):
+                                continue
                             logger.info(
                                 f"Budget exhausted on {provider_id}/{model} — "
                                 f"retrying with {fallback_model}"
@@ -10266,7 +10286,15 @@ class BYOKHandler:
                         and capability_profile is None
                     ):
                         paid_model = _opencode_paid_fallback_model(model)
-                        if paid_model and paid_model != model:
+                        _paid_policy = getattr(self, "provider_policy", None)
+                        if (
+                            paid_model
+                            and paid_model != model
+                            and (
+                                _paid_policy is None
+                                or _paid_policy.allows(provider_id, paid_model)
+                            )
+                        ):
                             try:
                                 _paid_kwargs = {
                                     "model": paid_model,
@@ -15638,7 +15666,16 @@ class BYOKHandler:
                     and not _ranked_routes_only
                 ):
                     paid_model = _opencode_paid_fallback_model(model)
-                    if paid_model and paid_model != model:
+                    _paid_policy = getattr(self, "provider_policy", None)
+                    if (
+                        paid_model
+                        and paid_model != model
+                        and (
+                            _paid_policy is None
+                            or _paid_policy.allows(
+                                attempt_provider_id, paid_model)
+                        )
+                    ):
                         state.paid_retry_used.add(_paid_pair)
                         try:
                             retry_kwargs: Dict[str, Any] = {
@@ -16636,7 +16673,16 @@ class BYOKHandler:
                     and _is_insufficient_balance_error(e)
                 ):
                     paid_model = _opencode_paid_fallback_model(model)
-                    if paid_model and paid_model != model:
+                    _paid_policy = getattr(self, "provider_policy", None)
+                    if (
+                        paid_model
+                        and paid_model != model
+                        and (
+                            _paid_policy is None
+                            or _paid_policy.allows(
+                                attempt_provider_id, paid_model)
+                        )
+                    ):
                         try:
                             retry_kwargs: Dict[str, Any] = {
                                 k: v for k, v in base_kwargs.items() if k != "model"

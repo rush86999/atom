@@ -6242,6 +6242,39 @@ def test_quote_freight_gap_scope_uses_default_for_null_actor_scope(
         assert resolve_calls == []
 
 
+def test_plain_quote_item_gap_uses_standard_resolution(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from api import assignment_routes as routes
+
+    actor = SimpleNamespace(id="requester")
+    record = {"task_revision": {"unresolved": [{
+        "question_id": "item-gap",
+        "concept": "quote_item",
+        "status": "open",
+        "inputs": {},
+    }]}}
+    resolve_gap = Mock(return_value={"status": "probe_passed"})
+    executor = SimpleNamespace(
+        lifecycle=SimpleNamespace(get_task=lambda _run_id: record),
+        resolve_gap=resolve_gap,
+    )
+    monkeypatch.setattr(routes, "_scoped_run", lambda *_args: {})
+    monkeypatch.setattr(routes, "_executor", lambda *_args: executor)
+
+    response = _run(routes.resolve_assignment_gap(
+        "run-1", "item-gap",
+        routes.AssignmentGapResolution(resolution="Use the hourly visit"),
+        current_user=actor, db=None,
+    ))
+
+    assert response == {"status": "probe_passed"}
+    resolve_gap.assert_called_once_with(
+        "run-1", "item-gap", resolution="Use the hourly visit",
+        resolved_by=actor.id, evidence="", current_source=None,
+    )
+
+
 @pytest.mark.parametrize(
     "requested_ids, expect_verified_read, expect_completed_quote",
     [

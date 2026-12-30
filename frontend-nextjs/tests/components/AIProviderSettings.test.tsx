@@ -356,6 +356,155 @@ describe("AIProviderSettings", () => {
     });
   });
 
+  test("enables the exact-model checkbox and sends its preferred singleton", async () => {
+    const policy = {
+      success: true,
+      data: {
+        policy: {
+          mode: "selected",
+          allowed_providers: ["ollama"],
+          preferred: { provider: "ollama", model: "llama3.1:8b" },
+          source: "db",
+          managed_by_env: false,
+          revision: "rev-1",
+          error: null,
+          scope: "installation",
+        },
+      },
+    };
+    (global.fetch as jest.Mock) = jest.fn((url: string) => {
+      if (String(url).includes("/ai/provider-policy")) {
+        return Promise.resolve({ ok: true, json: async () => policy });
+      }
+      if (String(url).includes("/ai/providers")) {
+        return Promise.resolve({ ok: true, json: async () => WRAPPED });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ api_key: "sat" }) });
+    });
+
+    renderSettings();
+
+    const onlyModel = await screen.findByLabelText(/Use only this model/i);
+    expect(onlyModel).not.toBeChecked();
+    fireEvent.click(onlyModel);
+    expect(onlyModel).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: /Save Routing Policy/i }));
+
+    await waitFor(() => {
+      const put = (global.fetch as jest.Mock).mock.calls.find(
+        ([url, init]: [string, any]) =>
+          String(url).includes("/ai/provider-policy") && init?.method === "PUT"
+      );
+      expect(put).toBeTruthy();
+      const body = JSON.parse(put[1].body);
+      expect(body.mode).toBe("selected");
+      expect(body.allowed_routes).toEqual([
+        { provider: "ollama", model: "llama3.1:8b" },
+      ]);
+    });
+  });
+
+  test("preserves an explicit empty allowed_routes array when saving another change", async () => {
+    const policy = {
+      success: true,
+      data: {
+        policy: {
+          mode: "selected",
+          allowed_providers: ["ollama"],
+          allowed_routes: [],
+          preferred: null,
+          source: "db",
+          managed_by_env: false,
+          revision: "rev-1",
+          error: null,
+          scope: "installation",
+        },
+      },
+    };
+    (global.fetch as jest.Mock) = jest.fn((url: string) => {
+      if (String(url).includes("/ai/provider-policy")) {
+        return Promise.resolve({ ok: true, json: async () => policy });
+      }
+      if (String(url).includes("/ai/providers")) {
+        return Promise.resolve({ ok: true, json: async () => WRAPPED });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ api_key: "sat" }) });
+    });
+
+    renderSettings();
+
+    const policyHeading = await screen.findByText(
+      "Where Atom may send requests"
+    );
+    const policySection = policyHeading.closest(
+      ".provider-policy-section"
+    ) as HTMLElement;
+    expect(await within(policySection).findByText(
+      /A different stored route allowlist is active/
+    )).toBeInTheDocument();
+    const openAIAllowed = await within(policySection).findByLabelText(
+      /OpenAI/i
+    );
+    fireEvent.click(openAIAllowed);
+    expect(openAIAllowed).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: /Save Routing Policy/i }));
+
+    await waitFor(() => {
+      const put = (global.fetch as jest.Mock).mock.calls.find(
+        ([url, init]: [string, any]) =>
+          String(url).includes("/ai/provider-policy") && init?.method === "PUT"
+      );
+      expect(put).toBeTruthy();
+      const body = JSON.parse(put[1].body);
+      expect(body.mode).toBe("selected");
+      expect(body.allowed_providers).toContain("openai");
+      expect(body.allowed_routes).toEqual([]);
+      expect(body.preferred).toBeNull();
+    });
+  });
+
+  test("omits allowed_routes when saving a policy that never supplied it", async () => {
+    const policy = {
+      success: true,
+      data: {
+        policy: {
+          mode: "selected",
+          allowed_providers: ["ollama"],
+          preferred: { provider: "ollama", model: "llama3.1:8b" },
+          source: "db",
+          managed_by_env: false,
+          revision: "rev-1",
+          error: null,
+          scope: "installation",
+        },
+      },
+    };
+    (global.fetch as jest.Mock) = jest.fn((url: string) => {
+      if (String(url).includes("/ai/provider-policy")) {
+        return Promise.resolve({ ok: true, json: async () => policy });
+      }
+      if (String(url).includes("/ai/providers")) {
+        return Promise.resolve({ ok: true, json: async () => WRAPPED });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ api_key: "sat" }) });
+    });
+
+    renderSettings();
+
+    await screen.findByLabelText(/Use only this model/i);
+    fireEvent.click(screen.getByRole("button", { name: /Save Routing Policy/i }));
+
+    await waitFor(() => {
+      const put = (global.fetch as jest.Mock).mock.calls.find(
+        ([url, init]: [string, any]) =>
+          String(url).includes("/ai/provider-policy") && init?.method === "PUT"
+      );
+      expect(put).toBeTruthy();
+      const body = JSON.parse(put[1].body);
+      expect(body).not.toHaveProperty("allowed_routes");
+    });
+  });
+
   test("shows authentication failure, not a generic working badge", async () => {
     const checked = {
       ...WRAPPED,

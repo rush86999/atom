@@ -25,6 +25,7 @@ def _orch_with_nlp(nlp_result=None):
         "Keep the same threshold and the other count unchanged. Give both "
         "codes, counts and updated decisions in two short lines. Do not "
         "take any action.",
+        "Write an internal update. No tools or external actions.",
         "Write an internal update. Do not use tools, send anything, or "
         "modify records.",
     ],
@@ -80,6 +81,13 @@ def test_fallback_search_read_intent_is_preserved(message):
         'Create a reminder titled "No tools".',
         "Create a reminder to take no action.",
         "Find the latest sales report.",
+        'Create a reminder titled "Reply with text only".',
+        "Create a task for review only.",
+        "Create a task to follow up with the client. Respond with text only.",
+        "Create a task to draft the release notes. Produce text for review "
+        "only.",
+        "Create a task to review the quarterly report. Return text only for "
+        "review.",
     ],
 )
 async def test_regular_messages_parse_with_nlp(message):
@@ -108,3 +116,20 @@ async def test_regular_messages_parse_with_nlp(message):
         "command_type": "agent",
         "raw_nlp": nlp_result,
     }
+
+
+@pytest.mark.asyncio
+async def test_text_reply_format_does_not_block_task_handler():
+    orchestrator, _ = _orch_with_nlp()
+    task = AsyncMock(return_value={"success": True, "handled": True})
+    orchestrator.feature_handlers = {chat.FeatureType.TASKS: task}
+    message = "Create a task to call the vendor tomorrow. Respond with text only."
+    result = await orchestrator._route_to_features(
+        message,
+        {"primary_intent": chat.ChatIntent.TASK_MANAGEMENT, "confidence": 1.0},
+        {"id": "test-session"},
+        None,
+    )
+
+    task.assert_awaited_once()
+    assert result[chat.FeatureType.TASKS]["success"] is True

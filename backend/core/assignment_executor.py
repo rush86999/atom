@@ -3053,6 +3053,75 @@ def _reopen_resolved_gap_steps(
     return reopened
 
 
+def _invalidate_step_in_plan(
+    assignment: Dict[str, Any],
+    step_id: str,
+    *,
+    reason: str,
+) -> Tuple[Dict[str, Any], List[str]]:
+    """Invalidate one step and its descendants in a copied assignment plan.
+
+    Prior operation results and artifacts stay in ``prior_results`` for audit;
+    affected steps become pending under a new plan revision so the next run
+    recomputes them from fresh inputs. This is the pure plan transform shared
+    by ``invalidate_step`` and atomic gap corrections.
+    """
+    if step_by_id(assignment, step_id) is None:
+        raise AssignmentError(f"unknown step {step_id!r}")
+    affected = downstream_step_ids(assignment, [step_id])
+    new_plan = copy.deepcopy(assignment)
+    new_plan["plan_revision"] = int(
+        assignment.get("plan_revision") or 1) + 1
+    for item in new_plan.get("steps") or []:
+        if item.get("step_id") not in affected:
+            continue
+        prior = item.get("prior_results") or []
+        if item.get("result") is not None and item.get("status") in (
+                "applied", "failed", "uncertain"):
+            prior.append({
+                "plan_revision": assignment.get("plan_revision"),
+                "status": item.get("status"),
+                "result": copy.deepcopy(item.get("result")),
+                "artifact_revision": item.get("artifact_revision"),
+                "reason": _bounded(reason, 300),
+            })
+        item["prior_results"] = prior[-10:]
+        if str(item.get("adapter") or "") in (
+                "workbook.read", "document.read"):
+            inputs = item.get("inputs") if isinstance(
+                item.get("inputs"), dict) else {}
+            source_path = str(inputs.get("path") or "")
+            if source_path and os.path.isfile(source_path):
+                refreshed = _sha256_file(source_path)
+                binding = inputs.get("resource_binding")
+                if isinstance(binding, dict) and binding.get(
+                        "source_version") not in (None, ""):
+                    binding = dict(binding)
+                    binding["source_version"] = refreshed
+                    inputs["resource_binding"] = binding
+                if inputs.get("source_version") not in (None, ""):
+                    inputs["source_version"] = refreshed
+                item["inputs"] = inputs
+        item["status"] = "pending"
+        item["operation_id"] = None
+        item["result"] = None
+        item["artifact_revision"] = None
+        item["failure"] = None
+        item["waiting"] = None
+        item["gap_ids"] = []
+        item["updated_at"] = _utc_now_iso()
+    new_plan["status"] = "planned"
+    new_plan["completed_at"] = None
+    new_plan["last_transition"] = {
+        "kind": "invalidate",
+        "reason": _bounded(reason, 500),
+        "affected_steps": affected,
+        "at": _utc_now_iso(),
+    }
+    new_plan["updated_at"] = _utc_now_iso()
+    return new_plan, affected
+
+
 def _artifact_text(kind: str, path: str) -> str:
     if kind == "document":
         import docx
@@ -5592,60 +5661,8 @@ class AssignmentExecutor:
         run recomputes them with fresh inputs/teaching.
         """
         def compute(record, assignment):
-            step = step_by_id(assignment, step_id)
-            if step is None:
-                raise AssignmentError(f"unknown step {step_id!r}")
-            affected = downstream_step_ids(assignment, [step_id])
-            new_plan = copy.deepcopy(assignment)
-            new_plan["plan_revision"] = int(
-                assignment.get("plan_revision") or 1) + 1
-            for item in new_plan.get("steps") or []:
-                if item.get("step_id") not in affected:
-                    continue
-                prior = item.get("prior_results") or []
-                if item.get("result") is not None and item.get("status") in (
-                        "applied", "failed", "uncertain"):
-                    prior.append({
-                        "plan_revision": assignment.get("plan_revision"),
-                        "status": item.get("status"),
-                        "result": copy.deepcopy(item.get("result")),
-                        "artifact_revision": item.get("artifact_revision"),
-                        "reason": _bounded(reason, 300),
-                    })
-                item["prior_results"] = prior[-10:]
-                if str(item.get("adapter") or "") in (
-                        "workbook.read", "document.read"):
-                    inputs = item.get("inputs") if isinstance(
-                        item.get("inputs"), dict) else {}
-                    source_path = str(inputs.get("path") or "")
-                    if source_path and os.path.isfile(source_path):
-                        refreshed = _sha256_file(source_path)
-                        binding = inputs.get("resource_binding")
-                        if isinstance(binding, dict) and binding.get(
-                                "source_version") not in (None, ""):
-                            binding = dict(binding)
-                            binding["source_version"] = refreshed
-                            inputs["resource_binding"] = binding
-                        if inputs.get("source_version") not in (None, ""):
-                            inputs["source_version"] = refreshed
-                        item["inputs"] = inputs
-                item["status"] = "pending"
-                item["operation_id"] = None
-                item["result"] = None
-                item["artifact_revision"] = None
-                item["failure"] = None
-                item["waiting"] = None
-                item["gap_ids"] = []
-                item["updated_at"] = _utc_now_iso()
-            new_plan["status"] = "planned"
-            new_plan["completed_at"] = None
-            new_plan["last_transition"] = {
-                "kind": "invalidate",
-                "reason": _bounded(reason, 500),
-                "affected_steps": affected,
-                "at": _utc_now_iso(),
-            }
-            new_plan["updated_at"] = _utc_now_iso()
+            new_plan, affected = _invalidate_step_in_plan(
+                assignment, step_id, reason=reason)
             return new_plan, {"affected_steps": affected}
 
         result = self.lifecycle.mutate_assignment(
@@ -13474,9 +13491,27 @@ async def _document_text_read(
         binding.get("document_id") or binding.get("resource_id")
         or inputs.get("document_id") or "").strip()
     path = str(inputs.get("path") or binding.get("path") or "").strip()
+    read_inputs = inputs
+    assignment = context.get("assignment")
+    provenance = (
+        assignment.get("provenance") if isinstance(assignment, dict) else None)
+    if (not path and not binding.get("internal_fixture")
+            and isinstance(provenance, dict)
+            and provenance.get("output_intent") == "source_text_document"):
+        from core.assignment_resources import uploaded_document_id
+
+        if uploaded_document_id(binding):
+            resolved = await asyncio.to_thread(
+                _recheck_binding, binding, context)
+            resolved_path = str(resolved.get("path") or "").strip()
+            if (resolved_path and os.path.isfile(resolved_path)
+                    and Path(resolved_path).suffix.lower()
+                    in _RAW_TEXT_DOCUMENT_SUFFIXES):
+                path = resolved_path
+                read_inputs = {**inputs, "path": resolved_path}
     if (path and os.path.isfile(path)
             and Path(path).suffix.lower() in _RAW_TEXT_DOCUMENT_SUFFIXES):
-        result = await _document_read(inputs, context)
+        result = await _document_read(read_inputs, context)
         text = str(result.get("text") or "")
         if text.strip().startswith("{"):
             try:
@@ -14807,8 +14842,22 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
     content = str(inputs.get("content") or "")
     paired_quote_step = _paired_reply_quote_step(context)
     paired_quote = paired_quote_step is not None
+    assignment = context.get("assignment")
+    provenance = (
+        assignment.get("provenance") if isinstance(assignment, dict) else None)
+    literal_evidence = (
+        not paired_quote
+        and isinstance(provenance, dict)
+        and provenance.get("output_intent") == "source_text_document"
+        and isinstance(inputs.get("literal_evidence_text"), str)
+        and bool(inputs["literal_evidence_text"].strip())
+        and isinstance(inputs.get("literal_evidence_sources"), (list, tuple))
+        and bool(inputs.get("literal_evidence_sources"))
+    )
     if paired_quote:
         content = _compose_paired_reply_quote_content(inputs, context) or ""
+    elif literal_evidence:
+        content = inputs["literal_evidence_text"]
     elif not content.strip() and inputs.get("compose_from_results"):
         content = _compose_evidence_content("document", inputs, context)
     if not path or not content.strip():
@@ -14820,13 +14869,22 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
         })
     spec = _office_format_spec(inputs, context, output_type="document")
     service = OfficeService()
-    result = await asyncio.to_thread(
-        service.word.create_from_markdown,
-        path, content, title=("Quote" if paired_quote
-                              else str(inputs.get("title") or "")),
-        sources=[] if paired_quote else list(inputs.get("sources") or []),
-        format_spec=spec,
-    )
+    if literal_evidence:
+        result = await asyncio.to_thread(
+            service.word.create_from_markdown,
+            path, content, title=str(inputs.get("title") or ""),
+            sources=list(inputs.get("literal_evidence_sources") or []),
+            format_spec=spec,
+            literal_evidence=True,
+        )
+    else:
+        result = await asyncio.to_thread(
+            service.word.create_from_markdown,
+            path, content, title=("Quote" if paired_quote
+                                  else str(inputs.get("title") or "")),
+            sources=[] if paired_quote else list(inputs.get("sources") or []),
+            format_spec=spec,
+        )
     if not result.get("success"):
         findings = result.get("teaching_findings") or []
         return {

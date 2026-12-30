@@ -191,6 +191,14 @@ list using exact model scores and available workspace results. If the
 list is incomplete or no scored model qualifies, select one manually.
 Existing model choices take precedence.
 
+For a pilot that should use exactly one model, open the provider policy in
+**Settings → AI**, choose selected providers, set a preferred provider and
+model, and select **Use only this model**. The restriction applies to
+model requests for the installation, including planning and fallback calls.
+Atom still checks whether the chosen model can handle each workload. If a
+task needs a capability the model lacks, choose an eligible model or turn
+off the restriction before retrying.
+
 Running the optional sample sends a fictional task to the selected provider
 and may incur usage. It checks arithmetic and how the model handles missing
 information. It leaves your default model unchanged. Each real assignment

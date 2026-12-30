@@ -544,8 +544,9 @@ class _AwaitableResult:
         return _inner().__await__()
 
 
+@pytest.mark.parametrize("restrict_to_free_model", [False, True])
 def test_generate_response_tier_fallback_gets_own_route_intent(
-        host, monkeypatch, tmp_path):
+        host, monkeypatch, tmp_path, restrict_to_free_model):
     """Free->paid tier substitution is a new physical attempt on a new model."""
     _seed(host, spend=0.0)
     _reservation_pricing(monkeypatch, bound_at=0.25, actual=0.25)
@@ -565,16 +566,32 @@ def test_generate_response_tier_fallback_gets_own_route_intent(
         monkeypatch, tmp_path,
         {"opencode-go": ["deepseek-v4-flash-free", "deepseek-v4-flash"]},
         sync={"opencode-go": client})
+    if restrict_to_free_model:
+        from core.llm.provider_policy import ProviderPolicy
+
+        handler.provider_policy = ProviderPolicy(
+            mode="selected",
+            allowed_providers=frozenset({"opencode-go"}),
+            allowed_routes=frozenset({("opencode-go", "deepseek-v4-flash-free")}),
+        )
     handler.get_ranked_providers = lambda *a, **k: _AwaitableResult(
         [("opencode-go", "deepseek-v4-flash-free")])
     result = asyncio.run(handler.generate_response("hello"))
-    assert result == "tier paid"
-    assert calls == ["deepseek-v4-flash-free", "deepseek-v4-flash"], calls
-    rows = _attempt_rows(host)
-    assert len(rows) == 2, [r.attempt_id for r in rows]
-    assert len({r.request_id for r in rows}) == 1
-    assert {r.model_name for r in rows} == {
-        "deepseek-v4-flash-free", "deepseek-v4-flash"}
+    if not restrict_to_free_model:
+        assert result == "tier paid"
+        assert calls == ["deepseek-v4-flash-free", "deepseek-v4-flash"], calls
+        rows = _attempt_rows(host)
+        assert len(rows) == 2, [r.attempt_id for r in rows]
+        assert len({r.request_id for r in rows}) == 1
+        assert {r.model_name for r in rows} == {
+            "deepseek-v4-flash-free", "deepseek-v4-flash"}
+    else:
+        assert "out of credits" in result
+        assert calls == ["deepseek-v4-flash-free"], calls
+        rows = _attempt_rows(host)
+        assert rows
+        assert {r.model_name for r in rows} == {"deepseek-v4-flash-free"}
+        assert len({r.request_id for r in rows}) == 1
 
 
 def test_generate_response_selfheal_gets_own_intent(

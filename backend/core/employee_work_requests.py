@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Any, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Dict, List, Literal, Mapping, Optional, Union
 
 from pydantic import (
     BaseModel,
@@ -23,7 +23,8 @@ from pydantic import (
 
 WORK_REQUEST_OPERATIONS = (
     "quote_calculation", "invoice_reconciliation",
-    "reviewed_quantity_calculation", "await_evidence")
+    "reviewed_quantity_calculation", "await_evidence",
+    "text_document", "grounded_text_document")
 QUOTE_COLUMN_FIELDS = (
     "item_id", "quantity", "unit_price", "currency", "description", "unit",
     "pack_size", "price_basis", "category", "discount",
@@ -311,6 +312,50 @@ class AwaitEvidenceRequest(BaseModel):
     reason: str = Field(default="", max_length=800)
 
 
+class GroundedTextDocumentRequest(BaseModel):
+    """Render one requested local document from accepted textual evidence.
+
+    The model may choose one verified text-bearing evidence step and quote an
+    exact passage from its accepted result. It never supplies a source path,
+    citation, recipient or outbound authority: the compiler reads the stored
+    citation and source identity from the durable evidence result itself.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation: Literal["text_document", "grounded_text_document"]
+    source_step_id: Optional[str] = Field(default=None, max_length=80)
+    passage: Optional[str] = Field(default=None, max_length=50000)
+    reason: str = Field(default="", max_length=800)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_exact_field_aliases(cls, value: Any) -> Any:
+        if not isinstance(value, Mapping):
+            return value
+        data = dict(value)
+        if data.get("source_step_id") in (None, ""):
+            for alias in ("evidence_step_id", "step_id"):
+                if data.get(alias) not in (None, ""):
+                    data["source_step_id"] = data.pop(alias)
+                    break
+        if data.get("passage") in (None, ""):
+            for alias in ("exact_passage", "excerpt", "quote"):
+                if data.get(alias) not in (None, ""):
+                    data["passage"] = data.pop(alias)
+                    break
+        return data
+
+    @field_validator("source_step_id", "passage")
+    @classmethod
+    def _non_blank_when_present(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
+
+
 class InvoiceReconciliationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -339,6 +384,7 @@ WorkRequest = Annotated[
     Union[
         QuoteCalculationRequest, InvoiceReconciliationRequest,
         ReviewedQuantityCalculationRequest, AwaitEvidenceRequest,
+        GroundedTextDocumentRequest,
     ],
     Field(discriminator="operation"),
 ]
@@ -390,6 +436,19 @@ def work_request_schemas() -> List[Dict[str, Any]]:
                 "durable result requirement plus the wait, correlation and "
                 "response requirement."),
             "schema": AwaitEvidenceRequest.model_json_schema(),
+        },
+        {
+            "operation": "text_document",
+            "description": (
+                "Render the already requested local document from one verified "
+                "accepted textual evidence result. Name the exact evidence "
+                "step and quote the exact passage from its accepted text; "
+                "never supply a citation, source path, recipient or outbound "
+                "action. The compiler binds the passage to the stored citation "
+                "and source identity. Omit source_step_id only when exactly one "
+                "verified text result exists. Omit passage only to render that "
+                "result's complete accepted text."),
+            "schema": GroundedTextDocumentRequest.model_json_schema(),
         },
     ]
 

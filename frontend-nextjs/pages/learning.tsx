@@ -5,6 +5,7 @@ import { useUserRole } from "@/lib/user-role";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { ConversationLearningReview } from "@/components/learning/ConversationLearningReview";
+import { CommunicationHistoryPreview } from "@/components/learning/CommunicationHistoryPreview";
 import {
   LearningThread,
   listLearningThreads,
@@ -127,6 +128,9 @@ export default function LearningPage() {
               : <>Your account could not be verified. <a href="/login" className="underline">Sign in again</a> or reload.</>}
           </p>
         )}
+        {viewerId && !identityLoading ? (
+          <CommunicationHistoryPreview key={viewerId} viewerId={viewerId} />
+        ) : null}
       </main>
     </>
   );

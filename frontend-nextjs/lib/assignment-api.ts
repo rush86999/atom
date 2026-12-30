@@ -630,11 +630,16 @@ export async function resolveAssignmentGap(
   runId: string,
   questionId: string,
   resolution: string,
-  evidence = ""
+  evidence = "",
+  itemIds?: Record<string, string>
 ): Promise<AssignmentDetail> {
+  const payload: Record<string, unknown> = { resolution, evidence };
+  if (itemIds && Object.keys(itemIds).length > 0) {
+    payload.item_ids = itemIds;
+  }
   const { data } = await apiClient.post<AssignmentDetail>(
     `/api/assignments/${encodeURIComponent(runId)}/gaps/${encodeURIComponent(questionId)}/resolve`,
-    { resolution, evidence },
+    payload,
     // Resolution may run the bounded server-side model continuation. Never
     // retry a timed-out mutation; a duplicate POST can report already_resolved.
     { timeout: 300000, retry: false },
