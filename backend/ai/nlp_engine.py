@@ -402,7 +402,7 @@ Analyze the prompt and return the category with reasoning."""
             CommandType.BUSINESS_HEALTH: [
                 r"priority", r"priorities", r"what.*should.*i.*do",
                 r"what.*to.*do.*today", r"simulate", r"simulation",
-                r"impact.*of", r"what.*if.*i",
+                r"impact.*of", r"\bwhat\b.*\bif\s+i\b",
             ],
             CommandType.SEARCH: [
                 r"find.*", r"search.*", r"look.*for", r"show.*me",
