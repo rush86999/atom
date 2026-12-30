@@ -1482,6 +1482,23 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/atom-document-lineage/data" "${RUNNER_TEMP}/atom-document-lineage/office"
           python -m pytest tests/test_document_lineage_upgrade.py tests/test_document_derived_dataset_lineage.py tests/core/test_knowledge_vfs_scope_freshness.py tests/test_document_connector_lineage.py tests/test_postgres_document_lineage_upgrade_acceptance.py tests/test_knowledge_extractor_pin.py tests/test_knowledge_extraction_wiring.py -q --tb=short --timeout=300 --timeout-method=thread
 
+  backend-core-extra-tail:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
       # Explicit specialist collaboration authority (additive): the three
       # complete files gate the SEMANTIC collaboration requirement (the one
       # shared structured interpreter can express it; no second parser), the
@@ -2028,7 +2045,7 @@ jobs:
           if-no-files-found: error
 
   backend-tests:
-    needs: [backend-core, backend-core-isolated, backend-core-extra, backend-core-extra-isolated, backend-oracle, backend-docker]
+    needs: [backend-core, backend-core-isolated, backend-core-extra, backend-core-extra-isolated, backend-core-extra-tail, backend-oracle, backend-docker]
     if: ${{ always() }}
     runs-on: ubuntu-slim
     steps:
@@ -2038,10 +2055,11 @@ jobs:
           ATOM_CI_CORE_ISOLATED_RESULT: ${{ needs.backend-core-isolated.result }}
           ATOM_CI_CORE_EXTRA_RESULT: ${{ needs.backend-core-extra.result }}
           ATOM_CI_CORE_EXTRA_ISOLATED_RESULT: ${{ needs.backend-core-extra-isolated.result }}
+          ATOM_CI_CORE_EXTRA_TAIL_RESULT: ${{ needs.backend-core-extra-tail.result }}
           ATOM_CI_ORACLE_RESULT: ${{ needs.backend-oracle.result }}
           ATOM_CI_DOCKER_RESULT: ${{ needs.backend-docker.result }}
         run: |
-          if [ "$ATOM_CI_CORE_RESULT" != "success" ] || [ "$ATOM_CI_CORE_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_ORACLE_RESULT" != "success" ] || [ "$ATOM_CI_DOCKER_RESULT" != "success" ]; then
+          if [ "$ATOM_CI_CORE_RESULT" != "success" ] || [ "$ATOM_CI_CORE_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_ISOLATED_RESULT" != "success" ] || [ "$ATOM_CI_CORE_EXTRA_TAIL_RESULT" != "success" ] || [ "$ATOM_CI_ORACLE_RESULT" != "success" ] || [ "$ATOM_CI_DOCKER_RESULT" != "success" ]; then
             echo "A required backend lane did not succeed."
             exit 1
           fi
