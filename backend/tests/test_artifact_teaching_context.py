@@ -280,6 +280,150 @@ def test_email_teaching_sets_protocol_and_rejects_internal_term():
     assert findings == []
 
 
+def test_email_teaching_html_repeat_render_is_idempotent():
+    html = '<p>Status: <a href="https://example.com/report">report</a></p>'
+    spec = {"subject_prefix": "[Review]", "greeting": "Hello",
+            "signature": "Rish", "prohibited_terms": ["INTERNAL ONLY"],
+            "_revision": "rev-2"}
+    first, findings = apply_email_teaching(
+        {"subject": "Status", "body": html}, spec)
+    assert first["body"] == f"<p>Hello</p>{html}<p>Rish</p>"
+    assert findings == []
+    second, findings = apply_email_teaching(first, spec)
+    assert second["body"] == first["body"]
+    assert html in second["body"]
+    assert second["subject"] == "[Review] Status"
+    assert second["draft_only"] is True
+    assert second["send_performed"] is False
+    assert second["teaching_revision"] == "rev-2"
+    assert findings == []
+
+
+def test_email_teaching_html_detects_wrapped_leading_greeting():
+    body = (
+        '<!-- note --><head><title>Hello</title>'
+        '<style>.x { color: red; }</style></head>'
+        '<body><p><strong>Hello</strong>&nbsp;team &amp; friends</p>'
+        '<p><em>Rish</em></p></body>'
+    )
+    content, findings = apply_email_teaching(
+        {"subject": "Status", "body": body},
+        {"greeting": "Hello team & friends", "signature": "Rish"},
+    )
+    assert content["body"] == body
+    assert findings == []
+
+
+def test_email_teaching_html_requires_leading_greeting():
+    body = "<p>Update</p><p>Hello</p>"
+    content, findings = apply_email_teaching(
+        {"subject": "Status", "body": body},
+        {"greeting": "Hello", "signature": "Rish"},
+    )
+    assert content["body"] == f"<p>Hello</p>{body}<p>Rish</p>"
+    assert findings == []
+
+
+def test_email_teaching_html_inline_anchor_before_punctuation():
+    body = (
+        '<p>Hello <a href="https://example.com/alex">Alex</a>, '
+        "the update is ready.</p>"
+    )
+    content, findings = apply_email_teaching(
+        {"subject": "Status", "body": body},
+        {"greeting": "Hello Alex,", "signature": "Rish"},
+    )
+    assert content["body"] == f"{body}<p>Rish</p>"
+    assert findings == []
+
+
+def test_email_teaching_html_inline_strong_before_punctuation():
+    body = "<p>Hello <strong>Alex</strong>, the update is ready.</p>"
+    content, findings = apply_email_teaching(
+        {"subject": "Status", "body": body},
+        {"greeting": "Hello Alex,", "signature": "Rish"},
+    )
+    assert content["body"] == f"{body}<p>Rish</p>"
+    assert findings == []
+
+
+def test_email_teaching_html_signature_entity_link_trailing_whitespace():
+    body = (
+        "<p>Status: ready</p>"
+        '<p><em>Rish</em> &amp; '
+        '<a href="https://example.com/team">team</a></p>   \n\t'
+    )
+    content, findings = apply_email_teaching(
+        {"subject": "Status", "body": body},
+        {"greeting": "Hello", "signature": "Rish & team",
+         "prohibited_terms": ["INTERNAL ONLY"]},
+    )
+    assert content["body"] == f"<p>Hello</p>{body}"
+    assert content["body"].endswith("   \n\t")
+    assert findings == []
+
+
+def test_email_teaching_html_ignores_hidden_blocks_and_comments():
+    body = (
+        "<!-- Hello --><head><title>Hello</title></head>"
+        '<script>var greeting = "Hello";</script>'
+        "<style>.Hello { color: red; }</style>"
+        "<p>Status ready</p>"
+    )
+    content, findings = apply_email_teaching(
+        {"subject": "Status", "body": body},
+        {"greeting": "Hello", "signature": "Rish"},
+    )
+    assert content["body"] == f"<p>Hello</p>{body}<p>Rish</p>"
+    assert findings == []
+
+
+def test_email_teaching_html_keeps_legacy_raw_matches():
+    body = "<strong>Hello</strong> team<p><em>Rish</em></p>"
+    content, findings = apply_email_teaching(
+        {"subject": "Status", "body": body},
+        {"greeting": "<strong>Hello</strong>",
+         "signature": "<em>Rish</em>"},
+    )
+    assert content["body"] == body
+    assert findings == []
+
+
+def test_email_teaching_html_no_mutation_prohibited_findings_and_repeat():
+    body = (
+        "<style>.x { color: red; }</style>"
+        '<p>Hello <a href="https://example.com/alex">Alex</a>,</p>'
+        '<script>var note = "INTERNAL ONLY";</script>'
+        "<p>INTERNAL ONLY status update</p>"
+    )
+    content = {"subject": "Status", "body": body}
+    spec = {
+        "subject_prefix": "[Review]", "greeting": "Hello Alex,",
+        "signature": "Rish", "prohibited_terms": ["INTERNAL ONLY"],
+        "_revision": "rev-3",
+    }
+    content_before = dict(content)
+    spec_before = dict(spec)
+    spec_before["prohibited_terms"] = list(spec["prohibited_terms"])
+
+    first, findings = apply_email_teaching(content, spec)
+    assert content == content_before
+    assert spec == spec_before
+    assert first["body"] == f"{body}<p>Rish</p>"
+    assert findings == [{
+        "code": "prohibited_internal_information",
+        "detail": "INTERNAL ONLY",
+    }]
+
+    second, second_findings = apply_email_teaching(first, spec)
+    assert second["body"] == first["body"]
+    assert second["subject"] == "[Review] Status"
+    assert second["teaching_revision"] == "rev-3"
+    assert second_findings == findings
+    assert content == content_before
+    assert spec == spec_before
+
+
 def test_presentation_teaching_reorders_slides():
     markdown = (
         "Slide 1: Findings\n- one\n\n"

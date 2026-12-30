@@ -835,14 +835,51 @@ def apply_email_teaching(
     body = str(out.get("body") or "")
     # Preserve the body's format: HTML bodies get paragraph tags, plain-text
     # bodies (including the controlled outbox) stay readable text.
-    is_html = bool(re.search(r"<[a-zA-Z][^>]*>", body))
     greeting = str(spec.get("greeting") or "").strip()
-    if greeting and not body.lstrip().lower().startswith(greeting.lower()):
-        body = (f"<p>{greeting}</p>" if is_html else f"{greeting}\n\n") + body
     signature = str(spec.get("signature") or "").strip()
-    if signature and signature not in body:
-        body = body.rstrip() + (
-            f"<p>{signature}</p>" if is_html else f"\n\n{signature}")
+    is_html = bool(greeting or signature) and bool(
+        re.search(r"<[a-zA-Z][^>]*>", body))
+    if is_html:
+        from core.communication_styling import html_to_text
+        attrs = r"""(?:[^>"']|"[^"]*"|'[^']*')*"""
+        # Strip non-content blocks and comments before comparing visible text.
+        source = re.sub(
+            r"(?is)<!--.*?-->|<(head|script|style)(?=[\s/>])"
+            + attrs + r">.*?</\1\s*>",
+            "", body)
+        # Inline tags (including anchors) add artificial spaces/markup in
+        # html_to_text, so compare their text as if the tags were not there.
+        inline = (
+            r"a|abbr|acronym|b|bdi|bdo|big|button|cite|code|data|del|dfn|"
+            r"em|font|i|ins|kbd|label|mark|q|s|samp|select|small|span|"
+            r"strike|strong|sub|sup|textarea|time|tt|u|var"
+        )
+        source = re.sub(
+            r"(?is)</?(?:" + inline + r")(?=[\s/>])" + attrs + r">",
+            "", source)
+        visible = re.sub(r"\s+", " ", html_to_text(source)).strip()
+        taught = re.sub(r"\s+", " ", greeting).strip().lower()
+        has_greeting = (
+            bool(taught) and visible.lower().startswith(taught)
+        ) or (
+            bool(greeting) and body.lstrip().lower().startswith(
+                greeting.lower())
+        )
+        taught = re.sub(r"\s+", " ", signature).strip()
+        has_signature = (
+            bool(taught) and taught in visible
+        ) or (bool(signature) and signature in body)
+    else:
+        has_greeting = bool(greeting) and body.lstrip().lower().startswith(
+            greeting.lower())
+        has_signature = bool(signature) and signature in body
+    if greeting and not has_greeting:
+        body = (f"<p>{greeting}</p>" if is_html else f"{greeting}\n\n") + body
+    if signature and not has_signature:
+        if is_html:
+            body += f"<p>{signature}</p>"
+        else:
+            body = body.rstrip() + f"\n\n{signature}"
     out["body"] = body
     out["draft_only"] = True
     out["send_performed"] = False
