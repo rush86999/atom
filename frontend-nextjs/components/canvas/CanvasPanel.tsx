@@ -154,6 +154,7 @@ interface CanvasHostProps {
 
     /** Set by the panel so the host can report a confirmed agent attachment. */
     attachmentRef?: React.MutableRefObject<((canvasId: string, actorId: string, agentId: string) => void) | null>;
+    beforeAttachRef?: React.MutableRefObject<(() => (() => void)) | null>;
 }
 
 export function CanvasPanel({
@@ -163,6 +164,7 @@ export function CanvasPanel({
     emptyTextStarter = false,
     onEmptyStarterSaved,
     attachmentRef,
+    beforeAttachRef,
 }: CanvasHostProps) {
     const [state, setState] = useState<CanvasState | null>(null);
     const [isSaving, setIsSaving] = useState(false);
@@ -181,6 +183,7 @@ export function CanvasPanel({
     const [officeExportError, setOfficeExportError] = useState<string | null>(null);
     const localContentRef = useRef<string>("");
     const pendingAttachmentVerificationRef = useRef<Promise<void> | null>(null);
+    const attachmentGateRef = useRef<Promise<void> | null>(null);
     useEffect(() => {
         if (!attachmentRef) return;
         const onConfirmedAttachment = (canvasId: string, actorId: string, agentId: string) => {
@@ -408,8 +411,8 @@ export function CanvasPanel({
         // this exact canvas binding (no newer payload or canvas in between).
         let starterSave: { canvasId: string; content: string; revision?: string } | null = null;
 
-        const pendingAttachmentVerification = pendingAttachmentVerificationRef.current;
-        if (pendingAttachmentVerification) {
+        while (pendingAttachmentVerificationRef.current) {
+            const pendingAttachmentVerification = pendingAttachmentVerificationRef.current;
             await pendingAttachmentVerification;
             if (currentStateRef.current !== state || activePayloadEpochRef.current !== saveEpoch) {
                 setIsSaving(false);
@@ -612,7 +615,49 @@ export function CanvasPanel({
         reset: resetAutosave,
         block: blockAutosave,
         revision: autosaveRevision,
+        isPending: isAutosavePending,
+        isBusy: isAutosaveBusy,
     } = useCanvasAutosave({ save: handleSave });
+
+    useEffect(() => {
+        if (!beforeAttachRef) return;
+        const beforeAttach = () => {
+            if (attachmentGateRef.current) throw new Error("Attachment gate already active");
+            if (pendingAttachmentVerificationRef.current) throw new Error("Attachment verification pending");
+            if (typeSwitchInFlightRef.current) throw new Error("Canvas type switch in flight");
+            if (isAutosaveBusy()) throw new Error("Canvas autosave in flight or blocked");
+            let resolveGate!: () => void;
+            const gate = new Promise<void>((resolve) => {
+                resolveGate = resolve;
+            });
+            attachmentGateRef.current = gate;
+            pendingAttachmentVerificationRef.current = gate;
+            let released = false;
+            return () => {
+                if (released) return;
+                released = true;
+                if (attachmentGateRef.current === gate) attachmentGateRef.current = null;
+                if (pendingAttachmentVerificationRef.current === gate) pendingAttachmentVerificationRef.current = null;
+                resolveGate();
+            };
+        };
+        beforeAttachRef.current = beforeAttach;
+        return () => {
+            if (beforeAttachRef.current === beforeAttach) beforeAttachRef.current = null;
+        };
+    }, [beforeAttachRef, isAutosaveBusy]);
+
+    const isPendingDraftForCanvas = (incomingCanvasId?: string | null) => {
+        if (!pendingAttachmentVerificationRef.current || !isAutosavePending()) return false;
+        const current = currentStateRef.current ?? state;
+        const currentCanvasId =
+            (current as any)?.canvasId ??
+            (current as any)?.canvas_id ??
+            (current as any)?.id ??
+            auditBindingRef.current?.canvasId ??
+            null;
+        return !incomingCanvasId || !currentCanvasId || incomingCanvasId === currentCanvasId;
+    };
 
     // Handed to the chat host: it awaits this BEFORE dispatching a co-editor
     // message so unsaved composer edits reach the durable store first — the
@@ -647,6 +692,7 @@ export function CanvasPanel({
             const component = normalizeCanvasComponent(frame.component);
 
             if (action === "close") {
+                if (isPendingDraftForCanvas(canvas_id || id)) return;
                 // Closing supersedes local edits — drop any pending autosave
                 // so its timer can't write afterwards.
                 resetAutosave();
@@ -658,6 +704,7 @@ export function CanvasPanel({
                 // is the attachment list payload, NOT canvas content.
                 setEmailAttachments(Array.isArray(data?.attachments) ? data.attachments : []);
             } else {
+                if (isPendingDraftForCanvas(canvas_id || id)) return;
                 // Text-body canvases use the same extraction as the renderer
                 // below. The empty string is a valid body, so it must not fall
                 // through the old truthy check into JSON.stringify.
@@ -903,8 +950,8 @@ export function CanvasPanel({
         typeSelectionRef.current = true;
         const originalEpoch = activePayloadEpochRef.current;
         try {
-            const pendingAttachmentVerification = pendingAttachmentVerificationRef.current;
-            if (pendingAttachmentVerification) {
+            while (pendingAttachmentVerificationRef.current) {
+                const pendingAttachmentVerification = pendingAttachmentVerificationRef.current;
                 await pendingAttachmentVerification;
                 if (currentStateRef.current !== state || activePayloadEpochRef.current !== originalEpoch) return;
             }

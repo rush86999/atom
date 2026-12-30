@@ -155,6 +155,7 @@ export default function CanvasDetailPage() {
     // (observed live 2026-09-02).
     const panelFlushRef = useRef<(() => Promise<void>) | null>(null);
     const attachmentRef = useRef<((canvasId: string, actorId: string, agentId: string) => void) | null>(null);
+    const beforeAttachRef = useRef<(() => (() => void)) | null>(null);
     const registerPanelFlush = useCallback((fn: () => Promise<void>) => {
         panelFlushRef.current = fn;
     }, []);
@@ -1542,6 +1543,7 @@ export default function CanvasDetailPage() {
                                           }
                                         : null
                                 }
+                                beforeAttach={() => beforeAttachRef.current?.()}
                                 onAttached={(agentId) => {
                                     void loadCanvasAgents();
                                     setAttachNonce(n => n + 1);
@@ -1635,6 +1637,7 @@ export default function CanvasDetailPage() {
                                     onSocketMessage={onMessage}
                                     registerFlushBeforeSend={registerPanelFlush}
                                     attachmentRef={attachmentRef}
+                                    beforeAttachRef={beforeAttachRef}
                                     // Only a marker-only goal starter passes
                                     // these: the panel hides its idle "Saved"
                                     // status, withholds an empty Office export,
@@ -1976,6 +1979,7 @@ export default function CanvasDetailPage() {
                     open={attachOpen}
                     onOpenChange={setAttachOpen}
                     onAttached={handleAgentAttached}
+                    beforeAttach={() => beforeAttachRef.current?.()}
                 />
             </div>
         </>

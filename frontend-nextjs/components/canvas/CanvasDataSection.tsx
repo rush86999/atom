@@ -47,6 +47,7 @@ export function CanvasDataSection({
     provenanceAgent,
     onAttached,
     onLoaded,
+    beforeAttach,
 }: {
     canvasId: string;
     hireAttached: boolean;
@@ -58,6 +59,7 @@ export function CanvasDataSection({
     onAttached?: (agentId: string) => void;
     /** Reload the canvas after an upload binds a real office/email artifact. */
     onLoaded?: () => void;
+    beforeAttach?: () => (() => void) | undefined;
 }) {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [uploading, setUploading] = useState(false);
@@ -83,8 +85,10 @@ export function CanvasDataSection({
         if (!provenanceAgent?.id) return;
         setAttaching(true);
         setNotice(null);
+        let release: (() => void) | undefined;
         try {
             const token = localStorage.getItem("auth_token") || "";
+            release = beforeAttach?.();
             const res = await fetch(
                 `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001"}/api/canvas/${canvasId}/agents`,
                 {
@@ -111,9 +115,10 @@ export function CanvasDataSection({
         } catch (e: any) {
             setNotice({ kind: "error", text: e?.message || "Attach failed." });
         } finally {
+            release?.();
             setAttaching(false);
         }
-    }, [canvasId, provenanceAgent, onAttached]);
+    }, [canvasId, provenanceAgent, onAttached, beforeAttach]);
 
     // ── direct upload ───────────────────────────────────────────────────
     const handleUpload = useCallback(async (file: File) => {

@@ -244,7 +244,12 @@ export function useCanvasAutosave({
     }, [clearTimer, flush, runSave]);
 
     const revision = useCallback(() => editRevisionRef.current, []);
-    return { status, blocked, schedule, flush, reset, block, revision };
+    const isPending = useCallback(
+        () => dirtyRef.current || inFlightRef.current || blockedRef.current,
+        [],
+    );
+    const isBusy = useCallback(() => inFlightRef.current || blockedRef.current, []);
+    return { status, blocked, schedule, flush, reset, block, revision, isPending, isBusy };
 }
 
 export default useCanvasAutosave;
