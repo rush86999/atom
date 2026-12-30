@@ -34,11 +34,13 @@ export function AgentAttachModal({
   open,
   onOpenChange,
   onAttached,
+  beforeAttach,
 }: {
   canvasId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAttached?: (agent: CanvasAgent) => void;
+  beforeAttach?: () => (() => void) | undefined;
 }) {
   const { data: session } = useSession() as any;
   const actorId = typeof session?.user?.id === "string" ? session.user.id : "";
@@ -122,7 +124,14 @@ export function AgentAttachModal({
     }
     const flight=Symbol(); const view=identity.current; active.current=flight;
     setPending(intent); setAttachingId(agentId); setError(null);
+    let release: (() => void) | undefined;
     try {
+      try { release = beforeAttach?.(); }
+      catch {
+        try { finishCanvasAttachment(intent); setPending(null); } catch { /* Never erase a different intent. */ }
+        setError("A save is in progress. Try again once it finishes.");
+        return;
+      }
       const result=await attachCanvasAgent(canvasId,agentId,intent.role,intent,session?.accessToken);
       if (!alive.current || !visible.current || identity.current!==view || active.current!==flight) return;
       settle(intent,result);
@@ -133,6 +142,7 @@ export function AgentAttachModal({
       }
       setError(error instanceof CanvasAttachmentError ? error.message : "The original attachment is unverified. Check it before continuing.");
     } finally {
+      release?.();
       if (active.current===flight) { active.current=null; if (alive.current && identity.current===view) setAttachingId(null); }
     }
   };

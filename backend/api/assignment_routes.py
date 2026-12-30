@@ -3838,6 +3838,66 @@ def _answer_model_enabled(assignment: Dict[str, Any]) -> bool:
             or provenance.get("use_model") is True)
 
 
+_IDLE_MODEL_CONFIGURATION_REASON = "waiting for model configuration"
+_IDLE_MODEL_PLANNING_RESUMED_REASON = "model planning resumed"
+
+
+def _configuration_pause(executor, run_id, *, resume=False, routing=None):
+    from core.employee_proposal import business_routing_notice
+    from core.task_lifecycle import open_unresolved_questions
+
+    lifecycle = getattr(executor, "lifecycle", None)
+    mutate = getattr(lifecycle, "mutate_assignment", None)
+    update = getattr(executor, "_close_idle" if resume else "_open_idle", None)
+    if lifecycle is None or not callable(mutate) or not callable(update):
+        return False
+    record = lifecycle.get_task(run_id) or {}
+    assignment = record.get("assignment") or {}
+    if assignment.get("status") != "blocked":
+        return False
+    budget = assignment.get("budget")
+    idle_open = budget.get("idle_open") if isinstance(budget, Mapping) else None
+    if resume:
+        if (not isinstance(idle_open, Mapping) or idle_open.get("reason")
+                != _IDLE_MODEL_CONFIGURATION_REASON):
+            return False
+        reason = _IDLE_MODEL_PLANNING_RESUMED_REASON
+    else:
+        notice = business_routing_notice(routing) if routing is not None else None
+        if (not isinstance(notice, Mapping)
+                or notice.get("state") != "configuration_required"):
+            return False
+        steps = assignment.get("steps")
+        if not steps or not all(
+                isinstance(step, Mapping) and step.get("status") == "applied"
+                for step in steps):
+            return False
+        if idle_open or open_unresolved_questions(record):
+            return False
+        latest_notice = business_routing_notice(
+            _latest_employee_routing(executor, run_id) or {})
+        code = notice.get("error_code") or notice.get("code")
+        if (not isinstance(latest_notice, Mapping)
+                or latest_notice.get("state") != "configuration_required"
+                or (latest_notice.get("error_code")
+                    or latest_notice.get("code")) != code):
+            return False
+        reason = _IDLE_MODEL_CONFIGURATION_REASON
+    task_version = record.get("task_version")
+    plan_revision = assignment.get("plan_revision")
+    class _Stale(Exception): pass
+    def compute(fresh, current):
+        if (fresh.get("task_version") != task_version
+                or current.get("plan_revision") != plan_revision
+                or current != assignment):
+            raise _Stale
+        return update(current, reason=reason), True
+    try:
+        return bool(lifecycle.mutate_assignment(run_id, compute, rationale=reason))
+    except _Stale:
+        return False
+
+
 async def _advance_employee_work(
     executor: Any, run_id: str, llm: Any, *, max_rounds: int = 3,
     deadline_seconds: float = 240.0,
@@ -3868,6 +3928,9 @@ async def _advance_employee_work(
     )
     from core.employee_proposal import operation_capabilities
     from core.task_lifecycle import open_unresolved_questions
+
+    if max_rounds > 0 and llm is not None:
+        _configuration_pause(executor, run_id, resume=True)
 
     deadline = time.monotonic() + max(0.0, float(deadline_seconds))
     rounds: List[Dict[str, Any]] = []
@@ -4419,6 +4482,9 @@ async def _advance_employee_work(
         if round_record["execution_status"] in (
                 "completed", "failed", "cancelled"):
             break
+    if rounds and isinstance(rounds[-1], Mapping):
+        _configuration_pause(
+            executor, run_id, routing=rounds[-1].get("routing"))
     return rounds
 
 
@@ -5137,6 +5203,10 @@ async def _finish_employee_objective(executor, record, prepared):
     if text_output_round:
         adaptive_rounds = [*adaptive_rounds, text_output_round]
         status = executor.status(run_id)
+    if not adaptive_rounds and not text_output_round:
+        if _configuration_pause(
+                executor, run_id, routing=proposal_result.get("routing")):
+            status = executor.status(run_id)
     return _employee_objective_response(executor, run_id, prepared,
         status=status, adaptive_rounds=adaptive_rounds)
 
@@ -5638,6 +5708,7 @@ async def assignment_status(
     status["task_version"] = record.get("task_version")
     status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
     status["can_download_email_drafts"] = run.get("created_by") == current_user.id
+    status["model_planning_enabled"] = _answer_model_enabled(record.get("assignment") or {})
     if (
         persisted_corrects_run_id
         and current_user.id

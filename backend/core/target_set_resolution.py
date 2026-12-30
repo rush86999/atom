@@ -64,6 +64,50 @@ _CAT_STOP = re.compile(
     r"\s+(?:in|on|from|of|for|with|against|to|and\s+verify|and\s+check|"
     r"and\s+see|then|please|now)\b", re.IGNORECASE)
 
+# Omission verbs under negation ask for the contrast rather than negating
+# it ("do not skip the other machines"). Closed set, matched only inside
+# the bounded negative-verb frame below.
+_OMISSION_VERB = r"(?:skip|ignore|omit|exclude|forget)"
+
+# Narrow negation frames that make a following "other" phrase a negated
+# alternative rather than a request for a contrasting set. Punctuation
+# ends the frame so a later real contrast is not swallowed. The
+# no-X-or-other frame allows at most six intervening words.
+_NEGATED_OTHER_RE = re.compile(
+    r"(?:"
+    r"\b(?:no|not)\s+"
+    r"|\bwithout\s+(?:(?:any|the)\s+)?"
+    r"|\bno\s+(?:[a-z0-9][a-z0-9&/'-]*\s+){0,5}"
+    r"[a-z0-9][a-z0-9&/'-]*\s*,?\s+or\s+(?:(?:any|the)\s+)?"
+    r"|\b(?:do|does|did|would|could|should|will|can|must|may|might)\s+not"
+    r"(?!(?:\s+[a-z][a-z0-9&/'-]*){0,3}\s+" + _OMISSION_VERB + r"\b)"
+    r"(?:\s+[a-z][a-z0-9&/'-]*){0,3}\s+"
+    r"|\b(?:don['’]t|doesn['’]t|didn['’]t|won['’]t|wouldn['’]t|"
+    r"couldn['’]t|shouldn['’]t|can['’]t|cannot|mustn['’]t)"
+    r"(?!(?:\s+[a-z][a-z0-9&/'-]*){0,3}\s+" + _OMISSION_VERB + r"\b)"
+    r"(?:\s+[a-z][a-z0-9&/'-]*){0,3}\s+"
+    r")\Z",
+    re.IGNORECASE,
+)
+
+# An excl2 phrase starting with "the other" is the negated "other"
+# marker itself, not a named exclusion such as "the M-1".
+_NEGATED_EXCL2_OTHER_RE = re.compile(r"^the\s+other\b", re.IGNORECASE)
+
+
+_NEGATION_SCOPE_CHARS = 160
+
+
+def _is_negated_other(text: str, other_start: int) -> bool:
+    start = max(0, other_start - _NEGATION_SCOPE_CHARS)
+    if start > 0 and text[start - 1].isalnum() and text[start].isalnum():
+        # Move past the cut word so the slice never starts inside a word.
+        next_space = text.find(" ", start, other_start)
+        if next_space == -1:
+            return False
+        start = next_space + 1
+    return _NEGATED_OTHER_RE.search(text[start:other_start]) is not None
+
 
 def detect_contrastive_reference(text: str) -> Optional[Dict[str, str]]:
     """The contrastive marker and category in `text`, or None.
@@ -75,19 +119,34 @@ def detect_contrastive_reference(text: str) -> Optional[Dict[str, str]]:
     t = " ".join(str(text or "").split())
     if not t:
         return None
-    m = _CONTRASTIVE_RE.search(t)
-    if m is None:
-        return None
+    pos = 0
+    while True:
+        m = _CONTRASTIVE_RE.search(t, pos)
+        if m is None:
+            return None
+        excluded_text = (m.group("excl1") or m.group("excl2") or "").strip()
+        negated_excl2 = (
+            _NEGATED_EXCL2_OTHER_RE.match(excluded_text)
+            if m.group("excl2") else None
+        )
+        if negated_excl2:
+            # Skip past the negated "other" marker itself, keeping any
+            # later contrast (and any text the greedy excl2 swallowed).
+            pos = m.start("excl2") + negated_excl2.end()
+            continue
+        if excluded_text or not _is_negated_other(t, m.start()):
+            break
+        # Retry past the negated marker but before its category phrase,
+        # so a later contrast inside the same broad category is found.
+        pos = m.start("cat") if m.group("cat") else m.end()
     cat = (m.group("cat") or "").strip()
-    excluded_text = (m.group("excl1") or m.group("excl2") or "").strip()
     if not cat and not excluded_text:
         return None
     if cat:
         stop = _CAT_STOP.search(cat)
         if stop:
             cat = cat[:stop.start()].strip()
-    marker = (
-        "except" if (m.group("excl1") or m.group("excl2")) else "other")
+    marker = "except" if excluded_text else "other"
     return {
         "marker": marker,
         "category": cat,

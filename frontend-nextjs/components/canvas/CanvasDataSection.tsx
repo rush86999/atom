@@ -47,6 +47,7 @@ export function CanvasDataSection({
     provenanceAgent,
     onAttached,
     onLoaded,
+    beforeAttach,
 }: {
     canvasId: string;
     hireAttached: boolean;
@@ -55,9 +56,10 @@ export function CanvasDataSection({
      *  gated, which read as two contradictory states at once. Offering
      *  one-click attachment of THAT hire closes the contradiction. */
     provenanceAgent?: { id: string; name: string } | null;
-    onAttached?: () => void;
+    onAttached?: (agentId: string) => void;
     /** Reload the canvas after an upload binds a real office/email artifact. */
     onLoaded?: () => void;
+    beforeAttach?: () => (() => void) | undefined;
 }) {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [uploading, setUploading] = useState(false);
@@ -83,8 +85,10 @@ export function CanvasDataSection({
         if (!provenanceAgent?.id) return;
         setAttaching(true);
         setNotice(null);
+        let release: (() => void) | undefined;
         try {
             const token = localStorage.getItem("auth_token") || "";
+            release = beforeAttach?.();
             const res = await fetch(
                 `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001"}/api/canvas/${canvasId}/agents`,
                 {
@@ -99,18 +103,22 @@ export function CanvasDataSection({
                     }),
                 },
             );
+            const body = await res.json().catch(() => ({}));
             if (!res.ok) {
-                const body = await res.json().catch(() => ({}));
                 throw new Error(body?.detail?.message || body?.detail || `Attach failed (${res.status})`);
             }
+            if (body?.success !== true || body?.canvas_id !== canvasId || body?.agent_id !== provenanceAgent.id) {
+                throw new Error("Attach could not be confirmed.");
+            }
             setNotice({ kind: "ok", text: `${provenanceAgent.name} attached — data loading is open.` });
-            onAttached?.();
+            onAttached?.(provenanceAgent.id);
         } catch (e: any) {
             setNotice({ kind: "error", text: e?.message || "Attach failed." });
         } finally {
+            release?.();
             setAttaching(false);
         }
-    }, [canvasId, provenanceAgent, onAttached]);
+    }, [canvasId, provenanceAgent, onAttached, beforeAttach]);
 
     // ── direct upload ───────────────────────────────────────────────────
     const handleUpload = useCallback(async (file: File) => {

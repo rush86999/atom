@@ -193,7 +193,7 @@ def _layout_violations(jobs):
     if core_members != Counter(order_reference["backend-core"]):
         violations.append("core shards do not partition the original core order")
 
-    extra_joined = lanes["backend-core-extra"] + lanes["backend-core-extra-isolated"]
+    extra_joined = lanes["backend-core-extra"] + lanes["backend-core-extra-isolated"] + lanes["backend-core-extra-tail"]
     if extra_joined != order_reference["backend-core-extra"]:
         violations.append("extra shards do not preserve the declared extra order")
     if extra_joined != _load(CORE_EXTRA)["step_names"]:
@@ -307,7 +307,8 @@ def test_every_existing_backend_command_environment_and_setup_is_preserved():
                    if step.get("name") != PRESERVATION_STEP]
     isolated_actual = _test_steps(jobs, "backend-core-isolated")
     extra_actual = (_test_steps(jobs, "backend-core-extra")
-                    + _test_steps(jobs, "backend-core-extra-isolated"))
+                    + _test_steps(jobs, "backend-core-extra-isolated")
+                    + _test_steps(jobs, "backend-core-extra-tail"))
     oracle_actual = _test_steps(jobs, "backend-oracle")
     docker_actual = _test_steps(jobs, "backend-docker")
 
@@ -316,7 +317,7 @@ def test_every_existing_backend_command_environment_and_setup_is_preserved():
     assert oracle_actual[0] in core_expected
     core_expected.remove(oracle_actual[0])
 
-    # The two core lanes together, the two extra lanes together, and the
+    # The two core lanes together, the three extra lanes together, and the
     # untouched Docker rows preserve the exact ledgers including duplicates.
     assert Counter(map(canonical, core_actual + isolated_actual + extra_actual)) == Counter(
         map(canonical, core_expected))
@@ -334,7 +335,7 @@ def test_every_existing_backend_command_environment_and_setup_is_preserved():
     assert any(step.get("name") == PRESERVATION_STEP
                for step in jobs["backend-core"]["steps"])
 
-    # Shared-resource cohort: test_ci.db stays in original backend-core; both
+    # Shared-resource cohort: test_ci.db stays in original backend-core; all three
     # extra lanes may carry only isolated DB steps.
     assert _shared_db_steps(extra_actual) == []
     assert len(_shared_db_steps(core_actual)) >= 1
@@ -363,7 +364,8 @@ def test_partition_negative_controls():
             if step.get("name") != PRESERVATION_STEP]
     isolated = jobs["backend-core-isolated"]["steps"][len(setup):]
     extra = (jobs["backend-core-extra"]["steps"][len(setup):]
-             + jobs["backend-core-extra-isolated"]["steps"][len(setup):])
+             + jobs["backend-core-extra-isolated"]["steps"][len(setup):]
+             + jobs["backend-core-extra-tail"]["steps"][len(setup):])
     expected = list(before["test_steps"] + additions)
     expected.remove(jobs["backend-oracle"]["steps"][len(setup):][0])
 
@@ -456,7 +458,7 @@ def test_required_backend_check_waits_for_all_lanes_even_on_failure():
     assert _run_gate().returncode == 0
 
 
-# Baseline control set: the original four-lane 5^4 matrix, with the two new
+# Baseline control set: the original four-lane 5^4 matrix, with the three new
 # lanes held at success so it measures exactly the properties it always did.
 @pytest.mark.parametrize("core,extra,oracle,docker", list(itertools.product(
     STATUSES, repeat=4)))
@@ -474,7 +476,7 @@ def test_real_gate_shell_requires_all_successes(core, extra, oracle, docker):
 # Linear expansion for the new lanes: every lane x every non-success status,
 # plus the explicit all-success case.  The gate is a monotone conjunction of
 # per-lane equality checks, so a single deviation is exhaustive for "any
-# non-success fails" without a 5^6 product.
+# non-success fails" without a 5^7 product.
 @pytest.mark.parametrize("lane", tuple(layout()["lanes"]))
 @pytest.mark.parametrize("status", STATUSES[1:])
 def test_each_lane_non_success_blocks_the_aggregate(lane, status):

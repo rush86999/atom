@@ -2734,6 +2734,222 @@ test("shows a business-safe configuration notice without model branding", async 
   expect(notice.textContent).not.toContain("llama");
 });
 
+test("offers one resume action inside the model setup notice and opens AI settings in a new tab", async () => {
+  const setupNotice = {
+    state: "configuration_required",
+    code: "no_suitable_configured_model",
+    message:
+      "No configured model currently meets this work's requirements. "
+      + "The employee's job, completed work and questions are preserved.",
+    next_action:
+      "Add or enable an eligible model in settings, then resume the same job.",
+  };
+  (resumeAssignment as jest.Mock).mockResolvedValue(undefined);
+  (resumeAssignment as jest.Mock).mockClear();
+  (advanceAssignment as jest.Mock).mockResolvedValue(undefined);
+  (advanceAssignment as jest.Mock).mockClear();
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    model_planning_enabled: true,
+    assignment: {
+      ...detail.assignment,
+      status: "blocked",
+      steps: [detail.assignment.steps[0]],
+    },
+    open_gaps: [],
+    employee_job: {
+      ...detail.employee_job,
+      steps: [detail.employee_job.steps[0]],
+      routing_notice: setupNotice,
+    },
+  });
+  render(<AssignmentPanel />);
+  const notice = await screen.findByTestId("assignment-routing-notice");
+  expect(notice.textContent).not.toContain(
+    "Add or enable an eligible model in settings, then resume the same job.",
+  );
+  expect(screen.getAllByRole("button", { name: /resume/i })).toHaveLength(1);
+  const resume = within(notice).getByRole("button", { name: /resume/i });
+  const settingsLink = within(notice).getByRole("link", {
+    name: "Open AI Settings (new tab)",
+  });
+  expect(settingsLink.getAttribute("href")).toBe("/settings/ai");
+  expect(settingsLink.getAttribute("target")).toBe("_blank");
+  expect(settingsLink.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(
+    screen.queryAllByText(
+      /Open AI Settings to add or enable a model, then resume this job\./,
+    ).length,
+  ).toBeGreaterThan(0);
+  expect(screen.queryAllByText(/Continue with the current step\./)).toHaveLength(0);
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(advanceAssignment).not.toHaveBeenCalled();
+  fireEvent.click(resume);
+  await waitFor(() => {
+    expect(advanceAssignment).toHaveBeenCalledWith(detail.run_id, {
+      use_model: true,
+      max_adaptations: 1,
+    });
+  });
+  expect(advanceAssignment).toHaveBeenCalledTimes(1);
+  expect(resumeAssignment).not.toHaveBeenCalled();
+});
+
+test("resumes ordinarily inside the model setup notice when model planning is opted out", async () => {
+  const setupNotice = {
+    state: "configuration_required",
+    code: "no_suitable_configured_model",
+    message:
+      "No configured model currently meets this work's requirements. "
+      + "The employee's job, completed work and questions are preserved.",
+    next_action:
+      "Add or enable an eligible model in settings, then resume the same job.",
+  };
+  (resumeAssignment as jest.Mock).mockResolvedValue(undefined);
+  (resumeAssignment as jest.Mock).mockClear();
+  (advanceAssignment as jest.Mock).mockClear();
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    model_planning_enabled: false,
+    assignment: {
+      ...detail.assignment,
+      status: "blocked",
+      steps: [detail.assignment.steps[0]],
+    },
+    open_gaps: [],
+    employee_job: {
+      ...detail.employee_job,
+      steps: [detail.employee_job.steps[0]],
+      routing_notice: setupNotice,
+    },
+  });
+  render(<AssignmentPanel />);
+  const notice = await screen.findByTestId("assignment-routing-notice");
+  const resume = within(notice).getByRole("button", { name: /resume/i });
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(advanceAssignment).not.toHaveBeenCalled();
+  fireEvent.click(resume);
+  await waitFor(() => {
+    expect(resumeAssignment).toHaveBeenCalledWith(detail.run_id);
+  });
+  expect(resumeAssignment).toHaveBeenCalledTimes(1);
+  expect(advanceAssignment).not.toHaveBeenCalled();
+});
+
+test("ordinary blocked assignments resume existing steps without model planning", async () => {
+  (resumeAssignment as jest.Mock).mockResolvedValue(undefined);
+  (resumeAssignment as jest.Mock).mockClear();
+  (advanceAssignment as jest.Mock).mockClear();
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "blocked",
+      steps: [detail.assignment.steps[0]],
+    },
+    open_gaps: [],
+    employee_job: {
+      ...detail.employee_job,
+      steps: [detail.employee_job.steps[0]],
+      routing_notice: null,
+    },
+  });
+  render(<AssignmentPanel />);
+  const [resume] = await screen.findAllByRole("button", { name: /resume/i });
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(advanceAssignment).not.toHaveBeenCalled();
+  fireEvent.click(resume);
+  await waitFor(() => {
+    expect(resumeAssignment).toHaveBeenCalledWith(detail.run_id);
+  });
+  expect(resumeAssignment).toHaveBeenCalledTimes(1);
+  expect(advanceAssignment).not.toHaveBeenCalled();
+});
+
+test("keeps an open question ahead of model setup guidance for a blocked job", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "blocked",
+      steps: detail.assignment.steps.map((step) => ({
+        ...step,
+        status: step.step_id === "send" ? "pending" : step.status,
+      })),
+    },
+    employee_job: {
+      ...detail.employee_job,
+      steps: detail.employee_job.steps.map((step) => ({
+        ...step,
+        status: step.step_id === "send" ? "pending" : step.status,
+      })),
+      routing_notice: {
+        state: "configuration_required",
+        code: "no_suitable_configured_model",
+        message:
+          "No configured model currently meets this work's requirements. "
+          + "The employee's job, completed work and questions are preserved.",
+        next_action:
+          "Add or enable an eligible model in settings, then resume the same job.",
+      },
+    },
+  });
+  render(<AssignmentPanel />);
+  const notice = await screen.findByTestId("assignment-routing-notice");
+  expect(
+    screen.queryAllByText(/Answer the open question to continue\./).length,
+  ).toBeGreaterThan(0);
+  expect(
+    screen.queryAllByText(/Open AI Settings to add or enable a model/).length,
+  ).toBe(0);
+  expect(
+    within(notice).queryByRole("button", { name: /resume/i }),
+  ).toBeNull();
+  expect(
+    within(notice).queryByRole("link", { name: /Open AI Settings/ }),
+  ).toBeNull();
+});
+
+test("does not offer model setup actions for a completed job with a stale routing notice", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "completed",
+      steps: [detail.assignment.steps[0]],
+    },
+    open_gaps: [],
+    employee_job: {
+      ...detail.employee_job,
+      steps: [detail.employee_job.steps[0]],
+      routing_notice: {
+        state: "configuration_required",
+        code: "no_suitable_configured_model",
+        message:
+          "No configured model currently meets this work's requirements. "
+          + "The employee's job, completed work and questions are preserved.",
+        next_action:
+          "Add or enable an eligible model in settings, then resume the same job.",
+      },
+    },
+  });
+  render(<AssignmentPanel />);
+  const notice = await screen.findByTestId("assignment-routing-notice");
+  expect(
+    within(notice).queryByRole("button", { name: /resume/i }),
+  ).toBeNull();
+  expect(
+    within(notice).queryByRole("link", { name: /Open AI Settings/ }),
+  ).toBeNull();
+  expect(screen.queryAllByRole("button", { name: /resume/i })).toHaveLength(0);
+  expect(
+    screen.queryAllByText(/Review completed work and download any available artifacts\./).length,
+  ).toBeGreaterThan(0);
+  expect(
+    screen.queryAllByText(/Open AI Settings to add or enable a model/).length,
+  ).toBe(0);
+});
+
 test("shows the unresolved business result after the question is answered", async () => {
   (getAssignment as jest.Mock).mockResolvedValue({
     ...detail,
@@ -14408,6 +14624,45 @@ test.each([
     expect(within(form).queryByLabelText("Price treatment")).not.toBeInTheDocument();
     expect(within(form).queryByTestId("assignment-formula-price-choice-doc"))
       .not.toBeInTheDocument();
+    const approve = within(form).getByRole("button", {
+      name: "Approve formula guidance",
+    });
+    await waitFor(() => expect(approve).toBeEnabled());
+    fireEvent.click(approve);
+    await waitFor(() => expect(approveFormulaGuidance).toHaveBeenCalledTimes(1));
+    const payload = (approveFormulaGuidance as jest.Mock).mock.calls[0][1];
+    expect(payload).not.toHaveProperty("price_cell");
+    expect(payload).not.toHaveProperty("price_treatment");
+  },
+);
+
+test.each([
+  ["a present gap proof missing eligible_price_cells", {}, true],
+  ["an explicit empty gap eligible price cell list", { eligible_price_cells: [] }, false],
+])(
+  "quote freight guidance uses the eligible step proof unless the gap owns eligible_price_cells with %s",
+  async (_label, gapProof, usesStepProof) => {
+    const reviewed = quoteFreightPriceChoiceDetail();
+    reviewed.open_gaps[0].inputs.proof = gapProof;
+    reviewed.assignment.steps[0].formula_proof.proof = {
+      ...reviewed.assignment.steps[0].formula_proof.proof,
+      eligible_price_cells: ["F2", "F4"],
+    };
+    (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+    (approveFormulaGuidance as jest.Mock).mockResolvedValue({ status: "ok" });
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const form = await screen.findByTestId("assignment-formula-guidance-doc");
+    fillQuoteFreightGuidance(form);
+    const priceCell = within(form).queryByLabelText("Price cell");
+    const priceTreatment = within(form).queryByLabelText("Price treatment");
+    if (usesStepProof) {
+      expect(priceCell).toBeInTheDocument();
+      expect(priceTreatment).toBeInTheDocument();
+    } else {
+      expect(priceCell).not.toBeInTheDocument();
+      expect(priceTreatment).not.toBeInTheDocument();
+    }
     const approve = within(form).getByRole("button", {
       name: "Approve formula guidance",
     });

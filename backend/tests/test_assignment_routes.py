@@ -8018,6 +8018,165 @@ def test_formula_candidate_invalid_candidate_is_refused_without_evaluation(
             lifecycle.get_task(run_id))}
 
 
+@pytest.mark.parametrize("error_code", [
+    "no_suitable_configured_model",
+    "pin_failed",
+    "provider_failure",
+])
+def test_advance_configuration_pause_resumes_without_idle_work_charge(
+        route_env, tmp_path, monkeypatch, error_code):
+    from core.employee_adaptation import WorkAdaptationProposal
+    from tests.test_employee_work_requests import (
+        _quote_request, _verified_quote_evidence,
+    )
+
+    read = bind_applied_read(
+        _verified_quote_evidence(), _route_source_authority(tmp_path),
+        "heldout-prices.json")
+    teaching = new_teaching_snapshot(revision="route-config-pause-1")
+    teaching["terms"] = {
+        "currency": "USD", "freight": "20.00", "tax_basis": "none",
+    }
+    plan = new_assignment(
+        objective="Quote the accepted customer request",
+        employee_id="owner-1", workspace_id="ws-1", tenant_id="tenant-1",
+        teaching_snapshot=teaching, steps=[read],
+        authorized_actions=["retrieve", "calculate"],
+        completion_criteria=[
+            {"kind": "required_work_complete", "required": True},
+            {"criterion_id": "employee_result:objective",
+             "kind": "employee_result", "required": True,
+             "verifier": "employee_result"},
+        ])
+    record = route_env["executor"].create_assignment(
+        "conv-route-config-pause", plan["objective"], assignment=plan)
+    run_id = record["run_id"]
+
+    async def blocked_adaptation(
+        _context, observations, *, assignment, **_kwargs,
+    ):
+        return {
+            "proposal": WorkAdaptationProposal(
+                decision="retain",
+                reason="model configuration is required before replanning",
+                observation_ids=[observations[0]["observation_id"]],
+            ).model_dump(),
+            "source": "model",
+            "technical_fallback": False,
+            "errors": ["no configured model was eligible"],
+            "routing": {
+                "mode": "pinned",
+                "requested_route": {
+                    "provider": "local", "model": "weak-candidate"},
+                "served_route": None,
+                "resolved_model": None,
+                "profile": {
+                    "name": "employee_work_adaptation",
+                    "version": "2026-11-04.1",
+                },
+                "error": {
+                    "code": error_code,
+                    "detail": "no configured model for adaptation",
+                },
+            },
+        }
+
+    monkeypatch.setattr(
+        "api.assignment_routes.propose_adaptation", blocked_adaptation)
+    executor = route_env["executor"]
+    now = [executor.clock()]
+    monkeypatch.setattr(executor, "clock", lambda: now[0])
+    monkeypatch.setattr(
+        "core.assignment_executor._utc_now_iso",
+        lambda: executor._clock_iso(now[0]))
+    monkeypatch.setattr(
+        "api.assignment_routes._executor",
+        lambda *_args, **_kwargs: executor)
+    monkeypatch.setattr(
+        "api.assignment_routes._employee_llm",
+        lambda *_args, **_kwargs: object())
+
+    response = route_env["client"].post(
+        f"/api/assignments/{run_id}/advance",
+        json={"use_model": True, "deadline_seconds": 30})
+    assert response.status_code == 200, response.text
+
+    paused = route_env["client"].get(
+        f"/api/assignments/{run_id}").json()
+    if error_code == "provider_failure":
+        assert paused["employee_routing"]["error"]["code"] == error_code
+        assert not paused["assignment"]["budget"].get("idle_open")
+        return
+    assert paused["assignment"]["status"] == "blocked"
+    paused_budget = paused["assignment"]["budget"]
+    assert paused_budget["idle_open"]["reason"] == (
+        "waiting for model configuration")
+    working_seconds = paused_budget["working_seconds"]
+    paused_seconds = paused_budget["paused_seconds"]
+
+    now[0] += 3600
+    waited = route_env["client"].get(
+        f"/api/assignments/{run_id}").json()
+    assert waited["assignment"]["status"] == "blocked"
+    waited_budget = waited["assignment"]["budget"]
+    assert waited_budget["working_seconds"] == pytest.approx(
+        working_seconds, abs=1)
+    assert waited_budget["paused_seconds"] == pytest.approx(
+        paused_seconds + 3600, abs=1)
+
+    response = route_env["client"].post(
+        f"/api/assignments/{run_id}/advance",
+        json={"use_model": True, "deadline_seconds": 30})
+    assert response.status_code == 200, response.text
+    retried = route_env["client"].get(
+        f"/api/assignments/{run_id}").json()
+    assert retried["assignment"]["status"] == "blocked"
+
+    now[0] += 1200
+
+    async def working_adaptation(
+        _context, observations, *, assignment, **_kwargs,
+    ):
+        return {
+            "proposal": WorkAdaptationProposal(
+                decision="replan",
+                reason="the accepted rows support an exact quote",
+                observation_ids=[observations[0]["observation_id"]],
+                work_request=_quote_request()).model_dump(),
+            "source": "model",
+            "technical_fallback": False,
+            "errors": [],
+        }
+
+    monkeypatch.setattr(
+        "api.assignment_routes.propose_adaptation", working_adaptation)
+    response = route_env["client"].post(
+        f"/api/assignments/{run_id}/advance",
+        json={"use_model": True, "deadline_seconds": 30})
+    assert response.status_code == 200, response.text
+    internal = route_env["lifecycle"].get_assignment(run_id)
+    assert internal["budget"]["paused_seconds"] == pytest.approx(
+        4800, abs=1)
+    calculate = next(
+        step for step in internal["steps"]
+        if step["adapter"] == "quote.calculate")
+    assert calculate["status"] == "applied"
+    assert calculate["result"]["value"] == "370.00"
+    fresh = route_env["client"].get(
+        f"/api/assignments/{run_id}").json()
+    budget = fresh["assignment"]["budget"]
+    assert not budget.get("idle_open")
+    idle_intervals = budget.get("idle_intervals") or {}
+    assert len(idle_intervals) == 2
+    assert all(
+        item["reason"] == "waiting for model configuration"
+        for item in idle_intervals.values())
+    assert all(
+        item["closed_by"] == "model planning resumed"
+        for item in idle_intervals.values())
+    assert budget["paused_seconds"] == pytest.approx(4800, abs=1)
+
+
 def test_public_research_attaches_sources_to_the_open_mentor_question(
         route_env, tmp_path, monkeypatch):
     from integrations.mcp_service import mcp_service

@@ -189,6 +189,7 @@ export interface AssignmentDetail {
   run_id: string;
   corrects_run_id?: string | null;
   task_version?: number | null;
+  model_planning_enabled?: boolean;
   model_review?: ModelReviewRecord[] | null;
   can_assign_question_recipient?: boolean;
   can_download_email_drafts?: boolean;
