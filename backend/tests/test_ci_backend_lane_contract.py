@@ -31,6 +31,13 @@ PRESERVATION_STEP = "Run backend lane preservation contract"
 # matrix as the baseline control set (see the parametrization below).
 SHARED_DB = "sqlite:///test_ci.db"
 STATUSES = ["success", "failure", "cancelled", "skipped", ""]
+CORE_SHARDS = ("backend-core", "backend-core-isolated", "backend-core-balanced")
+EXTRA_SHARDS = (
+    "backend-core-extra",
+    "backend-core-extra-middle",
+    "backend-core-extra-isolated",
+    "backend-core-extra-tail",
+)
 
 
 def workflow():
@@ -184,16 +191,22 @@ def _layout_violations(jobs):
     # the union is exactly that order's membership, and the extra shards join
     # back into the already-declared extra-lane order.
     order_reference = spec["order_reference"]
-    for lane in ("backend-core", "backend-core-isolated"):
+    for required_lane in CORE_SHARDS + EXTRA_SHARDS:
+        if required_lane not in lanes:
+            violations.append(f"missing declared shard: {required_lane}")
+    for lane in CORE_SHARDS:
         reference = order_reference["backend-core"]
-        if not _is_subsequence(lanes[lane], reference):
+        if lane in lanes and not _is_subsequence(lanes[lane], reference):
             violations.append(f"{lane}: original core relative order changed")
     core_members = Counter(
-        lanes["backend-core"] + lanes["backend-core-isolated"])
+        name for lane in CORE_SHARDS if lane in lanes
+        for name in lanes[lane])
     if core_members != Counter(order_reference["backend-core"]):
         violations.append("core shards do not partition the original core order")
 
-    extra_joined = lanes["backend-core-extra"] + lanes["backend-core-extra-isolated"] + lanes["backend-core-extra-tail"]
+    extra_joined = [
+        name for lane in EXTRA_SHARDS if lane in lanes
+        for name in lanes[lane]]
     if extra_joined != order_reference["backend-core-extra"]:
         violations.append("extra shards do not preserve the declared extra order")
     if extra_joined != _load(CORE_EXTRA)["step_names"]:
@@ -306,7 +319,9 @@ def test_every_existing_backend_command_environment_and_setup_is_preserved():
     core_actual = [step for step in _test_steps(jobs, "backend-core")
                    if step.get("name") != PRESERVATION_STEP]
     isolated_actual = _test_steps(jobs, "backend-core-isolated")
+    balanced_actual = _test_steps(jobs, "backend-core-balanced")
     extra_actual = (_test_steps(jobs, "backend-core-extra")
+                    + _test_steps(jobs, "backend-core-extra-middle")
                     + _test_steps(jobs, "backend-core-extra-isolated")
                     + _test_steps(jobs, "backend-core-extra-tail"))
     oracle_actual = _test_steps(jobs, "backend-oracle")
@@ -317,29 +332,32 @@ def test_every_existing_backend_command_environment_and_setup_is_preserved():
     assert oracle_actual[0] in core_expected
     core_expected.remove(oracle_actual[0])
 
-    # The two core lanes together, the three extra lanes together, and the
+    # The three core lanes together, the four extra lanes together, and the
     # untouched Docker rows preserve the exact ledgers including duplicates.
-    assert Counter(map(canonical, core_actual + isolated_actual + extra_actual)) == Counter(
-        map(canonical, core_expected))
+    assert Counter(map(
+        canonical,
+        core_actual + isolated_actual + balanced_actual + extra_actual,
+    )) == Counter(map(canonical, core_expected))
     assert Counter(map(canonical, extra_actual)) == Counter(
         map(canonical, [step for step in core_expected
                         if step.get("name") in set(_load(CORE_EXTRA)["step_names"])]))
     assert Counter(map(canonical, docker_actual)) == Counter(
         map(canonical, docker_steps))
     assert Counter(map(
-        canonical, core_actual + isolated_actual + extra_actual
-        + oracle_actual + docker_actual
+        canonical, core_actual + isolated_actual + balanced_actual
+        + extra_actual + oracle_actual + docker_actual
     )) == Counter(map(
         canonical, before["test_steps"] + additions + docker_steps))
 
     assert any(step.get("name") == PRESERVATION_STEP
                for step in jobs["backend-core"]["steps"])
 
-    # Shared-resource cohort: test_ci.db stays in original backend-core; all three
-    # extra lanes may carry only isolated DB steps.
+    # Shared-resource cohort: test_ci.db stays in original backend-core; all
+    # extra and balanced lanes may carry only isolated DB steps.
     assert _shared_db_steps(extra_actual) == []
+    assert _shared_db_steps(balanced_actual) == []
     assert len(_shared_db_steps(core_actual)) >= 1
-    names = _names(core_actual + isolated_actual)
+    names = _names(core_actual + isolated_actual + balanced_actual)
     first_mini = "Run mini-app runtime-boundary journey (MINI-03 fail-closed joins)"
     second_mini = "Run real-process mini-app record restart control"
     if first_mini in names and second_mini in names:
@@ -362,8 +380,10 @@ def test_partition_negative_controls():
     setup = before["setup_steps"]
     core = [step for step in jobs["backend-core"]["steps"][len(setup):]
             if step.get("name") != PRESERVATION_STEP]
-    isolated = jobs["backend-core-isolated"]["steps"][len(setup):]
+    core += (jobs["backend-core-isolated"]["steps"][len(setup):]
+             + jobs["backend-core-balanced"]["steps"][len(setup):])
     extra = (jobs["backend-core-extra"]["steps"][len(setup):]
+             + jobs["backend-core-extra-middle"]["steps"][len(setup):]
              + jobs["backend-core-extra-isolated"]["steps"][len(setup):]
              + jobs["backend-core-extra-tail"]["steps"][len(setup):])
     expected = list(before["test_steps"] + additions)
@@ -374,14 +394,23 @@ def test_partition_negative_controls():
         wanted = Counter(map(canonical, expected))
         return actual - wanted, wanted - actual
 
-    assert diff(core + isolated, extra) == (Counter(), Counter())
-    assert diff((core + isolated)[1:], extra) != (Counter(), Counter())
-    assert diff(core + isolated, extra + [extra[0]]) != (
-        Counter(), Counter())
+    assert diff(core, extra) == (Counter(), Counter())
+    assert diff(core[1:], extra) != (Counter(), Counter())
+    assert diff(core, extra + [extra[0]]) != (Counter(), Counter())
     tampered = [dict(step) for step in extra]
     tampered[0] = {**tampered[0], "env": {**(tampered[0].get("env") or {}),
                                          "DATABASE_URL": "sqlite:///tampered.db"}}
-    assert diff(core + isolated, tampered) != (Counter(), Counter())
+    assert diff(core, tampered) != (Counter(), Counter())
+    middle = jobs["backend-core-extra-middle"]["steps"][len(setup):]
+    tampered_middle = [dict(step) for step in middle]
+    tampered_middle[0] = {**tampered_middle[0],
+                          "env": {**(tampered_middle[0].get("env") or {}),
+                                  "DATABASE_URL": "sqlite:///tampered.db"}}
+    assert diff(core, jobs["backend-core-extra"]["steps"][len(setup):]
+                + tampered_middle
+                + jobs["backend-core-extra-isolated"]["steps"][len(setup):]
+                + jobs["backend-core-extra-tail"]["steps"][len(setup):]
+                ) != (Counter(), Counter())
     shared = [{"name": "moved shared", "env": {"DATABASE_URL": SHARED_DB}}]
     assert _shared_db_steps(shared) != []
 
@@ -419,6 +448,27 @@ def test_layout_negative_controls_reject_coverage_or_ownership_changes():
     steps = reordered["backend-core-extra"]["steps"]
     steps[3], steps[4] = steps[4], steps[3]
     assert _layout_violations(reordered)
+
+    balanced_dropped = copy.deepcopy(base)
+    balanced_dropped["backend-core-balanced"]["steps"].pop()
+    assert _layout_violations(balanced_dropped)
+
+    balanced_mutated = copy.deepcopy(base)
+    moved = balanced_mutated["backend-core-balanced"]["steps"][3]
+    moved["env"] = {**(moved.get("env") or {}),
+                    "DATABASE_URL": "sqlite:///tampered.db"}
+    assert _layout_violations(balanced_mutated)
+
+    middle_mutated = copy.deepcopy(base)
+    moved = middle_mutated["backend-core-extra-middle"]["steps"][3]
+    moved["env"] = {**(moved.get("env") or {}),
+                    "DATABASE_URL": "sqlite:///tampered.db"}
+    assert _layout_violations(middle_mutated)
+
+    middle_reordered = copy.deepcopy(base)
+    steps = middle_reordered["backend-core-extra-middle"]["steps"]
+    steps[3], steps[4] = steps[4], steps[3]
+    assert _layout_violations(middle_reordered)
 
     rogue = copy.deepcopy(base)
     rogue["backend-core-rogue"] = {
@@ -458,7 +508,7 @@ def test_required_backend_check_waits_for_all_lanes_even_on_failure():
     assert _run_gate().returncode == 0
 
 
-# Baseline control set: the original four-lane 5^4 matrix, with the three new
+# Baseline control set: the original four-lane 5^4 matrix, with all other
 # lanes held at success so it measures exactly the properties it always did.
 @pytest.mark.parametrize("core,extra,oracle,docker", list(itertools.product(
     STATUSES, repeat=4)))
@@ -476,7 +526,7 @@ def test_real_gate_shell_requires_all_successes(core, extra, oracle, docker):
 # Linear expansion for the new lanes: every lane x every non-success status,
 # plus the explicit all-success case.  The gate is a monotone conjunction of
 # per-lane equality checks, so a single deviation is exhaustive for "any
-# non-success fails" without a 5^7 product.
+# non-success fails" without a 5^9 product.
 @pytest.mark.parametrize("lane", tuple(layout()["lanes"]))
 @pytest.mark.parametrize("status", STATUSES[1:])
 def test_each_lane_non_success_blocks_the_aggregate(lane, status):
@@ -494,6 +544,17 @@ def test_new_lane_pair_product_subset(first, second):
     result = _run_gate({
         "backend-core-isolated": first,
         "backend-core-extra-isolated": second,
+    })
+    assert (result.returncode == 0) is (
+        first == second == "success")
+
+
+@pytest.mark.parametrize("first,second", list(itertools.product(
+    STATUSES, repeat=2)))
+def test_new_middle_lane_pair_product_subset(first, second):
+    result = _run_gate({
+        "backend-core-balanced": first,
+        "backend-core-extra-middle": second,
     })
     assert (result.returncode == 0) is (
         first == second == "success")
