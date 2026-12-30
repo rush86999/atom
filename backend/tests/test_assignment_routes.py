@@ -7983,3 +7983,50 @@ def test_formula_candidate_invalid_candidate_is_refused_without_evaluation(
     assert world["question_id"] in {
         item["question_id"] for item in open_unresolved_questions(
             lifecycle.get_task(run_id))}
+
+
+def test_public_research_attaches_sources_to_the_open_mentor_question(
+        route_env, tmp_path, monkeypatch):
+    from integrations.mcp_service import mcp_service
+
+    world = _formula_candidate_world(route_env, tmp_path, monkeypatch)
+    client = route_env["client"]
+    lifecycle = route_env["lifecycle"]
+    run_id = world["run_id"]
+    question_id = world["question_id"]
+    query = "public manufacturer specifications"
+    calls = []
+
+    async def search(*, query, tenant_id, include_domains, evidence_only):
+        calls.append((query, tenant_id, include_domains, evidence_only))
+        return {"results": [{
+            "url": "https://example.org/specification",
+            "title": "Manufacturer specification",
+            "content": "A public product specification.",
+        }, {
+            "url": "https://example.org.other-domain.net/specification",
+            "title": "Out-of-scope publisher",
+            "content": "This excerpt must be filtered out.",
+        }]}
+
+    monkeypatch.setattr(mcp_service, "web_search", search)
+    detail_url = f"/api/assignments/{run_id}"
+    before = client.get(detail_url).json()
+    assert before["can_research_questions"] is True
+    body = {
+        "public_query": query,
+        "publisher_domain": "example.org",
+        "expected_task_version": lifecycle.get_task(run_id)["task_version"],
+    }
+    route = f"{detail_url}/gaps/{question_id}/research"
+    response = client.post(route, json=body)
+    assert response.status_code == 200, response.text
+    assert len(response.json()["sources"]) == 1
+    assert response.json()["sources"][0]["url"] == "https://example.org/specification"
+    detail = client.get(detail_url).json()
+    gap = next(item for item in detail["open_gaps"] if item["question_id"] == question_id)
+    assert gap["status"] == "open"
+    assert gap["research_evidence"][-1] == response.json()
+    assert client.post(route, json=body).status_code == 409
+    assert len(calls) == 1 and calls[0][0] == query and calls[0][1]
+    assert calls[0][2:] == (["example.org"], True)

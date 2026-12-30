@@ -23,6 +23,7 @@ jest.mock("@/lib/assignment-api", () => ({
   approveAssignmentStep: jest.fn(),
   approveFormulaGuidance: jest.fn(),
   selectFormulaCandidate: jest.fn(),
+  submitQuestionResearch: jest.fn(),
   reconcileAssignmentStep: jest.fn(),
   reassessAssignment: jest.fn(),
   uploadAssignmentSource: jest.fn(),
@@ -48,6 +49,7 @@ import {
   resolveAssignmentGap,
   resumeAssignment,
   selectFormulaCandidate,
+  submitQuestionResearch,
   uploadAssignmentSource,
   recheckAssignmentRead,
 } from "@/lib/assignment-api";
@@ -14682,4 +14684,79 @@ test("quote freight guidance omits stale price treatment when the task changes t
   });
   expect(within(form).getByLabelText("Price cell")).toHaveValue("");
   expect(within(form).getByLabelText("Price treatment")).toHaveValue("");
+});
+
+test("mentor research sends only the explicit public query and reloads cited evidence", async () => {
+  const before = reviewedFormulaDetail();
+  before.can_research_questions = true;
+  before.open_gaps = [{
+    question_id: "q-research",
+    question: "Which public guide applies to this private task?",
+    kind: "business_decision",
+    concept: "source_research",
+  }];
+  const after = JSON.parse(JSON.stringify(before));
+  after.task_version = 8;
+  after.open_gaps[0].research_evidence = [{
+    status: "sources_found",
+    sources: [{
+      url: "https://example.org/public-guide",
+      title: "Public guide",
+      publisher_host: "example.org",
+      excerpt: "Evidence from the public guide.",
+      published_date: "2026-01-15",
+    }],
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(before);
+  (submitQuestionResearch as jest.Mock).mockImplementation(async () => {
+    (getAssignment as jest.Mock).mockResolvedValue(after);
+  });
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  fireEvent.click(await screen.findByText("Research with sources", { exact: true }));
+  const query = await screen.findByRole("searchbox", { name: "Search terms" });
+  expect(query).toHaveValue("");
+  expect(submitQuestionResearch).not.toHaveBeenCalled();
+  fireEvent.change(query, { target: { value: "public guide" } });
+  fireEvent.click(screen.getByRole("button", { name: "Search", exact: true }));
+  await waitFor(() => expect(submitQuestionResearch).toHaveBeenCalledWith(
+    "run-1", "q-research", "public guide", 7,
+  ));
+  expect(await screen.findByText("Public guide", { exact: true })).toHaveAttribute(
+    "href", "https://example.org/public-guide",
+  );
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  expect(approveFormulaGuidance).not.toHaveBeenCalled();
+});
+
+test("mentor sees retained citations in place after the latest research attempt is unavailable", async () => {
+  const detail = reviewedFormulaDetail();
+  detail.can_research_questions = true;
+  detail.open_gaps = [{
+    question_id: "q-research",
+    question: "Which public guide applies?",
+    kind: "business_decision",
+    concept: "source_research",
+    research_evidence: [{
+      status: "sources_found",
+      sources: [{
+        url: "https://example.org/guide",
+        title: "Earlier public guide",
+        publisher_host: "example.org",
+        excerpt: "The earlier evidence still applies to the review.",
+      }],
+    }, { status: "unavailable", sources: [] }],
+  }];
+  (getAssignment as jest.Mock).mockResolvedValue(detail);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  fireEvent.click(await screen.findByText("Research with sources", { exact: true }));
+  expect(await screen.findByText(/Public research is unavailable/)).toBeVisible();
+  const earlier = screen.getByText("Earlier sources", { exact: true }).closest("details");
+  expect(earlier).not.toHaveAttribute("open");
+  earlier!.open = true;
+  expect(within(earlier!).getByRole("link", { name: "Earlier public guide" }))
+    .toHaveAttribute("href", "https://example.org/guide");
+  expect(resolveAssignmentGap).not.toHaveBeenCalled();
+  expect(approveFormulaGuidance).not.toHaveBeenCalled();
 });

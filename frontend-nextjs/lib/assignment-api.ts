@@ -174,6 +174,17 @@ export interface ModelReviewRecord {
   state: ModelReviewState;
 }
 
+export interface QuestionResearchEvidence {
+  status: "sources_found" | "no_results" | "unavailable";
+  sources: {
+    url: string;
+    title: string;
+    publisher_host: string;
+    excerpt: string;
+    published_date?: string;
+  }[];
+}
+
 export interface AssignmentDetail {
   run_id: string;
   corrects_run_id?: string | null;
@@ -182,6 +193,7 @@ export interface AssignmentDetail {
   can_assign_question_recipient?: boolean;
   can_download_email_drafts?: boolean;
   can_review_formula?: boolean;
+  can_research_questions?: boolean;
   assignment: {
     assignment_id: string;
     objective: string;
@@ -214,7 +226,9 @@ export interface AssignmentDetail {
     updated_at: string | null;
     completed_at: string | null;
   };
-  open_gaps: Array<Record<string, any>>;
+  open_gaps: Array<Record<string, any> & {
+    research_evidence?: QuestionResearchEvidence[];
+  }>;
   operations: Array<Record<string, any>>;
   disposition?: AssignmentDisposition | null;
   employee_job?: {
@@ -586,6 +600,28 @@ export async function assignQuestionRecipient(
   const { data } = await apiClient.post<{ status: "assigned" | "already_assigned" }>(
     `/api/assignments/${encodeURIComponent(runId)}/gaps/${encodeURIComponent(questionId)}/recipient`,
     { recipient_email: recipientEmail, expected_task_version: expectedTaskVersion },
+  );
+  return data;
+}
+
+export async function submitQuestionResearch(
+  runId: string,
+  questionId: string,
+  publicQuery: string,
+  expectedTaskVersion: number,
+  publisherDomain?: string,
+): Promise<QuestionResearchEvidence> {
+  const trimmedPublisherDomain = publisherDomain?.trim();
+  const { data } = await apiClient.post<QuestionResearchEvidence>(
+    `/api/assignments/${encodeURIComponent(runId)}/gaps/${encodeURIComponent(questionId)}/research`,
+    {
+      public_query: publicQuery,
+      expected_task_version: expectedTaskVersion,
+      ...(trimmedPublisherDomain
+        ? { publisher_domain: trimmedPublisherDomain }
+        : {}),
+    },
+    { timeout: 30000, retry: false },
   );
   return data;
 }
