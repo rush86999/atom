@@ -91,7 +91,6 @@ describe("MiniAppHarness", () => {
       expect((screen.getByText("Dev-Run (dry)").closest("button") as HTMLButtonElement).disabled).toBe(false);
     });
   });
-
   it("scaffolds a draft app and shows the app badge + notice", async () => {
     rpcMock.call.mockResolvedValue({
       success: true,
@@ -370,10 +369,160 @@ describe("MiniAppHarness", () => {
     renderHarness();
     expect(screen.queryByText(/give it to your agent/i)).not.toBeInTheDocument();
     expand();
+    expect(screen.getByText("Build here or ask your agent to create a mini-app.")).toBeInTheDocument();
+    expect(screen.getByText("How to build and run")).toBeInTheDocument();
     expect(screen.getByText(/give it to your agent/i)).toBeInTheDocument();
     expect(screen.getByText(/Firecracker microVM/)).toBeInTheDocument();
+    expect(screen.getByText(/docs\/mini-apps\.md/)).toBeInTheDocument();
   });
 
+  const draftApp = { id: "app-reload99", name: "Draft", blueprint_canvas_id: "canvas-1" };
+  const mockStatus = (status: any) => {
+    rpcMock.call.mockImplementation(async (action: string) => {
+      if (action === "mini_app_list") return { success: true, apps: [draftApp] };
+      if (action === "mini_app_status") return status;
+      return { success: true };
+    });
+  };
+  const statusCalls = () => rpcMock.call.mock.calls.filter(([action]) => action === "mini_app_status");
+
+  it("does not offer the run support check until an app is known", async () => {
+    rpcMock.call.mockResolvedValue({ success: true, apps: [] });
+    renderHarness();
+    expand();
+    await waitFor(() => expect(rpcMock.call).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: /check run support/i })).not.toBeInTheDocument();
+  });
+
+  it("makes one explicit read-only check and reports an available runtime without mutations", async () => {
+    mockStatus({
+      success: true,
+      status: { app_id: "app-reload99", runtime: { available: true, reason: "/secret/host" }, rootfs: null },
+    });
+    renderHarness();
+    expand();
+    fireEvent.click(await screen.findByRole("button", { name: /check run support/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("Run support is available. Use Dev-Run to test this app.");
+    });
+    expect(screen.getByRole("status")).not.toHaveTextContent(/Ask your administrator/i);
+    expect(screen.getByRole("status")).not.toHaveTextContent(/secret/i);
+    expect(statusCalls()).toEqual([["mini_app_status", { app_id: "app-reload99" }]]);
+    expect(rpcMock.call.mock.calls.every(([action]) => action === "mini_app_list" || action === "mini_app_get_state" || action === "mini_app_status")).toBe(true);
+    expect(apiClientMock.put).not.toHaveBeenCalled();
+    expect(apiClientMock.post).not.toHaveBeenCalled();
+    expect(apiClientMock.delete).not.toHaveBeenCalled();
+    expect(screen.getByText("Dev-Run (dry)").closest("button")).toBeEnabled();
+    expect(screen.getByText("Save Logic").closest("button")).toBeEnabled();
+  });
+
+  it("explains an unavailable runtime without leaking the raw reason", async () => {
+    mockStatus({
+      success: true,
+      status: { app_id: "app-reload99", runtime: { available: false, reason: "no /dev/kvm here" }, rootfs: null },
+    });
+    renderHarness();
+    expand();
+    fireEvent.click(await screen.findByRole("button", { name: /check run support/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("You can edit and save here. Ask your administrator to enable mini-app runs on a supported server.");
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(/edit and save/i);
+    expect(screen.getByRole("status")).toHaveTextContent(/administrator/i);
+    expect(screen.getByRole("status")).not.toHaveTextContent(/\/dev\/kvm/i);
+  });
+
+  it("reports a missing required app image distinctly", async () => {
+    mockStatus({
+      success: true,
+      status: {
+        app_id: "app-reload99",
+        runtime: { available: true },
+        rootfs: { required: true, present: false },
+      },
+    });
+    renderHarness();
+    expand();
+    fireEvent.click(await screen.findByRole("button", { name: /check run support/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("This app needs a runtime image. Ask your administrator to prepare it.");
+    });
+    expect(screen.getByRole("status")).not.toHaveTextContent(/Run support is available|You can edit and save/i);
+  });
+
+  it("gives neutral retry advice for a malformed status", async () => {
+    mockStatus({
+      success: true,
+      status: { app_id: "app-reload99", runtime: { available: "yes" }, rootfs: null },
+    });
+    renderHarness();
+    expand();
+    fireEvent.click(await screen.findByRole("button", { name: /check run support/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent(/Could not check run support\. Try again\./i);
+    });
+  });
+
+  it("gives neutral retry advice for a mismatched status", async () => {
+    mockStatus({
+      success: true,
+      status: { app_id: "another-app", runtime: { available: true }, rootfs: null },
+    });
+    renderHarness();
+    expand();
+    fireEvent.click(await screen.findByRole("button", { name: /check run support/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent(/Could not check run support\. Try again\./i);
+    });
+    expect(screen.getByRole("status")).not.toHaveTextContent(/run support is available|edit and save/i);
+  });
+
+  it("gives neutral retry advice when the check fails", async () => {
+    rpcMock.call.mockImplementation(async (action: string) => {
+      if (action === "mini_app_list") return { success: true, apps: [draftApp] };
+      if (action === "mini_app_status") throw new Error("boom /private/path");
+      return { success: true };
+    });
+    renderHarness();
+    expand();
+    fireEvent.click(await screen.findByRole("button", { name: /check run support/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent(/Could not check run support\. Try again\./i);
+    });
+    expect(screen.getByRole("status")).not.toHaveTextContent(/boom|private\/path/i);
+  });
+
+  it("ignores a late status result after collapse and avoids duplicate pending calls", async () => {
+    let resolveStatus: ((value: any) => void) | undefined;
+    rpcMock.call.mockImplementation((action: string) => {
+      if (action === "mini_app_list") return Promise.resolve({ success: true, apps: [draftApp] });
+      if (action === "mini_app_status") {
+        return new Promise((resolve) => {
+          resolveStatus = resolve;
+        });
+      }
+      return Promise.resolve({ success: true });
+    });
+    renderHarness();
+    expand();
+    const button = await screen.findByRole("button", { name: /check run support/i });
+    fireEvent.click(button);
+    await waitFor(() => expect(resolveStatus).toBeDefined());
+    fireEvent.click(button);
+    expect(statusCalls()).toHaveLength(1);
+
+    fireEvent.click(screen.getByText("Mini-App Harness"));
+    await act(async () => {
+      resolveStatus!({
+        success: true,
+        status: { app_id: "app-reload99", runtime: { available: false }, rootfs: null },
+      });
+    });
+    expand();
+    expect(screen.queryByText(/enable mini-app runs on a supported server/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("");
+    expect(screen.getByRole("button", { name: /check run support/i })).toBeEnabled();
+  });
   it("dev-runs the blueprint: saves latest source, renders stdout/exit code/state/ops", async () => {
     apiClientMock.put.mockResolvedValue({ data: { success: true } });
     apiClientMock.get.mockResolvedValue({ data: { success: true, data: { source: "state = {}" } } });
