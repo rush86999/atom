@@ -9968,6 +9968,12 @@ class BYOKHandler:
                         for fallback_model in fallback_chain:
                             if fallback_model == model:
                                 continue
+                            _fallback_policy = getattr(
+                                self, "provider_policy", None)
+                            if (_fallback_policy is not None
+                                    and not _fallback_policy.allows(
+                                        provider_id, fallback_model)):
+                                continue
                             logger.info(
                                 f"Budget exhausted on {provider_id}/{model} — "
                                 f"retrying with {fallback_model}"
