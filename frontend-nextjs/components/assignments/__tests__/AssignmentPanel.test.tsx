@@ -1410,6 +1410,9 @@ test("filtered document_reply count with no numeric columns uses the requested r
   fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
     target: { value: "document_reply" },
   });
+  fireEvent.change(screen.getByTestId("assignment-email-audience-input"), {
+    target: { value: "  open contacts  " },
+  });
   expect(screen.getByRole("option", { name: "Document + total reply" }))
     .toBeInTheDocument();
   const modeSelect = screen.getByLabelText("Total source");
@@ -1446,11 +1449,14 @@ test("filtered document_reply count with no numeric columns uses the requested r
     },
   });
   expect(body.calculation.aggregate.value_column).toBeUndefined();
+  expect(body.task_context).toEqual(expect.objectContaining({
+    audience: "open contacts",
+  }));
+  expect(body).not.toHaveProperty("outbound");
   expect((apiClient.post as jest.Mock).mock.calls.some(
     ([path]) => path !== "/api/assignments" && /send/i.test(String(path))))
     .toBe(false);
 });
-
 test("scoped count totals rows matching an exact source value", async () => {
   (listAssignmentSources as jest.Mock).mockResolvedValue([{
     dataset_name: "expense-report",
@@ -3546,6 +3552,10 @@ test("employee catalog quote plus reply draft requests document_reply with exact
   expect(within(setup).getByLabelText("Formula measurement unit"))
     .toHaveValue("lb");
 
+  fireEvent.change(screen.getByTestId("assignment-email-audience-input"), {
+    target: { value: "  regional buyers  " },
+  });
+
   fireEvent.click(screen.getByText("Advanced (optional)"));
   fireEvent.change(screen.getByTestId("assignment-recipient-input"), {
     target: { value: "customer@example.com" },
@@ -3589,6 +3599,7 @@ test("employee catalog quote plus reply draft requests document_reply with exact
   ]);
   expect(body.authorized_actions).toEqual(["retrieve", "calculate"]);
   expect(body.task_context).toEqual({
+    audience: "regional buyers",
     formula_scope: { task: "quote", category: "machinery", unit: "lb" },
   });
   expect(body).not.toHaveProperty("calculation");
@@ -3605,6 +3616,47 @@ test("employee catalog quote plus reply draft requests document_reply with exact
       && /send/i.test(String(path)))).toBe(false);
 });
 
+
+test("email audience is limited to supported guided paths and clears when ineligible", async () => {
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  expect(screen.queryByTestId("assignment-email-audience-input"))
+    .not.toBeInTheDocument();
+
+  const kind = screen.getByTestId("assignment-deliverable-kind");
+  fireEvent.change(kind, { target: { value: "email_draft" } });
+  const audience = screen.getByTestId("assignment-email-audience-input");
+  expect(audience).toHaveAttribute("maxlength", "200");
+  expect(audience).toHaveClass("text-base");
+  expect(audience).toHaveAttribute(
+    "placeholder",
+    "For example, enterprise customers",
+  );
+  expect(screen.getByLabelText("Email audience")).toBe(audience);
+  expect(screen.getByText(
+    "Use the audience from the approved lesson. Recipients stay unchanged.",
+  )).toBeInTheDocument();
+  expect(screen.getByTestId("assignment-employee-decides-checkbox"))
+    .toBeDisabled();
+
+  fireEvent.change(audience, { target: { value: "  new buyers  " } });
+  expect(audience).toHaveValue("  new buyers  ");
+
+  fireEvent.change(kind, { target: { value: "document" } });
+  expect(screen.queryByTestId("assignment-email-audience-input"))
+    .not.toBeInTheDocument();
+
+  fireEvent.change(kind, { target: { value: "email_draft" } });
+  expect(screen.getByTestId("assignment-email-audience-input"))
+    .toHaveValue("");
+
+  fireEvent.change(kind, { target: { value: "document" } });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  expect(screen.queryByTestId("assignment-email-audience-input"))
+    .not.toBeInTheDocument();
+  expect(within(screen.getByTestId("assignment-deliverable-kind"))
+    .queryByRole("option", { name: "Email draft" })).not.toBeInTheDocument();
+});
 test("employee catalog quote requires one selected source and omits stale lines outside catalog mode", async () => {
   const first = {
     dataset_name: "first-report",
