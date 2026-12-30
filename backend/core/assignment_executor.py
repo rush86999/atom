@@ -13474,9 +13474,27 @@ async def _document_text_read(
         binding.get("document_id") or binding.get("resource_id")
         or inputs.get("document_id") or "").strip()
     path = str(inputs.get("path") or binding.get("path") or "").strip()
+    read_inputs = inputs
+    assignment = context.get("assignment")
+    provenance = (
+        assignment.get("provenance") if isinstance(assignment, dict) else None)
+    if (not path and not binding.get("internal_fixture")
+            and isinstance(provenance, dict)
+            and provenance.get("output_intent") == "source_text_document"):
+        from core.assignment_resources import uploaded_document_id
+
+        if uploaded_document_id(binding):
+            resolved = await asyncio.to_thread(
+                _recheck_binding, binding, context)
+            resolved_path = str(resolved.get("path") or "").strip()
+            if (resolved_path and os.path.isfile(resolved_path)
+                    and Path(resolved_path).suffix.lower()
+                    in _RAW_TEXT_DOCUMENT_SUFFIXES):
+                path = resolved_path
+                read_inputs = {**inputs, "path": resolved_path}
     if (path and os.path.isfile(path)
             and Path(path).suffix.lower() in _RAW_TEXT_DOCUMENT_SUFFIXES):
-        result = await _document_read(inputs, context)
+        result = await _document_read(read_inputs, context)
         text = str(result.get("text") or "")
         if text.strip().startswith("{"):
             try:
@@ -14807,8 +14825,22 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
     content = str(inputs.get("content") or "")
     paired_quote_step = _paired_reply_quote_step(context)
     paired_quote = paired_quote_step is not None
+    assignment = context.get("assignment")
+    provenance = (
+        assignment.get("provenance") if isinstance(assignment, dict) else None)
+    literal_evidence = (
+        not paired_quote
+        and isinstance(provenance, dict)
+        and provenance.get("output_intent") == "source_text_document"
+        and isinstance(inputs.get("literal_evidence_text"), str)
+        and bool(inputs["literal_evidence_text"].strip())
+        and isinstance(inputs.get("literal_evidence_sources"), (list, tuple))
+        and bool(inputs.get("literal_evidence_sources"))
+    )
     if paired_quote:
         content = _compose_paired_reply_quote_content(inputs, context) or ""
+    elif literal_evidence:
+        content = inputs["literal_evidence_text"]
     elif not content.strip() and inputs.get("compose_from_results"):
         content = _compose_evidence_content("document", inputs, context)
     if not path or not content.strip():
@@ -14820,13 +14852,22 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
         })
     spec = _office_format_spec(inputs, context, output_type="document")
     service = OfficeService()
-    result = await asyncio.to_thread(
-        service.word.create_from_markdown,
-        path, content, title=("Quote" if paired_quote
-                              else str(inputs.get("title") or "")),
-        sources=[] if paired_quote else list(inputs.get("sources") or []),
-        format_spec=spec,
-    )
+    if literal_evidence:
+        result = await asyncio.to_thread(
+            service.word.create_from_markdown,
+            path, content, title=str(inputs.get("title") or ""),
+            sources=list(inputs.get("literal_evidence_sources") or []),
+            format_spec=spec,
+            literal_evidence=True,
+        )
+    else:
+        result = await asyncio.to_thread(
+            service.word.create_from_markdown,
+            path, content, title=("Quote" if paired_quote
+                                  else str(inputs.get("title") or "")),
+            sources=[] if paired_quote else list(inputs.get("sources") or []),
+            format_spec=spec,
+        )
     if not result.get("success"):
         findings = result.get("teaching_findings") or []
         return {

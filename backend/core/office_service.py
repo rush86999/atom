@@ -655,26 +655,69 @@ class WordManager:
         title: Optional[str] = None,
         sources: Optional[List[str]] = None,
         format_spec: Optional[Dict[str, Any]] = None,
+        literal_evidence: bool = False,
     ) -> Dict[str, Any]:
         """Create a REAL .docx from a markdown draft.
 
         Headings become Word headings, bullets become list paragraphs, and
         markdown tables become real Word tables (the old generator flattened
         every line into a paragraph, so "requested table" was never a table).
-        Source references already present in the draft are carried into the
+        Source references explicitly present in the draft are carried into the
         document metadata and a Sources section. ``format_spec`` is the
         resolved artifact teaching and is applied deterministically here.
+
+        ``literal_evidence=True`` renders the supplied text verbatim as one
+        ordinary Word paragraph,
+        preserving Markdown punctuation, whitespace, and line boundaries. The
+        title and source labels stay in their own separate paragraphs. This
+        opt-in mode is gated by the caller to authorized, typed local artifact
+        evidence; every other pathway keeps the default Markdown rendering.
         """
         try:
             file_path = _validate_office_path(file_path)
         except ValueError as e:
             return {"success": False, "error": str(e)}
+        literal_mode = literal_evidence is True
         teaching_findings: List[Dict[str, str]] = []
+        literal_text: Optional[str] = None
+        expected_literal_paragraphs: List[str] = []
+        source_list = [str(item) for item in (sources or []) if str(item).strip()]
+        if literal_mode:
+            literal_text = str(markdown if markdown is not None else "")
+            # Word represents line boundaries as breaks; normalize CRLF so
+            # the direct paragraph API produces one boundary, not two.
+            literal_text = literal_text.replace("\r\n", "\n").replace("\r", "\n")
+            if title and str(title).strip():
+                expected_literal_paragraphs.append(str(title))
+            if literal_text:
+                expected_literal_paragraphs.append(literal_text)
+            if source_list:
+                expected_literal_paragraphs.append("Sources")
+                expected_literal_paragraphs.extend(dict.fromkeys(source_list))
         if format_spec:
-            from core.artifact_teaching import apply_document_teaching
+            from core.artifact_teaching import (
+                apply_document_teaching,
+                find_prohibited_terms,
+            )
 
-            markdown, teaching_findings = apply_document_teaching(
-                markdown, format_spec)
+            if literal_mode:
+                # Literal evidence is rendered verbatim, so scan the exact
+                # paragraphs that will be written (normalized body, title,
+                # and citation labels). The Markdown draft may have had its
+                # offending table column filtered away by teaching, which
+                # must not hide prohibited terms from the literal document.
+                _, literal_findings = apply_document_teaching(
+                    markdown, format_spec)
+                teaching_findings = [
+                    item for item in literal_findings
+                    if item.get("code") != "prohibited_internal_information"
+                ]
+                teaching_findings.extend(find_prohibited_terms(
+                    "\n".join(expected_literal_paragraphs), format_spec))
+            else:
+                taught_markdown, teaching_findings = apply_document_teaching(
+                    markdown, format_spec)
+                markdown = taught_markdown
             if any(
                 item.get("code") == "prohibited_internal_information"
                 for item in teaching_findings
@@ -697,13 +740,21 @@ class WordManager:
                 if format_spec.get("line_spacing"):
                     normal.paragraph_format.line_spacing = float(
                         format_spec["line_spacing"])
-            blocks = list(_markdown_blocks(markdown))
-            first_heading = next(
-                (payload[1] for kind, payload in blocks if kind == "heading" and payload[1]),
-                "",
-            )
-            if title and str(title).strip().lower() != str(first_heading).strip().lower():
-                document.add_heading(str(title), level=0)
+            if literal_mode:
+                blocks = []
+                if title and str(title).strip():
+                    document.add_heading(str(title), level=0)
+                if literal_text:
+                    # Direct paragraph API, no Markdown parsing or rewriting.
+                    document.add_paragraph().add_run(literal_text)
+            else:
+                blocks = list(_markdown_blocks(markdown))
+                first_heading = next(
+                    (payload[1] for kind, payload in blocks if kind == "heading" and payload[1]),
+                    "",
+                )
+                if title and str(title).strip().lower() != str(first_heading).strip().lower():
+                    document.add_heading(str(title), level=0)
             for kind, payload in blocks:
                 if kind == "heading":
                     level, text = payload
@@ -781,7 +832,6 @@ class WordManager:
                     text = str(payload or "").strip()
                     if text:
                         document.add_paragraph(text)
-            source_list = [str(item) for item in (sources or []) if str(item).strip()]
             has_sources_heading = any(
                 kind == "heading" and str(payload[1]).strip().lower() in ("source", "sources")
                 for kind, payload in blocks
@@ -802,16 +852,36 @@ class WordManager:
             props.author = "Atom"
             os.makedirs(os.path.dirname(file_path) or ".", exist_ok=True)
             document.save(file_path)
-            return {
+            if literal_mode:
+                # Read back the saved document, not the in-memory object, and
+                # require the passage and its source labels to round-trip
+                # exactly. Grounding evidence must never pass on a lossy render.
+                readback = docx.Document(file_path)
+                actual_paragraphs = [
+                    paragraph.text for paragraph in readback.paragraphs
+                ]
+                if actual_paragraphs != expected_literal_paragraphs:
+                    return {
+                        "success": False,
+                        "error": "Literal evidence readback mismatch",
+                    }
+            result = {
                 "success": True,
                 "file_path": file_path,
                 "format": "docx",
-                "tables": sum(1 for kind, _ in _markdown_blocks(markdown) if kind == "table"),
+                "tables": sum(1 for kind, _ in blocks if kind == "table"),
                 "sources": source_list,
                 "size_bytes": os.path.getsize(file_path),
                 "format_spec": dict(format_spec or {}),
                 "teaching_findings": teaching_findings,
             }
+            if literal_mode:
+                result.update({
+                    "literal_evidence": True,
+                    "render_mode": "literal_evidence",
+                    "readback_verified": True,
+                })
+            return result
         except Exception as e:
             logger.error(f"Error creating Word document: {e}")
             return {"success": False, "error": "Failed to create Word document"}
