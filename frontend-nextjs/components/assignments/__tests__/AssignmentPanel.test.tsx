@@ -2744,8 +2744,11 @@ test("offers one resume action inside the model setup notice and opens AI settin
   };
   (resumeAssignment as jest.Mock).mockResolvedValue(undefined);
   (resumeAssignment as jest.Mock).mockClear();
+  (advanceAssignment as jest.Mock).mockResolvedValue(undefined);
+  (advanceAssignment as jest.Mock).mockClear();
   (getAssignment as jest.Mock).mockResolvedValue({
     ...detail,
+    model_planning_enabled: true,
     assignment: {
       ...detail.assignment,
       status: "blocked",
@@ -2778,11 +2781,87 @@ test("offers one resume action inside the model setup notice and opens AI settin
   ).toBeGreaterThan(0);
   expect(screen.queryAllByText(/Continue with the current step\./)).toHaveLength(0);
   expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(advanceAssignment).not.toHaveBeenCalled();
+  fireEvent.click(resume);
+  await waitFor(() => {
+    expect(advanceAssignment).toHaveBeenCalledWith(detail.run_id, {
+      use_model: true,
+      max_adaptations: 1,
+    });
+  });
+  expect(advanceAssignment).toHaveBeenCalledTimes(1);
+  expect(resumeAssignment).not.toHaveBeenCalled();
+});
+
+test("resumes ordinarily inside the model setup notice when model planning is opted out", async () => {
+  const setupNotice = {
+    state: "configuration_required",
+    code: "no_suitable_configured_model",
+    message:
+      "No configured model currently meets this work's requirements. "
+      + "The employee's job, completed work and questions are preserved.",
+    next_action:
+      "Add or enable an eligible model in settings, then resume the same job.",
+  };
+  (resumeAssignment as jest.Mock).mockResolvedValue(undefined);
+  (resumeAssignment as jest.Mock).mockClear();
+  (advanceAssignment as jest.Mock).mockClear();
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    model_planning_enabled: false,
+    assignment: {
+      ...detail.assignment,
+      status: "blocked",
+      steps: [detail.assignment.steps[0]],
+    },
+    open_gaps: [],
+    employee_job: {
+      ...detail.employee_job,
+      steps: [detail.employee_job.steps[0]],
+      routing_notice: setupNotice,
+    },
+  });
+  render(<AssignmentPanel />);
+  const notice = await screen.findByTestId("assignment-routing-notice");
+  const resume = within(notice).getByRole("button", { name: /resume/i });
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(advanceAssignment).not.toHaveBeenCalled();
   fireEvent.click(resume);
   await waitFor(() => {
     expect(resumeAssignment).toHaveBeenCalledWith(detail.run_id);
   });
   expect(resumeAssignment).toHaveBeenCalledTimes(1);
+  expect(advanceAssignment).not.toHaveBeenCalled();
+});
+
+test("ordinary blocked assignments resume existing steps without model planning", async () => {
+  (resumeAssignment as jest.Mock).mockResolvedValue(undefined);
+  (resumeAssignment as jest.Mock).mockClear();
+  (advanceAssignment as jest.Mock).mockClear();
+  (getAssignment as jest.Mock).mockResolvedValue({
+    ...detail,
+    assignment: {
+      ...detail.assignment,
+      status: "blocked",
+      steps: [detail.assignment.steps[0]],
+    },
+    open_gaps: [],
+    employee_job: {
+      ...detail.employee_job,
+      steps: [detail.employee_job.steps[0]],
+      routing_notice: null,
+    },
+  });
+  render(<AssignmentPanel />);
+  const [resume] = await screen.findAllByRole("button", { name: /resume/i });
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(advanceAssignment).not.toHaveBeenCalled();
+  fireEvent.click(resume);
+  await waitFor(() => {
+    expect(resumeAssignment).toHaveBeenCalledWith(detail.run_id);
+  });
+  expect(resumeAssignment).toHaveBeenCalledTimes(1);
+  expect(advanceAssignment).not.toHaveBeenCalled();
 });
 
 test("keeps an open question ahead of model setup guidance for a blocked job", async () => {

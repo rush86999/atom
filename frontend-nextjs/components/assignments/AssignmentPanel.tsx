@@ -42,6 +42,7 @@ import {
   cancelAssignment,
   correctAssignmentMapping,
   createAssignment,
+  advanceAssignment,
   downloadAssignmentDeliverable,
   getAssignment,
   listAssignmentAgents,
@@ -4587,7 +4588,11 @@ export function AssignmentPanel({
       disabled={busy || ["completed", "cancelled", "failed"].includes(
         detail.assignment.status
       )}
-      onClick={() => act(() => resumeAssignment(detail.run_id), detail.run_id)}
+      onClick={() => act(() => (
+        modelSetupRequired && detail.model_planning_enabled === true
+          ? advanceAssignment(detail.run_id, { use_model: true, max_adaptations: 1 })
+          : resumeAssignment(detail.run_id)
+      ), detail.run_id)}
     >
       <Play className="h-3 w-3" /> Resume
     </Button>
