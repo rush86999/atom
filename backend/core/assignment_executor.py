@@ -13475,7 +13475,12 @@ async def _document_text_read(
         or inputs.get("document_id") or "").strip()
     path = str(inputs.get("path") or binding.get("path") or "").strip()
     read_inputs = inputs
-    if not path and not binding.get("internal_fixture"):
+    assignment = context.get("assignment")
+    provenance = (
+        assignment.get("provenance") if isinstance(assignment, dict) else None)
+    if (not path and not binding.get("internal_fixture")
+            and isinstance(provenance, dict)
+            and provenance.get("output_intent") == "source_text_document"):
         from core.assignment_resources import uploaded_document_id
 
         if uploaded_document_id(binding):
