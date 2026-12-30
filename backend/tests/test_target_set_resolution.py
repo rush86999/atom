@@ -48,6 +48,105 @@ class TestContrastiveDetection:
                      "research quantum physics"):
             assert detect_contrastive_reference(text) is None, text
 
+    def test_negated_other_phrases_are_not_contrastive(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        for text in (
+            "Prepare 3 CLEAN-VISIT visits. No freight or other fees. "
+            "Draft a reply.",
+            "No other work.",
+            "Submit the form without any other attachments.",
+            "Do not add other charges.",
+            "There is no parking or other charges.",
+            "No rush",
+        ):
+            assert detect_contrastive_reference(text) is None, text
+
+    def test_contracted_negations_are_not_contrastive(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        for text in (
+            "Don't add other charges.",
+            "We don't need other options.",
+            "The form doesn't include other fields.",
+            "They didn't request other items.",
+            "Won't accept other terms.",
+            "Wouldn't cover other costs.",
+            "Couldn't find other records.",
+            "Shouldn't list other names.",
+            "Can't include other attachments.",
+            "Cannot add other charges.",
+            "Mustn't leave other items.",
+            "Don’t add other charges.",
+        ):
+            assert detect_contrastive_reference(text) is None, text
+
+    def test_negated_other_does_not_hide_a_later_contrast(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        got = detect_contrastive_reference(
+            "No other work. Check the other machines.")
+        assert got == {
+            "marker": "other",
+            "category": "machines",
+            "excluded_text": "",
+        }
+
+    def test_no_freight_or_other_fees_does_not_hide_a_positive_check(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        for text, category in (
+            ("No freight or other fees. Check the other machines.",
+             "machines"),
+            ("No freight or other fees; check the other items.", "items"),
+        ):
+            assert detect_contrastive_reference(text) == {
+                "marker": "other",
+                "category": category,
+                "excluded_text": "",
+            }
+
+    def test_no_x_or_other_is_capped_at_six_words(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        assert detect_contrastive_reference(
+            "No a b c d e f or other fees.") is None
+        got = detect_contrastive_reference(
+            "No a b c d e f g or other fees.")
+        assert got is not None
+        assert got["marker"] == "other"
+        assert got["category"] == "fees"
+
+    def test_negation_scope_is_bounded_and_word_safe(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        got = detect_contrastive_reference(
+            "No other work. " + "filler " * 30
+            + "Check the other machines.")
+        assert got is not None and got["category"] == "machines"
+
+        got = detect_contrastive_reference(
+            "prefix " + "a" * 154 + "no other items")
+        assert got is not None and got["category"] == "items"
+
+    def test_negation_word_does_not_hide_separate_positives(self):
+        from core.target_set_resolution import detect_contrastive_reference
+
+        for text, category in (
+            ("No rush, check the other machines", "machines"),
+            ("Do not wait; check the other items", "items"),
+            ("Don't wait; check the other items", "items"),
+        ):
+            got = detect_contrastive_reference(text)
+            assert got is not None, text
+            assert got["marker"] == "other", text
+            assert got["category"] == category, text
+
+        got = detect_contrastive_reference("everything except M-1")
+        assert got is not None
+        assert got["marker"] == "except"
+        assert got["excluded_text"] == "M-1"
+
 
 class TestTargetSetResolution:
     def test_incident_with_draft_resolves_to_the_OTHERS(self):
