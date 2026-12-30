@@ -11,14 +11,11 @@
       "Run backend lane preservation contract",
       "Run cache benchmark reproducer contract",
       "Run backend tests",
-      "Run workflow model qualification controls",
       "Run board owner and atomic-authority controls",
       "Run utility-target regression controls",
       "Run goal-write authority regression controls",
       "Run automatic source-answer continuation controls",
-      "Run procurement source selection controls",
       "Run reserved workflow event owner and pending-dispatch controls",
-      "Run verified assignment source observation controls",
       "Run evidence manifest Git-ref controls",
       "Run real MCP governance-budget controls",
       "Run local backup/restore contract",
@@ -30,8 +27,7 @@
       "Run verifier-backed fleet contribution credit controls",
       "Run canonical web password-recovery controls",
       "Run editable canvas presentation join contract",
-      "Run legacy canvas update adapter contract",
-      "Run Canvas current-authority and original-receipt contracts"
+      "Run legacy canvas update adapter contract"
     ],
     "backend-core-isolated": [
       "Run typed LLM consumer contracts",
@@ -58,14 +54,20 @@
       "Run advisor completion contract controls",
       "Run office canvas co-editing controls",
       "Run goal-run checkpoint approval and active-intervention controls",
-      "Run reviewed lesson correction conversation learning controls",
       "Run assignment quote source revision controls",
-      "Run never-autonomous task boundary controls",
       "Run Meta approved-material consumption controls",
       "Run explicit workflow event contract upgrade controls",
       "Run complete admitted-agent output recovery controls",
       "Run tight prompt context budget controls",
       "Run accountant ledger export regressions"
+    ],
+    "backend-core-balanced": [
+      "Run workflow model qualification controls",
+      "Run procurement source selection controls",
+      "Run verified assignment source observation controls",
+      "Run reviewed lesson correction conversation learning controls",
+      "Run never-autonomous task boundary controls",
+      "Run Canvas current-authority and original-receipt contracts"
     ],
     "backend-core-extra": [
       "Run admitted governance tier and BPE actor controls",
@@ -82,7 +84,9 @@
       "Run scoped graduation qualification and policy controls",
       "Run recorded episode validation coverage controls",
       "Run graduation audit recent-episode controls",
-      "Run graduation measured dispatch authority controls",
+      "Run graduation measured dispatch authority controls"
+    ],
+    "backend-core-extra-middle": [
       "Run generated Canvas Office export receipt and file controls",
       "Run shared email draft writer and attachment authority controls",
       "Run controlled dynamic topology DAG contracts",
@@ -153,7 +157,9 @@
   "lane_result_env": {
     "backend-core": "ATOM_CI_CORE_RESULT",
     "backend-core-isolated": "ATOM_CI_CORE_ISOLATED_RESULT",
+    "backend-core-balanced": "ATOM_CI_CORE_BALANCED_RESULT",
     "backend-core-extra": "ATOM_CI_CORE_EXTRA_RESULT",
+    "backend-core-extra-middle": "ATOM_CI_CORE_EXTRA_MIDDLE_RESULT",
     "backend-core-extra-isolated": "ATOM_CI_CORE_EXTRA_ISOLATED_RESULT",
     "backend-core-extra-tail": "ATOM_CI_CORE_EXTRA_TAIL_RESULT",
     "backend-oracle": "ATOM_CI_ORACLE_RESULT",
