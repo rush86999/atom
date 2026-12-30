@@ -6,6 +6,7 @@ and fallback are rechecked, and that malformed/empty policy fails closed.
 """
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -59,6 +60,195 @@ def test_validate_empty_selected_is_no_routes_not_unrestricted():
     assert policy.enforced is True
     assert policy.allows("ollama") is False
     assert policy.filter_routes([("ollama", "x")]) == []
+
+
+def test_allowed_routes_omitted_preserves_legacy_canonical_and_public_shape():
+    canonical = validate_provider_policy(
+        {"mode": "selected", "allowed_providers": ["ollama", "deepseek"],
+         "preferred": {"provider": "ollama", "model": "llama3.1:8b"}},
+        known_ids={"ollama", "deepseek", "openrouter"},
+    )
+    assert "allowed_routes" not in canonical
+
+    policy = ProviderPolicy(
+        mode="selected",
+        allowed_providers=frozenset(canonical["allowed_providers"]),
+        preferred=(canonical["preferred"]["provider"],
+                   canonical["preferred"]["model"]),
+    )
+    assert policy.allowed_routes is None
+    assert "allowed_routes" not in policy.public_dict()
+    assert policy.allows("ollama", "unlisted-model") is True
+    assert policy.filter_routes([
+        ("deepseek", "deepseek-v4-pro"),
+        ("openrouter", "z-ai/glm-5.3-flash"),
+        ("ollama", "unlisted-model"),
+    ]) == [("deepseek", "deepseek-v4-pro"),
+           ("ollama", "unlisted-model")]
+
+
+def test_allowed_routes_canonical_order_and_resolution(monkeypatch):
+    raw = {
+        "mode": "selected",
+        "allowed_providers": ["ollama", "openrouter", "ollama"],
+        "allowed_routes": [
+            {"provider": " openrouter ",
+             "model": " z-ai/glm-5.3-flash "},
+            {"provider": "ollama", "model": "llama3.1:8b"},
+            {"provider": "openrouter", "model": "z-ai/glm-5.3-flash"},
+        ],
+    }
+    canonical = validate_provider_policy(
+        raw, known_ids={"ollama", "openrouter"})
+    assert canonical["allowed_routes"] == [
+        {"provider": "openrouter", "model": "z-ai/glm-5.3-flash"},
+        {"provider": "ollama", "model": "llama3.1:8b"},
+    ]
+
+    monkeypatch.setattr(
+        "core.runtime_settings.resolve_setting_strict",
+        lambda _key: ResolvedSetting(value=raw, source="db"))
+    policy = resolve_provider_policy()
+    assert policy.allowed_routes == frozenset({
+        ("openrouter", "z-ai/glm-5.3-flash"),
+        ("ollama", "llama3.1:8b"),
+    })
+    assert isinstance(policy.allowed_routes, frozenset)
+    assert policy.public_dict()["allowed_routes"] == [
+        {"provider": "ollama", "model": "llama3.1:8b"},
+        {"provider": "openrouter", "model": "z-ai/glm-5.3-flash"},
+    ]
+
+
+def test_allowed_routes_require_preferred_exact_pair():
+    base = {
+        "mode": "selected",
+        "allowed_providers": ["ollama", "openrouter"],
+        "preferred": {"provider": "ollama", "model": "llama3.1:8b"},
+    }
+    with pytest.raises(ProviderPolicyError, match="preferred.*allowed_routes"):
+        validate_provider_policy({
+            **base,
+            "allowed_routes": [
+                {"provider": "ollama", "model": "llama3.1"},
+                {"provider": "openrouter", "model": "z-ai/glm-5.3-flash"},
+            ],
+        }, known_ids={"ollama", "openrouter"})
+    with pytest.raises(ProviderPolicyError, match="preferred.*allowed_routes"):
+        validate_provider_policy({
+            **base,
+            "allowed_routes": [],
+        }, known_ids={"ollama", "openrouter"})
+
+    canonical = validate_provider_policy({
+        **base,
+        "allowed_routes": [
+            {"provider": "openrouter", "model": "z-ai/glm-5.3-flash"},
+            {"provider": "ollama", "model": "llama3.1:8b"},
+        ],
+    }, known_ids={"ollama", "openrouter"})
+    assert canonical["preferred"] == {
+        "provider": "ollama", "model": "llama3.1:8b"}
+
+
+def test_allowed_routes_require_selected_mode_and_allowed_provider():
+    with pytest.raises(ProviderPolicyError, match="selected mode"):
+        validate_provider_policy({
+            "mode": "automatic", "allowed_providers": ["ollama"],
+            "allowed_routes": [],
+        }, known_ids={"ollama"})
+    with pytest.raises(ProviderPolicyError, match="allowed_providers"):
+        validate_provider_policy({
+            "mode": "selected", "allowed_providers": ["ollama"],
+            "allowed_routes": [
+                {"provider": "openrouter", "model": "z-ai/glm-5.3-flash"}],
+        }, known_ids={"ollama", "openrouter"})
+
+
+@pytest.mark.parametrize("routes", [
+    None,
+    "ollama/llama3.1:8b",
+    {"provider": "ollama", "model": "llama3.1:8b"},
+    ["ollama/llama3.1:8b"],
+    [None],
+    [{"provider": "ollama"}],
+    [{"provider": "ollama", "model": None}],
+    [{"provider": "ollama", "model": ""}],
+    [{"provider": "ollama", "model": "   "}],
+    [{"provider": " ", "model": "llama3.1:8b"}],
+    [{"provider": "ollama", "model": 123}],
+    [{"provider": 123, "model": "llama3.1:8b"}],
+])
+def test_allowed_routes_reject_malformed_and_null(routes):
+    with pytest.raises(ProviderPolicyError, match="allowed_routes"):
+        validate_provider_policy({
+            "mode": "selected",
+            "allowed_providers": ["ollama"],
+            "allowed_routes": routes,
+        }, known_ids={"ollama"})
+
+
+def test_null_allowed_routes_env_fails_closed(monkeypatch):
+    monkeypatch.setenv(
+        "ATOM_LLM_PROVIDER_POLICY",
+        '{"mode":"selected","allowed_providers":["ollama"],'
+        '"allowed_routes":null}')
+    policy = resolve_provider_policy()
+    assert policy.mode == "invalid"
+    assert policy.managed_by_env is True
+    assert policy.allows_provider("ollama") is False
+    assert policy.allows("ollama", "llama3.1:8b") is False
+
+
+def test_allowed_routes_enforce_exact_pairs_without_aliases_or_substrings():
+    policy = ProviderPolicy(
+        mode="selected",
+        allowed_providers=frozenset({"ollama", "openrouter"}),
+        allowed_routes=frozenset({
+            ("ollama", "llama3.1:8b"),
+            ("openrouter", "z-ai/glm-5.3-flash"),
+        }),
+    )
+    assert policy.allows("ollama", "llama3.1:8b") is True
+    assert policy.allows("openrouter", "z-ai/glm-5.3-flash") is True
+    assert policy.allows("openrouter", "glm-5.3-flash") is False
+    assert policy.allows("openrouter", "z-ai/glm-5.3-flash:free") is False
+    assert policy.allows("ollama", "llama3.1") is False
+    assert policy.allows("ollama", "llama3.1:8b-instruct") is False
+    assert policy.allows("ollama", None) is False
+    assert policy.allows("ollama") is False
+    assert policy.allows("ollama2", "llama3.1:8b") is False
+    assert policy.allows_provider("ollama") is True
+    assert policy.allows_provider("openrouter") is True
+    assert policy.filter_routes([
+        ("ollama", "llama3.1:8b"),
+        ("openrouter", "glm-5.3-flash"),
+        ("openrouter", "z-ai/glm-5.3-flash:free"),
+        ("openrouter", "z-ai/glm-5.3-flash"),
+    ]) == [("ollama", "llama3.1:8b"),
+           ("openrouter", "z-ai/glm-5.3-flash")]
+
+
+def test_explicit_empty_allowed_routes_denies_every_model(monkeypatch):
+    raw = {
+        "mode": "selected",
+        "allowed_providers": ["ollama"],
+        "allowed_routes": [],
+    }
+    canonical = validate_provider_policy(raw, known_ids={"ollama"})
+    assert canonical["allowed_routes"] == []
+
+    monkeypatch.setattr(
+        "core.runtime_settings.resolve_setting_strict",
+        lambda _key: ResolvedSetting(value=raw, source="db"))
+    policy = resolve_provider_policy()
+    assert policy.allowed_routes == frozenset()
+    assert policy.allows_provider("ollama") is True
+    assert policy.allows("ollama") is False
+    assert policy.allows("ollama", None) is False
+    assert policy.allows("ollama", "llama3.1:8b") is False
+    assert policy.filter_routes([("ollama", "llama3.1:8b")]) == []
+    assert policy.public_dict()["allowed_routes"] == []
 
 
 def test_malformed_policy_fails_closed(monkeypatch):
@@ -148,6 +338,20 @@ def test_dispatch_gate_blocks_forbidden_even_for_explicit_pin():
         operation="text", explicit_route=True) is True
 
 
+def test_dispatch_gate_blocks_sibling_model_even_for_explicit_route():
+    handler = _bare_handler(ProviderPolicy(
+        mode="selected",
+        allowed_providers=frozenset({"openrouter"}),
+        allowed_routes=frozenset({("openrouter", "z-ai/glm-5.3-flash")}),
+        revision="r1"))
+    assert handler._dispatch_catalog_admits(
+        "openrouter", "z-ai/glm-5.3-flash:free", "openrouter",
+        operation="text", explicit_route=True) is False
+    assert handler._dispatch_catalog_admits(
+        "openrouter", "z-ai/glm-5.3-flash", "openrouter",
+        operation="text", explicit_route=True) is True
+
+
 def test_fallback_order_cannot_include_forbidden_provider():
     handler = _bare_handler(ProviderPolicy(
         mode="selected", allowed_providers=frozenset({"ollama"}),
@@ -165,7 +369,30 @@ def test_effective_handler_with_empty_selected_has_no_routes():
 
 
 @pytest.mark.asyncio
-async def test_policy_api_rejects_unknown_and_persists_canonical(monkeypatch):
+@pytest.mark.parametrize(
+    ("payload", "canonical"),
+    [
+        ({"mode": "selected", "allowed_providers": ["ollama"],
+          "preferred": {"provider": "ollama", "model": "llama3.1:8b"}},
+         {"mode": "selected", "allowed_providers": ["ollama"],
+          "preferred": {"provider": "ollama", "model": "llama3.1:8b"}}),
+        ({"mode": "selected", "allowed_providers": ["ollama"],
+          "allowed_routes": []},
+         {"mode": "selected", "allowed_providers": ["ollama"],
+          "allowed_routes": [], "preferred": None}),
+        ({"mode": "selected", "allowed_providers": ["ollama"],
+          "allowed_routes": [
+              {"provider": "ollama", "model": "llama3.1:8b"}],
+          "preferred": {"provider": "ollama", "model": "llama3.1:8b"}},
+         {"mode": "selected", "allowed_providers": ["ollama"],
+          "allowed_routes": [
+              {"provider": "ollama", "model": "llama3.1:8b"}],
+          "preferred": {"provider": "ollama", "model": "llama3.1:8b"}}),
+    ],
+    ids=["legacy-omitted", "explicit-empty", "exact-singleton"],
+)
+async def test_policy_api_rejects_unknown_and_persists_canonical(
+        monkeypatch, payload, canonical):
     import api.byok_routes as br
 
     class Admin:
@@ -211,14 +438,13 @@ async def test_policy_api_rejects_unknown_and_persists_canonical(monkeypatch):
 
     db = DB()
     response = await br.update_provider_policy(
-        {"mode": "selected", "allowed_providers": ["ollama"],
-         "preferred": {"provider": "ollama", "model": "llama3.1:8b"}},
-        admin=Admin(), byok_manager=manager, db=db)
+        payload, admin=Admin(), byok_manager=manager, db=db)
     assert response.success is True
     assert response.data["policy"]["mode"] == "selected"
     assert db.commits == 1
-    assert any(getattr(r, "key", None) == "ATOM_LLM_PROVIDER_POLICY"
-               for r in db.rows)
+    row = next(r for r in db.rows
+               if getattr(r, "key", None) == "ATOM_LLM_PROVIDER_POLICY")
+    assert row.value_json == canonical
 
 
 @pytest.mark.asyncio

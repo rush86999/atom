@@ -76,6 +76,7 @@ export interface UserAPIKeyStatus {
 export interface ProviderPolicy {
   mode: "unset" | "automatic" | "selected" | "invalid";
   allowed_providers: string[];
+  allowed_routes?: { provider: string; model: string }[] | null;
   preferred: { provider: string; model: string } | null;
   source: "env" | "db" | "default" | "invalid";
   managed_by_env: boolean;
@@ -124,6 +125,10 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   const [policyAllowed, setPolicyAllowed] = useState<string[]>([]);
   const [policyPreferred, setPolicyPreferred] = useState("");
   const [policyPreferredModel, setPolicyPreferredModel] = useState("");
+  const [policyOnlyModel, setPolicyOnlyModel] = useState(false);
+  const [policyLockedRoutes, setPolicyLockedRoutes] = useState<
+    { provider: string; model: string }[] | null
+  >(null);
   const [policySaving, setPolicySaving] = useState(false);
   const [policyError, setPolicyError] = useState<string | null>(null);
 
@@ -337,6 +342,18 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
     setPolicyAllowed(next.allowed_providers || []);
     setPolicyPreferred(next.preferred?.provider || "");
     setPolicyPreferredModel(next.preferred?.model || "");
+    const routes = Array.isArray(next.allowed_routes)
+      ? next.allowed_routes
+      : null;
+    const preferred = next.preferred;
+    const matchesPreferred = routes !== null
+      && routes.length === 1
+      && preferred != null
+      && routes[0]?.provider === preferred.provider
+      && routes[0]?.model === preferred.model;
+    setPolicyOnlyModel(matchesPreferred);
+    setPolicyLockedRoutes(
+      routes !== null && !matchesPreferred ? routes : null);
   }, []);
 
   const loadProviderPolicy = useCallback(async () => {
@@ -365,26 +382,43 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   }, [baseApiUrl, applyPolicy]);
 
   const saveProviderPolicy = async () => {
+    const preferred = policyPreferred && policyPreferredModel
+      ? { provider: policyPreferred, model: policyPreferredModel }
+      : null;
+    if (policyOnlyModel && (policyMode !== "selected" || !preferred)) {
+      setPolicyError(
+        'Uncheck "Use only this model" first before saving. It requires '
+        + "selected mode with a preferred provider and model.");
+      return;
+    }
     try {
       setPolicySaving(true);
       setPolicyError(null);
       const allowed = policyMode === "selected" ? policyAllowed : [];
-      const preferred = policyPreferred && policyPreferredModel
-        ? { provider: policyPreferred, model: policyPreferredModel }
-        : null;
       if (preferred && policyMode === "selected"
           && !allowed.includes(preferred.provider)) {
         throw new Error(
           "Preferred provider must also be selected in the allowed set.");
       }
+      const requestBody: {
+        mode: "automatic" | "selected";
+        allowed_providers: string[];
+        preferred: { provider: string; model: string } | null;
+        allowed_routes?: { provider: string; model: string }[];
+      } = {
+        mode: policyMode,
+        allowed_providers: allowed,
+        preferred,
+      };
+      if (policyLockedRoutes !== null) {
+        requestBody.allowed_routes = policyLockedRoutes;
+      } else if (policyOnlyModel && preferred) {
+        requestBody.allowed_routes = [preferred];
+      }
       const response = await fetch(`${baseApiUrl}/ai/provider-policy`, {
         method: "PUT",
         headers: authHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({
-          mode: policyMode,
-          allowed_providers: allowed,
-          preferred,
-        }),
+        body: JSON.stringify(requestBody),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -856,31 +890,80 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                 </option>
               ))}
           </select>
-          {policyPreferred && (
+          {(policyPreferred || policyOnlyModel) && (
             <div style={{ marginTop: 8 }}>
-              <label htmlFor="policy-preferred-model">
-                <strong>Preferred model</strong>
-              </label>
-              <input
-                id="policy-preferred-model"
-                className="key-input"
-                value={policyPreferredModel}
-                disabled={policy?.managed_by_env}
-                onChange={(e) => setPolicyPreferredModel(e.target.value)}
-                placeholder="e.g. llama3.1:8b"
-                style={{ display: "block", maxWidth: 320, marginTop: 4 }}
-              />
+              {policyPreferred && (
+                <>
+                  <label htmlFor="policy-preferred-model">
+                    <strong>Preferred model</strong>
+                  </label>
+                  <input
+                    id="policy-preferred-model"
+                    className="key-input"
+                    value={policyPreferredModel}
+                    disabled={policy?.managed_by_env}
+                    onChange={(e) => setPolicyPreferredModel(e.target.value)}
+                    placeholder="e.g. llama3.1:8b"
+                    style={{ display: "block", maxWidth: 320, marginTop: 4 }}
+                  />
+                </>
+              )}
+              {(policyOnlyModel
+                || (policyMode === "selected"
+                  && policyPreferred && policyPreferredModel)) && (
+                <div style={{ marginTop: policyPreferred ? 8 : 0 }}>
+                  <label
+                    className="policy-option"
+                    htmlFor="policy-only-model"
+                  >
+                    <input
+                      id="policy-only-model"
+                      type="checkbox"
+                      checked={policyOnlyModel}
+                      disabled={
+                        policy?.managed_by_env || policyLockedRoutes !== null
+                      }
+                      onChange={(e) => setPolicyOnlyModel(e.target.checked)}
+                    />
+                    <span>
+                      <strong>Use only this model</strong>
+                    </span>
+                  </label>
+                </div>
+              )}
             </div>
+          )}
+          {policyLockedRoutes !== null && (
+            <span
+              className="detail"
+              style={{ display: "block", marginTop: 2 }}
+            >
+              A different stored route allowlist is active. It is preserved
+              when you save other changes and cannot be changed here.
+            </span>
           )}
         </div>
 
         <div className="detail" style={{ marginTop: 10 }}>
-          <strong>Fallback:</strong>{" "}
-          {policyMode === "selected"
-            ? `only ${policyAllowed.length
-                ? policyAllowed.join(", ")
-                : "the selected set (currently empty — requests will be unavailable)"}.`
-            : "any enabled provider from the saved BYOK store."}
+          {policyOnlyModel || policyLockedRoutes !== null ? (
+            <>
+              <strong>Model routing:</strong>{" "}
+              {policyOnlyModel
+                ? "Uses the preferred model when it meets the task requirements."
+                : policyLockedRoutes?.length
+                  ? "Uses the saved model routes."
+                  : "The saved route list allows no models."}
+            </>
+          ) : (
+            <>
+              <strong>Fallback:</strong>{" "}
+              {policyMode === "selected"
+                ? `only ${policyAllowed.length
+                    ? policyAllowed.join(", ")
+                    : "the selected set (currently empty — requests will be unavailable)"}.`
+                : "any enabled provider from the saved BYOK store."}
+            </>
+          )}
         </div>
 
         <div className="provider-actions" style={{ marginTop: 12 }}>
