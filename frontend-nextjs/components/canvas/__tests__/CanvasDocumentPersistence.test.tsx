@@ -189,3 +189,77 @@ it('blocks dependent co-editor work when the native document save is not confirm
  expect(writes).toBe(1);expect(await screen.findByText('Save not confirmed. Check version history before retrying.')).toBeInTheDocument();
  expect(screen.getByText('Save Changes').closest('button')).toBeDisabled();
 });
+
+
+describe('hosted canvas first save after successful agent attach',()=>{
+ const canvasId='hosted-document';
+ const predecessor={audit_id:'loaded-exact',canvas_id:canvasId,user_id:'actor-1',action_type:'document_saved'};
+ function attachedRow(overrides:any={}){return {audit_id:'attached-1',canvas_id:canvasId,user_id:'actor-1',action_type:'agent_attached',details:{agent_id:'agent-1',source:'canvas_agent_attach'},restorable:false,...overrides};}
+ function openHosted(attachmentRef:any){return render(<CanvasPanel attachmentRef={attachmentRef} lastMessage={{type:'canvas:update',data:{action:'present',id:canvasId,component:'document',title:'Hosted document',data:{content:'Initial'},version:1,revision_audit_id:'loaded-exact'}}}/>);}
+ function okPut(writes:any[]){return rest.put('*/api/canvas/:id',async(req,res,ctx)=>{writes.push({prior:req.url.searchParams.get('expected_prior_audit_id'),body:req.body});return res(ctx.json({success:true,canvas_id:req.params.id,audit_id:'accepted-1',verification:{status:'verified',effect:'committed'}}));});}
+ function conflictPut(writes:any[]){return rest.put('*/api/canvas/:id',async(req,res,ctx)=>{writes.push({prior:req.url.searchParams.get('expected_prior_audit_id'),body:req.body});return res(ctx.status(409),ctx.json({success:false,error:'audit_conflict'}));});}
+
+ it('awaits delayed attach history and saves the preserved draft with the attached prior',async()=>{
+  let releaseHistory=()=>{};
+  const historyGate=new Promise<void>(resolve=>{releaseHistory=resolve;});
+  const historyRequests:string[]=[];const writes:any[]=[];
+  server.use(
+   rest.get('*/api/canvas/:id/history',async(req,res,ctx)=>{historyRequests.push(req.url.searchParams.get('limit')||'');await historyGate;return res(ctx.json({history:[attachedRow(),predecessor]}));}),
+   okPut(writes)
+  );
+  const attachmentRef:{current:((canvasId:string,actorId:string,agentId:string)=>void)|null}={current:null};
+  openHosted(attachmentRef);
+  fireEvent.change(screen.getByRole('textbox',{name:'Document editor'}),{target:{value:'Draft preserved while attach history is delayed'}});
+  attachmentRef.current?.(canvasId,'actor-1','agent-1');
+  fireEvent.click(screen.getByText('Save Changes'));
+  await waitFor(()=>expect(historyRequests).toHaveLength(1));expect(historyRequests[0]).toBe('2');
+  expect(writes).toHaveLength(0);
+  releaseHistory();
+  await waitFor(()=>expect(writes).toHaveLength(1));
+  expect(writes[0].prior).toBe('attached-1');
+  expect(JSON.stringify(writes[0].body)).toContain('Draft preserved while attach history is delayed');
+ });
+
+ const peerEdit={audit_id:'peer-edit-1',canvas_id:canvasId,user_id:'peer-actor',action_type:'document_saved',content:'Peer draft',restorable:true};
+ const differentPredecessor={...predecessor,audit_id:'different-predecessor'};
+ const peerHistoryCases:[string,any[]][]=[
+  ['peer history intervenes',[peerEdit,predecessor]],
+  ['latest valid attachment follows a different predecessor',[attachedRow(),differentPredecessor]],
+  ['attachment details have an empty content key',[attachedRow({details:{agent_id:'agent-1',source:'canvas_agent_attach',content:''}}),predecessor]],
+ ];
+ it.each(peerHistoryCases)('refuses to advance when %s and does not retry',async(name,history)=>{
+  const historyRequests:string[]=[];const writes:any[]=[];
+  server.use(
+   rest.get('*/api/canvas/:id/history',async(req,res,ctx)=>{historyRequests.push(req.url.searchParams.get('limit')||'');return res(ctx.json({history}));}),
+   conflictPut(writes)
+  );
+  const attachmentRef:{current:((canvasId:string,actorId:string,agentId:string)=>void)|null}={current:null};
+  openHosted(attachmentRef);
+  fireEvent.change(screen.getByRole('textbox',{name:'Document editor'}),{target:{value:'Draft racing '+name}});
+  attachmentRef.current?.(canvasId,'actor-1','agent-1');
+  fireEvent.click(screen.getByText('Save Changes'));
+  await waitFor(()=>expect(writes).toHaveLength(1));
+  expect(writes[0].prior).toBe('loaded-exact');
+  await screen.findByText("Save not confirmed. Check version history before retrying.");
+  expect(historyRequests).toHaveLength(1);
+  expect(writes).toHaveLength(1);
+ });
+
+ it('refuses to advance for a wrong actor and does not retry',async()=>{
+  const historyRequests:string[]=[];const writes:any[]=[];
+  server.use(
+   rest.get('*/api/canvas/:id/history',async(req,res,ctx)=>{historyRequests.push(req.url.searchParams.get('limit')||'');return res(ctx.json({history:[attachedRow(),predecessor]}));}),
+   okPut(writes)
+  );
+  const attachmentRef:{current:((canvasId:string,actorId:string,agentId:string)=>void)|null}={current:null};
+  openHosted(attachmentRef);
+  fireEvent.change(screen.getByRole('textbox',{name:'Document editor'}),{target:{value:'Draft with unconfirmed actor'}});
+  attachmentRef.current?.(canvasId,'wrong-actor','agent-1');
+  fireEvent.click(screen.getByText('Save Changes'));
+  await waitFor(()=>expect(writes).toHaveLength(1));
+  expect(writes[0].prior).toBe('loaded-exact');
+  await new Promise(resolve=>setTimeout(resolve,25));
+  expect(historyRequests).toHaveLength(1);
+  expect(writes).toHaveLength(1);
+ });
+});

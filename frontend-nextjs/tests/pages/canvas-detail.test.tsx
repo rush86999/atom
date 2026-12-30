@@ -493,6 +493,8 @@ describe("CanvasDetailPage", () => {
 
     fireEvent.click(screen.getByTitle("Version history"));
     await waitFor(() => expect(screen.getByText("Version History")).toBeInTheDocument());
+    expect(screen.getByTestId("canvas-history-panel")).toHaveClass("z-40");
+    expect(screen.getByRole("button", { name: "Close version history" })).toBeInTheDocument();
     // The shared panel fetches entries after mount — allow the async load.
     await waitFor(() => expect(screen.getByText("update")).toBeInTheDocument(), { timeout: 3000 });
   });
@@ -1296,7 +1298,7 @@ describe("CanvasDetailPage", () => {
     fireEvent.click(screen.getByTitle("Version history"));
     await waitFor(() => expect(screen.getByText("Version History")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole("button", { name: /^$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Close version history" }));
     await waitFor(() =>
       expect(screen.queryByText("Version History")).not.toBeInTheDocument()
     );

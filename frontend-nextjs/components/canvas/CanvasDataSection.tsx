@@ -55,7 +55,7 @@ export function CanvasDataSection({
      *  gated, which read as two contradictory states at once. Offering
      *  one-click attachment of THAT hire closes the contradiction. */
     provenanceAgent?: { id: string; name: string } | null;
-    onAttached?: () => void;
+    onAttached?: (agentId: string) => void;
     /** Reload the canvas after an upload binds a real office/email artifact. */
     onLoaded?: () => void;
 }) {
@@ -99,12 +99,15 @@ export function CanvasDataSection({
                     }),
                 },
             );
+            const body = await res.json().catch(() => ({}));
             if (!res.ok) {
-                const body = await res.json().catch(() => ({}));
                 throw new Error(body?.detail?.message || body?.detail || `Attach failed (${res.status})`);
             }
+            if (body?.success !== true || body?.canvas_id !== canvasId || body?.agent_id !== provenanceAgent.id) {
+                throw new Error("Attach could not be confirmed.");
+            }
             setNotice({ kind: "ok", text: `${provenanceAgent.name} attached — data loading is open.` });
-            onAttached?.();
+            onAttached?.(provenanceAgent.id);
         } catch (e: any) {
             setNotice({ kind: "error", text: e?.message || "Attach failed." });
         } finally {

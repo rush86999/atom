@@ -154,6 +154,7 @@ export default function CanvasDetailPage() {
     // planned from the pre-edit snapshot and clobbered the user's work
     // (observed live 2026-09-02).
     const panelFlushRef = useRef<(() => Promise<void>) | null>(null);
+    const attachmentRef = useRef<((canvasId: string, actorId: string, agentId: string) => void) | null>(null);
     const registerPanelFlush = useCallback((fn: () => Promise<void>) => {
         panelFlushRef.current = fn;
     }, []);
@@ -474,7 +475,10 @@ export default function CanvasDetailPage() {
     const handleAgentAttached = useCallback((_agent: CanvasAgent) => {
         void loadCanvasAgents();
         setAttachNonce(n => n + 1);
-    }, [loadCanvasAgents]);
+        if (canvasId && feedbackViewerId) {
+            attachmentRef.current?.(canvasId, feedbackViewerId, String(_agent.agent_id));
+        }
+    }, [loadCanvasAgents, canvasId, feedbackViewerId]);
 
     // The canvas's hire must be known on the CHAT tab too, not just when the
     // training panel is opened — the co-editor chat runs as this agent
@@ -1538,9 +1542,12 @@ export default function CanvasDetailPage() {
                                           }
                                         : null
                                 }
-                                onAttached={() => {
+                                onAttached={(agentId) => {
                                     void loadCanvasAgents();
                                     setAttachNonce(n => n + 1);
+                                    if (canvasId && feedbackViewerId) {
+                                        attachmentRef.current?.(canvasId, feedbackViewerId, agentId);
+                                    }
                                 }}
                                 onLoaded={() => { void loadCanvas(); }}
                             />
@@ -1627,6 +1634,7 @@ export default function CanvasDetailPage() {
                                     // one — is no longer dropped.
                                     onSocketMessage={onMessage}
                                     registerFlushBeforeSend={registerPanelFlush}
+                                    attachmentRef={attachmentRef}
                                     // Only a marker-only goal starter passes
                                     // these: the panel hides its idle "Saved"
                                     // status, withholds an empty Office export,
@@ -1940,13 +1948,18 @@ export default function CanvasDetailPage() {
                     chat-page host renders (restore works for every canvas app) */}
                 {showHistory && (
                     <div
-                        className="absolute top-12 bottom-0 w-64 max-md:!w-full bg-background border-l shadow-lg z-10 overflow-y-auto max-md:!right-0"
+                        className="absolute top-12 bottom-0 w-64 max-md:!w-full bg-background border-l shadow-lg z-40 overflow-y-auto max-md:!right-0"
                         style={{ right: sidePanel.width }}
                         data-testid="canvas-history-panel"
                     >
                         <div className="p-3 border-b flex justify-between items-center">
                             <h3 className="text-sm font-semibold">Version History</h3>
-                            <Button variant="ghost" size="sm" onClick={() => setShowHistory(false)}>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label="Close version history"
+                                onClick={() => setShowHistory(false)}
+                            >
                                 <ArrowLeft className="h-3 w-3" />
                             </Button>
                         </div>
