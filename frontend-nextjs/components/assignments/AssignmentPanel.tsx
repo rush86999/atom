@@ -4745,7 +4745,7 @@ export function AssignmentPanel({
           setCustomMeasure("");
         }
       }}
-      className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+      className="min-h-11 w-full min-w-0 flex-[1_1_15rem] rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
       aria-label="Deliverable kind"
       data-testid="assignment-deliverable-kind"
     >
@@ -4818,11 +4818,11 @@ export function AssignmentPanel({
           <summary className="cursor-pointer font-medium">Start a new assignment</summary>
         ) : null}
       <div className="space-y-1.5 rounded border bg-slate-50 p-2 text-slate-900 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-100" data-testid="assignment-start">
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-medium">Start durable work</p>
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-medium">New assignment</p>
+          <div className="flex min-w-0 w-full flex-wrap items-center gap-2">
             <form
-              className="flex items-center gap-1"
+              className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 searchSources();
@@ -4832,13 +4832,13 @@ export function AssignmentPanel({
                 value={sourceQuery}
                 onChange={(event) => setSourceQuery(event.target.value)}
                 placeholder="Find a file or sheet"
-                className="w-28 rounded border px-1.5 py-1 text-[10px] dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                className="min-h-11 min-w-0 flex-[1_1_10rem] rounded border px-3 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Find data sources"
                 data-testid="assignment-source-query"
               />
               <button
                 type="submit"
-                className="text-[10px] text-indigo-600 underline disabled:opacity-50 dark:text-indigo-300"
+                className="inline-flex min-h-11 shrink-0 items-center rounded px-2 text-sm text-indigo-600 underline disabled:opacity-50 dark:text-indigo-300"
                 disabled={!sourceQuery.trim()}
                 data-testid="assignment-source-search"
               >
@@ -4847,7 +4847,7 @@ export function AssignmentPanel({
             </form>
             <button
               type="button"
-              className="text-[10px] text-indigo-600 underline dark:text-indigo-300"
+              className="inline-flex min-h-11 shrink-0 items-center rounded px-2 text-sm text-indigo-600 underline disabled:opacity-50 dark:text-indigo-300"
               onClick={refreshSources}
               disabled={sourcesLoading}
             >
@@ -4945,7 +4945,7 @@ export function AssignmentPanel({
           aria-label="Employee"
           data-testid="assignment-agent-select"
         >
-          <option value="">No employee binding</option>
+          <option value="">No employee selected</option>
           {agents.map((agent) => (
             <option key={agent.id} value={agent.id}>
               {agent.name}{agent.category ? ` · ${agent.category}` : ""}
@@ -5323,7 +5323,7 @@ export function AssignmentPanel({
             source before reading data or preparing a result.
           </p>
         ) : null}
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-2">
           {!catalogQuoteActive ? deliverableKindSelect : null}
           {isDocumentReply ? (
             <>
@@ -5337,7 +5337,7 @@ export function AssignmentPanel({
                   setMeasurementUnitColumn("");
                   setMeasurementUnit("");
                 }}
-                className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                className="min-h-11 w-full min-w-0 flex-[1_1_15rem] rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Total source"
                 data-testid="assignment-quote-mode-select"
               >
@@ -5352,7 +5352,7 @@ export function AssignmentPanel({
             <select
               value={measure}
               onChange={(e) => setMeasure(e.target.value)}
-              className="min-w-0 flex-1 rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+              className="min-h-11 w-full min-w-0 flex-[1_1_15rem] rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Calculation"
               data-testid="assignment-measure-select"
             >
@@ -6099,7 +6099,7 @@ export function AssignmentPanel({
         <input
           value={businessContext}
           onChange={(e) => setBusinessContext(e.target.value)}
-          placeholder="Business context (optional, for example: sales)"
+          placeholder="Business context (optional)"
           className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
           aria-label="Business context"
           data-testid="assignment-context-input"
@@ -6123,17 +6123,7 @@ export function AssignmentPanel({
               data-testid="assignment-teaching-terms-input"
             />
           </details>
-        ) : (
-          <textarea
-            value={teachingTerms}
-            onChange={(e) => setTeachingTerms(e.target.value)}
-            placeholder='Taught terms JSON (optional, e.g. {"currency":"USD","freight":"20.00","tax_basis":"none"})'
-            rows={2}
-            className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-            aria-label="Teaching terms"
-            data-testid="assignment-teaching-terms-input"
-          />
-        )}
+        ) : null}
         {catalogQuoteActive && catalogQuoteTermsMixed ? (
           <p
             className="text-rose-700 dark:text-rose-300"
@@ -6145,25 +6135,65 @@ export function AssignmentPanel({
             JSON. Clear one of them before starting.
           </p>
         ) : null}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <input
-            value={qualification}
-            onChange={(e) => setQualification(e.target.value)}
-            placeholder="Required qualification"
-            className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-            aria-label="Required qualification"
-            data-testid="assignment-qualification-input"
-          />
-          <input
-            value={taskScope}
-            onChange={(e) => setTaskScope(e.target.value)}
-            placeholder="Task scope (exception match)"
-            className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-            aria-label="Task scope"
-            data-testid="assignment-task-scope-input"
-          />
-        </div>
-        <label className="flex items-center gap-1 text-[10px]">
+        <details
+          className="rounded border border-slate-300 bg-white px-2 py-1 text-slate-900 dark:border-slate-600 dark:bg-slate-950/50 dark:text-slate-100"
+          data-testid="assignment-task-rules"
+        >
+          <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">
+            <span>Task rules (optional)</span>
+            {qualification.trim() ||
+            taskScope.trim() ||
+            (!catalogQuoteActive && teachingTerms.trim()) ? (
+              <span
+                className="ml-2 inline-block rounded bg-indigo-100 px-1.5 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200"
+                data-testid="assignment-task-rules-active"
+              >
+                Active
+              </span>
+            ) : null}
+          </summary>
+          <div className="mt-1.5 space-y-2">
+            {!catalogQuoteActive ? (
+              <label className="block space-y-1">
+                <span className="block text-sm font-medium text-slate-700 dark:text-slate-200">
+                  Teaching terms
+                  <span className="font-normal text-slate-500 dark:text-slate-400">
+                    {" "}
+                    (raw JSON, optional)
+                  </span>
+                </span>
+                <textarea
+                  value={teachingTerms}
+                  onChange={(e) => setTeachingTerms(e.target.value)}
+                  placeholder='Taught terms JSON (optional, e.g. {"currency":"USD","freight":"20.00","tax_basis":"none"})'
+                  rows={2}
+                  className="min-h-11 w-full rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                  aria-label="Teaching terms"
+                  data-testid="assignment-teaching-terms-input"
+                />
+              </label>
+            ) : null}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                value={qualification}
+                onChange={(e) => setQualification(e.target.value)}
+                placeholder="Required qualification"
+                className="min-h-11 w-full rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                aria-label="Required qualification"
+                data-testid="assignment-qualification-input"
+              />
+              <input
+                value={taskScope}
+                onChange={(e) => setTaskScope(e.target.value)}
+                placeholder="Task scope (exception match)"
+                className="min-h-11 w-full rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                aria-label="Task scope"
+                data-testid="assignment-task-scope-input"
+              />
+            </div>
+          </div>
+        </details>
+        <label className="flex min-h-11 items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={startDraft.employeeDecides}
@@ -6203,7 +6233,7 @@ export function AssignmentPanel({
           />
           Let the employee decide the next supported work
         </label>
-        <label className="flex items-center gap-1 text-[10px]">
+        <label className="flex min-h-11 items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={startDraft.discover}
@@ -6625,7 +6655,7 @@ export function AssignmentPanel({
       </ComposerContainer>
 
       {summaries.length === 0 ? (
-        <p className="text-muted-foreground">No durable assignments yet.</p>
+        <p className="text-muted-foreground">No assignments yet.</p>
       ) : (
         <div className="space-y-1">
           {summaries.map((item) => {
