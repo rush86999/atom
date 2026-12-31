@@ -467,11 +467,33 @@ _RETURN_ONLY_DRAFT_TEXT_PREFIX_RE = re.compile(
     r"return\s+only\s+the\s+draft\s*$",
     re.IGNORECASE,
 )
+# "Keep this in Chat", "keep the reply in chat" and "respond in chat"
+# name only the DELIVERY channel for an answer. The clause must start at
+# a clause boundary and end at singular "chat" after the preposition "in";
+# the verb/object vocabulary is closed (keep this/it/that, keep the
+# reply/answer/response/output, or reply/respond/answer). Lookups ("find
+# this in chat", "check the chat"), plural/other prepositions, "chat
+# history" and mixed/ambiguous wording remain sources.
+_CHAT_DELIVERY_ONLY_RE = re.compile(
+    r"(?:^|[.!?;:,\n]\s*|\b(?:and|then)\s+|\bplease\s+)"
+    r"(?:please\s+)?(?:then\s+)?"
+    r"(?:"
+    r"keep\s+(?:(?:this|it|that)\b|"
+    r"(?:the\s+)?(?:reply|answer|response|output)\b)\s+in\s+(?:the\s+)?"
+    r"|(?:reply|respond|answer)\s+in\s+(?:the\s+)?"
+    r")(?P<chat>chat)\b"
+    r"(?=\s*(?:[.!?;:,\n]|$|\b(?:and|then|but|please)\b))",
+    re.IGNORECASE,
+)
 
 
 def _requested_sources(message: str) -> List[str]:
     """Source kinds the message explicitly asks to consult."""
     text = message or ""
+    delivery_chat_offsets = {
+        match.start("chat")
+        for match in _CHAT_DELIVERY_ONLY_RE.finditer(text)
+    }
     sources = set()
     for noun in _SOURCE_NOUN_RE.finditer(text):
         noun_text = noun.group(0).lower()
@@ -480,6 +502,9 @@ def _requested_sources(message: str) -> List[str]:
             continue
         if (noun_text == "text"
                 and _RETURN_ONLY_DRAFT_TEXT_PREFIX_RE.search(prefix)):
+            continue
+        if (noun_text in ("chat", "chats")
+                and noun.start() in delivery_chat_offsets):
             continue
         sources.add(noun_text)
     return sorted(sources)
@@ -2345,15 +2370,21 @@ def extract_request_assignments(
         connector = list_connector_re.search(between)
         if not connector:
             return False
-        # A conjunction directly coordinates the action into the negative
-        # list. A comma before "and" is ambiguous after a single item or
-        # after an already-coordinated list (it may introduce a new
-        # imperative), so keep those affirmative. A bare comma is also
-        # ambiguous; require explicit later coordination in the same
-        # clause before treating it as part of the prohibition.
         connector_text = connector.group(0)
         if conjunction_re.search(connector_text):
             before = between[:connector.start()]
+            # Repeated "or"/"nor" verbs extend the SAME prohibition
+            # ("Neither send it nor submit the form nor email the
+            # report."). An earlier "and" still leaves the coordination
+            # ambiguous, so keep that target affirmative.
+            if _re.search(r"\b(?:or|nor)\b", connector_text, _re.I):
+                if _re.search(r"\band\b", before, _re.I):
+                    return False
+                return True
+            # A conjunction directly coordinates the action into the
+            # negative list. A comma before "and" is ambiguous after a
+            # single item or after an already-coordinated list (it may
+            # introduce a new imperative), so keep those affirmative.
             if conjunction_re.search(before):
                 return False
             if (_re.search(r",\s*and\b", connector_text, _re.I)
@@ -2364,7 +2395,17 @@ def extract_request_assignments(
         stop = negation_reset_re.search(tail)
         if stop:
             tail = tail[:stop.start()]
-        return bool(future_conjunction_re.search(tail))
+        # A bare comma is ambiguous: only explicit later coordination
+        # with an action VERB puts the target in the prohibition list.
+        # "or/nor" followed by an alternative recipient/date/object
+        # ("email the report to Alice or Bob") is not coordination.
+        for future in future_conjunction_re.finditer(tail):
+            pos = future.end()
+            while pos < len(tail) and tail[pos] in " \t":
+                pos += 1
+            if _COMPOUND_ACTION_VERB_RE.match(tail, pos):
+                return True
+        return False
 
     additional_actions: List[Dict[str, Any]] = []
     for m in _COMPOUND_ACTION_VETO_RE.finditer(text):

@@ -120,6 +120,45 @@ def test_coordinated_explicit_prohibitions_are_not_actions():
         assert result["additional_actions"] == [], text
 
 
+def test_repeated_nor_and_or_prohibitions_exclude_all_verbs():
+    from core.turn_decision import extract_request_assignments
+    for text in (
+        "Neither send it nor submit the form nor email the report.",
+        "Never send it or submit the form or email the report.",
+        "Do not send it or submit the form or email the report.",
+        "Neither send it, nor submit the form, nor email the report.",
+    ):
+        result = extract_request_assignments(text)
+        assert result["additional_actions"] == [], text
+
+
+def test_comma_then_email_with_alternative_tail_remains_obligation():
+    from core.turn_decision import extract_request_assignments
+    cases = (
+        ("Do not send it, email the report to Alice or Bob.",
+         "email the report to Alice or Bob"),
+        ("Do not send it, email the report on Monday or Tuesday.",
+         "email the report on Monday or Tuesday"),
+        ("Do not send it, email the report or the summary.",
+         "email the report or the summary"),
+    )
+    for text, expected in cases:
+        result = extract_request_assignments(text)
+        assert [a["text"] for a in result["additional_actions"]] == [
+            expected], text
+
+
+def test_trailing_comma_and_email_after_repeated_negatives_is_obligation():
+    from core.turn_decision import extract_request_assignments
+    for text in (
+        "Do not send it or submit the form, and email the report.",
+        "Neither send it nor submit the form, and email the report.",
+    ):
+        result = extract_request_assignments(text)
+        assert [a["text"] for a in result["additional_actions"]] == [
+            "email the report"], text
+
+
 def test_affirmative_obligations_survive_a_prohibition_list():
     from core.turn_decision import extract_request_assignments
     cases = (
