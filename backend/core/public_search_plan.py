@@ -1,8 +1,33 @@
+from typing import Any, Dict, Iterable, Optional
+
 import core.assignment_plan
 import core.public_research
 
 
-def build_public_search_step(step_id, arguments, *, authorized_actions):
+def build_public_search_step(
+    step_id: Optional[str],
+    arguments: Any,
+    *,
+    authorized_actions: Optional[Iterable[str]],
+) -> Dict[str, Any]:
+    """Build a step that performs a public citation search.
+
+    Args:
+        step_id: Optional identifier for the new step.
+        arguments: Raw public-search arguments to validate and normalize.
+        authorized_actions: Iterable of authorized actions, or None. It must
+            contain ``"retrieve"`` to build the step.
+
+    Returns:
+        The step dictionary created by ``core.assignment_plan.new_step``.
+
+    Raises:
+        PermissionError: If ``authorized_actions`` is None or does not contain
+            ``"retrieve"``.
+        ValueError: If ``arguments`` fails literal public-search validation.
+        TaskLifecycleError: If the constructed step fails assignment-plan
+            validation.
+    """
     if authorized_actions is None or "retrieve" not in authorized_actions:
         raise PermissionError("public search requires retrieve authorization")
     validated = core.public_research.validate_literal_public_search_arguments(arguments)
