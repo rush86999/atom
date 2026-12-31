@@ -33,6 +33,17 @@ function nonEmptyString(value: unknown): string | undefined {
     return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }
 
+// Only the untouched standalone mini-app blueprint gets the empty prompt.
+// Any nonempty blocks array, extra field, or other payload keeps the raw
+// fallback so existing canvases render exactly as before.
+function isEmptyMiniAppBlueprint(component: string, data: unknown): boolean {
+    if (component !== "mini_app") return false;
+    if (data === null || typeof data !== "object" || Array.isArray(data)) return false;
+    const record = data as Record<string, unknown>;
+    const keys = Object.keys(record);
+    return keys.length === 1 && keys[0] === "blocks" && Array.isArray(record.blocks) && record.blocks.length === 0;
+}
+
 // An immutable training-session snapshot is a document-shaped payload, not
 // a draft: its original lesson is read-only and must never be dumped into
 // the text editor as stale JSON. A real editable text body still wins.
@@ -1353,6 +1364,34 @@ function CanvasIcon({ component }: { component: string }) {
     }
 }
 
+function EmptyMiniAppPrompt() {
+    const headingId = React.useId();
+    return (
+        <section
+            data-testid="canvas-mini-app-empty"
+            aria-labelledby={headingId}
+            className="flex h-full max-h-[150px] w-full items-center justify-center overflow-hidden bg-gradient-to-br from-indigo-50 via-white to-sky-50 p-3 dark:from-indigo-950/40 dark:via-slate-950 dark:to-sky-950/40"
+        >
+            <div className="flex w-full max-w-md items-center gap-3 rounded-xl border border-indigo-100/80 bg-white/90 px-3 py-2.5 shadow-sm dark:border-white/10 dark:bg-slate-900/80">
+                <div
+                    aria-hidden="true"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300"
+                >
+                    <Layers className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                    <h3 id={headingId} className="text-sm font-semibold leading-5 text-zinc-900 dark:text-zinc-100">
+                        Nothing here yet
+                    </h3>
+                    <p className="mt-0.5 text-sm leading-5 text-zinc-600 dark:text-zinc-300">
+                        Describe a change in Chat, or see Mini-App Harness below.
+                    </p>
+                </div>
+            </div>
+        </section>
+    );
+}
+
 function TrainingSessionDocument({ data }: { data: any }) {
     const view = trainingSessionView(data);
     return (
@@ -1741,6 +1780,9 @@ function CanvasContent({
             );
 
         default:
+            if (isEmptyMiniAppBlueprint(component, data)) {
+                return <EmptyMiniAppPrompt />;
+            }
             return (
                 <div className="p-6 border rounded-xl border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/20 flex flex-col items-center justify-center text-center m-4">
                     <Layers className="h-10 w-10 text-zinc-300 mb-4" />

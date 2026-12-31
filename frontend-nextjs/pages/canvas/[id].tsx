@@ -1525,7 +1525,7 @@ export default function CanvasDetailPage() {
                 >
                     {/* Canvas panel (left/center, takes most space) + mini-app harness (bottom) */}
                     <div
-                        className="w-full md:w-auto flex-none md:flex-1 min-w-0 flex flex-col md:overflow-hidden"
+                        className="w-full md:w-auto flex-none md:flex-1 min-w-0 flex flex-col md:overflow-y-auto md:[&>*]:shrink-0"
                         data-testid="canvas-workspace"
                     >
                         {/* Step 3 of the journey: load data — refused until a
@@ -1616,7 +1616,7 @@ export default function CanvasDetailPage() {
                             </div>
                         )}
                         <div
-                            className="flex-1 overflow-hidden min-h-[420px] md:min-h-0"
+                            className="flex-1 overflow-hidden min-h-[420px] shrink-0"
                             data-testid="canvas-editor"
                         >
                             {loading ? (
