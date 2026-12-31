@@ -17,7 +17,7 @@
  *   useCanvasStateRegistration hook
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { rest } from 'msw';
 import { server } from '@/tests/mocks/server';
@@ -1592,4 +1592,60 @@ describe('CanvasPanel (training session snapshot)', () => {
     expect(screen.getByText('Preview Mode')).toBeInTheDocument();
     expect(screen.getByTestId('canvas-office-export')).toBeInTheDocument();
   });
+});
+
+// ---------------------------------------------------------------------------
+// Empty standalone mini_app blueprint
+// ---------------------------------------------------------------------------
+describe('CanvasPanel (empty mini_app blueprint)', () => {
+  const send = (component: string, data: any, title = 'Mini app') => {
+    const message = {
+      type: 'canvas:present',
+      data: { action: 'present', component, title, data, id: 'mini-1', version: 1 },
+    };
+    const { rerender } = render(<CanvasPanel lastMessage={null} />);
+    rerender(<CanvasPanel lastMessage={message} />);
+    return rerender;
+  };
+
+  it('shows a compact prompt instead of raw JSON for exactly {blocks: []}', async () => {
+    send('mini_app', { blocks: [] });
+
+    const prompt = await screen.findByTestId('canvas-mini-app-empty');
+    expect(screen.getByRole('region', { name: 'Nothing here yet' })).toBe(prompt);
+    expect(within(prompt).getByRole('heading', { name: 'Nothing here yet' })).toHaveClass('text-sm');
+    const guidance = within(prompt).getByText(
+      'Describe a change in Chat, or see Mini-App Harness below.',
+    );
+    expect(guidance).toHaveClass('text-sm');
+    // The prompt is guidance only: no controls, links, or raw payload dump.
+    expect(within(prompt).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(prompt).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(prompt).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(prompt.querySelector('pre')).toBeNull();
+    expect(prompt.textContent).not.toContain('"blocks"');
+    expect(prompt).toHaveClass('max-h-[150px]', 'overflow-hidden');
+    expect(screen.queryByText('Custom Component: mini_app')).not.toBeInTheDocument();
+    expect(screen.queryByText('Rendering raw data payload')).not.toBeInTheDocument();
+    // Existing panel chrome is untouched.
+    expect(screen.getByRole('button', { name: 'Close canvas' })).toBeInTheDocument();
+  });
+
+  const preservedPayloads: Array<[string, string, any, RegExp]> = [
+    ['nonempty blocks', 'mini_app', { blocks: [{ type: 'text', value: 'Hello' }] }, /"type": "text"/],
+    ['blocks plus an extra field', 'mini_app', { blocks: [], title: 'Keep me' }, /"title": "Keep me"/],
+    ['nonempty blocks plus extra fields', 'mini_app', { blocks: [{ type: 'text' }], version: 2 }, /"version": 2/],
+    ['a different component with empty blocks', 'custom_widget', { blocks: [] }, /"blocks": \[\]/],
+    ['a non-array blocks value', 'mini_app', { blocks: null }, /"blocks": null/],
+  ];
+
+  it.each(preservedPayloads)('keeps the raw fallback for %s', async (_label, component, data, rawPattern) => {
+    send(component, data);
+
+    expect(await screen.findByText(`Custom Component: ${component}`)).toBeInTheDocument();
+    expect(screen.getByText('Rendering raw data payload')).toBeInTheDocument();
+    expect(screen.getByText(rawPattern)).toBeInTheDocument();
+    expect(screen.queryByTestId('canvas-mini-app-empty')).not.toBeInTheDocument();
+  });
+
 });

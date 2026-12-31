@@ -1862,12 +1862,15 @@ describe("canvas chat reasoning steps (training parity)", () => {
       "w-full",
       "flex-none",
       "md:flex-1",
-      "md:overflow-hidden",
+      "md:overflow-y-auto",
+      "md:[&>*]:shrink-0",
     );
+    expect(screen.getByTestId("canvas-workspace")).not.toHaveClass("md:overflow-hidden");
     expect(screen.getByTestId("canvas-editor")).toHaveClass(
       "min-h-[420px]",
-      "md:min-h-0",
+      "shrink-0",
     );
+    expect(screen.getByTestId("canvas-editor")).not.toHaveClass("md:min-h-0");
     expect(screen.getByTestId("canvas-side-panel")).toHaveClass(
       "max-md:!w-full",
       "min-h-[420px]",
@@ -1897,6 +1900,29 @@ describe("canvas chat reasoning steps (training parity)", () => {
       "max-md:!right-0",
     );
     expect(screen.getByTestId("canvas-history-panel").style.right).toBe("320px");
+  });
+
+  test("md+ layout scrolls the workspace and never collapses the 420px editor", async () => {
+    // Regression: at 768x840 the upper controls, empty-agent banner and
+    // harness squeezed the editor to zero height because the md workspace
+    // clipped overflow and md:min-h-0 let the editor shrink away.
+    render(<CanvasDetailPage />);
+    await waitFor(() => expect(screen.getByTestId("canvas-panel")).toBeInTheDocument());
+
+    const main = screen.getByTestId("canvas-main-content");
+    const workspace = screen.getByTestId("canvas-workspace");
+    const editor = screen.getByTestId("canvas-editor");
+
+    // Mobile keeps parent scrolling; md+ moves scrolling into the workspace.
+    expect(main).toHaveClass("overflow-y-auto", "md:overflow-hidden");
+    expect(workspace).toHaveClass("md:overflow-y-auto", "md:[&>*]:shrink-0");
+    expect(workspace).not.toHaveClass("md:overflow-hidden");
+    expect(workspace).toContainElement(editor);
+    expect(workspace).toContainElement(screen.getByTestId("mini-app-harness"));
+
+    // The editor keeps its 420px minimum at every breakpoint.
+    expect(editor).toHaveClass("min-h-[420px]", "shrink-0");
+    expect(editor).not.toHaveClass("md:min-h-0");
   });
 
   // ── Train-from-chat (the canvas co-editor panel) ────────────────────────
