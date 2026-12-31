@@ -8,6 +8,7 @@ import { getCurrentUserId } from "@/lib/identity";
 import { getOpenCanvasChatContext } from "@/hooks/useCanvasStateRegistration";
 import { chatTurnTouchedCanvas, syncCanvasFromStore } from "@/lib/canvasSync";
 import { useTurnStream } from "@/hooks/chat/useTurnStream";
+import { explicitPartialOutcome } from "@/hooks/chat/partialOutcome";
 
 interface UseChatInterfaceProps {
     sessionId: string | null;
@@ -77,13 +78,6 @@ const isFailedHistoryResponse = (response: any): boolean => {
 
 const optionalHistoryString = (value: unknown): string | undefined =>
     typeof value === "string" && value.trim() ? value : undefined;
-
-/** Only an explicit backend "partial" outcome maps to the UI marker; a
- * missing or different outcome must leave the message shape untouched. */
-const explicitPartialOutcome = (value: unknown): "partial" | undefined =>
-    typeof value === "string" && value.trim().toLowerCase() === "partial"
-        ? "partial"
-        : undefined;
 
 /** The legacy `streaming:*` stream, when the frame names one. The main chat's
  * own orchestrator does NOT emit these (it emits chat_token*), but
