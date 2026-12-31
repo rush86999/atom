@@ -2693,8 +2693,14 @@ describe('TrainingPanel What Atom learned view', () => {
     expect(within(section).getByTestId('learned-link-journal')).toHaveAttribute('href', '#teaching-points');
     expect(within(section).getByTestId('learned-link-playbooks')).toHaveAttribute('href', '#playbook-section');
 
+    const genericFallback = within(section).getByTestId('learned-freight-guidance');
+    expect(within(genericFallback).getByText('Assignment evidence')).toBeInTheDocument();
     expect(within(section).getByTestId('learned-freight-unavailable')).toHaveTextContent(
-      /not treated as approved freight guidance/i
+      /journal entries alone do not approve a rule\. check the assignment for its scope and approval\./i
+    );
+    expect(genericFallback).not.toHaveTextContent(/freight/i);
+    expect(within(section).getByTestId('learned-freight-assignments-link')).toHaveTextContent(
+      'Review assignment evidence'
     );
     expect(within(section).getByTestId('learned-freight-assignments-link')).toHaveAttribute(
       'href',
@@ -2830,7 +2836,19 @@ describe('TrainingPanel What Atom learned view', () => {
     expect(within(section).getByTestId('learned-proposals')).not.toHaveTextContent(
       /Reviewed workbook formula guidance/
     );
-    expect(within(section).getByTestId('learned-freight-unavailable')).toBeInTheDocument();
+    const genericFallback = within(section).getByTestId('learned-freight-guidance');
+    expect(within(genericFallback).getByText('Assignment evidence')).toBeInTheDocument();
+    expect(within(section).getByTestId('learned-freight-unavailable')).toHaveTextContent(
+      /journal entries alone do not approve a rule\. check the assignment for its scope and approval\./i
+    );
+    expect(genericFallback).not.toHaveTextContent(/freight/i);
+    expect(within(section).getByTestId('learned-freight-assignments-link')).toHaveTextContent(
+      'Review assignment evidence'
+    );
+    expect(within(section).getByTestId('learned-freight-assignments-link')).toHaveAttribute(
+      'href',
+      '/assignments?agent=agent-1'
+    );
   });
 
   it('renders the Dake reviewed workbook guidance state with no approve shortcut', async () => {

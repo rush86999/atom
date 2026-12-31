@@ -101,17 +101,22 @@ class TestGenerateResponse:
         h._is_trial_restricted = Mock(return_value=True)
         assert "Trial Expired" in await h.generate_response("hi")
 
-    async def test_no_clients_agentic_demo_market(self):
+    async def test_no_clients_agentic_returns_plain_error_market(self):
         h = make_handler()
         h.clients = {}
         out = await h.generate_response("Can you check my inbox and analyze", task_type="agentic")
-        assert json.loads(out)["action"] == "perform_market_analysis"
+        assert out == "LLM Client not initialized (No API Keys configured)."
 
-    async def test_no_clients_agentic_demo_done(self):
+    async def test_no_clients_agentic_returns_plain_error_done(self):
         h = make_handler()
         h.clients = {}
-        out = await h.generate_response("do something", task_type="agentic")
-        assert json.loads(out)["action"] == "DONE"
+        outcome_sink = {}
+        out = await h.generate_response("do something", task_type="agentic", outcome_sink=outcome_sink)
+        assert out == "LLM Client not initialized (No API Keys configured)."
+        assert outcome_sink.get("success") is False
+        assert outcome_sink.get("reason") == "no_providers_configured"
+        assert outcome_sink.get("provider") is None
+        assert outcome_sink.get("model") is None
 
     async def test_no_clients_plain(self):
         h = make_handler()
@@ -120,6 +125,8 @@ class TestGenerateResponse:
 
     async def test_budget_exceeded(self):
         h = make_handler()
+        h.clients = {"openai": Mock()}
+        h.refresh_credentials_if_changed = Mock(return_value=False)
         tracker = Mock()
         tracker.is_budget_exceeded = Mock(return_value=True)
         with patch("core.llm.byok_handler.llm_usage_tracker", tracker):
@@ -272,6 +279,8 @@ class TestChatCompletion:
 
     async def test_budget_exceeded_blocks(self):
         h = make_handler()
+        h.clients = {"openai": Mock()}
+        h.async_clients = {"openai": AsyncMock()}
         tracker = Mock()
         tracker.is_budget_exceeded = Mock(return_value=True)
         with patch("core.llm.byok_handler.llm_usage_tracker", tracker):

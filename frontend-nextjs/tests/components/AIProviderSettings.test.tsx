@@ -926,12 +926,18 @@ describe("AIProviderSettings", () => {
 
     const practiceTask = screen.getByLabelText("Practice task") as HTMLSelectElement;
     expect(practiceTask.tagName).toBe("SELECT");
+    expect(practiceTask.value).toBe("");
     expect(
-      screen.getByRole("option", { name: "Prepare a quote" })
+      screen.getByRole("option", { name: "Choose a practice task" })
     ).toBeInTheDocument();
+    const prepareQuote = screen.getByRole("option", {
+      name: "Prepare a quote",
+    }) as HTMLOptionElement;
     const planSeating = screen.getByRole("option", {
       name: "Plan seating",
     }) as HTMLOptionElement;
+    fireEvent.change(practiceTask, { target: { value: prepareQuote.value } });
+    expect(practiceTask.value).toBe(prepareQuote.value);
     fireEvent.change(practiceTask, { target: { value: planSeating.value } });
     expect(practiceTask.value).toBe(planSeating.value);
 

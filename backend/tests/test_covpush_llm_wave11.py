@@ -693,13 +693,13 @@ class TestGenerateResponse:
         assert "LLM Client not initialized" in result
 
     @pytest.mark.asyncio
-    async def test_no_clients_agentic_demo(self):
+    async def test_no_clients_agentic_returns_plain_error(self):
         handler, _ = _HandlerHarness.make()
         handler.clients = {}
         handler.async_clients = {}
         with handler._db_patch:
             result = await handler.generate_response("analyze the market", task_type="agentic")
-        assert "thought" in result  # demo JSON
+        assert result == "LLM Client not initialized (No API Keys configured)."
 
     @pytest.mark.asyncio
     async def test_budget_exceeded(self):

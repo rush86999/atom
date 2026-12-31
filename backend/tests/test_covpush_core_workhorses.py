@@ -1512,15 +1512,19 @@ class TestGenerateResponseGuards:
         assert "Trial Expired" in out
 
     @pytest.mark.asyncio
-    async def test_no_clients_agentic_demo_mock(self):
+    async def test_no_clients_agentic_returns_plain_error(self):
         h = _handler()
         h._is_trial_restricted = Mock(return_value=False)
-        out = await h.generate_response("Check my inbox", task_type="agentic")
-        parsed = json.loads(out)
-        assert parsed["action"] == "perform_market_analysis"
+        outcome_sink = {}
+        out = await h.generate_response("Check my inbox", task_type="agentic", outcome_sink=outcome_sink)
+        assert out == "LLM Client not initialized (No API Keys configured)."
+        assert outcome_sink.get("success") is False
+        assert outcome_sink.get("reason") == "no_providers_configured"
+        assert outcome_sink.get("provider") is None
+        assert outcome_sink.get("model") is None
 
         out2 = await h.generate_response("anything", task_type="agentic")
-        assert '"action": "DONE"' in out2
+        assert out2 == "LLM Client not initialized (No API Keys configured)."
 
     @pytest.mark.asyncio
     async def test_no_clients_plain(self):
