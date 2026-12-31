@@ -474,7 +474,7 @@ class TestGuardRepresentationIndependence:
         out = strip_uncovered_absence_claims(reply, "coverage: complete")
         assert "| Item | Status |" in out
         assert "| X | available |" in out
-        assert "did not find one in what this turn actually searched" in out
+        assert "This claim cannot be verified from the available evidence." in out
         assert "anywhere in the world" not in out
 
 

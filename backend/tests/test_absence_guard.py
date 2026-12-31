@@ -389,6 +389,29 @@ def test_strip_limitation_is_itself_not_an_uncovered_claim():
     assert uncovered_absence_claims(out, "") == []
 
 
+def test_strip_fallback_does_not_imply_a_lookup_for_empty_or_failed_evidence():
+    """Empty and failed evidence support no lookup/match claim at all."""
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+        uncovered_absence_claims,
+    )
+
+    claim = "No file with that name exists in the system."
+    for block in (
+        "",
+        "LIVE TOOL RESULTS: file search failed with permission denied.",
+    ):
+        out = strip_uncovered_absence_claims(claim, block)
+        assert out == _SCOPED_LIMITATION
+        assert out == (
+            "This claim cannot be verified from the available evidence.")
+        assert "what this turn actually searched" not in out
+        assert "did not find one" not in out
+        assert "searched" not in out
+        assert uncovered_absence_claims(out, "") == []
+
+
 # --- Current-draft status: only the generic none/nothing/neither detector
 # is exempt, and only for a whole allowlisted current-action status sentence. ---
 

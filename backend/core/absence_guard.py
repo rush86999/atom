@@ -618,8 +618,7 @@ def uncovered_absence_claims(reply: str, tool_block: str) -> List[str]:
 #: the absence detectors (checked against every _ABSENCE_RES pattern), or the
 #: guard would re-flag its own fallback and loop.
 _SCOPED_LIMITATION = (
-    "I did not find one in what this turn actually searched, and I can't "
-    "rule out places that were not searched.")
+    "This claim cannot be verified from the available evidence.")
 
 
 def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
