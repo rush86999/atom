@@ -240,6 +240,75 @@ function handlerFailureMessage(err: unknown): string | null {
   return typeof failure.error === "string" && failure.error.trim() ? failure.error : null;
 }
 
+type RunSupportPhase = "idle" | "checking" | "available" | "unavailable" | "missing-image" | "retry";
+
+const RUN_SUPPORT_MESSAGES: Record<Exclude<RunSupportPhase, "idle" | "checking">, string> = {
+  available: "Run support is available. Use Dev-Run to test this app.",
+  unavailable: "You can edit and save here. Ask your administrator to enable mini-app runs on a supported server.",
+  "missing-image": "This app needs a runtime image. Ask your administrator to prepare it.",
+  retry: "Could not check run support. Try again.",
+};
+
+function classifyRunSupport(response: any, appId: string): RunSupportPhase {
+  if (!response || response.success !== true) return "retry";
+  const status = response.status;
+  if (!status || status.app_id !== appId) return "retry";
+  const runtime = status.runtime;
+  if (!runtime || typeof runtime.available !== "boolean") return "retry";
+  const rootfs = status.rootfs;
+  if (rootfs !== null) {
+    if (!rootfs || typeof rootfs.required !== "boolean" || typeof rootfs.present !== "boolean") return "retry";
+  }
+  if (!runtime.available) return "unavailable";
+  if (rootfs && rootfs.required && !rootfs.present) return "missing-image";
+  return "available";
+}
+
+function RunSupportCheck({ appId }: { appId: string }) {
+  const [phase, setPhase] = useState<RunSupportPhase>("idle");
+  const pending = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const check = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    setPhase("checking");
+    try {
+      const response = await rpc.call("mini_app_run_support", { app_id: appId });
+      if (!mounted.current) return;
+      setPhase(classifyRunSupport(response, appId));
+    } catch {
+      if (mounted.current) setPhase("retry");
+    } finally {
+      pending.current = false;
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <button
+        type="button"
+        onClick={check}
+        disabled={phase === "checking"}
+        className="inline-flex items-center gap-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1 text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-60"
+      >
+        {phase === "checking" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+        Check run support
+      </button>
+      <p role="status" aria-live="polite" aria-atomic="true" className="text-sm text-zinc-600 dark:text-zinc-300">
+        {phase === "checking" ? "Checking run support…" : phase === "idle" ? "" : RUN_SUPPORT_MESSAGES[phase]}
+      </p>
+    </div>
+  );
+}
+
 export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId, canvasType, principal }: MiniAppHarnessProps) {
   const [collapsed, setCollapsed] = useState(true);
   const [source, setSource] = useState<string>("");
@@ -978,18 +1047,29 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
           {/* Journey guidance: the panel is discoverable but the loop and its
               gates (chat-first authoring, Firecracker-only execution) aren't
               obvious from the button row alone. */}
-          <div className="px-2 py-1.5 text-[11px] text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded flex gap-1.5">
-            <Sparkles className="h-3 w-3 shrink-0 mt-0.5 text-indigo-400" />
-            <span>
-              Easiest path: give it to your agent to code — run your hire (Agent
-              Workspace → Run) with e.g. &ldquo;scaffold a mini-app that tracks
-              expenses&rdquo; — and it drives scaffold → code → dev-run → test →
-              publish → install, while this panel shows the live state. Or author
-              manually below. Executions run in a Firecracker microVM: on hosts
-              without one, dev-run fails closed (operator setup:
-              docs/deployment/FIRECRACKER_HOST_SETUP.md).
-            </span>
+          <div className="rounded bg-zinc-50 px-3 py-2 text-sm leading-relaxed text-zinc-600 dark:bg-zinc-800/40 dark:text-zinc-300">
+            <div className="flex gap-2">
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+              <p>Build here or ask your agent to create a mini-app.</p>
+            </div>
+            <details className="mt-1.5 ml-6">
+              <summary className="cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-200">
+                How to build and run
+              </summary>
+              <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-300">
+                In Agent Workspace → Run, give it to your agent. Runs execute in a Firecracker microVM;
+                on hosts without one, run support stays off. Operators can prepare a runtime using
+                docs/deployment/FIRECRACKER_HOST_SETUP.md.
+              </p>
+            </details>
           </div>
+
+          {appId && (
+            <RunSupportCheck
+              key={JSON.stringify([canvasId, targetCanvasId, appId, principal?.userId, principal?.workspaceId, principal?.tenantId])}
+              appId={appId}
+            />
+          )}
 
           {/* Manifest editor */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2">

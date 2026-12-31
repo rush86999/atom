@@ -1204,6 +1204,42 @@ async def mini_app_status(args: Dict[str, Any], context: Dict[str, Any]) -> Dict
         return {"success": False, "error": "Mini-app status probe failed"}
 
 
+async def mini_app_run_support(args: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    """Report only rootfs presence/requirement and runtime availability; never scan, save, or execute."""
+    viewer = _require_actor(context)
+    if not viewer.id:
+        return _auth_error()
+    app_id = args.get("app_id")
+    if not app_id:
+        return {"success": False, "error": "app_id is required"}
+    try:
+        from core.database import get_db_session
+        from core.mini_app_service import run_support_probe
+        from core.models import MiniApp
+
+        with get_db_session() as db:
+            app = db.query(MiniApp).filter(MiniApp.id == app_id).first()
+            if app is None:
+                return {"success": False, "error": f"MiniApp {app_id} not found"}
+            if str(app.created_by) != viewer.id:
+                return {"success": False, "error": "Not the app owner"}
+            deps = (app.manifest or {}).get("dependencies") or []
+            support = run_support_probe(app, deps)
+            rootfs = support["rootfs"] or {}
+            status = {
+                "app_id": app.id,
+                "runtime": {"available": support["runtime_available"]},
+                "rootfs": {
+                    "present": bool(rootfs.get("present", False)),
+                    "required": bool(rootfs.get("required", False)),
+                },
+            }
+        return {"success": True, "status": status}
+    except Exception as e:  # noqa: BLE001
+        logger.error("mini_app_run_support failed: %s", e)
+        return {"success": False, "error": "Mini-app run support check failed"}
+
+
 # ---------------------------------------------------------------------------
 # Mini-app DB store — agent access to instance record data.
 #   mini_app_db_query  — read-only (query/count/get/list_series), INTERN+

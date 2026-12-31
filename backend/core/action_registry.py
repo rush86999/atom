@@ -1861,6 +1861,18 @@ async def _mini_app_status(args: Dict[str, Any], context: Dict[str, Any]) -> Dic
     return await mini_app_status(args, context)
 
 
+@register_action(
+    "mini_app_run_support",
+    description="Read-only owner check of a mini-app's rootfs presence and runtime availability; never scans, saves, or executes.",
+    parameters_schema={**_MINI_APP_APP_ID_SCHEMA},
+    effects=[{"effect": "read"}],
+)
+async def _mini_app_run_support(args: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    from tools.mini_app_tool import mini_app_run_support
+
+    return await mini_app_run_support(args, context)
+
+
 # ============================================================================
 # Mini-app DB store — agent access to instance record data (read bridge +
 # record CRUD). Read-only INTERN+, mutations SUPERVISED+ (tier floor enforced
