@@ -130,8 +130,9 @@ SOURCE_KINDS = (
 #: captures (mostly plurals: "emails", "dms", "texts"); programs carry
 #: singular kinds so one vocabulary serves both layers.
 _SOURCE_KIND_SINGULARS = {
-    "emails": "email", "mails": "email", "mail": "email",
-    "dms": "chat", "threads": "thread", "chats": "chat",
+    "emails": "email", "e-mail": "email", "e-mails": "email",
+    "mails": "email", "mail": "email",
+    "dms": "chat", "dm": "chat", "threads": "thread", "chats": "chat",
     "messages": "message", "texts": "text", "tickets": "ticket",
     "notes": "note", "memos": "memo", "letters": "letter",
     "comments": "comment", "posts": "post", "calendar": "calendar",
@@ -142,11 +143,14 @@ _SOURCE_KIND_SINGULARS = {
     # DROPPED the kind (normalize_source_kind maps unknown nouns to ""
     # by design) and the source_read op carried source_kinds=[] — the
     # second transition where the required tool work disappeared.
-    "documents": "document", "docs": "document", "pdfs": "document",
-    "files": "document", "folders": "document", "drives": "document",
+    "documents": "document", "docs": "document", "doc": "document",
+    "pdfs": "document", "pdf": "document",
+    "files": "document", "file": "document",
+    "folders": "document", "folder": "document",
+    "drives": "document", "drive": "document",
     "knowledgebase": "document", "knowledge base": "document",
-    "workbooks": "spreadsheet", "spreadsheets": "spreadsheet",
-    "sheets": "spreadsheet",
+    "workbooks": "spreadsheet", "workbook": "spreadsheet",
+    "spreadsheets": "spreadsheet", "sheets": "spreadsheet",
 }
 
 
@@ -156,7 +160,7 @@ def normalize_source_kind(source_noun: str) -> str:
     Unknown nouns map to "" and are DROPPED rather than coerced: a kind
     the language does not know is a vocabulary question for a human, not
     something to guess into a program."""
-    key = str(source_noun or "").strip().lower()
+    key = " ".join(str(source_noun or "").lower().split())
     kind = _SOURCE_KIND_SINGULARS.get(key, key)
     return kind if kind in SOURCE_KINDS else ""
 

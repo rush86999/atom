@@ -4,7 +4,30 @@ from unittest.mock import AsyncMock
 import pytest
 
 from core import chat_tool_planner
+from core.action_program import normalize_source_kind
 from integrations import chat_orchestrator
+
+
+@pytest.mark.parametrize(
+    ("source_noun", "expected"),
+    [
+        ("doc", "document"),
+        ("pdf", "document"),
+        ("file", "document"),
+        ("folder", "document"),
+        ("drive", "document"),
+        ("workbook", "spreadsheet"),
+        ("dm", "chat"),
+        ("e-mail", "email"),
+        ("e-mails", "email"),
+        ("knowledgebase", "document"),
+        ("knowledge base", "document"),
+        ("knowledge\t  base", "document"),
+        ("unknown noun", ""),
+    ],
+)
+def test_normalize_source_kind_aliases(source_noun, expected):
+    assert normalize_source_kind(source_noun) == expected
 
 
 @pytest.mark.parametrize(
@@ -34,6 +57,8 @@ def test_noncommunication_sources_skip_mail(monkeypatch, message):
     "message",
     [
         "summarize my documents and emails",
+        "summarize my documents and e-mails",
+        "summarize my doc and e-mail",
         "what did we decide about the launch?",
     ],
 )
