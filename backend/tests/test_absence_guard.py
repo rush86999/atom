@@ -513,3 +513,105 @@ def test_wrapped_quote_absence_detection_is_unchanged():
     assert uncovered_absence_claims(quoted_status, "") == [quoted_status]
     quoted_claim = 'The note said, "Nothing was sent."'
     assert universal_absence_claims(quoted_claim) == [quoted_claim]
+
+
+# --- Adjacent Markdown blocks are independent from a following absence
+# sentence. A heading, status bullets and separate paragraphs must neither be
+# reported as part of that claim nor deleted when the claim is rewritten. ---
+
+def test_adjacent_heading_status_bullets_and_paragraphs_are_independent():
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+    )
+
+    claim = "No file with that name exists in the system."
+    reply = (
+        "## Current draft\n\n"
+        "- **Sent:** No\n"
+        "- **Forwarded:** No\n"
+        "- **Contacted:** No\n\n"
+        f"{claim}\n\n"
+        "Another independent paragraph."
+    )
+    assert universal_absence_claims(reply) == [claim]
+    assert uncovered_absence_claims(reply, "") == [claim]
+    out = strip_uncovered_absence_claims(reply, "")
+    assert out == reply.replace(claim, _SCOPED_LIMITATION)
+    assert "## Current draft" in out
+    assert "- **Sent:** No\n- **Forwarded:** No\n- **Contacted:** No" in out
+    assert "\n\nAnother independent paragraph." in out
+
+
+def test_adjacent_blocks_without_blank_lines_stay_separate():
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+    )
+
+    claim = "No file with that name exists in the system."
+    reply = (
+        "### Current draft\n"
+        "- **Sent:** No\n"
+        "- **Forwarded:** No\n"
+        "- **Contacted:** No\n"
+        f"{claim}\n"
+        "A closing paragraph."
+    )
+    assert universal_absence_claims(reply) == [claim]
+    out = strip_uncovered_absence_claims(reply, "")
+    assert out == reply.replace(claim, _SCOPED_LIMITATION)
+
+
+def test_uncovered_claim_in_bullet_keeps_bullet_and_sibling_items():
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+    )
+
+    claim = "No file with that name exists in the system."
+    reply = (
+        "- **Sent:** No\n"
+        f"- {claim}\n"
+        "- **Contacted:** No"
+    )
+    assert universal_absence_claims(reply) == [f"- {claim}"]
+    out = strip_uncovered_absence_claims(reply, "")
+    assert out == (
+        "- **Sent:** No\n"
+        f"- {_SCOPED_LIMITATION}\n"
+        "- **Contacted:** No"
+    )
+
+
+def test_multiline_quote_and_table_formatting_survives_rewrite():
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+    )
+
+    table = (
+        "| Item | Status |\n"
+        "| --- | --- |\n"
+        "| A | No match |"
+    )
+    claim = "No file with that name exists in the system."
+    reply = (
+        f"{claim}\n\n"
+        "> Independent quoted paragraph.\n\n"
+        f"{table}\n\n"
+        "No spreadsheet cell contains ZZZ-NOT-THERE."
+    )
+    out = strip_uncovered_absence_claims(reply, "")
+    assert out == (
+        f"{_SCOPED_LIMITATION}\n\n"
+        "> Independent quoted paragraph.\n\n"
+        f"{table}\n\n"
+        f"{_SCOPED_LIMITATION}"
+    )
+    # A wrapped claim still parses as one sentence and rewrites as one span.
+    wrapped = f"No file with that name\nexists in the system.\n\nKeep this line."
+    assert universal_absence_claims(wrapped) == [
+        "No file with that name\nexists in the system."]
+    assert strip_uncovered_absence_claims(wrapped, "") == (
+        f"{_SCOPED_LIMITATION}\n\nKeep this line.")
