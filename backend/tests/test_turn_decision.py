@@ -793,3 +793,47 @@ def test_chat_lookups_and_ambiguous_chat_mentions_stay_sources():
     for message, expected in cases:
         sources = _requested_sources(message)
         assert sources == expected, (message, sources)
+
+
+def test_chat_draft_only_labels_are_not_requested_sources():
+    """Standalone chat draft-only delivery labels do not ask to read chat,
+    while mixed source mentions are preserved."""
+    message = (
+        "Read https://example.org/services and draft a replacement HTML "
+        "paragraph. Use only this public page. Chat draft only.")
+    for text, expected in (
+            (message, []),
+            ("Chat draft only.", []),
+            ("chat draft only", []),
+            ("Draft in chat only.", []),
+            ("draft in the chat only.", []),
+            ("Chat draft only and search email", ["email"]),
+            ("Read email. Draft in chat only.", ["email"]),
+            ("Chat draft only, chat history", ["chat"]),
+            ("Draft in chat only and check email", ["email"])):
+        sources = _requested_sources(text)
+        assert sources == expected, (text, sources)
+
+    decision = build_turn_decision(
+        message, {"id": "s-chat-draft-only"}, session_id="s-chat-draft-only")
+    assert "chat" not in decision["references"]["sources"], decision
+
+
+def test_chat_draft_only_labels_require_standalone_boundaries():
+    """Search/review verbs, history, extensions, plurals and negatives
+    keep chat as a requested source."""
+    cases = (
+        ("search chat draft only", ["chat"]),
+        ("review chat draft only", ["chat"]),
+        ("chat history", ["chat"]),
+        ("Chat draft only from last week", ["chat"]),
+        ("Draft in chat only from last week", ["chat"]),
+        ("Draft in chats only", ["chats"]),
+        ("chat drafts only", ["chat"]),
+        ("do not use Chat draft only", ["chat"]),
+        ("do not use Draft in chat only", ["chat"]),
+        ("should I use Chat draft only?", ["chat"]),
+    )
+    for message, expected in cases:
+        sources = _requested_sources(message)
+        assert sources == expected, (message, sources)

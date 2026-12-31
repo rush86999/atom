@@ -485,6 +485,20 @@ _CHAT_DELIVERY_ONLY_RE = re.compile(
     r"(?=\s*(?:[.!?;:,\n]|$|\b(?:and|then|but|please)\b))",
     re.IGNORECASE,
 )
+# "Chat draft only." and "Draft in chat only." are standalone delivery
+# labels, not source requests. Keep the same clause boundaries and tight
+# terminator so lookups, history, plurals, negatives, and extended wording
+# keep chat as a source.
+_CHAT_DRAFT_ONLY_RE = re.compile(
+    r"(?:^|[.!?;:,\n]\s*|\b(?:and|then)\s+|\bplease\s+)"
+    r"(?:please\s+)?(?:then\s+)?"
+    r"(?:"
+    r"(?P<chat>chat)\s+draft\s+only"
+    r"|draft\s+in\s+(?:the\s+)?(?P<chat_in>chat)\s+only"
+    r")"
+    r"(?=\s*(?:[.!?;:,\n]|$|\b(?:and|then|but|please)\b))",
+    re.IGNORECASE,
+)
 
 
 def _requested_sources(message: str) -> List[str]:
@@ -494,6 +508,11 @@ def _requested_sources(message: str) -> List[str]:
         match.start("chat")
         for match in _CHAT_DELIVERY_ONLY_RE.finditer(text)
     }
+    delivery_chat_offsets.update(
+        match.start(match.lastgroup)
+        for match in _CHAT_DRAFT_ONLY_RE.finditer(text)
+        if match.lastgroup is not None
+    )
     sources = set()
     for noun in _SOURCE_NOUN_RE.finditer(text):
         noun_text = noun.group(0).lower()
