@@ -656,6 +656,20 @@ def _parse_tax_descriptor(
     if not isinstance(raw_inclusive, bool):
         raise QuoteInputError(f"{label}.inclusive must be true or false")
     inclusive = raw_inclusive
+    freight_taxable: Optional[bool] = None
+    if "freight_taxable" in raw:
+        if label != "tax":
+            raise QuoteInputError(
+                f"{label}.freight_taxable is only supported on the "
+                "document tax descriptor")
+        raw_freight_taxable = raw.get("freight_taxable")
+        if not isinstance(raw_freight_taxable, bool):
+            raise QuoteInputError(
+                "tax.freight_taxable must be true or false")
+        freight_taxable = raw_freight_taxable
+    if freight_taxable is True and basis != "rate":
+        raise QuoteInputError(
+            "tax.freight_taxable requires an explicit exclusive rate tax")
     if basis == "rate":
         if has_amount:
             raise QuoteInputError(
@@ -666,9 +680,12 @@ def _parse_tax_descriptor(
         if rate < 0 or rate > 1:
             raise QuoteInputError(
                 f"{label}.rate must be a fraction between 0 and 1")
+        if freight_taxable is True and inclusive:
+            raise QuoteInputError(
+                "tax.freight_taxable cannot be combined with inclusive tax")
         return {
             "basis": "rate", "rate": rate, "amount": None,
-            "inclusive": inclusive,
+            "inclusive": inclusive, "freight_taxable": freight_taxable,
         }
     if basis == "amount":
         if has_rate:
@@ -684,7 +701,7 @@ def _parse_tax_descriptor(
             raise QuoteInputError(f"{label}.amount must not be negative")
         return {
             "basis": "amount", "rate": None, "amount": amount,
-            "inclusive": False,
+            "inclusive": False, "freight_taxable": freight_taxable,
         }
     if has_rate or has_amount:
         raise QuoteInputError(
@@ -694,6 +711,7 @@ def _parse_tax_descriptor(
             f"{label}.inclusive is only supported for rate tax")
     return {
         "basis": basis, "rate": None, "amount": None, "inclusive": False,
+        "freight_taxable": freight_taxable,
     }
 
 
@@ -819,9 +837,13 @@ def _has_tax_fee_extension(
         else:
             return True
     for raw in line_items or []:
+        if isinstance(raw, dict) and "freight_taxable" in raw:
+            return True
         if _line_tax_override_present(raw):
             return True
     if isinstance(tax, dict):
+        if "freight_taxable" in tax:
+            return True
         inclusive = tax.get("inclusive")
         if inclusive not in (None, False, "", 0):
             return True
@@ -1010,6 +1032,10 @@ def calculate_line_items(
         ctx.prec = 28
         for index, raw in enumerate(line_items):
             line = dict(raw or {})
+            if "freight_taxable" in line:
+                raise QuoteInputError(
+                    f"line {index + 1} cannot set freight_taxable; it is "
+                    "a document-level tax setting")
             item_id = str(
                 line.get("item_id") or line.get("sku") or "").strip()
             if not item_id:
@@ -1224,6 +1250,12 @@ def calculate_line_items(
             (Decimal(row["net"]) for row in computed), Decimal("0"))
         global_rate = (
             global_tax["rate"] if global_tax["basis"] == "rate" else None)
+        rounded_freight = Decimal(_money_text(freight_value, scale))
+        freight_taxable = global_tax.get("freight_taxable")
+        freight_tax_total = Decimal("0")
+        if freight_taxable is True and global_rate is not None:
+            freight_tax_total = Decimal(_money_text(
+                rounded_freight * global_rate, scale))
         pre_fee_records: List[Dict[str, Any]] = []
         post_fee_records: List[Dict[str, Any]] = []
         pre_tax_charge_total = Decimal("0")
@@ -1255,7 +1287,7 @@ def calculate_line_items(
         per_line_tax_mode = any_override or any_inclusive
         extension_active = (
             bool(parsed_fees) or any_override or any_inclusive
-            or global_tax["inclusive"])
+            or global_tax["inclusive"] or freight_taxable is not None)
         if gross_margin is not None:
             subtotal_total = goods_subtotal
             landed_cost = subtotal_total + freight_value
@@ -1301,7 +1333,7 @@ def calculate_line_items(
                 line_tax_total = sum(
                     (value for value in line_tax_values
                      if value is not None), Decimal("0"))
-                tax_total = line_tax_total + fee_tax_total
+                tax_total = line_tax_total + fee_tax_total + freight_tax_total
             elif global_tax["basis"] == "rate":
                 line_tax_total = Decimal(_money_text(
                     goods_subtotal * global_rate, scale))
@@ -1311,10 +1343,10 @@ def calculate_line_items(
                 if rounded_line_tax_total != line_tax_total:
                     _allocate_fixed_tax(
                         computed, line_tax_values, line_tax_total, scale)
-                tax_total = line_tax_total + fee_tax_total
+                tax_total = line_tax_total + fee_tax_total + freight_tax_total
             else:
                 line_tax_total = Decimal("0")
-                tax_total = fee_tax_total
+                tax_total = fee_tax_total + freight_tax_total
             post_base = (
                 goods_subtotal + pre_tax_charge_total
                 + freight_value + tax_total)
@@ -1408,6 +1440,10 @@ def calculate_line_items(
                 tax_ref["amount"] = _money_text(tax_total, scale)
             tax_ref["line_tax"] = _money_text(line_tax_total, scale)
             tax_ref["fee_tax"] = _money_text(fee_tax_total, scale)
+            if freight_taxable is not None:
+                tax_ref["freight_taxable"] = freight_taxable
+                tax_ref["freight_tax"] = _money_text(
+                    freight_tax_total, scale)
             tax_ref["lines"] = [
                 dict(detail) for detail in line_tax_details]
             for record in pre_fee_records:
@@ -1424,6 +1460,17 @@ def calculate_line_items(
                     "source": "fee",
                     "taxable_amount": _money_text(
                         record["charge"], scale),
+                })
+            if freight_taxable is True and freight_tax_total != 0:
+                taxes_detail.append({
+                    "item_id": "freight",
+                    "basis": global_tax["basis"],
+                    "rate": (
+                        str(global_rate) if global_rate is not None else None),
+                    "amount": _money_text(freight_tax_total, scale),
+                    "currency": currency,
+                    "source": "freight",
+                    "taxable_amount": _money_text(rounded_freight, scale),
                 })
 
         total = selling_subtotal + tax_total

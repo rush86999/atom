@@ -14448,16 +14448,28 @@ def _verified_quote_tax_basis_line(result: Any) -> Optional[str]:
     for key in ("gross_margin", "selling_subtotal", "landed_cost"):
         if key in receipt:
             return None
-    for key in ("fees", "taxes"):
-        if key in receipt and receipt[key] != []:
-            return None
+    if "fees" in receipt and receipt["fees"] != []:
+        return None
     tax = receipt.get("tax")
     if not isinstance(tax, dict):
         return None
-    extra_tax_keys = set(tax) - {"basis", "rate", "amount"}
-    if extra_tax_keys and not (
-            extra_tax_keys == {"inclusive"}
-            and tax.get("inclusive") is False):
+    base_tax_keys = {"basis", "rate", "amount"}
+    detail_tax_keys = {
+        "line_tax", "fee_tax", "freight_taxable", "freight_tax", "lines",
+    }
+    extra_tax_keys = set(tax) - base_tax_keys
+    structured = False
+    if extra_tax_keys:
+        if extra_tax_keys == {"inclusive"} and tax.get("inclusive") is False:
+            pass
+        elif (detail_tax_keys <= set(tax)
+                and extra_tax_keys <= detail_tax_keys | {"inclusive"}
+                and ("inclusive" not in tax
+                     or tax.get("inclusive") is False)):
+            structured = True
+        else:
+            return None
+    if not structured and "taxes" in receipt and receipt["taxes"] != []:
         return None
     if str(tax.get("basis") or "").strip().lower() != "rate":
         return None
@@ -14503,6 +14515,22 @@ def _verified_quote_tax_basis_line(result: Any) -> Optional[str]:
     if result.get("value") is not None and (
             _quote_receipt_amount(result.get("value")) != total):
         return None
+    line_tax = fee_tax = freight_tax = None
+    freight_taxable = False
+    if structured:
+        line_tax = _quote_receipt_amount(tax.get("line_tax"))
+        fee_tax = _quote_receipt_amount(tax.get("fee_tax"))
+        freight_tax = _quote_receipt_amount(tax.get("freight_tax"))
+        freight_taxable = tax.get("freight_taxable")
+        lines = tax.get("lines")
+        tax_entries = receipt.get("taxes")
+        if (not isinstance(freight_taxable, bool)
+                or not isinstance(lines, list) or not lines
+                or not isinstance(tax_entries, list)
+                or None in (line_tax, fee_tax, freight_tax)
+                or line_tax < 0 or fee_tax < 0 or freight_tax < 0
+                or fee_tax != 0):
+            return None
     quantum = Decimal(1).scaleb(-scale)
     try:
         with localcontext() as decimal_context:
@@ -14512,10 +14540,126 @@ def _verified_quote_tax_basis_line(result: Any) -> Optional[str]:
                 + len(str(rate)) + 20)
             expected_tax = (subtotal * rate).quantize(
                 quantum, rounding=ROUND_HALF_UP)
-            if expected_tax != tax_amount:
-                return None
             if subtotal + freight + tax_amount != total:
                 return None
+            if not structured:
+                if expected_tax != tax_amount:
+                    return None
+            else:
+                if line_tax != expected_tax:
+                    return None
+                expected_freight_tax = (
+                    (freight * rate).quantize(quantum, rounding=ROUND_HALF_UP)
+                    if freight_taxable else Decimal(0))
+                if (freight_tax != expected_freight_tax
+                        or tax_amount != line_tax + fee_tax + freight_tax):
+                    return None
+                rows = result.get("rows")
+                if not isinstance(rows, list) or len(rows) != len(lines):
+                    return None
+                for row in rows:
+                    if not isinstance(row, dict):
+                        return None
+                line_amounts = Decimal(0)
+                taxable_amounts = Decimal(0)
+                line_amount_list = []
+                line_taxable_list = []
+                rounded_line_amounts = []
+                for index, line in enumerate(lines):
+                    if (not isinstance(line, dict)
+                            or set(line) != {
+                                "item_id", "basis", "amount", "currency",
+                                "source", "rate", "inclusive",
+                                "taxable_amount"}):
+                        return None
+                    item_id = line.get("item_id")
+                    if not isinstance(item_id, str) or not item_id:
+                        return None
+                    row = rows[index]
+                    if row.get("item_id") != item_id:
+                        return None
+                    line_basis = line.get("basis")
+                    line_rate = _quote_receipt_amount(line.get("rate"))
+                    line_amount = _quote_receipt_amount(line.get("amount"))
+                    line_taxable = _quote_receipt_amount(
+                        line.get("taxable_amount"))
+                    if (not isinstance(line_basis, str)
+                            or line_basis.strip().lower() != "rate"
+                            or line.get("source") != "document"
+                            or line.get("inclusive") is not False
+                            or line_rate != rate
+                            or None in (line_amount, line_taxable)
+                            or line_amount < 0 or line_taxable < 0
+                            or _quote_currency_code(line.get("currency"))
+                            != currency
+                            or _quote_receipt_amount(row.get("tax"))
+                            != line_amount
+                            or _quote_receipt_amount(row.get("net"))
+                            != line_taxable
+                            or _quote_currency_code(row.get("currency"))
+                            != currency):
+                        return None
+                    line_amounts += line_amount
+                    taxable_amounts += line_taxable
+                    line_amount_list.append(line_amount)
+                    line_taxable_list.append(line_taxable)
+                    rounded_line_amounts.append(
+                        (line_taxable * line_rate).quantize(
+                            quantum, rounding=ROUND_HALF_UP))
+                if (line_amounts != line_tax
+                        or taxable_amounts != subtotal
+                        or tax_entries[:len(lines)] != lines):
+                    return None
+                if sum(rounded_line_amounts, Decimal(0)) == line_tax:
+                    expected_line_amounts = rounded_line_amounts
+                else:
+                    from core.assignment_quote import _allocate_fixed_tax
+                    with localcontext() as allocation_context:
+                        allocation_context.prec = 28
+                        allocation_rows = [
+                            {"net": format(taxable, "f")}
+                            for taxable in line_taxable_list
+                        ]
+                        allocated_values = [None] * len(allocation_rows)
+                        _allocate_fixed_tax(
+                            allocation_rows,
+                            allocated_values,
+                            line_tax,
+                            scale,
+                        )
+                    if None in allocated_values:
+                        return None
+                    expected_line_amounts = allocated_values
+                if line_amount_list != expected_line_amounts:
+                    return None
+                freight_entries = tax_entries[len(lines):]
+                expected_freight_base = (
+                    freight if freight_taxable else Decimal(0))
+                expected_freight_entry = (
+                    freight_taxable and freight_tax != 0)
+                if len(freight_entries) != (
+                        1 if expected_freight_entry else 0):
+                    return None
+                if freight_entries:
+                    entry = freight_entries[0]
+                    if (not isinstance(entry, dict)
+                            or set(entry) != {
+                                "item_id", "basis", "rate", "amount",
+                                "currency", "source", "taxable_amount"}
+                            or entry.get("item_id") != "freight"
+                            or not isinstance(entry.get("basis"), str)
+                            or entry["basis"].strip().lower() != "rate"
+                            or _quote_receipt_amount(entry.get("rate"))
+                            != rate
+                            or _quote_receipt_amount(entry.get("amount"))
+                            != freight_tax
+                            or _quote_receipt_amount(
+                                entry.get("taxable_amount"))
+                            != expected_freight_base
+                            or _quote_currency_code(entry.get("currency"))
+                            != currency
+                            or entry.get("source") != "freight"):
+                        return None
     except DecimalException:
         return None
     subtotal_text = _quote_money_text(subtotal, scale)
@@ -14523,9 +14667,20 @@ def _verified_quote_tax_basis_line(result: Any) -> Optional[str]:
         return None
     sentence = (
         f"Tax calculated at {_quote_percentage_text(rate)} on "
-        f"{subtotal_text} {currency}.")
+        f"{subtotal_text} {currency}")
     if freight > 0:
-        sentence += " Freight excluded from tax calculation."
+        if structured and freight_taxable:
+            freight_text = _quote_money_text(freight, scale)
+            freight_tax_text = _quote_money_text(freight_tax, scale)
+            if freight_text is None or freight_tax_text is None:
+                return None
+            sentence += (
+                f" plus {freight_tax_text} {currency} tax on "
+                f"{freight_text} {currency} freight.")
+        else:
+            sentence += ". Freight excluded from tax calculation."
+    else:
+        sentence += "."
     return sentence
 
 
