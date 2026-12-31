@@ -1102,7 +1102,7 @@ describe('useChatInterface', () => {
   // API client driving the same conversation), and one turn's completion
   // ending the other's spinner hides a still-running answer behind a dead
   // composer. The local turn is released by its OWN POST resolving, or by the
-  // 120s safety net — never by somebody else's event.
+  // shared request deadline — never by somebody else's event.
   test('mismatched streaming complete does NOT reset processing', async () => {
     let resolveSend: (v: any) => void = () => {};
     mockPost.mockImplementation((url: string) => {
@@ -1220,8 +1220,8 @@ describe('useChatInterface', () => {
     expect(mockWsState.subscribe).toHaveBeenCalledWith('workspace:default');
   });
 
-  // Test 35: the 30s safety-net clears processing when no response arrives
-  test('safety-net timeout clears processing after 30 seconds', async () => {
+  // Test 35: the shared 300s deadline clears processing when no response arrives
+  test('safety-net timeout clears processing after 300 seconds', async () => {
     jest.useFakeTimers();
     try {
       let resolveSend: (v: any) => void = () => {};
@@ -1242,7 +1242,7 @@ describe('useChatInterface', () => {
         result.current.setInput('Slow');
       });
       let sendPromise: Promise<boolean>;
-      // Async act flushes the dynamic-import microtask so the 30s safety-net
+      // Async act flushes the dynamic-import microtask so the shared deadline
       // timer is armed before we advance the fake clock.
       await act(async () => {
         sendPromise = result.current.handleSend();
@@ -1251,7 +1251,7 @@ describe('useChatInterface', () => {
       expect(result.current.isProcessing).toBe(true);
 
       act(() => {
-        jest.advanceTimersByTime(120000);
+        jest.advanceTimersByTime(300000);
       });
 
       expect(result.current.isProcessing).toBe(false);

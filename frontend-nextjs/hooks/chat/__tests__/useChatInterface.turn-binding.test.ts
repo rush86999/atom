@@ -589,6 +589,241 @@ describe('useChatInterface — turn binding', () => {
     });
   });
 
+  describe('authoritative HTTP result gates streamed drafts', () => {
+    const startPendingTurn = async (result: { current: any }) => {
+      await act(async () => { result.current.setInput('question'); });
+      let resolvePost!: (v: any) => void;
+      const pendingPost = new Promise<any>((res) => { resolvePost = res; });
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') return pendingPost;
+        return Promise.resolve({ data: { success: true } });
+      });
+      act(() => { void result.current.handleSend(); });
+      await waitFor(() =>
+        expect(mockPost).toHaveBeenCalledWith('/api/chat/message', expect.anything(), expect.anything()),
+      );
+      return (data: any) => resolvePost(data);
+    };
+
+    it('keeps the composer locked and the streamed draft pending until the POST settles', async () => {
+      const { result } = mountChat();
+      const resolvePost = await startPendingTurn(result);
+
+      emitBurst([
+        token('exec-pending', 'draft '),
+        token('exec-pending', 'answer'),
+      ]);
+      emit(tokenDone('exec-pending', 'draft answer'));
+
+      // `chat_token_done` ended the websocket stream, not the turn: the draft
+      // is not a persisted answer yet and the composer must stay locked.
+      expect(result.current.isProcessing).toBe(true);
+      expect(result.current.statusMessage).toBe('Checking answer...');
+      const draft = findByExecution(result, 'exec-pending');
+      expect(draft.content).toBe('draft answer');
+      expect(draft.streaming).not.toBe(true);
+      expect(draft.pending).toBe(true);
+
+      await act(async () => {
+        resolvePost({ data: { success: true, message: 'draft answer', session_id: SESSION } });
+      });
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+
+      // The authoritative response converges on the same bubble exactly once.
+      const settled = result.current.messages.filter(
+        (m: any) => m.executionId === 'exec-pending',
+      );
+      expect(settled).toHaveLength(1);
+      expect(settled[0].content).toBe('draft answer');
+      expect(settled[0].pending).not.toBe(true);
+      expect(result.current.statusMessage).not.toBe('Checking answer...');
+    });
+
+    it('converges on one bubble when the done frame and the POST settle in the same batch', async () => {
+      const { result } = mountChat();
+      const resolvePost = await startPendingTurn(result);
+
+      await act(async () => {
+        bridge.listeners.forEach((h) => h(token('exec-same-batch', 'final ')));
+        bridge.listeners.forEach((h) => h(tokenDone('exec-same-batch', 'final draft')));
+        resolvePost({ data: { success: true, message: 'final draft', session_id: SESSION } });
+      });
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+
+      const bubbles = result.current.messages.filter(
+        (m: any) => m.executionId === 'exec-same-batch',
+      );
+      expect(bubbles).toHaveLength(1);
+      expect(bubbles[0].content).toBe('final draft');
+      expect(bubbles[0].pending).not.toBe(true);
+    });
+
+    it('does not mark or settle another execution’s stream while the POST is in flight', async () => {
+      const { result } = mountChat();
+      const resolvePost = await startPendingTurn(result);
+
+      // First frame binds this panel's own execution.
+      emit(token('exec-mine', 'mine'));
+      // A second turn on the same session (other tab) completes independently.
+      emitBurst([
+        token('exec-other', 'other '),
+        tokenDone('exec-other', 'other answer'),
+      ]);
+
+      expect(result.current.isProcessing).toBe(true);
+      expect(result.current.statusMessage).not.toBe('Checking answer...');
+      expect(findByExecution(result, 'exec-other')?.content).toBe('other answer');
+      expect(findByExecution(result, 'exec-other')?.pending).not.toBe(true);
+
+      await act(async () => {
+        resolvePost({ data: { success: true, message: 'mine', session_id: SESSION } });
+      });
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+      expect(findByExecution(result, 'exec-mine')?.content).toBe('mine');
+      expect(findByExecution(result, 'exec-other')?.content).toBe('other answer');
+    });
+
+    it('clears the checking status and discards the draft when the POST reports failure', async () => {
+      const { result } = mountChat();
+      const resolvePost = await startPendingTurn(result);
+
+      emitBurst([
+        token('exec-review-fail', 'optimistic draft'),
+        tokenDone('exec-review-fail', 'optimistic draft'),
+      ]);
+      expect(result.current.statusMessage).toBe('Checking answer...');
+
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: false,
+            message: 'Request incomplete',
+            session_id: SESSION,
+            execution_id: 'exec-review-fail',
+            error_code: 'outcome_unconfirmed',
+            failure_reason: 'outcome_unconfirmed',
+          },
+        });
+      });
+      await waitFor(() => expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'error' && m.errorCode === 'outcome_unconfirmed',
+        ),
+      ).toBe(true));
+
+      expect(result.current.isProcessing).toBe(false);
+      expect(result.current.statusMessage).not.toBe('Checking answer...');
+      expect(findByExecution(result, 'exec-review-fail')).toBeUndefined();
+      expect(result.current.messages.some((m: any) => m.pending === true)).toBe(false);
+      expect(
+        result.current.messages.filter((m: any) => m.type === 'error'),
+      ).toHaveLength(1);
+    });
+
+    it('handleStop discards the unverified draft and keeps the stop notice; late frames cannot resurrect or re-lock', async () => {
+      const { result } = mountChat();
+      // An earlier confirmed turn must survive this stop.
+      emitBurst([token('exec-stop-earlier', 'confirmed earlier answer')]);
+      emit(tokenDone('exec-stop-earlier', 'confirmed earlier answer'));
+
+      await startPendingTurn(result);
+
+      emitBurst([
+        token('exec-stop', 'partial'),
+        tokenDone('exec-stop', 'partial'),
+      ]);
+      expect(result.current.isProcessing).toBe(true);
+      expect(result.current.statusMessage).toBe('Checking answer...');
+
+      await act(async () => { await result.current.handleStop(); });
+      expect(result.current.isProcessing).toBe(false);
+      expect(result.current.statusMessage).not.toBe('Checking answer...');
+      expect(findByExecution(result, 'exec-stop')).toBeUndefined();
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && m.content === 'partial',
+        ),
+      ).toBe(false);
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'system' && m.content === '🚫 Agent execution stopped by user.',
+        ),
+      ).toBe(true);
+      expect(findByExecution(result, 'exec-stop-earlier')?.content).toBe('confirmed earlier answer');
+
+      // Frames flushed after the stop are still for the aborted turn and must
+      // neither recreate the provisional answer nor re-lock the composer.
+      emitBurst([token('exec-stop', ' late'), tokenDone('exec-stop', 'partial late')]);
+      expect(result.current.isProcessing).toBe(false);
+      expect(result.current.statusMessage).not.toBe('Checking answer...');
+      expect(findByExecution(result, 'exec-stop')).toBeUndefined();
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && String(m.content).includes('partial'),
+        ),
+      ).toBe(false);
+    });
+
+    it('handleStop before React commits a queued token leaves no leaked draft', async () => {
+      const { result } = mountChat();
+      await startPendingTurn(result);
+
+      let stopPromise!: Promise<void>;
+      // Queue the token's React update and stop before that batch commits.
+      await act(async () => {
+        bridge.listeners.forEach((h) => h(token('exec-stop-queued', 'leaked draft')));
+        stopPromise = result.current.handleStop();
+      });
+      await act(async () => { await stopPromise; });
+
+      expect(result.current.isProcessing).toBe(false);
+      expect(findByExecution(result, 'exec-stop-queued')).toBeUndefined();
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && String(m.content).includes('leaked draft'),
+        ),
+      ).toBe(false);
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'system' && m.content === '🚫 Agent execution stopped by user.',
+        ),
+      ).toBe(true);
+
+      emitBurst([
+        token('exec-stop-queued', ' late'),
+        tokenDone('exec-stop-queued', 'leaked draft late'),
+      ]);
+      expect(findByExecution(result, 'exec-stop-queued')).toBeUndefined();
+      expect(result.current.isProcessing).toBe(false);
+    });
+
+    it('a legacy streaming:complete while the POST is pending cannot unlock or append an answer', async () => {
+      const { result } = mountChat();
+      const resolvePost = await startPendingTurn(result);
+
+      emit({ type: 'streaming:start', id: 'legacy-pending' });
+      emit({ type: 'streaming:complete', id: 'legacy-pending', content: 'legacy false answer' });
+
+      // The legacy completion must not clear the lock, change the checking
+      // status, or surface its content as this turn's completed answer.
+      expect(result.current.isProcessing).toBe(true);
+      expect(result.current.statusMessage).toBe('Checking answer...');
+      expect(result.current.currentStreamId).toBeNull();
+      expect(answers(result).some((m: any) => m.content === 'legacy false answer')).toBe(false);
+
+      await act(async () => {
+        resolvePost({ data: { success: true, message: 'authoritative answer', session_id: SESSION } });
+      });
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+      expect(answers(result).some((m: any) => m.content === 'authoritative answer')).toBe(true);
+      expect(answers(result).some((m: any) => m.content === 'legacy false answer')).toBe(false);
+
+      // A late legacy completion for the discarded id cannot settle again.
+      emit({ type: 'streaming:complete', id: 'legacy-pending', content: 'legacy false answer' });
+      expect(answers(result).some((m: any) => m.content === 'legacy false answer')).toBe(false);
+    });
+  });
+
   describe('structured failure after a streamed draft', () => {
     const failedResponse = (overrides: Record<string, any> = {}) => ({
       data: {
@@ -845,6 +1080,169 @@ describe('useChatInterface — turn binding', () => {
       expect(answer?.documentSources).toEqual([
         { resourceId: 'hist-1', fileName: 'History.pdf' },
       ]);
+    });
+  });
+
+  describe('shared 300-second request deadline', () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    /** Flush the initial history effect before a fake-timer test starts a turn. */
+    const mountSettledChat = async () => {
+      const rendered = mountChat();
+      for (let i = 0; i < 20; i += 1) {
+        await act(async () => { await Promise.resolve(); });
+      }
+      return rendered;
+    };
+
+    /** Start a turn whose POST stays pending, flushing the dynamic import. */
+    const startPendingTurn = async (result: { current: any }) => {
+      await act(async () => { result.current.setInput('question'); });
+      let resolvePost!: (v: any) => void;
+      let rejectPost!: (e: any) => void;
+      const pendingPost = new Promise<any>((res, rej) => {
+        resolvePost = res;
+        rejectPost = rej;
+      });
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') return pendingPost;
+        return Promise.resolve({ data: { success: true } });
+      });
+      act(() => { void result.current.handleSend(); });
+      for (let i = 0; i < 20; i += 1) {
+        if (mockPost.mock.calls.some(([url]) => url === '/api/chat/message')) break;
+        await act(async () => { await Promise.resolve(); });
+      }
+      expect(mockPost).toHaveBeenCalledWith('/api/chat/message', expect.anything(), expect.anything());
+      return { resolvePost, rejectPost };
+    };
+
+    it('accepts a valid response after 150 seconds without timing out', async () => {
+      jest.useFakeTimers();
+      const { result } = await mountSettledChat();
+      const { resolvePost } = await startPendingTurn(result);
+      const postCall = mockPost.mock.calls.find(([url]) => url === '/api/chat/message');
+      expect(postCall?.[2]?.timeout).toBe(300000);
+
+      emitBurst([
+        token('exec-slow', 'slow '),
+        tokenDone('exec-slow', 'slow answer'),
+      ]);
+      act(() => { jest.advanceTimersByTime(150000); });
+
+      expect(result.current.isProcessing).toBe(true);
+      expect(result.current.statusMessage).toBe('Checking answer...');
+      expect(findByExecution(result, 'exec-slow')?.pending).toBe(true);
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'error' && /timed out/i.test(String(m.content)),
+        ),
+      ).toBe(false);
+
+      await act(async () => {
+        resolvePost({ data: { success: true, message: 'slow answer', session_id: SESSION } });
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      });
+
+      expect(result.current.isProcessing).toBe(false);
+      expect(result.current.statusMessage).not.toBe('Checking answer...');
+      const settled = findByExecution(result, 'exec-slow');
+      expect(settled?.content).toBe('slow answer');
+      expect(settled?.pending).not.toBe(true);
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'error' && /timed out/i.test(String(m.content)),
+        ),
+      ).toBe(false);
+    });
+
+    it('discards an unconfirmed streamed draft, shows an incomplete notice, and rejects late frames and results', async () => {
+      jest.useFakeTimers();
+      const { result } = await mountSettledChat();
+
+      // An earlier, confirmed turn must survive this turn's timeout.
+      emitBurst([token('exec-timeout-earlier', 'confirmed earlier answer')]);
+      emit(tokenDone('exec-timeout-earlier', 'confirmed earlier answer'));
+
+      const { resolvePost } = await startPendingTurn(result);
+      emitBurst([
+        token('exec-timeout', 'provisional draft'),
+        tokenDone('exec-timeout', 'provisional draft'),
+      ]);
+      expect(result.current.isProcessing).toBe(true);
+      expect(result.current.statusMessage).toBe('Checking answer...');
+      expect(findByExecution(result, 'exec-timeout')?.pending).toBe(true);
+
+      act(() => { jest.advanceTimersByTime(300000); });
+
+      // The draft was never confirmed saved: it is gone, not silently finalized.
+      expect(result.current.isProcessing).toBe(false);
+      expect(result.current.statusMessage).not.toBe('Checking answer...');
+      expect(findByExecution(result, 'exec-timeout')).toBeUndefined();
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && String(m.content).includes('provisional draft'),
+        ),
+      ).toBe(false);
+      expect(result.current.messages.some((m: any) => m.pending === true)).toBe(false);
+
+      const notice = result.current.messages.find(
+        (m: any) => m.type === 'error' && /timed out/i.test(String(m.content)),
+      );
+      expect(notice).toBeDefined();
+      expect(notice.content).toMatch(/incomplete/i);
+      expect(notice.content).toMatch(/300 seconds/i);
+      expect(notice.content).not.toMatch(/120 seconds/i);
+      expect(notice.content).toMatch(/history/i);
+      expect(notice.content).toMatch(/retry/i);
+      expect(findByExecution(result, 'exec-timeout-earlier')?.content).toBe('confirmed earlier answer');
+
+      // Late token frames for the timed-out execution cannot resurrect the draft.
+      emitBurst([
+        token('exec-timeout', ' late'),
+        tokenDone('exec-timeout', 'provisional draft late'),
+      ]);
+      expect(findByExecution(result, 'exec-timeout')).toBeUndefined();
+      expect(result.current.isProcessing).toBe(false);
+
+      // The late HTTP success is stale and must not settle or append an answer.
+      await act(async () => {
+        resolvePost({ data: { success: true, message: 'stale saved answer', session_id: SESSION } });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && String(m.content).includes('stale saved answer'),
+        ),
+      ).toBe(false);
+      expect(result.current.isProcessing).toBe(false);
+      expect(result.current.messages.filter((m: any) => m.type === 'error')).toHaveLength(1);
+      expect(findByExecution(result, 'exec-timeout-earlier')?.content).toBe('confirmed earlier answer');
+    });
+
+    it('ignores a late POST rejection after the timeout without adding an error or re-locking', async () => {
+      jest.useFakeTimers();
+      const { result } = await mountSettledChat();
+      const { rejectPost } = await startPendingTurn(result);
+      emitBurst([
+        token('exec-timeout-reject', 'provisional draft'),
+        tokenDone('exec-timeout-reject', 'provisional draft'),
+      ]);
+
+      act(() => { jest.advanceTimersByTime(300000); });
+      expect(result.current.messages.filter((m: any) => m.type === 'error')).toHaveLength(1);
+
+      await act(async () => {
+        rejectPost(new Error('aborted after timeout'));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.messages.filter((m: any) => m.type === 'error')).toHaveLength(1);
+      expect(result.current.isProcessing).toBe(false);
+      expect(findByExecution(result, 'exec-timeout-reject')).toBeUndefined();
     });
   });
 });

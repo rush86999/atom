@@ -33,9 +33,18 @@ type TurnBoundMessage = ChatMessageData & {
     executionId?: string;
     /** True while tokens for this turn are still arriving. */
     streaming?: boolean;
+    /** True while a streamed draft is visible but this panel's authoritative
+     * HTTP POST has not settled yet. A draft is not a finished answer. */
+    pending?: boolean;
     /** The agent that produced this turn, when the frame carried one. */
     agentId?: string;
 };
+
+const CHECKING_ANSWER_STATUS = "Checking answer...";
+const DEFAULT_STATUS_MESSAGE = "Agent is thinking...";
+/** Hard client deadline for one /api/chat/message turn. The abort timer, the
+ * request timeout, and the timeout notice all share this single value. */
+const CHAT_REQUEST_TIMEOUT_MS = 300000;
 
 /** Stable, turn-unique bubble id. Keying on the EXECUTION (not the session)
  * is what lets two turns coexist: a session-keyed id is reused across turns,
@@ -94,7 +103,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     // to vision-capable models via the chat request images field.
     const [pendingImages, setPendingImages] = useState<string[]>([]);
     const [isProcessing, setIsProcessing] = useState(false);
-    const [statusMessage, setStatusMessage] = useState("Agent is thinking...");
+    const [statusMessage, setStatusMessage] = useState(DEFAULT_STATUS_MESSAGE);
     // BACKGROUND-RUN INDICATOR (2026-09-29): a turn that forked a canvas
     // edit to the background ("still running in the background") binds a
     // pending chip to THIS run — spinner until the terminal
@@ -130,14 +139,26 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     // the user's) — so the "Reasoning Process" drawer never showed anything on
     // the main chat page.
     const _pendingStepsRef = useRef<ReasoningStep[]>([]);
-    // Executions whose provisional streamed assistant was discarded by an
-    // authoritative structured-failure response. A late token/done/step frame
-    // for that execution must not re-create the bubble the failure removed.
+    // Executions whose provisional streamed assistant was discarded by a
+    // settled turn (authoritative failure, timeout, or user stop). A late
+    // token/done/step frame for that execution must not re-create the bubble.
     const _discardedExecutionsRef = useRef<Set<string>>(new Set());
+    // Legacy streaming:* ids that can no longer settle this panel: started or
+    // completed while an authoritative POST was pending, or cut off by a
+    // stop/timeout. Legacy ids are not chat_token execution ids.
+    const _discardedLegacyStreamsRef = useRef<Set<string>>(new Set());
+    const _legacyStreamIdRef = useRef<string | null>(null);
     // Monotonic per-panel sequence for local, non-execution-bound messages.
     // A fixed id (or Date.now() alone) repeats when the same refusal is
     // submitted twice, giving React duplicate message keys.
     const _localMessageSeqRef = useRef(0);
+    // True from the start of this panel's own POST until the authoritative HTTP
+    // result (or an abort/timeout) settles it. A websocket `chat_token_done`
+    // ends the STREAM, not the turn: the draft stays pending and the composer
+    // stays locked until persistence is confirmed.
+    const _awaitingAuthoritativeRef = useRef(false);
+    // Per-send generation so an old request's finally cannot unlock a newer turn.
+    const _sendSeqRef = useRef(0);
 
     // Turn ownership (which execution this panel's POST is waiting on, which
     // session it is showing, how many frames it declined to bind) lives in
@@ -156,6 +177,30 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
 
     const scrollToBottom = useCallback(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, []);
+
+    // Remove a provisional draft that was never confirmed as a saved answer
+    // (timeout or user stop). Only a bubble still marked pending is removed, so
+    // stopping after an earlier turn was confirmed cannot delete that saved
+    // answer. The execution is blacklisted so late frames cannot resurrect it.
+    const discardUnconfirmedDraft = useCallback((execution: string | null) => {
+        if (!execution) return;
+        _discardedExecutionsRef.current.add(execution);
+        const id = streamBubbleId(execution);
+        setMessages(prev => prev.some(m => m.type === "assistant" && m.id === id && m.pending)
+            ? prev.filter(m => !(m.type === "assistant" && m.id === id && m.pending))
+            : prev);
+    }, []);
+
+    // Remove this turn's provisional streamed draft after an authoritative
+    // failure, and refuse to let late frames re-create it.
+    const discardPendingDraft = useCallback((execution: string | null) => {
+        if (!execution) return;
+        _discardedExecutionsRef.current.add(execution);
+        const id = streamBubbleId(execution);
+        setMessages(prev => prev.some(m => m.type === "assistant" && m.id === id)
+            ? prev.filter(m => !(m.type === "assistant" && m.id === id))
+            : prev);
     }, []);
 
     const loadSessionHistory = useCallback(async (sid: string) => {
@@ -350,11 +395,13 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             images,
         } as any;
 
+        const sendSeq = ++_sendSeqRef.current;
+        _awaitingAuthoritativeRef.current = true;
         setMessages(prev => [...prev, userMsg]);
         setInput("");
         setPendingImages([]);
         setIsProcessing(true);
-        setStatusMessage("Agent is thinking...");
+        setStatusMessage(DEFAULT_STATUS_MESSAGE);
         _restFulfilledRef.current = false;
         // This turn's steps belong to THIS turn's reply — drop any stragglers
         // buffered from a turn that never resolved.
@@ -376,11 +423,44 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             const requestId = (typeof crypto !== "undefined" && crypto.randomUUID
                 ? crypto.randomUUID()
                 : `req_${Date.now()}_${Math.random().toString(36).slice(2)}`);
-            // Safety-net: reset isProcessing after 120s if no response/stream-complete.
+            // Safety-net: reset isProcessing after the shared request deadline
+            // if no response/stream-complete.
             if (processingTimeoutRef.current) clearTimeout(processingTimeoutRef.current);
             processingTimeoutRef.current = setTimeout(() => {
+                if (_sendSeqRef.current !== sendSeq) return;
+                processingTimeoutRef.current = null;
+                // No authoritative result arrived in time. Invalidate this send
+                // BEFORE unlocking so a later POST resolution/rejection is stale
+                // and cannot converge, append, or settle over the next turn.
+                _sendSeqRef.current += 1;
+                _awaitingAuthoritativeRef.current = false;
+                if (abortControllerRef.current) {
+                    abortControllerRef.current.abort();
+                    abortControllerRef.current = null;
+                }
+                const timedOutExecution = turn.localExecution();
+                // The streamed text was only a provisional draft. Remove it
+                // instead of leaving it looking like a saved final answer, and
+                // blacklist its execution against late token/done frames.
+                discardUnconfirmedDraft(timedOutExecution);
+                _pendingStepsRef.current = [];
+                const activeLegacyId = _legacyStreamIdRef.current;
+                if (activeLegacyId) {
+                    _discardedLegacyStreamsRef.current.add(activeLegacyId);
+                    _legacyStreamIdRef.current = null;
+                }
+                setCurrentStreamId(null);
+                setStatusMessage(prev => (
+                    prev === CHECKING_ANSWER_STATUS ? DEFAULT_STATUS_MESSAGE : prev
+                ));
                 setIsProcessing(false);
-            }, 120000);
+                setMessages(prev => [...prev, {
+                    id: `incomplete-timeout-${timedOutExecution || sendSeq}`,
+                    type: "error",
+                    content: `Response incomplete (timeout): this request timed out after ${CHAT_REQUEST_TIMEOUT_MS / 1000} seconds before the answer could be confirmed as saved. Check chat history before you retry.`,
+                    timestamp: new Date(),
+                }]);
+            }, CHAT_REQUEST_TIMEOUT_MS);
 
             const response = await apiClient.post("/api/chat/message", {
                 message: effectiveInput,
@@ -410,14 +490,17 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             }, {
                 signal: abortControllerRef.current.signal,
                 // Local 8B assessment turns (selection + grounded review +
-                // guards) can exceed the old 120 s client bound. The backend's
+                // guards) can exceed a short client bound. The backend's
                 // ATOM_CHAT_TURN_BUDGET_SECONDS remains the hard stop; give the
                 // served boundary room to receive the validated result.
-                timeout: 300000,
+                timeout: CHAT_REQUEST_TIMEOUT_MS,
                 // @ts-ignore
                 retry: false
             }) as any;
 
+            // The user stopped (or a newer turn superseded this one) while the
+            // POST was in flight: its late body must not append or converge.
+            if (_sendSeqRef.current !== sendSeq) return false;
             setActiveAttachments([]);
             const data = response.data;
 
@@ -437,14 +520,24 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     onSessionCreated?.(data.session_id);
                 }
                 const busyExecutionId = data.execution_id;
+                // Prefer the execution this panel actually bound its stream to;
+                // an HTTP echo of a different id must not delete another turn's
+                // draft.
+                const discardedBusyExecutionId = turn.localExecution() || busyExecutionId || null;
+                if (discardedBusyExecutionId) {
+                    _discardedExecutionsRef.current.add(discardedBusyExecutionId);
+                }
                 const busyMessageId =
                     `model-busy-${busyExecutionId || Date.now()}`;
+                const streamedBusyMessageId =
+                    `model-busy-${discardedBusyExecutionId || Date.now()}`;
                 setMessages(prev => [
                     ...prev.filter(m => !(
                         (m.type === "assistant"
-                         && !!busyExecutionId
-                         && m.id === streamBubbleId(busyExecutionId))
-                        || (m.type === "error" && m.id === busyMessageId)
+                         && !!discardedBusyExecutionId
+                         && m.id === streamBubbleId(discardedBusyExecutionId))
+                        || (m.type === "error"
+                         && (m.id === busyMessageId || m.id === streamedBusyMessageId))
                     )),
                     {
                         id: busyMessageId,
@@ -485,6 +578,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     ? "no-suitable-configured-model"
                     : "no-provider";
                 const refusalId = `${refusalPrefix}-${++_localMessageSeqRef.current}`;
+                discardPendingDraft(turn.localExecution());
                 setMessages(prev => [...prev, {
                     id: refusalId,
                     type: "system",
@@ -505,6 +599,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 if (data.session_id && data.session_id !== "unknown") {
                     onSessionCreated?.(data.session_id);
                 }
+                discardPendingDraft(turn.localExecution());
                 setMessages(prev => [...prev, {
                     id: "budget-exceeded",
                     type: "error",
@@ -516,7 +611,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
 
             // Turn-budget exhausted: the backend bounded this turn's reply
             // generation and answered with a structured failure instead of
-            // letting the request run past this client's 120s timeout. Render
+            // letting the request run past the shared client timeout. Render
             // it as a retryable error bubble — do NOT fall through to the
             // success path, which would show an empty reply.
             if (data && data.error_code === "turn_budget_exceeded") {
@@ -527,6 +622,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 if (data.session_id && data.session_id !== "unknown") {
                     onSessionCreated?.(data.session_id);
                 }
+                discardPendingDraft(turn.localExecution());
                 setMessages(prev => [...prev, {
                     id: `turn-budget-${Date.now()}`,
                     type: "error",
@@ -665,7 +761,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 // position under the right question, its execution binding and
                 // any reasoning the stream already attached). Appending here is
                 // what produced two bubbles with the same answer.
-                const converged = turn.converge(messagesRef.current, {
+                // Run inside the functional update so a token/done update still
+                // queued in the same React batch is seen: a stale snapshot would
+                // miss the pending draft and append a duplicate beside it.
+                setMessages(prev => turn.converge(prev, {
                     content: data.message,
                     actions: agentMsg.actions,
                     model: agentMsg.model,
@@ -675,20 +774,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     ...(agentMsg.teaching ? { teaching: agentMsg.teaching } : {}),
                     ...(agentMsg.documentSources ? { documentSources: agentMsg.documentSources } : {}),
                     ...(reasoningTrace.length ? { reasoningTrace } : {}),
-                });
-                if (converged) {
-                    setMessages(converged);
-                    _restFulfilledRef.current = true;
-                    if (chatTurnTouchedCanvas(data)) {
-                        void syncCanvasFromStore(
-                            data.metadata?.canvas_edit?.canvas_id
-                            || data.metadata?.canvas_action?.canvas_id
-                            || undefined,
-                        );
-                    }
-                    return true;
-                }
-                setMessages(prev => [...prev, agentMsg]);
+                    // The HTTP response is the authoritative result: the
+                    // streamed draft is no longer pending.
+                    pending: false,
+                }) ?? [...prev, agentMsg]);
                 // Mark this generation as REST-fulfilled so the WebSocket
                 // streaming:complete path doesn't append a duplicate.
                 _restFulfilledRef.current = true;
@@ -710,13 +799,27 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 throw new Error(data.error || "Failed to process request");
             }
         } catch (error) {
+            if (_sendSeqRef.current !== sendSeq) return false;
+            // A transport/parse failure is not a persisted answer either: drop
+            // this turn's provisional draft and keep late frames from reviving it.
+            const failedExecutionId = turn.localExecution();
+            if (failedExecutionId) {
+                _discardedExecutionsRef.current.add(failedExecutionId);
+            }
             console.error("Chat error:", error);
-            setMessages(prev => [...prev, {
-                id: "error",
-                type: "system",
-                content: "⚠️ I encountered an error. Please check your connection and try again.",
-                timestamp: new Date(),
-            }]);
+            setMessages(prev => [
+                ...prev.filter(m => !(
+                    m.type === "assistant"
+                    && !!failedExecutionId
+                    && m.id === streamBubbleId(failedExecutionId)
+                )),
+                {
+                    id: "error",
+                    type: "system",
+                    content: "⚠️ I encountered an error. Please check your connection and try again.",
+                    timestamp: new Date(),
+                },
+            ]);
             return false;
         } finally {
             // Clear the safety-net timeout on EVERY exit path, not just
@@ -724,11 +827,19 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             // budget_exceeded, network failure) left the 30s timer armed, so
             // it later fired setIsProcessing(false) during an unrelated future
             // interaction (BUG-014).
-            if (processingTimeoutRef.current) {
-                clearTimeout(processingTimeoutRef.current);
-                processingTimeoutRef.current = null;
+            // Only the turn still owning the composer may settle it: an aborted
+            // or superseded POST must not unlock a newer turn.
+            if (_sendSeqRef.current === sendSeq) {
+                if (processingTimeoutRef.current) {
+                    clearTimeout(processingTimeoutRef.current);
+                    processingTimeoutRef.current = null;
+                }
+                _awaitingAuthoritativeRef.current = false;
+                setStatusMessage(prev => (
+                    prev === CHECKING_ANSWER_STATUS ? DEFAULT_STATUS_MESSAGE : prev
+                ));
+                setIsProcessing(false);
             }
-            setIsProcessing(false);
         }
     };
 
@@ -829,6 +940,26 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             clearTimeout(processingTimeoutRef.current);
             processingTimeoutRef.current = null;
         }
+        // Stopping is itself the settlement: a late frame from the aborted turn
+        // must not mutate its draft, leave the composer pending or re-lock it.
+        _sendSeqRef.current += 1;
+        _awaitingAuthoritativeRef.current = false;
+        const stoppedExecution = turn.localExecution();
+        // The stop notice below is the only terminal outcome. A draft streamed
+        // before the stop was never confirmed as saved, so remove it rather
+        // than leaving it looking like a completed answer, and reject its late
+        // frames. Confirmed earlier turns are untouched.
+        discardUnconfirmedDraft(stoppedExecution);
+        _pendingStepsRef.current = [];
+        const activeLegacyId = _legacyStreamIdRef.current;
+        if (activeLegacyId) {
+            _discardedLegacyStreamsRef.current.add(activeLegacyId);
+            _legacyStreamIdRef.current = null;
+        }
+        setCurrentStreamId(null);
+        setStatusMessage(prev => (
+            prev === CHECKING_ANSWER_STATUS ? DEFAULT_STATUS_MESSAGE : prev
+        ));
         // Best-effort: tell the backend to cancel the in-flight processing
         // so it stops consuming tokens / executing tools. Non-blocking — the
         // frontend proceeds regardless.
@@ -937,18 +1068,11 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         }
     }, [sessionId, initialAgentId, loadSessionHistory]);
 
-    // Synchronous view of the transcript. A `setMessages` updater body runs
-    // LATER, when React processes the update, so anything that has to branch on
-    // the current contents (rather than merely transform them) has to read it
-    // from here — otherwise it reads `false` for a bubble that is about to be
-    // found.
-    const messagesRef = useRef<TurnBoundMessage[]>(messages);
     const loadSessionHistoryRef = useRef<((sid: string) => Promise<void>) | null>(null);
     const toastRef = useRef(toast);
     const sessionIdRef = useRef(sessionId);
     const _pendingStepsRef2 = _pendingStepsRef;
     useEffect(() => {
-        messagesRef.current = messages;
         loadSessionHistoryRef.current = loadSessionHistory;
         toastRef.current = toast;
         sessionIdRef.current = sessionId;
@@ -988,18 +1112,47 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             void loadSessionHistoryRef.current?.(msg.session_id);
         },
         onLocalTurnSettled: () => {
-            setIsProcessing(false);
+            // A `chat_token_done` frame ends the websocket STREAM, not the turn:
+            // the HTTP POST is what persists the answer and unlocks the composer.
+            // Keep the turn locked and surface the existing processing status
+            // until the authoritative result (or abort/timeout) settles it.
+            if (_awaitingAuthoritativeRef.current) {
+                setStatusMessage(CHECKING_ANSWER_STATUS);
+                return;
+            }
             if (processingTimeoutRef.current) {
                 clearTimeout(processingTimeoutRef.current);
                 processingTimeoutRef.current = null;
             }
+            setStatusMessage(prev => (
+                prev === CHECKING_ANSWER_STATUS ? DEFAULT_STATUS_MESSAGE : prev
+            ));
+            setIsProcessing(false);
         },
         renderStream: (action) => {
             // The authoritative failure already discarded this turn's draft;
             // a frame flushed after it must not resurrect the bubble.
             if (_discardedExecutionsRef.current.has(action.execution)) return;
+            // A draft that streamed for THIS panel's still-unconfirmed turn is
+            // not a finished answer until the HTTP POST converges on it. Capture
+            // that at frame arrival: a Stop/timeout in the same batch clears the
+            // ref before the queued React updater runs.
+            const pendingWhenArrived = _awaitingAuthoritativeRef.current
+                && turn.localExecution() === action.execution;
+            const markLocalPending = (next: TurnBoundMessage[]) => {
+                if (!pendingWhenArrived) return next;
+                const id = streamBubbleId(action.execution);
+                return next.map(m => (m.id === id ? { ...m, pending: true } : m));
+            };
+            const applyFrameUnlessDiscarded = (
+                apply: (prev: TurnBoundMessage[]) => TurnBoundMessage[],
+            ) => (prev: TurnBoundMessage[]) => {
+                if (_discardedExecutionsRef.current.has(action.execution)) return prev;
+                return markLocalPending(apply(prev));
+            };
             if (action.kind === "token") {
-                setMessages(prev => turn.applyTokenFrame(prev, action.execution, action.delta, action.agentId));
+                setMessages(applyFrameUnlessDiscarded(prev =>
+                    turn.applyTokenFrame(prev, action.execution, action.delta, action.agentId)));
                 return;
             }
             // The reserved busy frame is a retryable terminal error, not an
@@ -1009,24 +1162,28 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 const busyExecutionId = action.execution;
                 const busyMessageId =
                     `model-busy-${busyExecutionId || Date.now()}`;
-                setMessages(prev => [
-                    ...prev.filter(m => !(
-                        (m.type === "assistant"
-                         && !!busyExecutionId
-                         && m.id === streamBubbleId(busyExecutionId))
-                        || (m.type === "error" && m.id === busyMessageId)
-                    )),
-                    {
-                        id: busyMessageId,
-                        type: "error",
-                        content: BUSY_STREAM_ERROR_TEXT,
-                        errorCode: "model_busy",
-                        timestamp: new Date(),
-                    },
-                ]);
+                setMessages(prev => {
+                    if (_discardedExecutionsRef.current.has(action.execution)) return prev;
+                    return [
+                        ...prev.filter(m => !(
+                            (m.type === "assistant"
+                             && !!busyExecutionId
+                             && m.id === streamBubbleId(busyExecutionId))
+                            || (m.type === "error" && m.id === busyMessageId)
+                        )),
+                        {
+                            id: busyMessageId,
+                            type: "error",
+                            content: BUSY_STREAM_ERROR_TEXT,
+                            errorCode: "model_busy",
+                            timestamp: new Date(),
+                        },
+                    ];
+                });
                 return;
             }
-            setMessages(prev => turn.applyDoneFrame(prev, action.execution, action.content));
+            setMessages(applyFrameUnlessDiscarded(prev =>
+                turn.applyDoneFrame(prev, action.execution, action.content)));
         },
         onReasoningStep: (rawStep, execution, agentId) => {
             // A late step must not open a fresh assistant bubble for a turn the
@@ -1062,11 +1219,38 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             setPendingApproval(null);
             setStatusMessage("Resuming execution...");
         },
-        onLegacyStreamStart: (id) => { setCurrentStreamId(id); },
+        onLegacyStreamStart: (id) => {
+            // While the authoritative POST is pending, a legacy stream cannot
+            // own this turn's answer. Ignore it and remember its id so a
+            // matching completion cannot append or unlock after the POST.
+            if (_awaitingAuthoritativeRef.current || _discardedLegacyStreamsRef.current.has(id)) {
+                _discardedLegacyStreamsRef.current.add(id);
+                return;
+            }
+            _legacyStreamIdRef.current = id;
+            setCurrentStreamId(id);
+        },
         onLegacyStreamDone: (id, content) => {
-            // Only ever called for the stream THIS panel started (the shared
-            // layer drops foreign and unidentifiable completions), so it is
-            // safe to resolve the turn here.
+            const legacyId = typeof id === "string" && id ? id : null;
+            // A completion that arrived while the POST is pending (or belongs
+            // to a legacy stream already cut off by stop/timeout) is not a
+            // terminal settlement: never append it, clear the safety timer, or
+            // unlock a turn the authoritative result has not settled yet.
+            if (_awaitingAuthoritativeRef.current
+                || (legacyId !== null && _discardedLegacyStreamsRef.current.has(legacyId))) {
+                if (legacyId) _discardedLegacyStreamsRef.current.add(legacyId);
+                if (!legacyId || _legacyStreamIdRef.current === legacyId) {
+                    _legacyStreamIdRef.current = null;
+                    setCurrentStreamId(null);
+                }
+                if (_awaitingAuthoritativeRef.current) {
+                    setStatusMessage(CHECKING_ANSWER_STATUS);
+                }
+                return;
+            }
+            // Only ever called for the stream THIS panel started in legacy-only
+            // mode (the shared layer drops foreign and unidentifiable
+            // completions), so it is safe to resolve the turn here.
             if (!_restFulfilledRef.current) {
                 const wsBuffered = _pendingStepsRef.current;
                 _pendingStepsRef.current = [];
@@ -1079,6 +1263,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     ...(wsBuffered.length ? { reasoningTrace: wsBuffered } : {}),
                 }]);
             }
+            _legacyStreamIdRef.current = null;
             setCurrentStreamId(null);
             setIsProcessing(false);
             if (processingTimeoutRef.current) {
