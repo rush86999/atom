@@ -63,11 +63,12 @@ the result.
 
 In **Assignments**, enter an objective such as finding the published
 maintenance manual for a product. Select **Let the employee decide the next
-supported work**. With no data source, connected read, or discovery scope
-selected, check **Start with public research**. To limit results to a
-publisher, enter its public domain, such as `example.org`. Choose **Research brief
-(Word)** if you want a document containing the approved search's citations
-and excerpts, then start the assignment.
+supported work**. Clear any selected data sources, including a preselected
+workbook, and leave discovery and connected reads off. Then check **Start
+with public research**. To limit results to a publisher, enter its public
+domain, such as `example.org`. Choose **Research brief (Word)** if you want a
+document containing the approved search's citations and excerpts, then start
+the assignment.
 
 Answer the employee's question with public search terms. Open the approval
 request and check the exact query before approving it. The approved query
