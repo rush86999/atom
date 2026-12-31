@@ -1720,6 +1720,55 @@ def test_email_fact_suggestions_preview_rejects_stale_revision_after_await(
     assert db.query(ConversationEvent).count() == 0
 
 
+def test_email_fact_suggestions_preview_timeout_is_bounded_and_unavailable(
+        route_env, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    import api.conversation_learning_routes as learning_routes
+
+    client = route_env["client"]
+    evidence = _email_preview_evidence(route_env)
+    calls = _install_preview_model(
+        monkeypatch,
+        lambda kwargs: _literal_preview_result(
+            "Use the attached workbook"),
+    )
+    seen_timeouts = []
+
+    async def simulated_wait_for(awaitable, timeout):
+        seen_timeouts.append(timeout)
+        awaitable.close()
+        raise asyncio.TimeoutError
+
+    monkeypatch.setattr(
+        learning_routes,
+        "asyncio",
+        SimpleNamespace(
+            wait_for=simulated_wait_for,
+            TimeoutError=asyncio.TimeoutError,
+        ),
+    )
+
+    response = client.post(
+        "/api/conversation-learning/email-fact-suggestions/preview",
+        json={
+            "agent_id": "agent-1",
+            "thread_id": "thread-1",
+            "source_revision": evidence.source_revision,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "available": False,
+        "source_revision": evidence.source_revision,
+        "suggestions": [],
+    }
+    assert seen_timeouts == [50]
+    assert calls == []
+
+
 def test_email_suggestion_schema_bounds_suggestions_and_citations():
     from pydantic import ValidationError
 
@@ -1820,6 +1869,137 @@ def test_route_email_source_binding_is_reviewed_and_promoted(route_env):
     lesson_id = promoted.json()["lesson_id"]
     assert any(entry.get("id") == lesson_id for entry in get_agent_lessons(
         route_env["db"], "agent-1", include_context_bound=True))
+
+
+def test_route_email_source_binding_preserves_literal_multiline_quote(
+        route_env):
+    from core.models import CanvasAudit
+    from core.student_learning_service import get_agent_lessons
+    from core.conversation_learning import normalize_email_source_binding
+
+    db = route_env["db"]
+    client = route_env["client"]
+    audit = db.get(CanvasAudit, "audit-1")
+    body = (
+        "Use the attached workbook  \n"
+        "\tto price   this order.\n"
+        "  Keep aligned\tcolumns  as written."
+    )
+    excerpt = "Use the attached workbook  \n\tto price   this order."
+    audit.details_json = {
+        **audit.details_json,
+        "messages": [{
+            **audit.details_json["messages"][0],
+            "body": body,
+        }],
+    }
+    db.commit()
+
+    evidence = _email_preview_evidence(route_env)
+    assert excerpt in evidence.messages[0].authored_text
+    binding = _email_binding_payload(evidence, excerpt=excerpt)
+    assert normalize_email_source_binding(binding) == binding
+
+    created = _create_email_bound_candidate(route_env, evidence, binding)
+    assert created.status_code == 200, created.text
+    created_body = created.json()
+    assert created_body["candidate"]["email_source_binding"] == binding
+    assert created_body["review"]["email_source_binding"] == binding
+    candidate_id = created_body["candidate"]["candidate_id"]
+
+    reopened = client.get(
+        f"/api/conversation-learning/candidates/{candidate_id}",
+        params={"thread_id": "thread-1"},
+    )
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["candidate"]["status"] == "review_ready"
+    assert reopened.json()["candidate"]["email_source_binding"] == binding
+
+    confirmed = client.post(
+        f"/api/conversation-learning/candidates/{candidate_id}/confirm",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    promoted = client.post(
+        f"/api/conversation-learning/candidates/{candidate_id}/promote",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1,
+              "expected_digest": confirmed.json()["review"]["digest"]},
+    )
+    assert promoted.status_code == 200, promoted.text
+    lesson_id = promoted.json()["lesson_id"]
+    details = promoted.json()["entry"]["details"]["conversation_learning"]
+    assert details["email_source_binding"] == binding
+    assert any(entry.get("id") == lesson_id for entry in get_agent_lessons(
+        db, "agent-1", include_context_bound=True))
+
+    # Once the authorized text changes, the literal quote no longer matches
+    # and work-time recall withholds the promoted lesson.
+    audit.details_json = {
+        **audit.details_json,
+        "messages": [{
+            **audit.details_json["messages"][0],
+            "body": (
+                "Use the attached workbook to price this order. "
+                "Keep aligned columns as written."
+            ),
+        }],
+    }
+    db.commit()
+    assert all(entry.get("id") != lesson_id for entry in get_agent_lessons(
+        db, "agent-1", include_context_bound=True))
+    stale = client.get(
+        f"/api/conversation-learning/candidates/{candidate_id}",
+        params={"thread_id": "thread-1"},
+    )
+    assert stale.status_code == 200, stale.text
+    assert stale.json()["candidate"]["status"] == "invalidated"
+
+
+def test_route_email_source_binding_rejects_unacceptable_altered_quote(
+        route_env):
+    from core.conversation_learning import normalize_email_source_binding
+    from core.models import CanvasAudit, ConversationEvent
+
+    db = route_env["db"]
+    audit = db.get(CanvasAudit, "audit-1")
+    body = "Use the attached workbook  \n\tto price   this order."
+    audit.details_json = {
+        **audit.details_json,
+        "messages": [{
+            **audit.details_json["messages"][0],
+            "body": body,
+            "attachments": [],
+        }],
+    }
+    db.commit()
+    evidence = _email_preview_evidence(route_env)
+    before = db.query(ConversationEvent).count()
+
+    with pytest.raises(ValueError):
+        normalize_email_source_binding({
+            "source_revision": evidence.source_revision,
+            "citations": [{
+                "message_id": evidence.messages[0].message_id,
+                "revision": evidence.messages[0].revision,
+                "excerpt": "x" * 501,
+            }],
+        })
+
+    for altered in (
+        "Use the attached workbook to price this order.",
+        "Use the attached workbook  \n    to price   this order.",
+        "Use the attached workbook  \n\tto price this order.",
+    ):
+        rejected = _create_email_bound_candidate(
+            route_env, evidence,
+            _email_binding_payload(evidence, excerpt=altered),
+        )
+        assert rejected.status_code == 400, rejected.text
+        assert rejected.json()["detail"] == (
+            "authority_excerpt_not_in_authored_segment")
+    assert db.query(ConversationEvent).count() == before
 
 
 def test_route_email_source_binding_rejects_stale_unauthored_and_unscoped(

@@ -1518,6 +1518,7 @@ def validate_authority(
     message_id: str,
     excerpt: str = "",
     proposed_lesson: str = "",
+    exact_excerpt: bool = False,
 ) -> MessageEvidence:
     """The authority must come from an authored, accessible message segment.
 
@@ -1540,7 +1541,13 @@ def validate_authority(
     # caller omitted the excerpt and only named the message.
     if not message.authored_text:
         raise ValueError("authority_no_authored_segment")
-    wanted = _bounded(excerpt, 500)
+    # Legacy callers keep bounded whitespace normalization. Email binding
+    # validation opts into literal matching, where whitespace, tabs and line
+    # breaks are part of the authorized source text.
+    wanted = (
+        str(excerpt or "")[:500] if exact_excerpt
+        else _bounded(excerpt, 500)
+    )
     lesson = _bounded(proposed_lesson, 2000)
     if lesson and _PERMISSION_EXPANSION_RE.search(lesson):
         if not wanted or not _PERMISSION_EXPANSION_RE.search(wanted):
@@ -1604,10 +1611,12 @@ def normalize_email_source_binding(raw: Any) -> Dict[str, Any]:
         message_id = str(citation.get("message_id") or "").strip()
         revision = str(citation.get("revision") or "").strip()
         excerpt_raw = citation.get("excerpt")
-        if not isinstance(excerpt_raw, str):
+        if not isinstance(excerpt_raw, str) or len(excerpt_raw) > 500:
             raise ValueError("email_source_binding_invalid")
-        excerpt = _bounded(excerpt_raw, 500)
-        if not message_id or not revision or not excerpt:
+        # Keep the literal quote so validation and later re-checks match the
+        # exact authorized text, including multiline/tab/repeated whitespace.
+        excerpt = excerpt_raw
+        if not message_id or not revision or not excerpt.strip():
             raise ValueError("email_source_binding_citation_required")
         citations.append({
             "message_id": message_id,
@@ -1649,6 +1658,7 @@ def validate_email_source_binding(
             message_id=citation["message_id"],
             excerpt=citation["excerpt"],
             proposed_lesson=proposed_lesson,
+            exact_excerpt=True,
         )
     return binding
 

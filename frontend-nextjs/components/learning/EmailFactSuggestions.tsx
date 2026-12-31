@@ -1,16 +1,18 @@
 import React from "react";
 
+export interface EmailEvidenceCitation {
+  message_id: string;
+  revision: string;
+  sent_at?: string | null;
+  excerpt: string;
+}
+
 export interface EmailFactSuggestion {
   classification: "observed_fact" | "standing_rule" | "one_off";
   statement: string;
   scope: string;
   conflict_note?: string;
-  citations: {
-    message_id: string;
-    revision: string;
-    sent_at: string;
-    excerpt: string;
-  }[];
+  citations: (EmailEvidenceCitation & { sent_at: string })[];
 }
 
 export interface EmailFactSuggestionsProps {
@@ -32,14 +34,59 @@ const CLASSIFICATION_LABELS: Record<EmailFactSuggestion["classification"], strin
   one_off: "Suggested one-off",
 };
 
-const EVIDENCE_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+export const EVIDENCE_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
   year: "numeric", month: "short", day: "numeric", hour: "2-digit",
   minute: "2-digit", second: "2-digit", timeZone: "UTC", timeZoneName: "short",
 });
 
-function formatSentAt(sentAt: string): string {
+export function formatSentAt(sentAt: string): string {
   const parsed = new Date(sentAt);
   return Number.isNaN(parsed.getTime()) ? sentAt : EVIDENCE_DATE_FORMATTER.format(parsed);
+}
+
+export function EmailCitationEvidence({
+  citations,
+  testId,
+  className = "mt-2 min-w-0",
+  onToggle,
+}: {
+  citations: EmailEvidenceCitation[];
+  testId?: string;
+  className?: string;
+  onToggle?: (open: boolean) => void;
+}) {
+  if (!citations.length) return null;
+  return (
+    <details
+      data-testid={testId}
+      className={className}
+      onToggle={onToggle
+        ? (event) => onToggle(event.currentTarget.open)
+        : undefined}
+    >
+      <summary className="min-h-[44px] cursor-pointer break-words rounded px-1 py-2 text-base font-medium text-slate-800 underline decoration-slate-400 underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-100 dark:decoration-slate-500">
+        Source excerpts
+      </summary>
+      <div className="mt-1 min-w-0 space-y-2">
+        {citations.map((citation, citationIndex) => {
+          const sentAt = typeof citation.sent_at === "string" && citation.sent_at.trim()
+            ? citation.sent_at : "";
+          return (
+            <figure key={`${citation.message_id}-${citation.revision}-${citationIndex}`} className="min-w-0 rounded border border-slate-200 bg-slate-50 p-2 text-base text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+              {sentAt ? (
+                <figcaption className="text-sm leading-5 text-slate-600 dark:text-slate-400">
+                  <time dateTime={sentAt} className="font-medium text-slate-800 dark:text-slate-200">{formatSentAt(sentAt)}</time>
+                </figcaption>
+              ) : null}
+              <blockquote className="mt-1 whitespace-pre-wrap break-words border-l-2 border-slate-300 pl-2 text-base leading-6 text-slate-700 dark:border-slate-600 dark:text-slate-300">
+                {citation.excerpt}
+              </blockquote>
+            </figure>
+          );
+        })}
+      </div>
+    </details>
+  );
 }
 
 const PANEL_CLASS = "min-w-0 rounded-md border border-slate-200 bg-slate-50 p-3 text-base text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200";
@@ -141,23 +188,7 @@ export function EmailFactSuggestions({
                     </div>
                   ) : null}
                   {citations.length > 0 ? (
-                    <details data-testid={`email-fact-evidence-${index}`} className="mt-2 min-w-0">
-                      <summary className="min-h-[44px] cursor-pointer break-words rounded px-1 py-2 text-base font-medium text-slate-800 underline decoration-slate-400 underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 dark:text-slate-100 dark:decoration-slate-500">
-                        Source excerpts
-                      </summary>
-                      <div className="mt-1 min-w-0 space-y-2">
-                        {citations.map((citation, citationIndex) => (
-                          <figure key={`${citation.message_id}-${citation.revision}-${citationIndex}`} className="min-w-0 rounded border border-slate-200 bg-slate-50 p-2 text-base text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-                            <figcaption className="text-sm leading-5 text-slate-600 dark:text-slate-400">
-                              <time dateTime={citation.sent_at} className="font-medium text-slate-800 dark:text-slate-200">{formatSentAt(citation.sent_at)}</time>
-                            </figcaption>
-                            <blockquote className="mt-1 break-words border-l-2 border-slate-300 pl-2 text-base leading-6 text-slate-700 dark:border-slate-600 dark:text-slate-300">
-                              {citation.excerpt}
-                            </blockquote>
-                          </figure>
-                        ))}
-                      </div>
-                    </details>
+                    <EmailCitationEvidence citations={citations} testId={`email-fact-evidence-${index}`} />
                   ) : null}
                 </li>
               );

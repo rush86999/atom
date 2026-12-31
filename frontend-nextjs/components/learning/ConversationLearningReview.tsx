@@ -36,6 +36,10 @@ import {
   suggestCommunicationFromFeedback,
 } from "@/lib/conversation-learning-api";
 import {
+  EmailCitationEvidence,
+  EmailEvidenceCitation,
+} from "./EmailFactSuggestions";
+import {
   EmailLessonDraftAdoption,
   EmailThreadFactPreview,
 } from "./EmailThreadFactPreview";
@@ -63,6 +67,76 @@ function errorText(err: any, fallback: string): string {
       || JSON.stringify(detail));
   }
   return String(err?.message || fallback);
+}
+
+type SavedEmailEvidenceCacheEntry = {
+  dates: Record<string, string>;
+  loaded: boolean;
+};
+
+type SavedEmailEvidenceCache = Record<string, SavedEmailEvidenceCacheEntry>;
+
+function savedEmailSentAt(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function savedEmailCitationKey(messageId: string, revision: string): string {
+  return JSON.stringify([messageId, revision]);
+}
+
+/**
+ * Persisted email bindings come from the typed review payload. Quotes are
+ * immutable and always render; dates only resolve from an exact message and
+ * revision match in evidence fetched for this same request scope.
+ */
+function savedEmailSourceCitations(
+  payload: LearningCandidatePayload | null,
+): EmailEvidenceCitation[] {
+  if (!payload) return [];
+  const binding = payload.review.email_source_binding;
+  const citations = Array.isArray(binding?.citations) ? binding.citations : [];
+  const out: EmailEvidenceCitation[] = [];
+  for (const item of citations) {
+    if (!item || typeof item !== "object" || typeof item.excerpt !== "string"
+        || !item.excerpt.trim()) continue;
+    const sentAt = savedEmailSentAt(item.sent_at);
+    out.push({
+      message_id: typeof item.message_id === "string" ? item.message_id : "",
+      revision: typeof item.revision === "string"
+        ? item.revision : String(item.revision ?? ""),
+      excerpt: item.excerpt,
+      ...(sentAt ? { sent_at: sentAt } : {}),
+    });
+  }
+  return out;
+}
+
+function verifiedSavedEmailDates(
+  evidence: ConversationEvidence | null | undefined,
+  citations: EmailEvidenceCitation[],
+): Record<string, string> {
+  const wanted = new Set<string>();
+  for (const citation of citations) {
+    if (savedEmailSentAt(citation.sent_at)) continue;
+    if (!citation.message_id || !citation.revision) continue;
+    wanted.add(savedEmailCitationKey(citation.message_id, citation.revision));
+  }
+  const dates: Record<string, string> = {};
+  if (!wanted.size) return dates;
+  for (const message of evidence?.messages || []) {
+    if (!message || typeof message.message_id !== "string") continue;
+    const revision = typeof message.revision === "string"
+      ? message.revision
+      : typeof message.revision === "number"
+        ? String(message.revision)
+        : "";
+    if (!revision) continue;
+    const key = savedEmailCitationKey(message.message_id, revision);
+    if (!wanted.has(key) || dates[key]) continue;
+    const sentAt = savedEmailSentAt(message.sent_at);
+    if (sentAt) dates[key] = sentAt;
+  }
+  return dates;
 }
 
 const STATUS_STYLES: Record<string, string> = {
@@ -984,8 +1058,14 @@ function ScopedConversationLearningReview({
     }>;
     lesson: string;
   } | null>(null);
+  const [savedEmailEvidenceCache, setSavedEmailEvidenceCache] =
+    useState<SavedEmailEvidenceCache>({});
+  const savedEmailEvidenceCacheRef = useRef<SavedEmailEvidenceCache>({});
+  savedEmailEvidenceCacheRef.current = savedEmailEvidenceCache;
+  const savedEmailEvidenceInFlightRef = useRef<Set<string>>(new Set());
   const feedbackRequestRef = useRef(0);
   const evidenceRequestRef = useRef(0);
+  const savedEmailEvidenceRef = useRef(0);
 
   // History pages are fetched asynchronously and can land after the reviewer
   // has already moved on. Each request remembers the exact scope it was made
@@ -1115,10 +1195,89 @@ function ScopedConversationLearningReview({
       historyRequestRef.current += 1;
       evidenceRequestRef.current += 1;
       feedbackRequestRef.current += 1;
+      savedEmailEvidenceRef.current += 1;
     };
   }, []);
 
   const review = payload?.review;
+  const savedEmailCitations = useMemo(
+    () => savedEmailSourceCitations(payload),
+    [payload],
+  );
+  const savedEmailEvidenceScope = payload?.review
+    ? JSON.stringify([
+        writeScope,
+        payload.review.candidate_id,
+        payload.review.revision,
+        payload.review.email_source_binding?.source_revision ?? "",
+      ])
+    : "";
+  const savedEmailEvidenceScopeRef = useRef(savedEmailEvidenceScope);
+  savedEmailEvidenceScopeRef.current = savedEmailEvidenceScope;
+  const missingSavedEmailCitations = useMemo(
+    () => savedEmailCitations.filter((citation) =>
+      !savedEmailSentAt(citation.sent_at)
+      && Boolean(citation.message_id)
+      && Boolean(citation.revision)),
+    [savedEmailCitations],
+  );
+  const missingSavedEmailCitationsRef = useRef(missingSavedEmailCitations);
+  missingSavedEmailCitationsRef.current = missingSavedEmailCitations;
+  const savedEmailEvidenceEntry = savedEmailEvidenceScope
+    ? savedEmailEvidenceCache[savedEmailEvidenceScope]
+    : undefined;
+  const resolvedSavedEmailCitations = useMemo(
+    () => savedEmailCitations.map((citation) => {
+      const savedSentAt = savedEmailSentAt(citation.sent_at);
+      if (savedSentAt) return { ...citation, sent_at: savedSentAt };
+      const key = citation.message_id && citation.revision
+        ? savedEmailCitationKey(citation.message_id, citation.revision)
+        : "";
+      const verifiedSentAt = key
+        ? savedEmailEvidenceEntry?.dates[key]
+        : undefined;
+      return verifiedSentAt
+        ? { ...citation, sent_at: verifiedSentAt }
+        : citation;
+    }),
+    [savedEmailCitations, savedEmailEvidenceEntry],
+  );
+  const loadMissingSavedEmailDates = useCallback((open: boolean) => {
+    if (!open) return;
+    const scope = savedEmailEvidenceScopeRef.current;
+    const missing = missingSavedEmailCitationsRef.current;
+    if (!scope || !missing.length) return;
+    if (savedEmailEvidenceCacheRef.current[scope]?.loaded) return;
+    if (savedEmailEvidenceInFlightRef.current.has(scope)) return;
+    const requestId = savedEmailEvidenceRef.current + 1;
+    savedEmailEvidenceRef.current = requestId;
+    savedEmailEvidenceInFlightRef.current.add(scope);
+    const requestScope = scope;
+    const requestWriteScope = writeScopeRef.current;
+    void (async () => {
+      try {
+        const evidence = await getConversationEvidence(threadId, sourceKind);
+        if (!historyMountedRef.current
+            || savedEmailEvidenceRef.current !== requestId
+            || savedEmailEvidenceScopeRef.current !== requestScope
+            || writeScopeRef.current !== requestWriteScope) return;
+        const dates = verifiedSavedEmailDates(evidence, missing);
+        const entry = { dates, loaded: true };
+        savedEmailEvidenceCacheRef.current = {
+          ...savedEmailEvidenceCacheRef.current,
+          [requestScope]: entry,
+        };
+        setSavedEmailEvidenceCache((current) => ({
+          ...current,
+          [requestScope]: entry,
+        }));
+      } catch {
+        // The persisted quotes still render when a date cannot be verified.
+      } finally {
+        savedEmailEvidenceInFlightRef.current.delete(requestScope);
+      }
+    })();
+  }, [threadId, sourceKind]);
   const selectedAgentId = draft.agentId || employees[0]?.id || "";
   const feedbackScope = JSON.stringify([
     threadId,
@@ -2600,6 +2759,19 @@ function ScopedConversationLearningReview({
               <p className="mt-1 text-slate-500">
                 Guidance only. Recipients are not changed.
               </p>
+            </div>
+          ) : null}
+          {resolvedSavedEmailCitations.length ? (
+            <div
+              className="min-w-0 rounded border border-sky-200 bg-sky-50 p-2 text-slate-700 dark:border-sky-800 dark:bg-sky-950 dark:text-slate-200"
+              data-testid="learning-email-source-binding"
+            >
+              <EmailCitationEvidence
+                citations={resolvedSavedEmailCitations}
+                testId="learning-email-source-binding-evidence"
+                className="min-w-0"
+                onToggle={loadMissingSavedEmailDates}
+              />
             </div>
           ) : null}
 

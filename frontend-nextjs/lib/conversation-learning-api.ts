@@ -40,6 +40,7 @@ export interface LearningReview {
   review_ready: boolean;
   proposed_lesson: string;
   commercial_terms?: LearningCommercialTerms | null;
+  email_source_binding?: EmailSourceBinding | null;
   evidence_screen?: Partial<Record<LearningCommercialTermKey,
     "matches_source" | "conflicts_with_source" | "unresolved">>;
   where_it_applies: {
@@ -177,7 +178,7 @@ export async function previewEmailFactSuggestions(
       thread_id: payload.thread_id,
       source_revision: payload.source_revision,
     },
-    { retry: false }
+    { retry: false, timeout: 65_000 }
   );
   return data;
 }
@@ -290,6 +291,7 @@ export interface EmailSourceBindingCitation {
   message_id: string;
   revision: string;
   excerpt: string;
+  sent_at?: string | null;
 }
 
 export interface EmailSourceBinding {

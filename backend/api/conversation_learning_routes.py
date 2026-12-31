@@ -6,6 +6,7 @@ revision and dependency digest to still match.
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any, Dict, List, Optional
 
@@ -820,12 +821,17 @@ async def preview_email_fact_suggestions(
     from core.llm_service import LLMService
     service = LLMService(db=db, workspace_id=workspace_id, tenant_id=tenant_id)
     try:
-        result = await pinned_planning.pinned_structured_call(
-            service, prompt=prompt, response_model=EmailSuggestionOutput,
-            system_instruction=system_instruction, temperature=0.0,
-            extra_kwargs={"max_tokens": 1600, "cascade": False, "allow_moa": False},
-            log_label="email_fact_suggestion_preview", task_type="extraction",
-            workspace_id=workspace_id, tenant_id=tenant_id)
+        result = await asyncio.wait_for(
+            pinned_planning.pinned_structured_call(
+                service, prompt=prompt, response_model=EmailSuggestionOutput,
+                system_instruction=system_instruction, temperature=0.0,
+                extra_kwargs={"max_tokens": 1600, "cascade": False, "allow_moa": False},
+                log_label="email_fact_suggestion_preview", task_type="extraction",
+                workspace_id=workspace_id, tenant_id=tenant_id),
+            timeout=50,
+        )
+    except asyncio.TimeoutError:
+        result = None
     except Exception:
         result = None
     db.expire_all()

@@ -23,6 +23,7 @@ import {
   confirmLearningCandidate,
   createLearningCandidate,
   getConversationEvidence,
+  getLearningCandidate,
   listLearningCandidates,
   listLearningEmployees,
   previewEmailFactSuggestions,
@@ -363,5 +364,119 @@ describe("ConversationLearningReview", () => {
     );
     expect(confirmLearningCandidate).not.toHaveBeenCalled();
     expect(promoteLearningCandidate).not.toHaveBeenCalled();
+  });
+
+  it("shows persisted email source citations when reopening an existing mentor lesson before confirmation", async () => {
+    const sourceRevision = "email-source-revision-7f3a9c";
+    const exactExcerpt = "  Please open with 'Dear colleague,'\n    and keep the greeting.  ";
+    const evidenceExcerpt = "Use the approved rate card.";
+    const undatedExcerpt = "Keep the closing short.";
+    (getLearningCandidate as jest.Mock).mockResolvedValue(payload({
+      status: "review_ready",
+      review_ready: true,
+      unresolved_questions: [],
+      email_source_binding: {
+        source_revision: sourceRevision,
+        citations: [
+          {
+            message_id: "msg-42",
+            revision: "2",
+            sent_at: "2026-02-03T10:15:00Z",
+            excerpt: exactExcerpt,
+          },
+          {
+            message_id: "msg-43",
+            revision: "1",
+            excerpt: evidenceExcerpt,
+          },
+          {
+            message_id: "msg-99",
+            revision: "1",
+            excerpt: undatedExcerpt,
+          },
+        ],
+      },
+    }));
+    (getConversationEvidence as jest.Mock).mockResolvedValue({
+      source_revision: sourceRevision,
+      messages: [
+        {
+          message_id: "msg-42",
+          revision: "2",
+          role: "user",
+          sent_at: "2026-02-03T10:15:00Z",
+          authored_segments: [exactExcerpt],
+        },
+        {
+          message_id: "msg-43",
+          revision: "1",
+          role: "user",
+          sent_at: "2026-02-04T09:30:00Z",
+          authored_segments: [evidenceExcerpt],
+        },
+        {
+          message_id: "msg-99",
+          revision: "2",
+          role: "user",
+          sent_at: "2026-02-05T08:00:00Z",
+          authored_segments: [undatedExcerpt],
+        },
+      ],
+    });
+
+    render(
+      <ConversationLearningReview
+        threadId="thread-1"
+        candidateId="lc-1"
+        reviewer="owner"
+      />,
+    );
+
+    expect(await screen.findByTestId("learning-proposed-lesson")).toHaveTextContent(
+      "Use the approved rates workbook for pricing."
+    );
+    expect(getLearningCandidate).toHaveBeenCalledWith("thread-1", "lc-1", "email");
+    expect(confirmLearningCandidate).not.toHaveBeenCalled();
+
+    const binding = screen.getByTestId("learning-email-source-binding");
+    expect(binding).toHaveTextContent("Source excerpts");
+    expect(binding).not.toHaveTextContent(sourceRevision);
+    expect(binding).not.toHaveTextContent(/source revision/i);
+
+    const evidence = screen.getByTestId("learning-email-source-binding-evidence");
+    expect(evidence.tagName).toBe("DETAILS");
+    expect(evidence).not.toHaveAttribute("open");
+
+    const excerpts = Array.from(binding.querySelectorAll("blockquote"));
+    expect(excerpts.map((node) => node.textContent)).toEqual([
+      exactExcerpt,
+      evidenceExcerpt,
+      undatedExcerpt,
+    ]);
+    expect(excerpts[0]).toHaveClass("whitespace-pre-wrap");
+    expect(getConversationEvidence).toHaveBeenCalledTimes(0);
+    expect(binding.querySelectorAll("time")).toHaveLength(1);
+
+    const summary = evidence.querySelector("summary");
+    expect(summary).not.toBeNull();
+    fireEvent.click(summary!);
+    // jsdom may open on click without dispatching the native toggle event (or
+    // defer it). Open the disclosure and dispatch its actual toggle event.
+    if (!evidence.open) evidence.open = true;
+    fireEvent(evidence, new Event("toggle"));
+
+    await waitFor(() => {
+      expect(evidence).toHaveAttribute("open");
+      expect(getConversationEvidence).toHaveBeenCalledWith("thread-1", "email");
+      expect(binding.querySelectorAll("time")).toHaveLength(2);
+    });
+    expect(getConversationEvidence).toHaveBeenCalledTimes(1);
+    const times = Array.from(binding.querySelectorAll("time"));
+    expect(times[0]).toHaveAttribute("dateTime", "2026-02-03T10:15:00Z");
+    expect(times[0]).toHaveTextContent(/Feb 3, 2026/);
+    expect(times[1]).toHaveAttribute("dateTime", "2026-02-04T09:30:00Z");
+    expect(times[1]).toHaveTextContent(/Feb 4, 2026/);
+    expect(excerpts[2].closest("figure")?.querySelector("time")).toBeNull();
+    expect(screen.getByTestId("learning-confirm")).toBeEnabled();
   });
 });
