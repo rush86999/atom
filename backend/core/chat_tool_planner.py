@@ -11177,6 +11177,8 @@ def _extract_public_page_text(html: str, fallback) -> str:
 
 async def _fetch_approved_public_page(url: str) -> Dict[str, Any]:
     """Direct, credential-free, non-redirecting GET of one approved page."""
+    deadline = time.monotonic() + _APPROVED_PAGE_TIMEOUT_SECONDS
+
     async def _run() -> Dict[str, Any]:
         from email.message import Message
         from urllib.parse import urlsplit
@@ -11222,7 +11224,7 @@ async def _fetch_approved_public_page(url: str) -> Dict[str, Any]:
 
         response = await asyncio.to_thread(
             _http_get_pinned, url, host, addresses[0],
-            timeout=10.0, max_bytes=524288)
+            timeout=10.0, max_bytes=524288, deadline=deadline)
         status = int(getattr(response, "status", 0) or 0)
         if 300 <= status < 400:
             return {"url": url, "content": "",

@@ -11,7 +11,7 @@ gate admits them, and execution formats real results.
 """
 import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -722,7 +722,7 @@ async def test_keyless_execute_fetches_approved_page_directly(monkeypatch):
     resolve.assert_called_once_with("example.com")
     get.assert_called_once_with(
         APPROVED_PAGE, "example.com", "93.184.216.34",
-        timeout=10.0, max_bytes=524288)
+        timeout=10.0, max_bytes=524288, deadline=ANY)
     mcp_fetch.assert_not_awaited()
     mcp_search.assert_not_awaited()
 
@@ -813,7 +813,7 @@ async def test_keyless_execute_plain_text_preserves_markup_and_entities(monkeypa
     assert 'Raw <tag attr="x"> &amp; &lt;entity&gt; café' in block
     get.assert_called_once_with(
         APPROVED_PAGE, "example.com", "93.184.216.34",
-        timeout=10.0, max_bytes=524288)
+        timeout=10.0, max_bytes=524288, deadline=ANY)
     mcp_fetch.assert_not_awaited()
     mcp_search.assert_not_awaited()
 
@@ -841,7 +841,7 @@ async def test_keyless_execute_rejects_truncated_body(monkeypatch):
     assert block and "page unreadable" in block and "incomplete" in block.lower()
     get.assert_called_once_with(
         APPROVED_PAGE, "example.com", "93.184.216.34",
-        timeout=10.0, max_bytes=524288)
+        timeout=10.0, max_bytes=524288, deadline=ANY)
     mcp_fetch.assert_not_awaited()
     mcp_search.assert_not_awaited()
 
@@ -882,7 +882,7 @@ async def test_keyless_execute_failures_are_explicit(monkeypatch):
     resolve.assert_called_once_with("example.com")
     get.assert_called_once_with(
         APPROVED_PAGE, "example.com", "93.184.216.34",
-        timeout=10.0, max_bytes=524288)
+        timeout=10.0, max_bytes=524288, deadline=ANY)
     fetch.assert_not_awaited()
     search.assert_not_awaited()
 
@@ -934,7 +934,7 @@ async def test_keyless_execute_rejects_oversized_stream(monkeypatch):
     resolve.assert_called_once_with("example.com")
     get.assert_called_once_with(
         APPROVED_PAGE, "example.com", "93.184.216.34",
-        timeout=10.0, max_bytes=524288)
+        timeout=10.0, max_bytes=524288, deadline=ANY)
     fetch.assert_not_awaited()
     search.assert_not_awaited()
 
