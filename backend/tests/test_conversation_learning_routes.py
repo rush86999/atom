@@ -1440,3 +1440,319 @@ def test_email_evidence_budget_applies_to_the_requested_thread(route_env):
     db.commit()
     genuinely_truncated = collect_email_thread_evidence(db, user, "thread-1", audit_limit=1)
     assert genuinely_truncated.coverage.messages_truncated is True
+
+
+def _email_preview_evidence(route_env):
+    from core.conversation_learning import (
+        SOURCE_KIND_EMAIL,
+        collect_thread_evidence,
+    )
+
+    return collect_thread_evidence(
+        route_env["db"],
+        route_env["user"],
+        "thread-1",
+        SOURCE_KIND_EMAIL,
+    )
+
+
+def _install_preview_model(monkeypatch, on_call):
+    import core.llm_service as llm_service
+    from core.llm import pinned_planning
+
+    calls = []
+
+    class FakeLLMService:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    async def fake_pinned_call(service, **kwargs):
+        calls.append(kwargs)
+        return on_call(kwargs)
+
+    monkeypatch.setattr(llm_service, "LLMService", FakeLLMService)
+    monkeypatch.setattr(
+        pinned_planning, "pinned_structured_call", fake_pinned_call,
+    )
+    return calls
+
+
+def _literal_preview_result(excerpt):
+    return {
+        "suggestions": [{
+            "classification": "observed_fact",
+            "statement": "Use the attached workbook to price this order.",
+            "scope": "Order pricing in this email thread.",
+            "citations": [{"ref": 1, "excerpt": excerpt}],
+        }],
+    }
+
+
+def test_email_fact_suggestions_preview_valid_literal_citation_and_no_writes(
+        route_env, monkeypatch):
+    from core.models import ConversationEvent
+
+    db = route_env["db"]
+    client = route_env["client"]
+    evidence = _email_preview_evidence(route_env)
+    message = evidence.messages[0]
+    assert message.source_access_status == "available"
+    assert "Use the attached workbook" in message.authored_text
+    before_events = db.query(ConversationEvent).count()
+    before_candidates = client.get(
+        "/api/conversation-learning/threads/thread-1/candidates")
+    assert before_candidates.status_code == 200, before_candidates.text
+    assert before_candidates.json()["candidates"] == []
+    calls = _install_preview_model(
+        monkeypatch,
+        lambda kwargs: _literal_preview_result("Use the attached workbook"),
+    )
+
+    response = client.post(
+        "/api/conversation-learning/email-fact-suggestions/preview",
+        json={
+            "agent_id": "agent-1",
+            "thread_id": "thread-1",
+            "source_revision": evidence.source_revision,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["available"] is True
+    assert body["source_revision"] == evidence.source_revision
+    assert len(body["suggestions"]) == 1
+    citation = body["suggestions"][0]["citations"][0]
+    assert citation["excerpt"] == "Use the attached workbook"
+    assert citation["message_id"] == message.message_id
+    assert citation["revision"] == message.revision
+    assert "sent_at" in citation
+    if isinstance(message.sent_at, str):
+        assert citation["sent_at"] == message.sent_at
+    assert len(calls) == 1
+    assert "Use the attached workbook" in calls[0]["prompt"]
+    assert db.query(ConversationEvent).count() == before_events
+    after_candidates = client.get(
+        "/api/conversation-learning/threads/thread-1/candidates")
+    assert after_candidates.status_code == 200, after_candidates.text
+    assert after_candidates.json() == before_candidates.json()
+    assert after_candidates.json()["candidates"] == []
+
+
+def test_email_fact_suggestions_preview_ignores_quoted_only_and_unavailable_evidence(
+        route_env, monkeypatch):
+    import api.conversation_learning_routes as learning_routes
+
+    client = route_env["client"]
+    evidence = _email_preview_evidence(route_env)
+    message = evidence.messages[0]
+    quoted_only = message.model_copy(update={
+        "source_access_status": "available",
+        "authored_segments": [],
+        "quoted_segments": [
+            "Quoted: Use the attached workbook to price this order."],
+        "body": "> Quoted: Use the attached workbook to price this order.",
+    })
+    unavailable = message.model_copy(update={
+        "message_id": "m-unavailable",
+        "source_access_status": "unavailable",
+        "authored_segments": [
+            "Unavailable body text should never be evidence."],
+        "body": "Unavailable body text should never be evidence.",
+    })
+    assert quoted_only.authored_text == ""
+    assert quoted_only.quoted_text
+    synthetic = evidence.model_copy(
+        update={"messages": [quoted_only, unavailable]},
+    )
+    monkeypatch.setattr(
+        learning_routes, "_evidence", lambda *args, **kwargs: synthetic,
+    )
+    calls = _install_preview_model(
+        monkeypatch,
+        lambda kwargs: _literal_preview_result(
+            "Use the attached workbook"),
+    )
+
+    response = client.post(
+        "/api/conversation-learning/email-fact-suggestions/preview",
+        json={
+            "agent_id": "agent-1",
+            "thread_id": "thread-1",
+            "source_revision": evidence.source_revision,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "available": False,
+        "source_revision": evidence.source_revision,
+        "suggestions": [],
+    }
+    assert calls == []
+
+
+def test_email_fact_suggestions_preview_rejects_fabricated_citation(
+        route_env, monkeypatch):
+    client = route_env["client"]
+    evidence = _email_preview_evidence(route_env)
+    calls = _install_preview_model(
+        monkeypatch,
+        lambda kwargs: _literal_preview_result(
+            "Fabricated rates claim not authored in the email."),
+    )
+
+    response = client.post(
+        "/api/conversation-learning/email-fact-suggestions/preview",
+        json={
+            "agent_id": "agent-1",
+            "thread_id": "thread-1",
+            "source_revision": evidence.source_revision,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "available": False,
+        "source_revision": evidence.source_revision,
+        "suggestions": [],
+    }
+    assert len(calls) == 1
+
+
+def test_email_fact_suggestions_preview_refuses_non_member_role(
+        route_env, monkeypatch):
+    client = route_env["client"]
+    evidence = _email_preview_evidence(route_env)
+    calls = _install_preview_model(
+        monkeypatch,
+        lambda kwargs: _literal_preview_result(
+            "Use the attached workbook"),
+    )
+    client.app.dependency_overrides[get_current_user] = (
+        lambda: route_env["viewer"])
+
+    response = client.post(
+        "/api/conversation-learning/email-fact-suggestions/preview",
+        json={
+            "agent_id": "agent-1",
+            "thread_id": "thread-1",
+            "source_revision": evidence.source_revision,
+        },
+    )
+
+    assert response.status_code == 403, response.text
+    assert calls == []
+
+
+def test_email_fact_suggestions_preview_rejects_stale_revision_before_call(
+        route_env, monkeypatch):
+    client = route_env["client"]
+    evidence = _email_preview_evidence(route_env)
+    calls = _install_preview_model(
+        monkeypatch,
+        lambda kwargs: _literal_preview_result(
+            "Use the attached workbook"),
+    )
+
+    response = client.post(
+        "/api/conversation-learning/email-fact-suggestions/preview",
+        json={
+            "agent_id": "agent-1",
+            "thread_id": "thread-1",
+            "source_revision": f"{evidence.source_revision}-stale",
+        },
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == "source_revision_changed"
+    assert calls == []
+
+
+def test_email_fact_suggestions_preview_rejects_stale_revision_after_await(
+        route_env, monkeypatch):
+    from core.models import ConversationEvent
+
+    db = route_env["db"]
+    client = route_env["client"]
+    evidence = _email_preview_evidence(route_env)
+
+    def mutate_source_then_return(kwargs):
+        db.add(CanvasAudit(
+            id="audit-2",
+            canvas_id="canvas-1",
+            tenant_id="t-1",
+            user_id="user-1",
+            canvas_type="email",
+            action_type="import_eml",
+            details_json={
+                "thread_id": "thread-1",
+                "messages": [{
+                    "message_id": "m2",
+                    "from_email": "owner@example.com",
+                    "to_emails": ["agent@example.com"],
+                    "subject": "Rates follow-up",
+                    "body": "Use the revised workbook to price this order.",
+                    "timestamp": "2026-10-30T11:00:00+00:00",
+                    "attachments": [],
+                }],
+            },
+        ))
+        db.commit()
+        return _literal_preview_result("Use the attached workbook")
+
+    calls = _install_preview_model(monkeypatch, mutate_source_then_return)
+
+    response = client.post(
+        "/api/conversation-learning/email-fact-suggestions/preview",
+        json={
+            "agent_id": "agent-1",
+            "thread_id": "thread-1",
+            "source_revision": evidence.source_revision,
+        },
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == "source_revision_changed"
+    assert len(calls) == 1
+    updated = _email_preview_evidence(route_env)
+    assert updated.source_revision != evidence.source_revision
+    assert db.query(ConversationEvent).count() == 0
+
+
+def test_email_suggestion_schema_bounds_suggestions_and_citations():
+    from pydantic import ValidationError
+
+    from core.email_fact_suggestions import EmailSuggestionOutput
+
+    citation = {"ref": 1, "excerpt": "literal"}
+    suggestion = {
+        "classification": "observed_fact",
+        "statement": "Statement",
+        "scope": "Scope",
+    }
+    parsed = EmailSuggestionOutput.model_validate({
+        "suggestions": [
+            {**suggestion, "citations": [citation, citation]}
+            for _ in range(3)
+        ],
+    })
+    assert len(parsed.suggestions) == 3
+    with pytest.raises(ValidationError):
+        EmailSuggestionOutput.model_validate({
+            "suggestions": [{
+                **suggestion,
+                "citations": [citation, citation, citation],
+            }],
+        })
+    with pytest.raises(ValidationError):
+        EmailSuggestionOutput.model_validate({
+            "suggestions": [{**suggestion, "citations": []}],
+        })
+    with pytest.raises(ValidationError):
+        EmailSuggestionOutput.model_validate({
+            "suggestions": [
+                {**suggestion, "citations": [citation]}
+                for _ in range(4)
+            ],
+        })

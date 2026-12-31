@@ -35,6 +35,7 @@ import {
   reviseLearningCandidate,
   suggestCommunicationFromFeedback,
 } from "@/lib/conversation-learning-api";
+import { EmailThreadFactPreview } from "./EmailThreadFactPreview";
 
 function errorText(err: any, fallback: string): string {
   const payload = err?.response?.data
@@ -2015,6 +2016,14 @@ function ScopedConversationLearningReview({
               </span>
             ) : null}
           </label>
+          {sourceKind === "email" && !candidateId ? (
+            <EmailThreadFactPreview
+              key={JSON.stringify([threadId, selectedAgentId, viewerId])}
+              threadId={threadId}
+              selectedAgentId={selectedAgentId}
+              viewerId={viewerId}
+            />
+          ) : null}
           <label className="block">
             Proposed lesson
             <textarea

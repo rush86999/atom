@@ -1,4 +1,5 @@
 import { apiClient } from "./api-client";
+import type { EmailFactSuggestion } from "@/components/learning/EmailFactSuggestions";
 
 export interface LearningReferenceCandidate {
   resource_id: string;
@@ -151,6 +152,33 @@ export async function getConversationEvidence(
     thread_id: threadId,
     source_kind: sourceKind,
   });
+  return data;
+}
+
+export interface EmailFactSuggestionPreviewRequest {
+  agent_id: string;
+  thread_id: string;
+  source_revision: string;
+}
+
+export interface EmailFactSuggestionPreviewResult {
+  available: boolean;
+  source_revision: string;
+  suggestions: EmailFactSuggestion[];
+}
+
+export async function previewEmailFactSuggestions(
+  payload: EmailFactSuggestionPreviewRequest
+): Promise<EmailFactSuggestionPreviewResult> {
+  const { data } = await apiClient.post(
+    "/api/conversation-learning/email-fact-suggestions/preview",
+    {
+      agent_id: payload.agent_id,
+      thread_id: payload.thread_id,
+      source_revision: payload.source_revision,
+    },
+    { retry: false }
+  );
   return data;
 }
 
