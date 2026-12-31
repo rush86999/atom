@@ -989,6 +989,132 @@ describe('useChatInterface — turn binding', () => {
         ),
       ).toHaveLength(1);
     });
+
+    it('converges a POST failure with history that landed first by execution identity and keeps unrelated failures', async () => {
+      const failureText = 'The model returned no content; this turn failed.';
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                {
+                  id: 'durable-fail-meta',
+                  execution_id: 'exec-meta-bound',
+                  response: {
+                    message: failureText,
+                    success: false,
+                    error_code: 'outcome_unconfirmed',
+                    failure_reason: 'outcome_unconfirmed',
+                  },
+                },
+                {
+                  id: 'durable-unrelated',
+                  response: {
+                    message: failureText,
+                    success: false,
+                    error_code: 'outcome_unconfirmed',
+                    failure_reason: 'outcome_unconfirmed',
+                  },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() => expect(
+        result.current.messages.filter((m: any) => m.type === 'error'),
+      ).toHaveLength(2));
+
+      const resolvePost = await startPendingTurn(result);
+      emitBurst([
+        token('exec-meta-bound', 'draft'),
+        tokenDone('exec-meta-bound', 'draft'),
+      ]);
+      await act(async () => {
+        resolvePost(failedResponse({
+          message: failureText,
+          execution_id: 'exec-meta-bound',
+        }));
+      });
+      await waitFor(() => expect(
+        result.current.messages.filter((m: any) => m.type === 'error'),
+      ).toHaveLength(2));
+
+      const failures = result.current.messages.filter((m: any) => m.type === 'error');
+      expect(findByExecution(result, 'exec-meta-bound')?.type).toBe('error');
+      expect(failures.some((m: any) => m.id === 'durable-unrelated')).toBe(true);
+      expect(failures.some((m: any) => m.id === 'durable-fail-meta')).toBe(true);
+    });
+
+    it('converges a POST failure with history that landed after it by execution plus error type and keeps unrelated failures', async () => {
+      const failureText = 'The model returned no content; this turn failed.';
+      let resolveHistory!: (v: any) => void;
+      const pendingHistory = new Promise<any>((res) => { resolveHistory = res; });
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) return pendingHistory;
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      const resolvePost = await startPendingTurn(result);
+      emitBurst([
+        token('exec-fail', 'draft'),
+        tokenDone('exec-fail', 'draft'),
+      ]);
+      await act(async () => {
+        resolvePost(failedResponse({ message: failureText, execution_id: 'exec-fail' }));
+      });
+      await waitFor(() => expect(
+        result.current.messages.filter((m: any) => m.type === 'error'),
+      ).toHaveLength(1));
+
+      await act(async () => {
+        resolveHistory({
+          status: 200,
+          data: {
+            messages: [
+              {
+                id: 'durable-fail-exec',
+                execution_id: 'exec-fail',
+                response: {
+                  message: failureText,
+                  success: false,
+                  error_code: 'outcome_unconfirmed',
+                  failure_reason: 'outcome_unconfirmed',
+                },
+              },
+              {
+                id: 'durable-unrelated-exec',
+                execution_id: 'exec-other',
+                response: {
+                  message: failureText,
+                  success: false,
+                  error_code: 'outcome_unconfirmed',
+                  failure_reason: 'outcome_unconfirmed',
+                },
+              },
+            ],
+          },
+        });
+      });
+      await waitFor(() => expect(
+        result.current.messages.filter((m: any) => m.type === 'error'),
+      ).toHaveLength(2));
+
+      const failures = result.current.messages.filter((m: any) => m.type === 'error');
+      expect(failures.some((m: any) => m.id === 'durable-fail-exec')).toBe(true);
+      expect(failures.some((m: any) => m.id === 'durable-unrelated-exec')).toBe(true);
+    });
   });
 
   describe('legacy streaming:* compatibility', () => {

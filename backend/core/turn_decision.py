@@ -499,6 +499,18 @@ _CHAT_DRAFT_ONLY_RE = re.compile(
     r"(?=\s*(?:[.!?;:,\n]|$|\b(?:and|then|but|please)\b))",
     re.IGNORECASE,
 )
+# "Text only." is a standalone OUTPUT-FORMAT label, not a request for a
+# text source. Like the chat delivery labels, it must start at a clause
+# boundary and end at a tight terminator; a verb before it ("read the
+# text only"), a source extension ("text only from the attachment"), a
+# plural or a negative keeps text as a source.
+_TEXT_ONLY_OUTPUT_RE = re.compile(
+    r"(?:^|[.!?;:,\n]\s*|\b(?:and|then)\s+|\bplease\s+)"
+    r"(?:please\s+)?(?:then\s+)?"
+    r"(?P<text>text)\s+only"
+    r"(?=\s*(?:[.!?;:,\n]|$|\b(?:and|then|but|please)\b))",
+    re.IGNORECASE,
+)
 
 
 def _requested_sources(message: str) -> List[str]:
@@ -513,6 +525,10 @@ def _requested_sources(message: str) -> List[str]:
         for match in _CHAT_DRAFT_ONLY_RE.finditer(text)
         if match.lastgroup is not None
     )
+    output_text_offsets = {
+        match.start("text")
+        for match in _TEXT_ONLY_OUTPUT_RE.finditer(text)
+    }
     sources = set()
     for noun in _SOURCE_NOUN_RE.finditer(text):
         noun_text = noun.group(0).lower()
@@ -520,7 +536,8 @@ def _requested_sources(message: str) -> List[str]:
         if _OUTPUT_ROLE_PREFIX_RE.search(prefix):
             continue
         if (noun_text == "text"
-                and _RETURN_ONLY_DRAFT_TEXT_PREFIX_RE.search(prefix)):
+                and (noun.start() in output_text_offsets
+                     or _RETURN_ONLY_DRAFT_TEXT_PREFIX_RE.search(prefix))):
             continue
         if (noun_text in ("chat", "chats")
                 and noun.start() in delivery_chat_offsets):

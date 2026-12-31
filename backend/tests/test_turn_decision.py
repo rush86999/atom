@@ -837,3 +837,66 @@ def test_chat_draft_only_labels_require_standalone_boundaries():
     for message, expected in cases:
         sources = _requested_sources(message)
         assert sources == expected, (message, sources)
+
+
+def test_standalone_text_only_output_clause_is_not_a_requested_source():
+    """A standalone Text only label sets output format, not a text source."""
+    message = (
+        "Write Markdown status lines for the rollout using these facts: "
+        "build is green and review is pending. Text only. Do not use tools, "
+        "search, send, forward, or contact anyone.")
+    for text, expected in (
+            (message, []),
+            ("Text only.", []),
+            ("text only", []),
+            ("Write the summary. Text only.", []),
+            ("Text only and search email", ["email"]),
+            ("Read email. Text only.", ["email"]),
+            ("Text only. Do not use tools, search, send, forward, or "
+             "contact anyone.", [])):
+        sources = _requested_sources(text)
+        assert sources == expected, (text, sources)
+
+    decision = build_turn_decision(
+        message, {"id": "s-text-only"}, session_id="s-text-only")
+    assert decision["references"]["sources"] == [], decision["references"]
+    assert "research" not in _kinds(decision), decision["requested_actions"]
+    assert decision["action_program"] is not None, decision
+
+    sourced_message = "Read email. Text only."
+    sourced = build_turn_decision(
+        sourced_message, {"id": "s-text-only-source"},
+        session_id="s-text-only-source")
+    assert sourced["references"]["sources"] == ["email"], sourced
+    assert "research" in _kinds(sourced), sourced["requested_actions"]
+    assert sourced["action_program"] is not None, sourced
+
+
+def test_text_only_output_label_requires_standalone_boundaries():
+    """Verbs, source extensions, plurals and negatives keep text as a
+    requested source, including in the turn decision."""
+    cases = (
+        ("read the text only", ["text"]),
+        ("text only from the attachment", ["text"]),
+        ("quote the source text", ["text"]),
+        ("search text only", ["text"]),
+        ("forward text only", ["text"]),
+        ("Texts only.", ["texts"]),
+        ("Text only from last week", ["text"]),
+        ("do not use Text only", ["text"]),
+        ("should I use Text only?", ["text"]),
+    )
+    for message, expected in cases:
+        sources = _requested_sources(message)
+        assert sources == expected, (message, sources)
+        decision = build_turn_decision(
+            message, {"id": "s-text-boundary"},
+            session_id="s-text-boundary")
+        assert decision["references"]["sources"] == expected, (
+            message, decision)
+
+    read = build_turn_decision(
+        "read the text only", {"id": "s-text-read"},
+        session_id="s-text-read")
+    assert "research" in _kinds(read), read["requested_actions"]
+    assert read["action_program"] is not None, read
