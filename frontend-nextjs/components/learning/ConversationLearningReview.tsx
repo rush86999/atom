@@ -1212,6 +1212,17 @@ function ScopedConversationLearningReview({
         payload.review.email_source_binding?.source_revision ?? "",
       ])
     : "";
+  // Remount the saved-source disclosure when the candidate, revision or
+  // authorized binding scope changes. This resets an open <details> so a new
+  // binding never inherits the previous open state and never auto-fetches; a
+  // later explicit open uses only that binding's own date cache/request.
+  const savedEmailDisclosureKey = payload?.review
+    ? JSON.stringify([
+        payload.review.candidate_id,
+        payload.review.revision,
+        savedEmailEvidenceScope,
+      ])
+    : "";
   const savedEmailEvidenceScopeRef = useRef(savedEmailEvidenceScope);
   savedEmailEvidenceScopeRef.current = savedEmailEvidenceScope;
   const missingSavedEmailCitations = useMemo(
@@ -2767,6 +2778,7 @@ function ScopedConversationLearningReview({
               data-testid="learning-email-source-binding"
             >
               <EmailCitationEvidence
+                key={savedEmailDisclosureKey}
                 citations={resolvedSavedEmailCitations}
                 testId="learning-email-source-binding-evidence"
                 className="min-w-0"

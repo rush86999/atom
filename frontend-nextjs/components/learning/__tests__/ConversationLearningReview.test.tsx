@@ -479,4 +479,125 @@ describe("ConversationLearningReview", () => {
     expect(excerpts[2].closest("figure")?.querySelector("time")).toBeNull();
     expect(screen.getByTestId("learning-confirm")).toBeEnabled();
   });
+
+  it("resets an open saved source disclosure on candidate switch without auto-fetching", async () => {
+    const sourceRevisionA = "email-source-revision-candidate-a";
+    const sourceRevisionB = "email-source-revision-candidate-b";
+    const excerptA = "  Candidate A keeps this exact quote\n    with spacing.  ";
+    const excerptB = "  Candidate B keeps this new quote\n    with exact spacing.  ";
+    const candidateA = payload({
+      status: "review_ready",
+      review_ready: true,
+      unresolved_questions: [],
+      email_source_binding: {
+        source_revision: sourceRevisionA,
+        citations: [{
+          message_id: "msg-a",
+          revision: "1",
+          excerpt: excerptA,
+        }],
+      },
+    });
+    const candidateB = payload({
+      candidate_id: "lc-2",
+      status: "review_ready",
+      review_ready: true,
+      revision: 3,
+      proposed_lesson: "Use the second saved lesson.",
+      unresolved_questions: [],
+      email_source_binding: {
+        source_revision: sourceRevisionB,
+        citations: [{
+          message_id: "msg-b",
+          revision: "4",
+          excerpt: excerptB,
+        }],
+      },
+    });
+    candidateB.candidate = { candidate_id: "lc-2", revision: 3 };
+    (listLearningCandidates as jest.Mock).mockResolvedValue([
+      candidateA,
+      candidateB,
+    ]);
+    (getConversationEvidence as jest.Mock).mockResolvedValue({
+      source_revision: sourceRevisionA,
+      messages: [
+        {
+          message_id: "msg-a",
+          revision: "1",
+          role: "user",
+          sent_at: "2026-03-01T10:00:00Z",
+          authored_segments: [excerptA],
+        },
+        {
+          message_id: "msg-b",
+          revision: "4",
+          role: "user",
+          sent_at: "2026-04-02T11:30:00Z",
+          authored_segments: [excerptB],
+        },
+      ],
+    });
+
+    render(<ConversationLearningReview threadId="thread-1" reviewer="owner" />);
+
+    expect(await screen.findByTestId("learning-proposed-lesson")).toHaveTextContent(
+      "Use the approved rates workbook for pricing."
+    );
+    const candidateSelect = screen.getByTestId("learning-candidate-select");
+    const firstBinding = screen.getByTestId("learning-email-source-binding");
+    const firstEvidence = screen.getByTestId(
+      "learning-email-source-binding-evidence"
+    );
+    expect(firstEvidence).not.toHaveAttribute("open");
+    expect(Array.from(firstBinding.querySelectorAll("blockquote")).map(
+      (node) => node.textContent
+    )).toEqual([excerptA]);
+    expect(getConversationEvidence).toHaveBeenCalledTimes(0);
+
+    fireEvent.click(firstEvidence.querySelector("summary")!);
+    if (!firstEvidence.open) firstEvidence.open = true;
+    fireEvent(firstEvidence, new Event("toggle"));
+    await waitFor(() => {
+      expect(firstEvidence).toHaveAttribute("open");
+      expect(getConversationEvidence).toHaveBeenCalledTimes(1);
+      expect(firstBinding.querySelectorAll("time")).toHaveLength(1);
+    });
+    expect(firstBinding.querySelector("time")).toHaveAttribute(
+      "dateTime",
+      "2026-03-01T10:00:00Z"
+    );
+
+    fireEvent.change(candidateSelect, { target: { value: "lc-2" } });
+    expect(await screen.findByTestId("learning-proposed-lesson")).toHaveTextContent(
+      "Use the second saved lesson."
+    );
+    const secondBinding = screen.getByTestId("learning-email-source-binding");
+    const secondEvidence = screen.getByTestId(
+      "learning-email-source-binding-evidence"
+    );
+    expect(secondEvidence).not.toBe(firstEvidence);
+    expect(secondEvidence).not.toHaveAttribute("open");
+    expect(getConversationEvidence).toHaveBeenCalledTimes(1);
+    expect(Array.from(secondBinding.querySelectorAll("blockquote")).map(
+      (node) => node.textContent
+    )).toEqual([excerptB]);
+    expect(secondBinding.querySelectorAll("time")).toHaveLength(0);
+
+    fireEvent.click(secondEvidence.querySelector("summary")!);
+    if (!secondEvidence.open) secondEvidence.open = true;
+    fireEvent(secondEvidence, new Event("toggle"));
+    await waitFor(() => {
+      expect(secondEvidence).toHaveAttribute("open");
+      expect(getConversationEvidence).toHaveBeenCalledTimes(2);
+      expect(secondBinding.querySelectorAll("time")).toHaveLength(1);
+    });
+    expect(secondBinding.querySelector("time")).toHaveAttribute(
+      "dateTime",
+      "2026-04-02T11:30:00Z"
+    );
+    expect(Array.from(secondBinding.querySelectorAll("blockquote")).map(
+      (node) => node.textContent
+    )).toEqual([excerptB]);
+  });
 });
