@@ -387,3 +387,102 @@ def test_strip_limitation_is_itself_not_an_uncovered_claim():
         "LIVE TOOL RESULTS: file search failed with permission denied.")
     assert out == _SCOPED_LIMITATION
     assert uncovered_absence_claims(out, "") == []
+
+
+def test_chat_only_draft_action_list_is_not_an_absence_claim():
+    reply = ("Nothing was published, submitted, sent, or changed — this is a "
+             "chat-only draft for your review.")
+    assert universal_absence_claims(reply) == []
+    assert uncovered_absence_claims(reply, "") == []
+
+
+def test_markdown_emphasized_draft_status_is_not_an_absence_claim():
+    for reply in (
+        "**Nothing was published, submitted, sent, or changed** — this is "
+        "a chat-only draft for your review.",
+        "**Nothing was published, submitted, sent, or changed — this is a "
+        "chat-only draft for your review.**",
+        "__Nothing was published, submitted, sent, or changed — this is "
+        "a chat-only draft for your review.__",
+    ):
+        assert universal_absence_claims(reply) == []
+        assert uncovered_absence_claims(reply, "") == []
+
+
+def test_bold_real_lookup_claim_stays_guarded():
+    for reply in (
+        "**No file with that name exists in the system.**",
+        "**Nothing was found — this is just a draft.**",
+    ):
+        assert universal_absence_claims(reply) == [reply]
+        assert uncovered_absence_claims(reply, "") == [reply]
+
+
+def test_draft_exemption_requires_side_effect_verbs_and_two_actions():
+    for reply in (
+        "Nothing was found — this is just a draft.",
+        "Nothing was received, found, or sent — this is just a draft.",
+    ):
+        assert universal_absence_claims(reply) == [reply]
+        assert uncovered_absence_claims(reply, "") == [reply]
+
+
+def test_comma_parenthetical_nothing_claim_stays_guarded():
+    reply = "Nothing, including invoices, was sent."
+    assert universal_absence_claims(reply) == [reply]
+    assert uncovered_absence_claims(reply, "") == [reply]
+
+
+def test_historical_and_generic_action_lists_stay_guarded():
+    for reply in (
+        "Nothing was published, submitted, sent, or changed in 2024.",
+        "Nothing was sent, received, or forwarded last week.",
+        "Nothing was published, submitted, sent, or changed.",
+        "Nothing was sent.",
+    ):
+        assert universal_absence_claims(reply) == [reply]
+        assert uncovered_absence_claims(reply, "") == [reply]
+
+
+def test_draft_exemption_requires_entire_current_status_sentence():
+    for reply in (
+        "Status: Nothing was published, submitted, sent, or changed — this is "
+        "a chat-only draft for your review.",
+        "Nothing was published, submitted, sent, or changed — this is a "
+        "chat-only draft for your review, and the invoice is attached.",
+        "Nothing was published, submitted, sent, or changed — the draft is "
+        "ready.",
+        "Nothing was published, submitted, sent, or changed last week — this "
+        "is a chat-only draft for your review.",
+    ):
+        assert universal_absence_claims(reply) == [reply]
+        assert uncovered_absence_claims(reply, "") == [reply]
+
+
+def test_draft_exemption_does_not_cover_surrounding_claims():
+    reply = ("Nothing was published, submitted, sent, or changed — this is a "
+             "chat-only draft for your review. "
+             "No file with that name exists in the system.")
+    assert universal_absence_claims(reply) == [
+        "No file with that name exists in the system."]
+
+
+def test_strip_preserves_whitespace_newlines_and_markdown_around_replacement():
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+    )
+
+    reply = (
+        "## Results\n"
+        "No file with that name exists in the system.\n\n"
+        "- **Nothing was sent.**\n\n"
+        "Review the draft.\n"
+    )
+    out = strip_uncovered_absence_claims(reply, "")
+    assert out == (
+        "## Results\n"
+        f"{_SCOPED_LIMITATION}\n\n"
+        f"- **{_SCOPED_LIMITATION}**\n\n"
+        "Review the draft.\n"
+    )

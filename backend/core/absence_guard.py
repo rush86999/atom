@@ -96,7 +96,7 @@ _ABSENCE_RES: List[re.Pattern] = [
     re.compile(
         r"\bno\s+(?:other|further|additional|more)\b",
         re.IGNORECASE),
-    # "None that we sent", "nothing was attached", "neither was received"
+    # "None that we sent", "nothing was attached", "neither was received".
     re.compile(
         r"\b(?:none|nothing|neither)\b[^.!?]{0,60}?\b"
         r"(?:was|were|has been|have been)?\s*"
@@ -108,7 +108,62 @@ _ABSENCE_RES: List[re.Pattern] = [
     re.compile(r"\bfound\s+no\b|\bno\s+results\b", re.IGNORECASE),
 ]
 
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+#: The one narrow exemption from the none/nothing/neither detector: an
+#: ENTIRE sentence that reports the current chat draft's action status —
+#: starting with "Nothing was" and listing actions — and ends with an
+#: explicit current-draft marker. Historical time phrases, generic action
+#: lists without that marker, and extra surrounding text keep the sentence
+#: guarded.
+_DRAFT_ONLY_ACTION_STATUS_RE = re.compile(
+    r"^\s*Nothing\s+was\s+"
+    r"(?:(?:published|submitted|sent|forwarded|changed|updated|saved)"
+    r"(?:\s*(?:,\s*(?:(?:or|and|nor)\s+)?|(?:or|and|nor)\s+)"
+    r"(?:published|submitted|sent|forwarded|changed|updated|saved))+)"
+    r"\s*(?:[—–]|--?|[:;,])\s*"
+    r"(?:this|it)\s+(?:is|remains)\s+"
+    r"(?:(?:only|just|merely)\s+)?"
+    r"(?:(?:a|an|the)\s+)?"
+    r"(?:(?:chat[- ]?only)\s+)?"
+    r"draft"
+    r"(?:\s+for\s+(?:your\s+)?review)?"
+    r"\s*[.!?]?\s*$",
+    re.IGNORECASE)
+
+#: Paired Markdown emphasis (bold/italic) that may wrap the action list or
+#: the whole draft-status sentence. Normalization is used ONLY for the
+#: draft-status exception match below; claim detection and all returned or
+#: rewritten text keep the raw sentence.
+_MD_EMPHASIS_RE = re.compile(
+    r"(?<!\w)(\*\*\*|\*\*|\*|___|__|_)(?=\S)(.+?)(?<=\S)\1(?!\w)")
+
+
+def _normalize_draft_markdown_emphasis(text: str) -> str:
+    """Strip paired Markdown emphasis markers from a draft-status candidate."""
+    previous = None
+    while previous != text:
+        previous = text
+        text = _MD_EMPHASIS_RE.sub(r"\2", text)
+    return text
+
+
+_MD_CLOSE = r"[*_`\"')\]]"
+_SENTENCE_SPLIT_RE = re.compile(
+    r"(?:" +
+    r"(?<=[.!?])|" +
+    r"(?<=[.!?]" + _MD_CLOSE + r")|" +
+    r"(?<=[.!?]" + _MD_CLOSE + _MD_CLOSE + r")|" +
+    r"(?<=[.!?]" + _MD_CLOSE + _MD_CLOSE + _MD_CLOSE + r")" +
+    r")\s+")
+_SENTENCE_SPLIT_CAPTURE_RE = re.compile(
+    r"((?:" +
+    r"(?<=[.!?])|" +
+    r"(?<=[.!?]" + _MD_CLOSE + r")|" +
+    r"(?<=[.!?]" + _MD_CLOSE + _MD_CLOSE + r")|" +
+    r"(?<=[.!?]" + _MD_CLOSE + _MD_CLOSE + _MD_CLOSE + r")" +
+    r")\s+)")
+_MARKUP_PREFIX_RE = re.compile(
+    r"^(?:\s+|>\s?|#{1,6}\s+|(?:[-*+]|\d+[.)])\s+)+")
+_INLINE_WRAP_RE = re.compile(r"^(\*\*|__|`|\*|_)(.+)\1$", re.DOTALL)
 _MAX_CLAIMS = 3
 
 
@@ -188,6 +243,10 @@ def universal_absence_claims(reply: str) -> List[str]:
             if len(out) >= _MAX_CLAIMS:
                 return out
             if not sentence or _is_mostly_html_table(sentence):
+                continue
+            stripped = sentence.strip()
+            if _DRAFT_ONLY_ACTION_STATUS_RE.match(
+                    _normalize_draft_markdown_emphasis(stripped)):
                 continue
             for pat in _ABSENCE_RES:
                 if pat.search(sentence):
@@ -384,6 +443,34 @@ _SCOPED_LIMITATION = (
     "rule out places that were not searched.")
 
 
+def _split_sentence_decoration(raw: str) -> tuple:
+    """Split a raw sentence chunk into (prefix, core, suffix) so a rewrite
+    touches only the sentence text and preserves surrounding whitespace,
+    newlines, and markdown scaffolding (headings, bullets, emphasis)."""
+    end = len(raw)
+    while end > 0 and raw[end - 1].isspace():
+        end -= 1
+    content = raw[:end]
+    suffix = raw[end:]
+    prefix = ""
+    newline = content.rfind("\n")
+    if newline != -1:
+        tail = content[newline + 1:]
+        if tail.strip() and universal_absence_claims(tail):
+            prefix = content[:newline + 1]
+            content = tail
+    marker = _MARKUP_PREFIX_RE.match(content)
+    if marker and marker.end() < len(content):
+        prefix += content[:marker.end()]
+        content = content[marker.end():]
+    wrapped = _INLINE_WRAP_RE.match(content)
+    if wrapped:
+        prefix += wrapped.group(1)
+        suffix = wrapped.group(1) + suffix
+        content = wrapped.group(2)
+    return prefix, content, suffix
+
+
 def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
     """Deterministic last resort: replace each uncovered universal absence
     sentence with a scoped limitation.
@@ -396,37 +483,35 @@ def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
     leaves everything else untouched. Each sentence is tested individually,
     so the _MAX_CLAIMS cap of :func:`universal_absence_claims` does not
     leak into here.
+
+    Replacement preserves the original separators, newlines, and markdown
+    around the replaced sentence; tables pass through verbatim.
     """
     if not reply:
         return reply
-    # SEGMENT-PRESERVING rebuild (2026-10-03 independence audit): the old
-    # tail — " ".join(part.strip() …) — stripped newlines, so a rewrite
-    # that touched any sentence ALSO flattened every table in the reply.
-    # Rebuild per segment instead: tables verbatim, prose with its
-    # sentences space-joined.
     out: List[str] = []
     changed = False
     for is_table, segment in _prose_and_tables(reply):
         if is_table:
             out.append(segment)
             continue
-        prose_parts: List[str] = []
-        for sentence in _SENTENCE_SPLIT_RE.split(segment):
-            if not sentence.strip():
+        parts = _SENTENCE_SPLIT_CAPTURE_RE.split(segment)
+        for i in range(0, len(parts), 2):
+            raw = parts[i]
+            if not raw or not raw.strip():
                 continue
-            if _is_mostly_html_table(sentence):
-                prose_parts.append(sentence)
+            if _is_mostly_html_table(raw):
                 continue
-            if uncovered_absence_claims(sentence, tool_block):
-                prose_parts.append(_SCOPED_LIMITATION)
+            prefix, core, suffix = _split_sentence_decoration(raw)
+            if not core.strip():
+                continue
+            if uncovered_absence_claims(core, tool_block):
+                parts[i] = prefix + _SCOPED_LIMITATION + suffix
                 changed = True
-            else:
-                prose_parts.append(sentence)
-        if prose_parts:
-            out.append(" ".join(part.strip() for part in prose_parts))
+        out.append("".join(parts))
     if not changed:
         return reply
-    return "\n".join(out)
+    return "".join(out)
 
 
 def absence_correction_message(claims: List[str],
