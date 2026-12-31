@@ -387,3 +387,129 @@ def test_strip_limitation_is_itself_not_an_uncovered_claim():
         "LIVE TOOL RESULTS: file search failed with permission denied.")
     assert out == _SCOPED_LIMITATION
     assert uncovered_absence_claims(out, "") == []
+
+
+# --- Current-draft status: only the generic none/nothing/neither detector
+# is exempt, and only for a whole allowlisted current-action status sentence. ---
+
+CURRENT_DRAFT_STATUS = (
+    "Nothing was published, submitted, sent, or changed — "
+    "this is only a draft for your review.")
+
+
+def test_current_draft_status_plain_is_not_an_absence_claim():
+    assert universal_absence_claims(CURRENT_DRAFT_STATUS) == []
+    assert uncovered_absence_claims(CURRENT_DRAFT_STATUS, "") == []
+
+
+def test_current_draft_status_allows_paired_markdown_emphasis():
+    emphasized = (
+        "**Nothing was published, submitted, sent, or changed — "
+        "this is only a draft for your review.**",
+        "*Nothing was published, submitted, sent, or changed — "
+        "this is only a draft for your review.*",
+        "_Nothing_ was _published, submitted, sent, or changed_ — "
+        "_this is only a draft for your review_.",
+        "__Nothing__ was published, submitted, sent, or changed — "
+        "__this is only a draft for your review__.",
+        "*Nothing was **published, submitted, sent, or changed** — "
+        "this is only a draft for your review.*",
+    )
+    for sentence in emphasized:
+        assert universal_absence_claims(sentence) == []
+        assert uncovered_absence_claims(sentence, "") == []
+
+
+def test_current_draft_status_accepts_action_and_phrasing_variations():
+    allowed = (
+        "Nothing was sent — this is only a draft for your review.",
+        "Nothing was sent or forwarded; this remains a draft.",
+        "Nothing was published and submitted — this is just a draft for "
+        "review.",
+        "Nothing was changed, updated or saved: it remains only a draft.",
+        "Nothing was forwarded nor sent - this is the chat-only draft for "
+        "your review.",
+        "Nothing was submitted, changed, and updated; this remains just a "
+        "chat-only draft for your review!",
+        "Nothing was published, submitted, sent, forwarded, changed, "
+        "updated, or saved — it is only the chat-only draft for your review.",
+        "Nothing was saved: it is a chat-only draft.",
+        "Nothing was updated; this is only a draft for your review",
+    )
+    for sentence in allowed:
+        assert universal_absence_claims(sentence) == []
+        assert uncovered_absence_claims(sentence, "") == []
+
+
+def test_current_draft_status_historical_and_lookup_claims_still_guarded():
+    guarded = (
+        "Nothing was published, submitted, sent, or changed in the previous "
+        "draft — this is only a draft for your review.",
+        "Nothing was published, submitted, sent, or changed — this was only "
+        "a draft for your review.",
+        "Nothing was found in the mailbox.",
+        "Nothing was sent or shared — this is only a draft for your review.",
+    )
+    for sentence in guarded:
+        assert universal_absence_claims(sentence) == [sentence]
+        assert uncovered_absence_claims(sentence, "") == [sentence]
+
+
+def test_current_draft_status_prefix_suffix_and_attached_claims_still_guarded():
+    guarded = (
+        "Please note: Nothing was sent — this is only a draft for your "
+        "review.",
+        "I can confirm nothing was sent or forwarded; this remains a draft.",
+        "Nothing was sent or forwarded in the previous draft; this remains "
+        "a draft.",
+        "Nothing was sent — this is only a draft for your review copy.",
+        "Nothing was sent — this is only a draft for your review in the "
+        "previous draft.",
+        "Nothing was sent — this is only a draft and nothing was received.",
+        "Nothing was sent, this is only a draft for your review.",
+    )
+    for sentence in guarded:
+        assert universal_absence_claims(sentence) == [sentence]
+        assert uncovered_absence_claims(sentence, "") == [sentence]
+
+
+def test_current_draft_status_altered_or_missing_framing_still_guarded():
+    guarded = (
+        "Nothing was sent — this might be only a draft for your review.",
+        "Nothing was sent — this is not only a draft for your review.",
+        "Nothing was sent — this is only a draft for their review.",
+        "Nothing was sent — this is only a draft for your review team.",
+        "Nothing was sent — the file is only a draft for your review.",
+        "Nothing was sent — this is only a draft of your review.",
+    )
+    for sentence in guarded:
+        assert universal_absence_claims(sentence) == [sentence]
+        assert uncovered_absence_claims(sentence, "") == [sentence]
+
+
+def test_current_draft_status_with_attached_or_separate_claims_still_guarded():
+    attached = (
+        "Nothing was published, submitted, sent, or changed — this is only "
+        "a draft for your review, and no file with that name exists.")
+    assert universal_absence_claims(attached) == [attached]
+    assert uncovered_absence_claims(attached, "") == [attached]
+
+    emphasized_attached = (
+        "**Nothing** was published, submitted, sent, or changed — this is "
+        "only a draft for your review, but no emails matched the request.")
+    assert universal_absence_claims(emphasized_attached) == [
+        emphasized_attached]
+
+    separate = (
+        f"{CURRENT_DRAFT_STATUS} "
+        "No file with that name exists in the system.")
+    assert universal_absence_claims(separate) == [
+        "No file with that name exists in the system."]
+
+
+def test_wrapped_quote_absence_detection_is_unchanged():
+    quoted_status = f'"{CURRENT_DRAFT_STATUS}"'
+    assert universal_absence_claims(quoted_status) == [quoted_status]
+    assert uncovered_absence_claims(quoted_status, "") == [quoted_status]
+    quoted_claim = 'The note said, "Nothing was sent."'
+    assert universal_absence_claims(quoted_claim) == [quoted_claim]

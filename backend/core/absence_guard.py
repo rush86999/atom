@@ -59,6 +59,17 @@ _WORKBOOK_EVIDENCE_RE = re.compile(
     r"saved copy of|indexed sheets|catalogued file|Workbook read:|"
     r"LIVE TOOL RESULTS \(datasets", re.IGNORECASE)
 
+#: The generic none/nothing/neither detector. Only a whole current-draft
+#: status sentence (allowlisted actions + explicit draft qualifier) is
+#: exempt from this detector alone; all other absence phrasings and
+#: attached claims remain guarded.
+_GENERIC_NONE_ABSENCE_RE = re.compile(
+    r"\b(?:none|nothing|neither)\b[^.!?]{0,60}?\b"
+    r"(?:was|were|has been|have been)?\s*"
+    r"(?:sent|found|received|attached|uploaded|forwarded)\b",
+    re.IGNORECASE,
+)
+
 _ABSENCE_RES: List[re.Pattern] = [
     # "No file with that name exists in the system", "no matching records"
     re.compile(r"\bno\s+(?:\w+\s+){0,4}?(?:such|matching)\b", re.IGNORECASE),
@@ -97,11 +108,7 @@ _ABSENCE_RES: List[re.Pattern] = [
         r"\bno\s+(?:other|further|additional|more)\b",
         re.IGNORECASE),
     # "None that we sent", "nothing was attached", "neither was received"
-    re.compile(
-        r"\b(?:none|nothing|neither)\b[^.!?]{0,60}?\b"
-        r"(?:was|were|has been|have been)?\s*"
-        r"(?:sent|found|received|attached|uploaded|forwarded)\b",
-        re.IGNORECASE),
+    _GENERIC_NONE_ABSENCE_RE,
     # "does not exist / doesn't exist"
     re.compile(r"\bdoes\s?not\s+exist\b|\bdoesn'?t\s+exist\b", re.IGNORECASE),
     # "I found no ..." / "no results found"
@@ -110,6 +117,51 @@ _ABSENCE_RES: List[re.Pattern] = [
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _MAX_CLAIMS = 3
+
+#: One allowlisted current-action verb for the draft status sentence.
+_CURRENT_DRAFT_ACTION_PATTERN = (
+    r"(?:published|submitted|sent|forwarded|changed|updated|saved)"
+)
+#: Whole-sentence current-draft status shape: "Nothing was" + one or more
+#: allowlisted actions (comma and/or/nor separated) + a dash, semicolon or
+#: colon + an explicit this/it draft qualifier. A comma is only an
+#: action-list separator, never the status clause separator; extra words,
+#: attached claims, quotes and history fail the fullmatch.
+_CURRENT_DRAFT_STATUS_RE = re.compile(
+    r"Nothing\s+was\s+"
+    + _CURRENT_DRAFT_ACTION_PATTERN
+    + r"(?:(?:\s*,\s*(?:(?:and|or|nor)\s+)?|\s+(?:and|or|nor)\s+)"
+    + _CURRENT_DRAFT_ACTION_PATTERN
+    + r")*\s*"
+    r"(?:[—–-]|[;:])\s*"
+    r"(?:this|it)\s+(?:is|remains)\s+"
+    r"(?:(?:only|just)\s+)?"
+    r"(?:(?:a|the)\s+)?"
+    r"(?:chat-only\s+)?draft"
+    r"(?:\s+for\s+(?:your\s+)?review)?"
+    r"[.!?]?",
+    re.IGNORECASE,
+)
+_STAR_EMPHASIS_RE = re.compile(
+    r"(?<!\*)(\*{1,3})(?!\*)(?=\S)"
+    r"([^*_\s](?:[^*_]*?\S)?)(?<!\*)\1(?!\*)")
+_UNDERSCORE_EMPHASIS_RE = re.compile(
+    r"(?<!_)(_{1,3})(?!_)(?=\S)"
+    r"([^_*\s](?:[^_]*?\S)?)(?<!_)\1(?!_)")
+
+
+def _is_current_draft_status_sentence(sentence: str) -> bool:
+    """True only for a whole explicit current-draft status sentence, with
+    paired Markdown emphasis removed. Quotes, history, lookups, extra
+    wording and attached claims do not match."""
+    text = sentence.strip()
+    while True:
+        updated = _STAR_EMPHASIS_RE.sub(r"\2", text)
+        updated = _UNDERSCORE_EMPHASIS_RE.sub(r"\2", updated)
+        if updated == text:
+            break
+        text = updated
+    return _CURRENT_DRAFT_STATUS_RE.fullmatch(text) is not None
 
 
 #: A markdown TABLE row (or a table border). Table cells are EVIDENCE-
@@ -191,6 +243,9 @@ def universal_absence_claims(reply: str) -> List[str]:
                 continue
             for pat in _ABSENCE_RES:
                 if pat.search(sentence):
+                    if (pat is _GENERIC_NONE_ABSENCE_RE
+                            and _is_current_draft_status_sentence(sentence)):
+                        continue
                     out.append(sentence.strip()[:200])
                     break
     return out
