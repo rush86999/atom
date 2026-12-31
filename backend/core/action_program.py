@@ -149,6 +149,14 @@ _SOURCE_KIND_SINGULARS = {
     "sheets": "spreadsheet",
 }
 
+_REQUESTED_SOURCE_KIND_ALIASES = {
+    "e-mail": "email", "e-mails": "email",
+    "dm": "chat",
+    "doc": "document", "pdf": "document",
+    "file": "document", "folder": "document", "drive": "document",
+    "workbook": "spreadsheet",
+}
+
 
 def normalize_source_kind(source_noun: str) -> str:
     """A decision-layer source noun → its program kind, or "".
@@ -159,6 +167,13 @@ def normalize_source_kind(source_noun: str) -> str:
     key = str(source_noun or "").strip().lower()
     kind = _SOURCE_KIND_SINGULARS.get(key, key)
     return kind if kind in SOURCE_KINDS else ""
+
+
+def normalize_requested_source_kind(source_noun: str) -> str:
+    """Normalize a ``_requested_sources`` capture, including new aliases."""
+    key = " ".join(str(source_noun or "").lower().split())
+    alias = _REQUESTED_SOURCE_KIND_ALIASES.get(key, key)
+    return normalize_source_kind(alias)
 
 
 class SheetRef(BaseModel):

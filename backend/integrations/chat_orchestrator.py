@@ -2685,6 +2685,17 @@ async def _planner_timeout_evidence(
     to say (no user id)."""
     if not user_id:
         return None
+    from core.action_program import normalize_requested_source_kind
+    from core.chat_tool_planner import _COMMISH
+    from core.turn_decision import _requested_sources
+
+    source_kinds = {
+        kind
+        for kind in map(normalize_requested_source_kind, _requested_sources(message))
+        if kind
+    }
+    if source_kinds and not source_kinds & _COMMISH:
+        return _NO_LOOKUP_BLOCK
     # HANDLE-LED FIRST (live 2026-09-15): the planner timed out on exactly
     # the turns whose message carries a strong deterministic handle
     # ("sent to me on that day by chandrakant" — participant + anaphoric
