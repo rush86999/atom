@@ -196,6 +196,30 @@ For a first automation, [route a request by topic](../workflow_automation/README
 in the Full profile. Start with an internal notification and inspect the
 run receipt before connecting an external action.
 
+### Try a draft based on a public page
+
+On an installation without a Tavily search key, an administrator can give
+Chat a small set of public pages to read. For example, try a repair guide,
+a store return policy or a service description. This setting applies across
+the installation. Use only pages that are public and appropriate for every
+workspace.
+
+1. Set the backend environment variable `ATOM_PUBLIC_PAGE_URLS` to a JSON
+   array such as `["https://example.com/services"]`. Replace the example
+   with the final HTTPS address. Use a page that loads without signing in,
+   a redirect, query parameters or a fragment. Restart the backend.
+2. Include that exact address in the current Chat message. Try “Read
+   https://example.com/services and draft a customer checklist. Cite the
+   page, separate suggestions from requirements and leave the reply unsent.”
+3. Check the source link and the wording before using the draft. If the
+   page could not be read, provide the relevant passage or correct the
+   address. A missing detail is not a policy.
+
+This gives the model a page reader for that request. It does not enable
+general web search or Shopify administration. A model may still decline
+to use the tool. Remove the variable and restart to turn this option off.
+Existing search-provider setups keep their usual routing.
+
 ## Further reading
 
 - [Agent training and graduation](../agents/graduation.md)

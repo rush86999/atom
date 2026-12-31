@@ -1065,6 +1065,15 @@ def unbacked_result_counts(
 _ALWAYS_AVAILABLE_SERVICES = ("memory",)
 
 
+def _requested_keyless_public_page(message: Optional[str]) -> Optional[str]:
+    """Exact admin-approved page URL requested in this message, keyless only."""
+    if os.getenv("TAVILY_API_KEY") or not message:
+        return None
+    from core.approved_public_pages import requested_approved_public_page_url
+
+    return requested_approved_public_page_url(message)
+
+
 def _datasets_service_available() -> bool:
     """Cheap 60s-cached gate: datasets show up in the planner catalog only
     when the feature is on AND at least one dataset exists."""
@@ -1092,16 +1101,23 @@ def _datasets_service_available() -> bool:
 _datasets_avail_cache: Optional[tuple] = None
 
 
-def _available_platform_services() -> List[str]:
+def _available_platform_services(message: Optional[str] = None) -> List[str]:
     """Platform web tools usable right now. Tavily key check is env-only
     here (cheap, every chat turn); tenant BYOK keys are resolved at
-    execution time inside mcp_service."""
+    execution time inside mcp_service.
+
+    Zero-arg callers keep the original catalog. When a message is supplied
+    without a Tavily key, web_fetch is offered ONLY if that message contains
+    an exact admin-approved public page URL; web_search stays off."""
     # memory is always available — it searches the workspace's OWN ingested
     # data (no external key). Only key-gated web tools depend on Tavily.
     services = [
         s for s in _PLATFORM_SERVICES
         if s not in _ALWAYS_AVAILABLE_SERVICES and os.getenv("TAVILY_API_KEY")
     ]
+    if (message is not None and _requested_keyless_public_page(message)
+            and "web_fetch" not in services):
+        services.append("web_fetch")
     services.extend(_ALWAYS_AVAILABLE_SERVICES)
     if "datasets" not in services and _datasets_service_available():
         services.append("datasets")
@@ -1118,6 +1134,7 @@ def _available_platform_services() -> List[str]:
         except Exception:  # noqa: BLE001 — catalog entry is best-effort
             pass
     return services
+
 
 _PLANNER_SYSTEM = """You are the tool planner for an AI automation platform.
 Given the recent conversation and the user's latest message, decide whether
@@ -1816,13 +1833,17 @@ def _planner_canvas_block(canvas: Optional[Dict[str, Any]]) -> str:
     )
 
 
-def _catalog_line(connected: List[str]) -> str:
+def _catalog_line(connected: List[str], message: Optional[str] = None) -> str:
     lines = []
     try:
         from integrations.universal_integration_service import SEARCHABLE_SERVICES
     except Exception:
         SEARCHABLE_SERVICES = frozenset()
-    for svc in list(connected) + _available_platform_services():
+    if message is not None and _requested_keyless_public_page(message):
+        platform_services = _available_platform_services(message)
+    else:
+        platform_services = _available_platform_services()
+    for svc in list(connected) + platform_services:
         desc = _SERVICE_DESCRIPTIONS.get(svc)
         if desc is None:
             if svc in SEARCHABLE_SERVICES or svc in _INTENT_ACTIONS:
@@ -1833,6 +1854,8 @@ def _catalog_line(connected: List[str]) -> str:
                 # fallback while the model CLAIMED a live search ran.
                 desc = ("integration data — no live search; use memory for "
                         "its ingested records")
+        if svc == "web_fetch" and not os.getenv("TAVILY_API_KEY"):
+            desc = "read the exact approved public page URL in the current message"
         lines.append(f"- {svc}: {desc}")
     return "\n".join(lines) if lines else "- (none connected)"
 
@@ -2023,6 +2046,34 @@ async def _repair_plan_via_llm(
         return None
 
 
+def _gate_approved_public_page_plan(
+    plan: Optional[ToolPlan], message: str,
+) -> Optional[ToolPlan]:
+    """Final keyless opt-in gate: only the exact requested approved URL."""
+    if plan is None or not plan.use_tool or os.getenv("TAVILY_API_KEY"):
+        return plan
+    from core.approved_public_pages import (
+        approved_public_page_urls,
+        requested_approved_public_page_url,
+        urls_in_text,
+    )
+
+    configured = approved_public_page_urls()
+    if not configured:
+        return plan
+    if plan.service == "web_search":
+        return None
+    if plan.service != "web_fetch":
+        return plan
+    requested = requested_approved_public_page_url(message, configured)
+    if not requested:
+        return None
+    if any(url != requested for url in urls_in_text(plan.query or "")):
+        return None
+    plan.query = requested
+    return plan
+
+
 async def plan_tool_use(
     message: str,
     history: List[Dict[str, Any]],
@@ -2065,7 +2116,11 @@ async def plan_tool_use(
     if llm_service is None:
         return None
     connected = get_connected_services(user_id)
-    catalog = _catalog_line(connected)
+    keyless_public_page = _requested_keyless_public_page(message)
+    catalog = (
+        _catalog_line(connected, message)
+        if keyless_public_page else _catalog_line(connected)
+    )
     canvas_block = _planner_canvas_block(canvas)
     _collaboration = (
         collaboration_requirement
@@ -2195,9 +2250,10 @@ async def plan_tool_use(
     # the reply still claimed no web-search tool exists). The escalation
     # lets the LLM re-route among web tools and falls to a deterministic
     # web_search rung only when it won't.
-    if _explicit_web_research_requested(message) and (
-            plan is None or not plan.use_tool
-            or (plan.service or "") not in ("web_search", "web_fetch")):
+    if (_explicit_web_research_requested(message)
+            and not keyless_public_page
+            and (plan is None or not plan.use_tool
+                 or (plan.service or "") not in ("web_search", "web_fetch"))):
         plan = await _escalate_declined_web_research(
             llm_service, plan, connected, catalog, history, message)
         if plan is not None:
@@ -2325,7 +2381,11 @@ async def plan_tool_use(
     if plan is None:
         return None
     if plan.use_tool:
-        allowed = set(connected) | set(_available_platform_services())
+        platform_services = (
+            _available_platform_services(message)
+            if keyless_public_page else _available_platform_services()
+        )
+        allowed = set(connected) | set(platform_services)
         if not plan.service or plan.service not in allowed:
             # Planner models emit service names in loose forms ("Zoho CRM",
             # "zoho-inventory") — normalize separators/case against the
@@ -2567,6 +2627,12 @@ async def plan_tool_use(
                              recovered=True)
     except Exception:  # noqa: BLE001 — the override is additive
         pass
+
+    # Keyless approved-page mode: gate AFTER every repair/floor so the final
+    # query is exactly the requested approved URL; invented URLs are rejected.
+    plan = _gate_approved_public_page_plan(plan, message)
+    if plan is None:
+        return None
 
     # PLANNING PROVENANCE: the meta rides the plan object to the execution
     # seam (never parsed from logs). setdefault: an executor may have
@@ -11027,6 +11093,93 @@ def exec_canvas_context(canvas: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
+_APPROVED_PAGE_TIMEOUT_SECONDS = 10.0
+_APPROVED_PAGE_MAX_BYTES = 512 * 1024
+
+
+def _approved_page_error_block(url: Optional[str], error: str) -> str:
+    where = f", url={url}" if url else ""
+    return _with_grounding(
+        f"LIVE TOOL RESULTS (web_fetch{where}): page unreadable — "
+        f"{str(error or 'fetch failed')[:200]}"
+    )
+
+
+async def _fetch_approved_public_page(url: str) -> Dict[str, Any]:
+    """Direct, credential-free, non-redirecting GET of one approved page."""
+    async def _run() -> Dict[str, Any]:
+        import httpx
+        from integrations.mcp_service import _html_to_text
+
+        try:
+            from core.ssrf_guard import validate_url
+
+            verdict = await asyncio.to_thread(validate_url, url)
+            if verdict is False:
+                return {"url": url, "content": "",
+                        "error": "blocked by URL safety validation"}
+        except Exception as exc:  # noqa: BLE001 — explicit failure, never fetch
+            return {"url": url, "content": "",
+                    "error": f"blocked by URL safety validation ({type(exc).__name__})"}
+        async with httpx.AsyncClient(
+            follow_redirects=False,
+            trust_env=False,
+            timeout=httpx.Timeout(_APPROVED_PAGE_TIMEOUT_SECONDS),
+            headers={"User-Agent": "Mozilla/5.0 (compatible; AtomAgent/1.0)"},
+        ) as client:
+            async with client.stream("GET", url) as response:
+                status = int(getattr(response, "status_code", 0) or 0)
+                if 300 <= status < 400:
+                    return {"url": url, "content": "",
+                            "error": f"HTTP {status} redirect refused"}
+                if status < 200 or status >= 300:
+                    return {"url": url, "content": "",
+                            "error": f"HTTP {status or 'error'}"}
+                headers = getattr(response, "headers", {}) or {}
+                content_type = str(headers.get("content-type", "") or "")
+                media_type = content_type.split(";", 1)[0].strip().lower()
+                if media_type not in ("text/html", "text/plain"):
+                    return {"url": url, "content": "",
+                            "error": f"unsupported content type: {content_type[:80]}"}
+                raw = bytearray()
+                try:
+                    async for chunk in response.aiter_bytes():
+                        if not isinstance(chunk, (bytes, bytearray)):
+                            return {"url": url, "content": "",
+                                    "error": "incomplete response"}
+                        if len(raw) + len(chunk) > _APPROVED_PAGE_MAX_BYTES:
+                            return {"url": url, "content": "",
+                                    "error": "response too large (exceeds 512 KiB limit)"}
+                        raw.extend(chunk)
+                except Exception as exc:  # noqa: BLE001 — explicit failure, no fallback
+                    return {"url": url, "content": "",
+                            "error": f"incomplete response ({type(exc).__name__})"}
+                if not raw:
+                    return {"url": url, "content": "",
+                            "error": "empty or incomplete response"}
+                encoding = getattr(response, "encoding", None) or "utf-8"
+                try:
+                    html = bytes(raw).decode(encoding, errors="replace")
+                except LookupError:
+                    html = bytes(raw).decode("utf-8", errors="replace")
+                text = _html_to_text(html)
+                if not text:
+                    return {"url": url, "content": "",
+                            "error": "no readable text extracted"}
+                return {"url": url, "content": text[:20000],
+                        "source": "approved_public_page"}
+
+    try:
+        return await asyncio.wait_for(_run(), _APPROVED_PAGE_TIMEOUT_SECONDS)
+    except Exception as exc:  # noqa: BLE001 — explicit failure, no fallback
+        logger.warning("approved public page fetch failed (%s)", type(exc).__name__)
+        if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+            error = f"timed out ({type(exc).__name__})"
+        else:
+            error = type(exc).__name__
+        return {"url": url, "content": "", "error": error[:200]}
+
+
 async def execute_tool_plan(
     plan: ToolPlan,
     user_id: Optional[str],
@@ -11127,6 +11280,29 @@ async def execute_tool_plan(
         if service in _MAILBOX_SERVICES:
             return await _mailbox_ingest_block(service, user_id, query, context)
         return await _integration_ingest_block(service, user_id, query, context)
+
+    # KEYLESS APPROVED PUBLIC PAGE: before any query rewrite, re-check the
+    # exact configured URL and read it with a direct, bounded GET only.
+    if service == "web_fetch" and not os.getenv("TAVILY_API_KEY"):
+        from core.approved_public_pages import approved_public_page_urls
+
+        _approved_pages = approved_public_page_urls()
+        if _approved_pages:
+            _target = query if query in _approved_pages else None
+            if not _target:
+                return _approved_page_error_block(
+                    None, "URL is not an approved public page")
+            _res = await _fetch_approved_public_page(_target)
+            _content = str(_res.get("content") or "").strip()
+            _err = str(_res.get("error") or "").strip()
+            if not _content:
+                return _approved_page_error_block(
+                    _target, _err or "no readable text extracted")
+            return _with_grounding(
+                f"LIVE TOOL RESULTS (web_fetch, url={_res.get('url') or _target}) — "
+                f"the actual content of this approved public page; use it to answer:\n"
+                f"{_content[:6000]}"
+            )
 
     if service in ("web_search", "web_fetch"):
         try:

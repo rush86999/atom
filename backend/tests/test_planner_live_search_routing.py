@@ -140,7 +140,9 @@ class TestPlannerRepairRungs:
         with _p.object(ctp, "_available_platform_services", return_value=[]):
             plan = await ctp.plan_tool_use(
                 "what is 2+2", [], "user-1", llm)
-        assert plan is None
+        assert plan is declined
+        assert not plan.use_tool
+        assert llm.generate_structured_response.await_count == 2
 
     async def test_double_failure_defaults_to_memory(self, monkeypatch):
         from unittest.mock import patch as _p

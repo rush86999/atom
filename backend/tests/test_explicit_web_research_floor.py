@@ -24,6 +24,12 @@ from core.chat_tool_planner import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _synthetic_tavily_key(monkeypatch):
+    """Enable the explicit-web floor without real credentials or network."""
+    monkeypatch.setenv("TAVILY_API_KEY", "test-tavily-key")
+
+
 # ─────────────────────────── detector ───────────────────────────
 
 def test_detector_fires_on_the_live_message():
@@ -78,8 +84,10 @@ async def test_declined_plan_on_explicit_ask_gets_llm_repair():
          patch("core.chat_tool_planner._repair_plan_via_llm",
                new_callable=AsyncMock, return_value=repaired) as repair:
         result = await plan_tool_use(
-            "web research the lead's bandsaw and compare", [], "u1", llm)
+            "web research the lead's bandsaw hydmech.com DM-10 and compare",
+            [], "u1", llm)
     assert result is repaired
+    repair.assert_awaited_once()
     assert "EXPLICITLY asked for web research" in repair.call_args.args[1]
 
 
@@ -366,7 +374,9 @@ def test_turn_blackboard_wired_through_process_chat_message():
     src = inspect.getsource(co.ChatOrchestrator.process_chat_message)
     assert '"plan_task": _tool_plan_task' in src
     assert "shared_tool_state=_shared_tool" in src
-    assert "prefetched_tool_block=_shared_tool.get(\"block\")" in src
+    compact = re.sub(r"\s+", "", src)
+    assert '_hoisted_prefetched_block=(_shared_tool.get("block")' in compact
+    assert "prefetched_tool_block=(_hoisted_prefetched_block)" in compact
 
     edit_src = inspect.getsource(co.ChatOrchestrator._try_canvas_edit)
     assert "plan_task=(shared_tool_state or {}).get(\"plan_task\")" in edit_src

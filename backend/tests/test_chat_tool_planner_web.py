@@ -10,6 +10,7 @@ pin the new behavior: web tools appear when a key is configured, the plan
 gate admits them, and execution formats real results.
 """
 import asyncio
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -529,3 +530,252 @@ def test_doc_hit_excerpt_joins_chunk_family(monkeypatch):
     # every joined chunk id sorts in document order (c2 before c10)
     ids = [r["id"] for r in rows]
     assert re.findall(r"::c(\d+)$", "|".join(ids)) is not None
+
+
+# ── keyless approved public pages (ATOM_PUBLIC_PAGE_URLS opt-in) ───────
+
+APPROVED_PAGE = "https://example.com/about"
+
+
+def _enable_approved_pages(monkeypatch, urls=None):
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.setenv(
+        "ATOM_PUBLIC_PAGE_URLS",
+        json.dumps([APPROVED_PAGE] if urls is None else urls),
+    )
+    monkeypatch.setattr(
+        "core.chat_tool_planner._datasets_service_available", lambda: False
+    )
+    monkeypatch.setattr(
+        "core.knowledge_vfs_config.knowledge_vfs_enabled", lambda: False
+    )
+
+
+def test_keyless_catalog_offers_only_approved_page_fetch(monkeypatch):
+    _enable_approved_pages(monkeypatch)
+    assert _available_platform_services() == ["memory"]
+    assert _available_platform_services(f"read {APPROVED_PAGE}") == [
+        "web_fetch", "memory"]
+    catalog = _catalog_line([], f"summarize {APPROVED_PAGE} please")
+    assert "web_fetch:" in catalog and "web_search:" not in catalog
+    # Not exact: longer URL / query params / another host stays off.
+    assert _available_platform_services(
+        "read https://example.com/about-us") == ["memory"]
+    assert _available_platform_services(
+        "read https://example.com/about?x=1") == ["memory"]
+    assert _available_platform_services(
+        "read http://example.com/about") == ["memory"]
+    assert "web_fetch:" not in _catalog_line(
+        [], "read https://example.com/about-us")
+
+
+def test_keyless_catalog_ignores_invalid_configuration(monkeypatch):
+    _enable_approved_pages(monkeypatch, [
+        "http://example.com/a",
+        "https://example.com/a?x=1",
+        "https://user:pass@example.com/a",
+        "https://127.0.0.1/a",
+        "https://localhost/a",
+    ])
+    assert _available_platform_services(
+        "read https://example.com/a") == ["memory"]
+    monkeypatch.setenv("ATOM_PUBLIC_PAGE_URLS", "not json")
+    assert _available_platform_services(
+        f"read {APPROVED_PAGE}") == ["memory"]
+
+
+@pytest.mark.asyncio
+async def test_keyless_plan_uses_model_choice_and_gates_query(monkeypatch):
+    _enable_approved_pages(monkeypatch)
+    from core.chat_tool_planner import plan_tool_use
+
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=ToolPlan(
+        use_tool=True, service="web_fetch", intent="search",
+        query="the company about page", reason="read requested page"))
+    with patch("core.chat_tool_planner.get_connected_services", return_value=[]):
+        plan = await plan_tool_use(
+            f"summarize {APPROVED_PAGE}", [], "user-1", llm)
+    assert plan is not None and plan.service == "web_fetch"
+    assert plan.query == APPROVED_PAGE
+
+    declined = MagicMock()
+    declined.generate_structured_response = AsyncMock(
+        return_value=ToolPlan(use_tool=False, reason="no tool needed"))
+    with patch("core.chat_tool_planner.get_connected_services", return_value=[]):
+        result = await plan_tool_use(
+            f"summarize {APPROVED_PAGE}", [], "user-1", declined)
+    assert not result or not result.use_tool
+
+
+@pytest.mark.asyncio
+async def test_keyless_plan_rejects_invented_and_unrequested_urls(monkeypatch):
+    _enable_approved_pages(monkeypatch)
+    from core.chat_tool_planner import plan_tool_use
+
+    invented = ToolPlan(
+        use_tool=True, service="web_fetch", intent="search",
+        query="https://invented.example/page", reason="read page")
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=invented)
+    with patch("core.chat_tool_planner.get_connected_services", return_value=[]):
+        assert await plan_tool_use(
+            f"summarize {APPROVED_PAGE}", [], "user-1", llm) is None
+        # Approved URL not in the current message -> no fetch tool offered.
+        assert await plan_tool_use(
+            "summarize the page", [], "user-1", llm) is None
+
+
+class _FakeResponse:
+    def __init__(self, status_code=200, html="<h1>About Acme</h1><p>We weld &amp; supply.</p>",
+                 content_type="text/html; charset=utf-8", content=None):
+        self.status_code = status_code
+        self.headers = {"content-type": content_type}
+        self.encoding = "utf-8"
+        self.text = html
+        self.content = content if content is not None else html.encode("utf-8")
+
+    async def aiter_bytes(self):
+        yield self.content
+
+
+class _FakeStream:
+    def __init__(self, response):
+        self.response = response
+
+    async def __aenter__(self):
+        return self.response
+
+    async def __aexit__(self, *args):
+        return False
+
+
+def _fake_httpx_client(response):
+    client = MagicMock()
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+    client.stream = MagicMock(return_value=_FakeStream(response))
+    return client
+
+
+@pytest.mark.asyncio
+async def test_keyless_execute_fetches_approved_page_directly(monkeypatch):
+    _enable_approved_pages(monkeypatch)
+    from core.chat_tool_planner import execute_tool_plan
+
+    client = _fake_httpx_client(_FakeResponse())
+    with patch("httpx.AsyncClient", return_value=client) as cls, \
+         patch("core.ssrf_guard.validate_url", return_value=None) as validate, \
+         patch("integrations.mcp_service.mcp_service.web_fetch", new=AsyncMock()) as mcp_fetch, \
+         patch("integrations.mcp_service.mcp_service.web_search", new=AsyncMock()) as mcp_search:
+        block = await execute_tool_plan(
+            ToolPlan(use_tool=True, service="web_fetch", intent="search",
+                     query=APPROVED_PAGE),
+            "user-1", "default", context={})
+    assert block and f"LIVE TOOL RESULTS (web_fetch, url={APPROVED_PAGE})" in block
+    assert "About Acme" in block and "weld & supply" in block
+    validate.assert_called_once_with(APPROVED_PAGE)
+    assert cls.call_args.kwargs["follow_redirects"] is False
+    client.stream.assert_called_once_with("GET", APPROVED_PAGE)
+    mcp_fetch.assert_not_awaited()
+    mcp_search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_keyless_execute_failures_are_explicit(monkeypatch):
+    _enable_approved_pages(monkeypatch)
+    from core.chat_tool_planner import execute_tool_plan
+
+    plan = ToolPlan(use_tool=True, service="web_fetch", intent="search",
+                    query=APPROVED_PAGE)
+
+    # SSRF guard rejection: no HTTP request at all.
+    client = _fake_httpx_client(_FakeResponse())
+    with patch("httpx.AsyncClient", return_value=client), \
+         patch("core.ssrf_guard.validate_url", side_effect=ValueError("private")), \
+         patch("integrations.mcp_service.mcp_service.web_fetch", new=AsyncMock()), \
+         patch("integrations.mcp_service.mcp_service.web_search", new=AsyncMock()) as search:
+        block = await execute_tool_plan(plan, "user-1", "default", context={})
+    assert block and "page unreadable" in block
+    client.stream.assert_not_called()
+    search.assert_not_awaited()
+
+    # Redirect refused (no follow, no search fallback).
+    client = _fake_httpx_client(_FakeResponse(status_code=302))
+    with patch("httpx.AsyncClient", return_value=client), \
+         patch("core.ssrf_guard.validate_url", return_value=None), \
+         patch("integrations.mcp_service.mcp_service.web_fetch", new=AsyncMock()) as fetch, \
+         patch("integrations.mcp_service.mcp_service.web_search", new=AsyncMock()) as search:
+        block = await execute_tool_plan(plan, "user-1", "default", context={})
+    assert block and "page unreadable" in block and "redirect" in block.lower()
+    fetch.assert_not_awaited()
+    search.assert_not_awaited()
+
+    # Unapproved URL never reaches the network.
+    client = _fake_httpx_client(_FakeResponse())
+    with patch("httpx.AsyncClient", return_value=client), \
+         patch("core.ssrf_guard.validate_url", return_value=None) as validate:
+        block = await execute_tool_plan(
+            ToolPlan(use_tool=True, service="web_fetch", intent="search",
+                     query="https://invented.example/page"),
+            "user-1", "default", context={})
+    assert block and "not an approved public page" in block
+    validate.assert_not_called()
+    client.stream.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_keyless_execute_rejects_oversized_stream(monkeypatch):
+    _enable_approved_pages(monkeypatch)
+    from core.chat_tool_planner import execute_tool_plan
+
+    plan = ToolPlan(use_tool=True, service="web_fetch", intent="search",
+                    query=APPROVED_PAGE)
+    oversized = _FakeResponse(
+        content=b"a" * (512 * 1024 + 1),
+        content_type="text/plain; charset=utf-8")
+    client = _fake_httpx_client(oversized)
+    with patch("httpx.AsyncClient", return_value=client), \
+         patch("core.ssrf_guard.validate_url", return_value=None), \
+         patch("integrations.mcp_service.mcp_service.web_fetch", new=AsyncMock()) as fetch, \
+         patch("integrations.mcp_service.mcp_service.web_search", new=AsyncMock()) as search:
+        block = await execute_tool_plan(plan, "user-1", "default", context={})
+    assert block and "page unreadable" in block and "too large" in block.lower()
+    fetch.assert_not_awaited()
+    search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_provider_and_default_off_paths_unchanged(monkeypatch):
+    from core.chat_tool_planner import execute_tool_plan
+
+    payload = {"url": APPROVED_PAGE, "content": "Tavily page text",
+               "source": "tavily_extract"}
+    # No opt-in, no key: existing mcp/web_fetch path.
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.delenv("ATOM_PUBLIC_PAGE_URLS", raising=False)
+    with patch("httpx.AsyncClient") as client, \
+         patch("integrations.mcp_service.mcp_service.web_fetch",
+               new=AsyncMock(return_value=payload)) as fetch:
+        block = await execute_tool_plan(
+            ToolPlan(use_tool=True, service="web_fetch", intent="search",
+                     query=APPROVED_PAGE),
+            "user-1", "default", context={})
+    assert block and "Tavily page text" in block
+    fetch.assert_awaited_once()
+    client.assert_not_called()
+
+    # With provider + opt-in: provider path still wins, no direct GET.
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-key")
+    monkeypatch.setenv("ATOM_PUBLIC_PAGE_URLS", json.dumps([APPROVED_PAGE]))
+    with patch("httpx.AsyncClient") as client, \
+         patch("integrations.mcp_service.mcp_service.web_fetch",
+               new=AsyncMock(return_value=payload)) as fetch:
+        block = await execute_tool_plan(
+            ToolPlan(use_tool=True, service="web_fetch", intent="search",
+                     query=APPROVED_PAGE),
+            "user-1", "default", context={})
+    assert block and "Tavily page text" in block
+    fetch.assert_awaited_once()
+    client.assert_not_called()
+    assert "web_search:" in _catalog_line([], f"read {APPROVED_PAGE}")
