@@ -374,3 +374,35 @@ def test_initial_source_arrival_triggers_real_adaptation_then_waits_for_next_fac
     assert open_unresolved_questions(route_env['lifecycle'].get_task(run_id)) == questions
     with route_env['factory']() as db: assert db.query(GoalRun).count() == 1
     assert route_env['calls']['send'] == 0
+
+
+def test_employee_research_wait_prepares_query_at_public_boundary(route_env, tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    body, _ = _request(route_env, tmp_path, monkeypatch, with_source=True)
+
+    async def proposal(_context, **_kwargs):
+        return {"proposal": {"proposal_kind": "clarification", "reason": "Public guidance is needed.",
+            "clarification": {"concept": "public_search_terms", "question": "Ignored model wording.",
+                              "unblocks": "Finding a published service manual.", "expected_answer_type": "text"}},
+            "source": "controlled_proposal", "technical_fallback": False, "errors": []}
+
+    search = AsyncMock()
+    monkeypatch.setattr("api.assignment_routes.propose_employee_work", proposal)
+    monkeypatch.setattr("integrations.mcp_service.mcp_service.web_search", search)
+    client = route_env["client"]
+    started = client.post("/api/assignments/from-objective", json=body)
+    assert started.status_code == 200, started.text
+    run_id = started.json()["run_id"]
+    question, = open_unresolved_questions(route_env["lifecycle"].get_task(run_id))
+    assert question["kind"] == "external_research"
+    query = "Synthetic service manual published reference"
+    response = client.post(
+        f"/api/assignments/{run_id}/gaps/{question['question_id']}/resolve",
+        json={"resolution": query},
+    )
+    assert response.status_code == 200, response.text
+    step, = [step for step in response.json()["assignment"]["steps"] if step["adapter"] == "external.research"]
+    assert step["status"] == "awaiting_approval"
+    assert step["public_search_preview"]["query"] == query
+    search.assert_not_awaited()

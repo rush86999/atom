@@ -38,6 +38,7 @@ from starlette.concurrency import run_in_threadpool
 from core.auth import User, get_current_user
 from core.assignment_planner import (
     AssignmentPlanError,
+    _is_canonical_public_citation_step,
     _registered_action_effect,
     plan_assignment,
     validate_proposed_plan,
@@ -310,6 +311,11 @@ class EmployeeObjectiveStart(BaseModel):
     teaching_terms: Dict[str, Any] = {}
     requested_output: Optional[str] = None
     use_model: bool = True
+    #: Explicit requester opt-in for a new source-free assignment: ask for
+    #: public-only search terms. It is not a query and does not grant a
+    #: provider call.
+    request_public_terms: bool = False
+    public_search_publisher_domain: Optional[str] = Field(default=None, max_length=253)
     #: Optional immutable requester demand lines. Each line follows the
     #: existing manual price_lookup line contract and never carries price,
     #: source or evidence fields; the server persists only accepted values
@@ -327,6 +333,18 @@ class EmployeeObjectiveStart(BaseModel):
     #: server-side only (see ``_registered_workload_scope``) and stamped
     #: only when the objective restates the registered workload.
     registered_task_id: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _validate_public_search_publisher(self):
+        if self.public_search_publisher_domain is None:
+            return self
+        from core.public_research import is_public_publisher_domain
+
+        if not self.request_public_terms:
+            raise ValueError("A publisher domain requires starting with public research.")
+        if not is_public_publisher_domain(self.public_search_publisher_domain):
+            raise ValueError("Enter a public publisher domain such as example.org.")
+        return self
 
     @field_validator("quote_lines")
     @classmethod
@@ -394,6 +412,44 @@ class EmployeeSourceAdd(BaseModel):
     reason: str = "authorized source added to answer the employee question"
 
 
+class AssignmentPublicSearch(BaseModel):
+    """Explicit literal public-citation lookup for one assignment."""
+
+    model_config = {"extra": "forbid"}
+
+    query: str
+    publisher_domain: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _literal_public_search(cls, value: Any) -> Any:
+        if not isinstance(value, Mapping):
+            raise ValueError("public_search must be an object")
+        allowed = {"query", "publisher_domain", "publisher"}
+        if any(key not in allowed for key in value):
+            raise ValueError("public_search contains unsupported fields")
+        if "publisher" in value:
+            if "publisher_domain" in value:
+                raise ValueError(
+                    "public_search must not supply both publisher and "
+                    "publisher_domain")
+            value = {
+                **{key: item for key, item in value.items()
+                   if key != "publisher"},
+                "publisher_domain": value["publisher"],
+            }
+        from core.public_research import (
+            validate_literal_public_search_arguments,
+        )
+
+        try:
+            query, publisher_domain = (
+                validate_literal_public_search_arguments(value))
+        except ValueError as exc:
+            raise ValueError(str(exc)) from None
+        return {"query": query, "publisher_domain": publisher_domain}
+
+
 class AssignmentStart(BaseModel):
     objective: str
     corrects_run_id: Optional[str] = None
@@ -410,6 +466,7 @@ class AssignmentStart(BaseModel):
     calculation: Optional[Dict[str, Any]] = None
     outbound: Optional[Dict[str, Any]] = None
     actions: List[Dict[str, Any]] = []
+    public_search: Optional[AssignmentPublicSearch] = None
     wait: Optional[Dict[str, Any]] = None
     task_context: Dict[str, Any] = {}
     transport: Optional[str] = None
@@ -2267,6 +2324,12 @@ async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Ses
     corrects_run_id = _validate_corrects_run_id(body.corrects_run_id, current_user)
     if not str(body.objective or "").strip():
         raise HTTPException(status_code=422, detail="objective is required")
+    proposed_public_only = bool(
+        body.proposed_steps
+        and all(_is_canonical_public_citation_step(step)
+                for step in body.proposed_steps))
+    public_lookup_requested = (
+        body.public_search is not None or proposed_public_only)
     if body.discover and not body.sources:
         from core.sheet_dataset_service import find_entries_sync
 
@@ -2337,14 +2400,16 @@ async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Ses
                 chosen.get("file_name") or "").lower().endswith(
                     (".xlsx", ".xls", ".csv")) else "document",
         } for chosen in chosen_entries]
-    if not body.sources:
+    if not body.sources and not public_lookup_requested:
         raise HTTPException(
             status_code=422,
             detail="at least one authorized source is required")
     has_proposed_external = any(
         str((step or {}).get("effect") or "") == "external"
         for step in (body.proposed_steps or []))
-    if not body.deliverables and not body.outbound and not has_proposed_external:
+    if (not body.deliverables and not body.outbound
+            and not has_proposed_external
+            and not public_lookup_requested):
         raise HTTPException(
             status_code=422,
             detail=(
@@ -2387,7 +2452,7 @@ async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Ses
             raise HTTPException(
                 status_code=exc.status,
                 detail={"error": exc.code, "message": str(exc)})
-    if not resolved_sources:
+    if not resolved_sources and not public_lookup_requested:
         raise HTTPException(
             status_code=422, detail="no authorized source resolved")
 
@@ -2458,7 +2523,7 @@ async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Ses
                     },
                 )
 
-    if body.calculation is None:
+    if body.calculation is None and resolved_sources:
         try:
             body.calculation = derive_aggregate_spec(
                 body.objective, resolved_sources)
@@ -2522,7 +2587,7 @@ async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Ses
                 "revision": _item["entry"].get("revision") or 1,
             })
         teaching["effective_lesson_ids"] = _effective
-    if body.calculation is None:
+    if body.calculation is None and resolved_sources:
         try:
             body.calculation = build_taught_calculation(
                 teaching, resolved_sources, body.wait)
@@ -2675,6 +2740,9 @@ async def _prepare_assignment(body: AssignmentStart, current_user: User, db: Ses
             calculation=body.calculation,
             outbound=body.outbound,
             actions=body.actions,
+            public_search=(
+                body.public_search.model_dump()
+                if body.public_search is not None else None),
             wait=body.wait,
             standing_authority=standing_authority,
             budget=body.budget,
@@ -4562,8 +4630,25 @@ async def _original_employee_objective(body, current_user, db, *, read_only=Fals
 
     if body.idempotency_key is None:
         raise HTTPException(422, detail="Original idempotency_key is required")
+    if body.request_public_terms and body.corrects_run_id is not None:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "request_public_terms_conflict",
+                "message": (
+                    "request_public_terms is only valid for a new source-free "
+                    "assignment, not a correction."
+                ),
+            },
+        )
     payload = {**body.model_dump(exclude={"idempotency_key", "original_scope"}),
                "launch_kind": "employee_objective"}
+    if not payload.get("request_public_terms"):
+        # Omit false so existing canonical request digests and receipts replay
+        # byte-for-byte; an explicit true remains part of the digest.
+        payload.pop("request_public_terms", None)
+    if payload.get("public_search_publisher_domain") is None:
+        payload.pop("public_search_publisher_domain", None)
     if payload.get("corrects_run_id") is None:
         payload.pop("corrects_run_id", None)
     operation_id = 'assignment-launch:' + str(uuid.uuid5(uuid.NAMESPACE_URL,
@@ -4647,14 +4732,19 @@ async def _prepare_employee_objective(body, current_user, db):
 
     requested_output = str(body.requested_output or "").strip().lower()
     if requested_output and requested_output not in (
-            "document", "presentation", "document_reply"):
+            "document", "presentation", "document_reply", "research_brief"):
         raise HTTPException(
             status_code=422,
             detail=(
                 "requested_output must be document, presentation or "
-                "document_reply for employee-decided artifact work"))
+                "document_reply or research_brief for employee-decided artifact work"))
     requested_quote_lines = _accepted_requested_quote_lines(
         body, current_user)
+    research_brief = requested_output == "research_brief"
+    if research_brief and not body.request_public_terms:
+        raise HTTPException(
+            status_code=422,
+            detail="A research brief requires starting with public research.")
     requested_reply = requested_output == "document_reply"
     if requested_reply and body.idempotency_key is None:
         raise HTTPException(
@@ -4667,7 +4757,8 @@ async def _prepare_employee_objective(body, current_user, db):
             detail=(
                 "requested_output 'document_reply' requires explicit accepted "
                 "requester quote_lines; it is not a generic reply output"))
-    requested_artifact_kind = "document" if requested_reply else requested_output
+    requested_artifact_kind = (
+        "document" if requested_reply or research_brief else requested_output)
     confirmed_price_currency = (
         requested_quote_lines.get("confirmed_price_currency")
         if requested_quote_lines else None)
@@ -4782,6 +4873,23 @@ async def _prepare_employee_objective(body, current_user, db):
         task_scope=teaching_scope,
         now=teaching_now,
     )
+    if body.request_public_terms and (
+            body.corrects_run_id is not None
+            or body.sources
+            or body.source_scope
+            or has_explicit_connected_read
+            or resolved_sources):
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "request_public_terms_conflict",
+                "message": (
+                    "request_public_terms is only valid for a new source-free "
+                    "assignment and cannot be combined with corrections, "
+                    "sources, or connected-read requests."
+                ),
+            },
+        )
     teaching = _resolve_employee_teaching_terms(
         teaching,
         db=db,
@@ -4813,20 +4921,47 @@ async def _prepare_employee_objective(body, current_user, db):
             if requested_quote_lines else None),
         confirmed_price_currency=confirmed_price_currency,
     )
-    llm = (_employee_llm(current_user, db)
-           if body.use_model and (resolved_sources or has_explicit_connected_read) else None)
-    provider_model = _employee_provider_model()
+    source_free = not resolved_sources and not has_explicit_connected_read
+    requester_public_terms = (
+        source_free and body.corrects_run_id is None
+        and body.request_public_terms)
     allow_no_file_model_proposal = (
         body.use_model and has_explicit_connected_read)
-    if not resolved_sources and not allow_no_file_model_proposal:
+    if requester_public_terms:
+        # No model lookup, availability check, or proposal call on this arm.
+        llm = None
+        provider_model = None
+        proposal_result = {
+            "proposal": {
+                "proposal_kind": "clarification",
+                "reason": "The requester asked for public-only search terms.",
+                "clarification": {
+                    "question": (
+                        "Provide public-only search terms for finding a public "
+                        "reference."
+                    ),
+                    "concept": "public_search_terms",
+                    "unblocks": "Find a public reference.",
+                    "expected_answer_type": "text",
+                },
+            },
+            "source": "requester_public_terms",
+            "technical_fallback": False,
+            "errors": [],
+        }
+    elif not resolved_sources and not allow_no_file_model_proposal:
+        llm = None
+        provider_model = _employee_provider_model()
         from core.employee_proposal import deterministic_employee_proposal
         proposal_result = {
             "proposal": deterministic_employee_proposal(context),
             "source": "deterministic", "technical_fallback": False,
             "errors": [],
         }
-        llm = None  # Asking for source access needs no generation attempt.
     else:
+        llm = (_employee_llm(current_user, db)
+               if body.use_model else None)
+        provider_model = _employee_provider_model()
         proposal_result = await propose_employee_work(
             context, llm_service=llm, provider_model=provider_model,
             deadline_seconds=float(os.getenv(
@@ -4955,6 +5090,8 @@ async def _prepare_employee_objective(body, current_user, db):
         provenance={
             "conversation_id": body.conversation_id,
             "started_from": "employee_objective",
+            **({"public_search_publisher_domain": body.public_search_publisher_domain}
+               if body.request_public_terms and body.public_search_publisher_domain else {}),
             "formula_scope": formula_scope((body.task_context or {}).get("formula_scope")),
             "requester_id": current_user.id,
             **({"corrects_run_id": corrects_run_id}
@@ -5070,14 +5207,33 @@ async def _prepare_employee_objective(body, current_user, db):
 
 def _employee_clarification_question(clarification):
     """Same obligation before admission and on ordinary continuation."""
-    source_access = clarification.get("concept") == "source_access"
+    concept = clarification.get("concept")
+    source_access = concept == "source_access"
+    public_search_terms = concept == "public_search_terms"
+    if public_search_terms:
+        kind = "external_research"
+        inputs = {"initial_obligation": "public_search_terms"}
+        question = (
+            "Provide public-only search terms for finding a public reference. "
+            "Do not include private facts; this request does not authorize a "
+            "provider call."
+        )
+    elif source_access:
+        kind = "missing_evidence"
+        inputs = {"initial_obligation": "authorized_source"}
+        question = clarification.get("question")
+    else:
+        kind = "business_decision"
+        inputs = None
+        question = clarification.get("question")
     return {
-        "kind": "missing_evidence" if source_access else "business_decision",
-        "inputs": ({"initial_obligation": "authorized_source"} if source_access else None),
-        "question": clarification.get("question"),
-        "concept": clarification.get("concept") or None,
+        "kind": kind,
+        "inputs": inputs,
+        "question": question,
+        "concept": concept or None,
         "reason": clarification.get("unblocks") or None,
-        "next_action": "Confirm the missing business fact.",
+        "next_action": ("Enter public search terms." if public_search_terms
+                        else "Confirm the missing business fact."),
         "next_retrieval": clarification.get("unblocks") or None,
     }
 
@@ -7795,7 +7951,16 @@ async def approve_assignment_step(
         action.reviewed_by = str(current_user.id)
         action.reviewed_at = datetime.now(timezone.utc)
         db.commit()
-        result["assignment"] = await executor.resume(run_id)
+        from core.assignment_planner import _is_canonical_public_citation_step
+
+        provenance = assignment.get("provenance") or {}
+        if (_is_canonical_public_citation_step(step)
+                and provenance.get("started_from") == "employee_objective"
+                and _answer_model_enabled(assignment)
+                and provenance.get("requested_output") != "research_brief"):
+            result["assignment"] = await executor.resume_from_verified_evidence(run_id)
+        else:
+            result["assignment"] = await executor.resume(run_id)
     return result
 
 

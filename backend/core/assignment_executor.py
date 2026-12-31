@@ -3372,6 +3372,8 @@ def _verify_artifact_substance(
     path: str,
     inputs: Dict[str, Any],
     context: Dict[str, Any],
+    *,
+    public_evidence: Sequence[Tuple[str, str]] = (),
 ) -> Dict[str, Any]:
     """A file opening is rendering, not task completion.
 
@@ -3471,6 +3473,15 @@ def _verify_artifact_substance(
     if text_only_mode:
         checks["source_reference_present"] = (
             bool(checks["source_reference_present"]) and text_attributed)
+    if public_evidence:
+        normalized_text = " ".join(text.split())
+        public_present = all(
+            url in text and excerpt in normalized_text
+            for url, excerpt in public_evidence)
+        checks["source_reference_present"] &= public_present
+        if not facts and not row_sets:
+            checks["result_present"] = public_present
+            checks["subjects_covered"] = public_present
     format_spec = _office_format_spec(inputs, context, output_type=kind)
     if format_spec:
         checks["teaching_spec_applied"] = True
@@ -6228,6 +6239,63 @@ class AssignmentExecutor:
                 new_plan, question_id,
                 mapping=mapping, mapping_applied=mapping_applied,
                 confirmed_mapping=confirmed_mapping)
+            if (fresh_question.get("concept") == "public_search_terms"
+                    and (fresh_question.get("inputs") or {}).get(
+                        "initial_obligation") == "public_search_terms"):
+                provenance = assignment.get("provenance") or {}
+                if (provenance.get("started_from") != "employee_objective"
+                        or not resolved_by
+                        or provenance.get("requester_id") != resolved_by):
+                    raise AssignmentError(
+                        "Only the original requester may supply public search terms.")
+                if ((record.get("task_revision") or {}).get("authorization")
+                        in ("cancelled", "revoked")):
+                    raise AssignmentError("This assignment cannot accept search terms.")
+                from core.public_search_plan import build_public_search_step
+
+                step_id = "public-search-" + canonical_sha256(question_id)[:12]
+                search_arguments = {"query": resolution}
+                publisher = provenance.get("public_search_publisher_domain")
+                if publisher is not None:
+                    search_arguments["publisher_domain"] = publisher
+                try:
+                    public_step = build_public_search_step(
+                        step_id, search_arguments,
+                        authorized_actions=assignment.get("authorized_actions") or [],
+                    )
+                except (PermissionError, ValueError) as exc:
+                    raise AssignmentError(str(exc)) from exc
+                if step_by_id(new_plan, step_id) is not None:
+                    raise AssignmentError("A public search step already exists for this question.")
+                new_plan["steps"].append(public_step)
+                if provenance.get("requested_output") == "research_brief":
+                    from core.assignment_plan import new_step
+
+                    artifact_path = provenance.get("requested_output_path")
+                    deliverable_id = provenance.get("requested_output_deliverable_id")
+                    artifact_step_id = "requested-artifact"
+                    if not artifact_path or not deliverable_id:
+                        raise AssignmentError(
+                            "The requested research brief has no artifact output.")
+                    if step_by_id(new_plan, artifact_step_id) is not None:
+                        raise AssignmentError("A requested artifact step already exists.")
+                    new_plan["steps"].append(new_step(
+                        step_id=artifact_step_id,
+                        title="Write the research brief",
+                        operation_type="present",
+                        adapter="artifact.document",
+                        effect="local",
+                        depends_on=[step_id],
+                        inputs={
+                            "path": artifact_path,
+                            "title": "Public research brief",
+                            "deliverable_id": deliverable_id,
+                            "content": (
+                                "Public references for review. Confirm applicability "
+                                "with the publisher before use."),
+                        },
+                    ))
+                new_plan["plan_revision"] = int(assignment.get("plan_revision") or 1) + 1
             return new_plan, {"reopened_steps": reopened}, transition
 
         try:
@@ -9438,7 +9506,11 @@ class AssignmentExecutor:
         inputs = self._resolve_inputs(assignment, step)
         context = self._context(assignment, step, record)
         context["resolved_inputs"] = copy.deepcopy(inputs)
-        if adapter.prepare is not None:
+        if _is_public_citations_step(step):
+            from core.public_research import public_search_approval_payload
+
+            prepared = {"payload": public_search_approval_payload(step)}
+        elif adapter.prepare is not None:
             prepared = adapter.prepare(dict(inputs), context)
             if inspect.isawaitable(prepared):
                 # Preparation must be side-effect free; the executor is
@@ -10259,6 +10331,19 @@ class AssignmentExecutor:
                 f"step {fresh_step['step_id']} readiness changed before claim")
             return
         record, assignment, step = fresh_record, fresh_assignment, fresh_step
+        public_inputs_error = _public_citation_step_inputs_error(step)
+        if public_inputs_error:
+            assignment = self._mark_step(assignment, step["step_id"], {
+                "status": "failed",
+                "failure": {
+                    "reason": "public_search_arguments_invalid",
+                    "message": _bounded(public_inputs_error, 500),
+                },
+                "updated_at": _utc_now_iso(),
+            })
+            self._persist_assignment(
+                run_id, assignment, "public citation arguments refused")
+            return
         operation = self._ensure_operation(run_id, record, assignment, step)
         operation_id = operation["operation_id"]
         assignment = self._mark_step(assignment, step["step_id"], {
@@ -10269,7 +10354,16 @@ class AssignmentExecutor:
         step = step_by_id(assignment, step["step_id"]) or step
 
         external = step.get("effect") == "external"
+        public_citations = _is_public_citations_step(step)
         approval = step.get("approval") or {}
+        if public_citations:
+            approval = {
+                **approval,
+                "required": True,
+                "purpose": (
+                    approval.get("purpose")
+                    or _PUBLIC_SEARCH_APPROVAL_PURPOSE),
+            }
         standing = str(step.get("standing_authorization") or "").strip()
         # A never-autonomous TASK basket is independent of every other
         # authority path: a standing grant or an already-required approval
@@ -10297,7 +10391,8 @@ class AssignmentExecutor:
                     approval["purpose"] = (
                         f"{approval['purpose']} {general_reason}")
         standing_reservation = None
-        if not never_required and self._standing_grant_covers(assignment, step):
+        if (not public_citations and not never_required
+                and self._standing_grant_covers(assignment, step)):
             try:
                 prepared = self._prepare_effect(assignment, step, record)
             except Exception as exc:  # noqa: BLE001 — fall back to approval
@@ -10374,6 +10469,7 @@ class AssignmentExecutor:
                     "source": "autonomy_recheck",
                 }
 
+        approved_payload_sha256 = ""
         if approval.get("required") and (never_required or not authorized_by_grant):
             operation = _operation_by_id(
                 self.lifecycle.get_task(run_id) or record, operation_id) or operation
@@ -10493,6 +10589,7 @@ class AssignmentExecutor:
                         run_id, assignment,
                         "approval invalidated: changed effect")
                     return
+                approved_payload_sha256 = prepared["payload_sha256"]
             # Any other status is terminal; sync handles it on next loop.
 
         claimed = self.lifecycle.claim_execution(
@@ -10509,6 +10606,10 @@ class AssignmentExecutor:
         context = self._context(assignment, step, record)
         resolved_inputs = self._resolve_inputs(assignment, step)
         context["resolved_inputs"] = copy.deepcopy(resolved_inputs)
+        context["operation"] = copy.deepcopy(operation)
+        context["operation_id"] = operation_id
+        if approved_payload_sha256:
+            context["approval_payload_sha256"] = approved_payload_sha256
         adapter = self.adapters.get(step.get("adapter") or "")
         if adapter is None:
             self.lifecycle.transition_operation(
@@ -11766,6 +11867,187 @@ _READ_ONLY_RESEARCH_ACTIONS = {
     "documents.search", "search_communications", "documents.ls",
     "documents.cat", "documents.read",
 }
+_PUBLIC_CITATIONS_MODE = "public_citations"
+_PUBLIC_SEARCH_APPROVAL_PURPOSE = (
+    "Run a public search for public citation candidates."
+)
+
+
+def _is_public_citations_step(step: Any) -> bool:
+    if not isinstance(step, Mapping):
+        return False
+    inputs = step.get("inputs")
+    return isinstance(inputs, Mapping) and inputs.get("mode") == (
+        _PUBLIC_CITATIONS_MODE)
+
+
+def _public_citation_step_inputs_error(step: Any) -> str:
+    if not isinstance(step, Mapping) or not _is_public_citations_step(step):
+        return ""
+    if step.get("adapter") != "external.research":
+        return "public citation search requires the external.research adapter"
+    if step.get("operation_type") != "retrieve":
+        return "public citation search requires a retrieve operation"
+    if step.get("effect") != "read_only":
+        return "public citation search requires a read_only effect"
+    inputs = step.get("inputs")
+    if not isinstance(inputs, Mapping) or set(inputs) != {"mode", "arguments"}:
+        return "public citation search has unsupported step inputs"
+    from core.public_research import validate_literal_public_search_arguments
+
+    try:
+        validate_literal_public_search_arguments(inputs.get("arguments"))
+    except ValueError as exc:
+        return str(exc)
+    return ""
+
+
+def _public_search_approval_error(
+    step: Mapping[str, Any], context: Mapping[str, Any],
+) -> str:
+    operation = context.get("operation")
+    if not isinstance(operation, Mapping):
+        return "public citation search requires an approved operation"
+    if str(operation.get("status") or "") != "approved":
+        return "public citation search requires an approved operation"
+    operation_id = str(operation.get("operation_id") or "").strip()
+    expected_operation_id = str(
+        step.get("operation_id") or context.get("operation_id") or "").strip()
+    if not operation_id:
+        return "public citation search requires an exact operation identity"
+    if expected_operation_id and operation_id != expected_operation_id:
+        return "public citation search approval belongs to another operation"
+    request = operation.get("approval_request")
+    if not isinstance(request, Mapping):
+        return "public citation search requires an approval record"
+    payload_sha256 = str(request.get("payload_sha256") or "").strip()
+    if not payload_sha256:
+        return "public citation search approval has no payload binding"
+    prepared_sha256 = str(
+        context.get("approval_payload_sha256") or "").strip()
+    if prepared_sha256 and prepared_sha256 != payload_sha256:
+        return "public citation search approval payload does not match"
+    assignment = context.get("assignment")
+    if isinstance(assignment, Mapping):
+        assignment_id = assignment.get("assignment_id")
+        if operation.get("assignment_id") not in (None, assignment_id):
+            return "public citation search approval belongs to another assignment"
+        if operation.get("step_id") not in (None, step.get("step_id")):
+            return "public citation search approval belongs to another step"
+        if operation.get("plan_revision") not in (
+                None, assignment.get("plan_revision")):
+            return "public citation search approval belongs to another revision"
+        authorization_revision = str(
+            request.get("authorization_revision") or "").strip()
+        if (authorization_revision
+                and authorization_revision != _authorization_revision(
+                    assignment)):
+            return "public citation search approval authorization changed"
+    return ""
+
+
+async def _public_citation_research(
+    inputs: Mapping[str, Any], context: Mapping[str, Any],
+) -> Dict[str, Any]:
+    step = context.get("step")
+    step = step if isinstance(step, Mapping) else {}
+    raw_inputs = step.get("inputs")
+    if not isinstance(raw_inputs, Mapping):
+        return {
+            "status": "failed",
+            "message": "public citation search has no stored step inputs",
+            "error_class": "research_arguments_invalid",
+        }
+    if (set(raw_inputs) != {"mode", "arguments"}
+            or raw_inputs.get("mode") != _PUBLIC_CITATIONS_MODE
+            or inputs.get("mode") != _PUBLIC_CITATIONS_MODE):
+        return {
+            "status": "failed",
+            "message": "public citation search mode does not match the stored step",
+            "error_class": "research_arguments_invalid",
+        }
+    from core.public_research import validate_literal_public_search_arguments
+
+    raw_arguments = raw_inputs.get("arguments")
+    try:
+        query, publisher_domain = validate_literal_public_search_arguments(
+            raw_arguments)
+    except ValueError as exc:
+        return {
+            "status": "failed",
+            "message": str(exc),
+            "error_class": "research_arguments_invalid",
+        }
+    approval_error = _public_search_approval_error(step, context)
+    if approval_error:
+        return {
+            "status": "failed",
+            "message": approval_error,
+            "error_class": "public_search_approval_required",
+        }
+    tenant_id = context.get("tenant_id")
+    if not isinstance(tenant_id, str) or not tenant_id.strip():
+        return {
+            "status": "failed",
+            "message": "public citation search requires a trusted tenant",
+            "error_class": "public_search_tenant_unavailable",
+        }
+    from core.public_research import search_public_citations
+    from integrations.mcp_service import mcp_service
+
+    result = await search_public_citations(
+        mcp_service, query, tenant_id, publisher_domain)
+
+    if result["status"] != "sources_found" or not result["sources"]:
+        no_results = result["status"] == "no_results"
+        raise NeedsContext({
+            "concept": "external_research",
+            "kind": "external_research",
+            "question": "Which public source can supply the missing evidence?",
+            "reason": (
+                "public search returned no citations"
+                if no_results else "public search is unavailable"),
+            "resolver": "owner",
+            "checked_evidence": [],
+            "next_retrieval": (
+                "retry the authorized public search or provide a public URL"),
+            "inputs": {
+                "search_status": "no_results" if no_results else "unavailable",
+                "publisher_domain": publisher_domain,
+            },
+        })
+
+    sources = result["sources"]
+    retrieved_at = _utc_now_iso()
+    urls = [source["url"] for source in sources]
+    evidence = [
+        {
+            "kind": "external_information",
+            "action": "external.research",
+            "source": str(
+                source.get("publisher_host")
+                or source.get("publisher")
+                or source["url"]),
+            "url": source["url"],
+            "retrieved_at": retrieved_at,
+        }
+        for source in sources
+    ]
+    return {
+        "status": "applied",
+        "summary": f"retrieved {len(sources)} public citations",
+        "data": _json_safe(result),
+        "evidence": evidence,
+        "provenance": {
+            "action": "external.research",
+            "source": "public_research",
+            "method": "search_public_citations",
+            "publisher_domain": publisher_domain,
+            "urls": urls,
+            "retrieved_at": retrieved_at,
+            "citation_count": len(sources),
+        },
+    }
 
 
 @register_assignment_adapter(
@@ -11872,6 +12154,13 @@ async def _external_research_adapter(
     result becomes a typed ``external_research`` obligation; resolving that
     obligation supplies evidence, never teaching or authority.
     """
+    raw_step = context.get("step")
+    raw_step_inputs = (raw_step.get("inputs")
+                       if isinstance(raw_step, Mapping) else None)
+    if (inputs.get("mode") == _PUBLIC_CITATIONS_MODE
+            or (isinstance(raw_step_inputs, Mapping)
+                and raw_step_inputs.get("mode") == _PUBLIC_CITATIONS_MODE)):
+        return await _public_citation_research(inputs, context)
     from core.action_registry import action_registry
 
     name = str(inputs.get("action") or "").strip()
@@ -15022,6 +15311,35 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
             "question": "What content should the document contain?",
             "kind": "missing_evidence",
         })
+    public_evidence: List[Tuple[str, str]] = []
+    if not paired_quote:
+        from core.assignment_planner import _is_canonical_public_citation_step
+
+        assignment = context["assignment"]
+        citations = []
+        seen_urls = set()
+        for dependency_id in context["step"].get("depends_on") or []:
+            dependency = step_by_id(assignment, dependency_id)
+            if (not _is_canonical_public_citation_step(dependency)
+                    or dependency.get("status") != "applied"):
+                continue
+            evidence = (dependency.get("result") or {}).get("data") or {}
+            if evidence.get("status") != "sources_found":
+                continue
+            for source in evidence.get("sources") or []:
+                url = source["url"]
+                if url not in seen_urls:
+                    title = " ".join(source["title"].split())
+                    excerpt = " ".join(source["excerpt"].split())
+                    date = source.get("published_date")
+                    citation = f"- {title}: {url}"
+                    if date:
+                        citation += f" (Published {date})"
+                    citations.append(f"{citation}\n\n  {excerpt}")
+                    public_evidence.append((url, excerpt))
+                    seen_urls.add(url)
+        if citations:
+            content = content.rstrip() + "\n\n## Public sources for review\n\n" + "\n".join(citations)
     spec = _office_format_spec(inputs, context, output_type="document")
     service = OfficeService()
     if literal_evidence:
@@ -15062,7 +15380,7 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
             "document", path, verify_inputs, verify_context)
     else:
         checks = _verify_artifact_substance(
-            "document", path, inputs, context)
+            "document", path, inputs, context, public_evidence=public_evidence)
     digest = _sha256_file(path)
     return {
         "status": "applied",

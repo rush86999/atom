@@ -750,6 +750,8 @@ def _result_proven(result: Mapping[str, Any]) -> bool:
 
 
 def _evidence_shapes(assignment: Mapping[str, Any]) -> Dict[str, List[Dict]]:
+    from core.assignment_planner import _is_canonical_public_citation_step
+
     tabular: List[Dict[str, Any]] = []
     structured: List[Dict[str, Any]] = []
     textual: List[Dict[str, Any]] = []
@@ -760,6 +762,8 @@ def _evidence_shapes(assignment: Mapping[str, Any]) -> Dict[str, List[Dict]]:
         if not isinstance(result, Mapping) or not result:
             continue
         adapter = str(step.get("adapter") or "")
+        if _is_canonical_public_citation_step(step):
+            continue
         if adapter == "assignment.wait":
             if not verified_receiving_reply_version(step, result):
                 continue
@@ -1337,12 +1341,25 @@ def context_from_record(
     Includes only completed-evidence summaries and bounded row samples; large
     source content stays behind the existing resource handles.
     """
+    from core.assignment_planner import _is_canonical_public_citation_step
+    from core.public_research import public_search_result_evidence
+
     assignment = dict(record.get("assignment") or {})
     evidence = []
+    public_evidence = []
     for step in assignment.get("steps") or []:
         result = step.get("result") if isinstance(
             step.get("result"), dict) else {}
         if not result:
+            continue
+        if _is_canonical_public_citation_step(step):
+            public_result = public_search_result_evidence(step)
+            if public_result is not None and len(public_evidence) < 5:
+                public_evidence.append({
+                    "step_id": step.get("step_id"),
+                    "evidence_role": "unverified_public_reference",
+                    "data": public_result,
+                })
             continue
         evidence_item = {
             "step_id": step.get("step_id"),
@@ -1491,6 +1508,9 @@ def context_from_record(
     output_intent = (assignment.get("provenance") or {}).get("output_intent")
     if output_intent:
         context["output_intent"] = output_intent
+
+    if public_evidence:
+        context["public_evidence"] = public_evidence
 
     asked_requirements = [
         question["inputs"] for question in obligations
@@ -1904,6 +1924,9 @@ def _proposal_prompt(context: Mapping[str, Any]) -> str:
         "identifiable source and set clarification.concept to the exact token "
         "\"source_access\". Do not use source_access for status, approval, "
         "numeric information, or any other business fact.\n"
+        "- If a public reference is needed, use clarification.concept "
+        '\"public_search_terms\" and ask for public-only search terms. '
+        "Do not include private facts in the question or authorize a search.\n"
         "- Reserve all other clarification.concept values for business "
         "decisions that cannot be read from an authorized source; never use "
         "them for source access.\n"

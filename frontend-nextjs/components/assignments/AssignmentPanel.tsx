@@ -18,7 +18,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { ConnectedReadPicker } from "./ConnectedReadPicker";
-import { MentorQuestionResearch } from "./MentorQuestionResearch";
+import { PublicSearchApprovalPreview } from "./PublicSearchApprovalPreview";
+import { MentorQuestionResearch, PublicResearchSources } from "./MentorQuestionResearch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -1271,6 +1272,7 @@ function isDisplayedResultStep(step: AssignmentStep): boolean {
       || step.formula_proof
       || step.reviewed_quantity
       || step.manual_freight
+      || step.public_search_evidence
     );
 }
 
@@ -3051,6 +3053,8 @@ export function AssignmentPanel({
     discover: false,
     scopeQuery: "",
     employeeDecides: false,
+    requestPublicTerms: false,
+    publicSearchPublisherDomain: "",
   });
   const [correctsRunId, setCorrectsRunId] = useState("");
   const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum" | "count" | "measurement">("guided");
@@ -3869,6 +3873,32 @@ export function AssignmentPanel({
     input.scrollIntoView?.({ block: "center" });
   }, [artifactContentError, busy]);
 
+  const publicResearchEligible = startDraft.employeeDecides
+    && !startDraft.discover
+    && !connectedRead
+    && !selectedCorrectsRunId
+    && employeeSourceKeys.length === 0
+    && !hasStaleSelectedSources;
+  const publicResearchActive = publicResearchEligible
+    && startDraft.requestPublicTerms;
+
+  useEffect(() => {
+    if (publicResearchActive) return;
+    setStartDraft((draft) => {
+      const resetBrief = draft.deliverableKind === "research_brief";
+      if (!draft.requestPublicTerms && !draft.publicSearchPublisherDomain && !resetBrief) return draft;
+      return {
+        ...draft,
+        requestPublicTerms: false,
+        publicSearchPublisherDomain: "",
+        deliverableKind: resetBrief ? "document" : draft.deliverableKind,
+      };
+    });
+  }, [
+    publicResearchActive, startDraft.deliverableKind,
+    startDraft.requestPublicTerms, startDraft.publicSearchPublisherDomain,
+  ]);
+
   const start = async () => {
     setBusy(true);
     setError(null);
@@ -4017,6 +4047,7 @@ export function AssignmentPanel({
       if (startDraft.employeeDecides) {
         const authorizedActions = ["retrieve", "calculate"];
         if (connectedRead) authorizedActions.push(connectedRead);
+        const publisherDomain = startDraft.publicSearchPublisherDomain.trim().toLowerCase();
         const payload = {
           objective: startDraft.objective,
           agent_id: selectedAgentId || agentId || undefined,
@@ -4024,6 +4055,12 @@ export function AssignmentPanel({
           source_scope: startDraft.discover
             ? { query: startDraft.scopeQuery }
             : undefined,
+          ...(publicResearchActive
+            ? {
+                request_public_terms: true,
+                ...(publisherDomain ? { public_search_publisher_domain: publisherDomain } : {}),
+              }
+            : {}),
           task_context: taskContext,
           authorized_actions: authorizedActions,
           teaching_terms: parsedTeachingTerms,
@@ -4050,9 +4087,11 @@ export function AssignmentPanel({
                   : {}),
               }
             : {}),
-          ...(requestedOutput
-            ? {requested_output: requestedOutput}
-            : {}),
+          ...(publicResearchActive && startDraft.deliverableKind === "research_brief"
+            ? { requested_output: "research_brief" }
+            : requestedOutput
+              ? { requested_output: requestedOutput }
+              : {}),
           budget: {max_steps: 20},
           use_model: true,
         };
@@ -4094,6 +4133,8 @@ export function AssignmentPanel({
           discover: false,
           scopeQuery: "",
           employeeDecides: false,
+          requestPublicTerms: false,
+          publicSearchPublisherDomain: "",
         });
         setConnectedRead("");
         setEmailAudience("");
@@ -4392,6 +4433,8 @@ export function AssignmentPanel({
         discover: false,
         scopeQuery: "",
         employeeDecides: false,
+        requestPublicTerms: false,
+        publicSearchPublisherDomain: "",
       });
       setEmailAudience("");
       setCorrectsRunId("");
@@ -5473,14 +5516,119 @@ export function AssignmentPanel({
             disabled={busy || pendingLaunch !== null}
           />
         ) : null}
-        {startDraft.employeeDecides && !connectedRead && !sourcesLoading && !sources.length ? (
+        {publicResearchEligible ? (
+          <div
+            className="space-y-1 rounded-md border border-border bg-muted/40 px-3 py-2 dark:bg-muted/20"
+            data-testid="assignment-public-research-option"
+          >
+            <label className="flex items-center gap-2 text-sm font-medium leading-5">
+              <input
+                type="checkbox"
+                checked={startDraft.requestPublicTerms}
+                onChange={(e) =>
+                  setStartDraft((d) => ({
+                    ...d,
+                    requestPublicTerms: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 accent-indigo-600 dark:accent-indigo-400"
+                aria-label="Start with public research"
+                aria-describedby="assignment-public-research-help"
+                data-testid="assignment-public-research-checkbox"
+                disabled={busy || pendingLaunch !== null}
+              />
+              Start with public research
+            </label>
+            <p
+              id="assignment-public-research-help"
+              className="text-sm leading-5 text-muted-foreground"
+            >
+              Atom asks for public search terms before presenting the query
+              for approval.
+            </p>
+            {publicResearchActive ? (
+              <label className="block space-y-1 pt-1 text-sm font-medium">
+                Publisher domain <span className="font-normal text-muted-foreground">(optional)</span>
+                <input
+                  type="text"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="example.org"
+                  maxLength={253}
+                  value={startDraft.publicSearchPublisherDomain}
+                  onChange={(event) => setStartDraft((draft) => ({
+                    ...draft, publicSearchPublisherDomain: event.target.value,
+                  }))}
+                  disabled={busy || pendingLaunch !== null}
+                  className="block w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm"
+                />
+              </label>
+            ) : null}
+          </div>
+        ) : null}
+        {startDraft.employeeDecides && !connectedRead && !publicResearchActive
+          && !sourcesLoading && !sources.length ? (
           <p className="text-[10px] text-muted-foreground">
             You can save the task now. The employee will ask for an authorized
             source before reading data or preparing a result.
           </p>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          {!catalogQuoteActive ? deliverableKindSelect : null}
+          {!publicResearchActive
+            ? (!catalogQuoteActive ? deliverableKindSelect : null)
+            : null}
+          {publicResearchActive && !catalogQuoteActive ? (
+            <select
+              value={
+                employeeInventoryQuantityChosen ? "" : startDraft.deliverableKind
+              }
+              disabled={employeeInventoryQuantityChosen}
+              onChange={(e) => {
+                const deliverableKind = e.target.value;
+                const guidedDocumentReply =
+                  deliverableKind === "document_reply" && !catalogQuoteActive;
+                setStartDraft((d) => ({
+                  ...d,
+                  deliverableKind,
+                  employeeDecides: guidedDocumentReply
+                    ? false
+                    : d.employeeDecides,
+                  discover: guidedDocumentReply
+                    ? false
+                    : d.discover,
+                }));
+                if (guidedDocumentReply) {
+                  setConnectedRead("");
+                  setQuoteMode("guided");
+                  setFormulaInventoryQuantity(false);
+                  setFormulaOutputUnit("");
+                  setCatalogQuoteEnabled(false);
+                }
+                if (guidedDocumentReply
+                    && (measure === "__count__" || measure === "__custom__")) {
+                  setMeasure("");
+                  setCustomMeasure("");
+                }
+              }}
+              className="min-h-11 w-full min-w-0 flex-[1_1_15rem] rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+              aria-label="Deliverable kind"
+              data-testid="assignment-deliverable-kind"
+            >
+              {startDraft.employeeDecides || employeeInventoryQuantityChosen ? (
+                <option value="">Answer only (no document)</option>
+              ) : null}
+              <option value="document">Document</option>
+              <option value="presentation">Presentation</option>
+              <option value="email_draft">Email draft</option>
+              {!startDraft.employeeDecides || catalogQuoteActive ? (
+                <option value="document_reply">Document + total reply</option>
+              ) : null}
+              {publicResearchActive ? (
+                <option value="research_brief">Research brief (Word)</option>
+              ) : null}
+            </select>
+          ) : null}
           {isDocumentReply ? (
             <>
               <span className="sr-only">Total source</span>
@@ -6373,6 +6521,7 @@ export function AssignmentPanel({
                 ...d,
                 employeeDecides: checked,
                 discover: checked ? false : d.discover,
+                requestPublicTerms: false,
                 deliverableKind:
                   d.deliverableKind === "document_reply"
                     ? checked ? "" : "document"
@@ -6394,7 +6543,13 @@ export function AssignmentPanel({
             type="checkbox"
             checked={startDraft.discover}
             onChange={(e) =>
-              setStartDraft((d) => ({ ...d, discover: e.target.checked }))
+              setStartDraft((d) => ({
+                ...d,
+                discover: e.target.checked,
+                requestPublicTerms: e.target.checked
+                  ? false
+                  : d.requestPublicTerms,
+              }))
             }
             aria-label="Discover resource from scope"
             data-testid="assignment-discover-checkbox"
@@ -8182,6 +8337,9 @@ export function AssignmentPanel({
                         </span>
                       ) : null}
                       <QuoteMathReview step={s} />
+                      {s.public_search_evidence ? (
+                        <PublicResearchSources evidence={s.public_search_evidence} />
+                      ) : null}
                       <FreightGuidanceAudit
                         stepId={s.step_id}
                         freight={s.reviewed_freight}
@@ -9424,6 +9582,12 @@ export function AssignmentPanel({
                   ? ` · artifact ${String(step.approval_request.artifact_revision)}`
                   : ""}
               </p>
+              {step.public_search_preview ? (
+                <PublicSearchApprovalPreview
+                  query={step.public_search_preview.query}
+                  publisherDomain={step.public_search_preview.publisher_domain ?? undefined}
+                />
+              ) : null}
               <Button
                 size="sm"
                 className="mt-1"

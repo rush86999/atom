@@ -1898,6 +1898,18 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
                 step.get("standing_authority_receipt") or {}),
             "failure": copy.deepcopy(step.get("failure") or {}),
         }
+        if status == "awaiting_approval":
+            from core.public_research import public_search_approval_preview
+
+            research_preview = public_search_approval_preview(step)
+            if research_preview is not None:
+                step_view["public_search_preview"] = research_preview
+        if status == "applied" and step.get("adapter") == "external.research":
+            from core.public_research import public_search_result_evidence
+
+            research_evidence = public_search_result_evidence(step)
+            if research_evidence is not None:
+                step_view["public_search_evidence"] = research_evidence
         if status == "applied" and str(step.get("step_id")) in historical_ids:
             step_view["historical_result"] = True
         row_scope = _projected_row_scope(step)

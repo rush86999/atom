@@ -16,6 +16,7 @@ export interface ResearchSource {
 export interface ResearchEvidence {
   status: ResearchEvidenceStatus;
   sources: ResearchSource[];
+  attached_at?: string;
 }
 
 export interface MentorQuestionResearchProps {
@@ -26,9 +27,12 @@ export interface MentorQuestionResearchProps {
 
 type SearchPhase = "idle" | "pending" | "searched" | "error";
 type SafeSource = ResearchSource & { safeUrl: string };
+type SavedTimestamp = { dateTime: string; label: string };
 
 const noticeClass = "rounded-lg border px-3 py-2.5 text-sm leading-5";
 const MAX_QUERY_LENGTH = 400;
+const UTC_ISO_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}:\d{2})$/;
 
 const notices = {
   neutral: `${noticeClass} border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-950/40 dark:text-slate-200`,
@@ -72,6 +76,68 @@ function getSafeSources(evidence?: ResearchEvidence): SafeSource[] {
   return sources;
 }
 
+function getSavedTimestamp(evidence?: ResearchEvidence): SavedTimestamp | null {
+  const candidate = text(evidence?.attached_at);
+  if (!candidate) return null;
+
+  const match = UTC_ISO_PATTERN.exec(candidate);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] ?? "0");
+  const millisecond = Number((match[7] ?? "").slice(0, 3).padEnd(3, "0") || "0");
+  const zone = match[8];
+  const wallClock = new Date(
+    Date.UTC(year, month - 1, day, hour, minute, second, millisecond),
+  );
+  const isValidWallClock =
+    wallClock.getUTCFullYear() === year &&
+    wallClock.getUTCMonth() === month - 1 &&
+    wallClock.getUTCDate() === day &&
+    wallClock.getUTCHours() === hour &&
+    wallClock.getUTCMinutes() === minute &&
+    wallClock.getUTCSeconds() === second;
+
+  if (!isValidWallClock) return null;
+
+  let offsetMinutes = 0;
+  if (zone !== "Z") {
+    const offsetHours = Number(zone.slice(1, 3));
+    const offsetMinutePart = Number(zone.slice(4, 6));
+    if (offsetHours > 23 || offsetMinutePart > 59) return null;
+    offsetMinutes = (zone.startsWith("-") ? -1 : 1) * (offsetHours * 60 + offsetMinutePart);
+  }
+
+  const utc = new Date(wallClock.getTime() - offsetMinutes * 60_000);
+  const utcIso = utc.toISOString();
+
+  return {
+    dateTime: candidate,
+    label: `${utcIso.slice(0, 10)} ${utcIso.slice(11, 16)} UTC`,
+  };
+}
+
+function SavedTime({
+  evidence,
+  className,
+}: {
+  evidence?: ResearchEvidence;
+  className: string;
+}) {
+  const saved = getSavedTimestamp(evidence);
+  if (!saved) return null;
+
+  return (
+    <time dateTime={saved.dateTime} className={className}>
+      Saved {saved.label}
+    </time>
+  );
+}
+
 function SourceList({
   sources,
   keyPrefix,
@@ -104,7 +170,11 @@ function SourceList({
                 <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs leading-5 text-slate-600 dark:text-slate-300">
                   {host && <span className="break-all">{host}</span>}
                   {host && date && <span aria-hidden="true">&middot;</span>}
-                  {date && <time dateTime={date}>{date}</time>}
+                  {date && (
+                    <span>
+                      Published <time dateTime={date}>{date}</time>
+                    </span>
+                  )}
                 </p>
               )}
 
@@ -144,10 +214,10 @@ export function MentorQuestionResearch({
   const trimmedQuery = query.trim();
   const trimmedPublisherDomain = publisherDomain.trim();
   const sources = getSafeSources(evidence);
-  const earlierSources = (Array.isArray(earlierEvidence) ? earlierEvidence : []).flatMap(
-    (entry) => getSafeSources(entry),
-  );
-  const hasEarlierSources = earlierSources.length > 0;
+  const earlierAttempts = (Array.isArray(earlierEvidence) ? [...earlierEvidence].reverse() : [])
+    .map((entry) => ({ entry, sources: getSafeSources(entry) }))
+    .filter((attempt) => attempt.sources.length > 0);
+  const hasEarlierSources = earlierAttempts.length > 0;
 
   const handleSearch = async () => {
     if (inFlightRef.current || !trimmedQuery) return;
@@ -177,17 +247,35 @@ export function MentorQuestionResearch({
   let evidenceView: React.ReactNode;
 
   if (evidence && sources.length > 0) {
-    evidenceView = <SourceList sources={sources} keyPrefix="current" />;
+    evidenceView = (
+      <div className="min-w-0 space-y-2">
+        <SavedTime
+          evidence={evidence}
+          className="block text-xs leading-5 text-slate-600 dark:text-slate-300"
+        />
+        <SourceList sources={sources} keyPrefix="current" />
+      </div>
+    );
   } else if (evidence?.status === "unavailable") {
     evidenceView = (
       <p role="status" className={notices.unavailable}>
-        Public research is unavailable right now. Try again.
+        Public research is unavailable. Check earlier evidence or ask an administrator to check
+        Tavily if this persists.
+        <SavedTime
+          evidence={evidence}
+          className="mt-1 block text-xs leading-5 text-amber-900 dark:text-amber-100"
+        />
       </p>
     );
   } else if (evidence) {
     evidenceView = (
       <p role="status" className={notices.empty}>
-        No public sources found.
+        No public sources found. Refine the search terms or publisher domain before searching
+        again.
+        <SavedTime
+          evidence={evidence}
+          className="mt-1 block text-xs leading-5 text-slate-600 dark:text-slate-300"
+        />
       </p>
     );
   } else {
@@ -288,18 +376,71 @@ export function MentorQuestionResearch({
 
             {showEvidence && evidenceView}
 
+            {(sources.length > 0 || hasEarlierSources) && (
+              <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">
+                Excerpts may disagree. Check the original sources before deciding.
+              </p>
+            )}
+
             {hasEarlierSources && (
               <details className="rounded-lg border border-slate-200 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-950/30">
                 <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm font-medium leading-5 text-slate-800 marker:text-slate-500 hover:bg-slate-100/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 dark:text-slate-200 dark:marker:text-slate-400 dark:hover:bg-slate-800/60 dark:focus-visible:ring-sky-400">
                   Earlier sources
                 </summary>
                 <div className="border-t border-slate-200 px-3 py-3 dark:border-slate-700">
-                  <SourceList sources={earlierSources} keyPrefix="earlier" />
+                  <ol className="space-y-4">
+                    {earlierAttempts.map((attempt, attemptIndex) => (
+                      <li
+                        key={`earlier-${text(attempt.entry?.attached_at) || "undated"}-${attemptIndex}`}
+                        className="min-w-0 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <p className="text-xs font-semibold leading-5 text-slate-700 dark:text-slate-200">
+                            Earlier search attempt
+                          </p>
+                          <SavedTime
+                            evidence={attempt.entry}
+                            className="text-xs leading-5 text-slate-600 dark:text-slate-300"
+                          />
+                        </div>
+                        <SourceList
+                          sources={attempt.sources}
+                          keyPrefix={`earlier-${attemptIndex}`}
+                        />
+                      </li>
+                    ))}
+                  </ol>
                 </div>
               </details>
             )}
           </div>
         )}
+      </div>
+    </details>
+  );
+}
+
+export function PublicResearchSources({
+  evidence,
+}: {
+  evidence: ResearchEvidence;
+}) {
+  const sources = getSafeSources(evidence);
+  if (sources.length === 0) return null;
+
+  const count = sources.length;
+  const countLabel = `${count} ${count === 1 ? "source" : "sources"}`;
+
+  return (
+    <details className="mt-3 rounded-md border border-slate-200 bg-slate-50 text-sm leading-5 text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+      <summary className="cursor-pointer select-none px-3 py-2 font-medium text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-500 dark:text-slate-100 dark:focus-visible:ring-slate-400">
+        Read sources · {countLabel}
+      </summary>
+      <div className="border-t border-slate-200 px-3 py-2 dark:border-slate-700">
+        <p className="mb-2 text-sm leading-5 text-slate-600 dark:text-slate-300">
+          Excerpts may disagree. Check the original sources before deciding.
+        </p>
+        <SourceList sources={sources} keyPrefix="public-research-sources" />
       </div>
     </details>
   );

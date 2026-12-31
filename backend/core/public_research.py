@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Mapping
 from typing import Any, List, Optional, Protocol
 
 from .mentor_research import EvidenceResult, normalize_provider_response
@@ -96,6 +97,28 @@ def _validated_tenant_id(value: Any) -> str:
     return value
 
 
+def validate_literal_public_search_arguments(
+    arguments: Any,
+) -> tuple[str, Optional[str]]:
+    """Validate raw public-search arguments and return normalized values."""
+    if not isinstance(arguments, Mapping):
+        raise ValueError("arguments must be a mapping")
+    allowed_fields = {"query", "publisher_domain"}
+    if any(field not in allowed_fields for field in arguments):
+        raise ValueError("arguments contains unsupported fields")
+    if "query" not in arguments:
+        raise ValueError("query is required")
+    raw_query = arguments["query"]
+    if isinstance(raw_query, (Mapping, list)):
+        raise ValueError("query must be a literal string, not a dictionary or list")
+    query = _validated_query(raw_query)
+    if "${" in query:
+        raise ValueError("query must not contain interpolation markers")
+    publisher_domain = _validated_publisher_domain(
+        arguments.get("publisher_domain"))
+    return query, publisher_domain
+
+
 async def search_public_citations(
     search_service: PublicSearchService,
     query: str,
@@ -149,3 +172,74 @@ async def search_public_citations(
             result = normalize_provider_response({"results": []})
 
     return result
+
+
+def public_search_approval_payload(step: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the literal public request that the reviewer authorizes."""
+    inputs = step.get("inputs")
+    if (
+        step.get("adapter") != "external.research"
+        or not isinstance(inputs, Mapping)
+        or set(inputs) != {"mode", "arguments"}
+        or inputs["mode"] != "public_citations"
+    ):
+        raise ValueError("invalid public citation search step")
+    query, publisher_domain = validate_literal_public_search_arguments(
+        inputs["arguments"])
+    return {
+        "adapter": "external.research",
+        "mode": "public_citations",
+        "query": query,
+        "publisher_domain": publisher_domain,
+    }
+
+
+def public_search_approval_preview(
+    step: Mapping[str, Any],
+) -> Optional[dict[str, Any]]:
+    if step.get("status") != "awaiting_approval":
+        return None
+    request = step.get("approval_request")
+    if not isinstance(request, Mapping):
+        return None
+    from core.task_lifecycle import _approval_payload_hash
+
+    try:
+        payload = public_search_approval_payload(step)
+    except ValueError:
+        return None
+    if request.get("payload_sha256") != _approval_payload_hash(payload):
+        return None
+    return {
+        "query": payload["query"],
+        "publisher_domain": payload["publisher_domain"],
+    }
+
+
+def public_search_result_evidence(
+    step: Mapping[str, Any],
+) -> Optional[EvidenceResult]:
+    """Return re-normalized, display-only evidence for an applied public search step."""
+    if step.get("status") != "applied":
+        return None
+    try:
+        public_search_approval_payload(step)
+    except ValueError:
+        return None
+
+    result = step.get("result")
+    if not isinstance(result, Mapping):
+        return None
+    data = result.get("data")
+    if not isinstance(data, Mapping):
+        return None
+    if data.get("status") != "sources_found":
+        return None
+    sources = data.get("sources")
+    if not isinstance(sources, list):
+        return None
+
+    projected = normalize_provider_response({"results": sources})
+    if projected["status"] != "sources_found":
+        return None
+    return projected
