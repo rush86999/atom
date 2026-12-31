@@ -4655,7 +4655,7 @@ export function AssignmentPanel({
           setCustomMeasure("");
         }
       }}
-      className="min-h-11 w-full min-w-0 rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100 sm:flex-1"
+      className="min-h-11 w-full min-w-0 flex-[1_1_15rem] rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
       aria-label="Deliverable kind"
       data-testid="assignment-deliverable-kind"
     >
@@ -4728,11 +4728,11 @@ export function AssignmentPanel({
           <summary className="cursor-pointer font-medium">Start a new assignment</summary>
         ) : null}
       <div className="space-y-1.5 rounded border bg-slate-50 p-2 text-slate-900 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-100" data-testid="assignment-start">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-medium">New assignment</p>
-          <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-2">
+          <div className="flex min-w-0 w-full flex-wrap items-center gap-2">
             <form
-              className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap"
+              className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 searchSources();
@@ -4742,7 +4742,7 @@ export function AssignmentPanel({
                 value={sourceQuery}
                 onChange={(event) => setSourceQuery(event.target.value)}
                 placeholder="Find a file or sheet"
-                className="min-h-11 min-w-0 flex-1 rounded border px-3 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100 sm:w-48 sm:flex-none"
+                className="min-h-11 min-w-0 flex-[1_1_10rem] rounded border px-3 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Find data sources"
                 data-testid="assignment-source-query"
               />
@@ -4757,7 +4757,7 @@ export function AssignmentPanel({
             </form>
             <button
               type="button"
-              className="inline-flex min-h-11 shrink-0 items-center self-start rounded px-2 text-sm text-indigo-600 underline disabled:opacity-50 dark:text-indigo-300 sm:self-auto"
+              className="inline-flex min-h-11 shrink-0 items-center rounded px-2 text-sm text-indigo-600 underline disabled:opacity-50 dark:text-indigo-300"
               onClick={refreshSources}
               disabled={sourcesLoading}
             >
@@ -5233,7 +5233,7 @@ export function AssignmentPanel({
             source before reading data or preparing a result.
           </p>
         ) : null}
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex flex-wrap gap-2">
           {!catalogQuoteActive ? deliverableKindSelect : null}
           {isDocumentReply ? (
             <>
@@ -5247,7 +5247,7 @@ export function AssignmentPanel({
                   setMeasurementUnitColumn("");
                   setMeasurementUnit("");
                 }}
-                className="min-h-11 w-full min-w-0 rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100 sm:flex-1"
+                className="min-h-11 w-full min-w-0 flex-[1_1_15rem] rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
                 aria-label="Total source"
                 data-testid="assignment-quote-mode-select"
               >
@@ -5262,7 +5262,7 @@ export function AssignmentPanel({
             <select
               value={measure}
               onChange={(e) => setMeasure(e.target.value)}
-              className="min-h-11 w-full min-w-0 rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100 sm:flex-1"
+              className="min-h-11 w-full min-w-0 flex-[1_1_15rem] rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
               aria-label="Calculation"
               data-testid="assignment-measure-select"
             >

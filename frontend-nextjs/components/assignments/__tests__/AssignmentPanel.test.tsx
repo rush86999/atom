@@ -15343,6 +15343,7 @@ test("quote item correction submits replacements for all 51 affected IDs", async
 });
 
 test("noncatalog email draft task rules start collapsed and stay editable with a persistent active indicator", async () => {
+  const user = userEvent.setup();
   render(<AssignmentPanel />);
   await screen.findByTestId("assignment-start");
   expect(screen.getByText("New assignment")).toBeInTheDocument();
@@ -15351,9 +15352,11 @@ test("noncatalog email draft task rules start collapsed and stay editable with a
     target: { value: "email_draft" },
   });
 
-  const summary = screen.getByText("Task rules (optional)");
-  const rules = summary.closest("details");
-  expect(rules).not.toBeNull();
+  const summary = screen.getByText("Task rules (optional)").closest("summary");
+  const rules = summary?.closest("details") ?? null;
+  if (!summary || !rules) {
+    throw new Error("Task rules disclosure not found");
+  }
   expect(rules).not.toHaveAttribute("open");
   expect(
     screen.queryByTestId("assignment-task-rules-active"),
@@ -15365,43 +15368,72 @@ test("noncatalog email draft task rules start collapsed and stay editable with a
   expect(rules).toContainElement(terms);
   expect(rules).toContainElement(qualification);
   expect(rules).toContainElement(taskScope);
+  expect(terms).not.toBeVisible();
+  expect(qualification).not.toBeVisible();
+  expect(taskScope).not.toBeVisible();
+
+  await user.click(summary);
+  expect(rules).toHaveAttribute("open");
+  expect(terms).toBeVisible();
+  expect(qualification).toBeVisible();
+  expect(taskScope).toBeVisible();
   expect(screen.getByLabelText("Teaching terms")).toBe(terms);
   expect(screen.getByText("Teaching terms")).toBeInTheDocument();
 
-  fireEvent.change(terms, { target: { value: '{"currency":"USD"}' } });
-  expect(rules).not.toHaveAttribute("open");
+  await user.type(terms, '{{"currency":"USD"}');
+  expect(rules).toHaveAttribute("open");
+  expect(screen.getByTestId("assignment-task-rules-active")).toBeVisible();
   expect(screen.getByTestId("assignment-task-rules-active")).toHaveTextContent(
     "Active",
   );
 
-  fireEvent.change(qualification, {
-    target: { value: "Licensed contractor" },
-  });
-  fireEvent.change(taskScope, { target: { value: "Roof repair" } });
+  await user.type(qualification, "Licensed contractor");
+  await user.type(taskScope, "Roof repair");
   expect(terms).toHaveValue('{"currency":"USD"}');
   expect(qualification).toHaveValue("Licensed contractor");
   expect(taskScope).toHaveValue("Roof repair");
+  expect(rules).toHaveAttribute("open");
+  expect(screen.getByTestId("assignment-task-rules-active")).toBeVisible();
+
+  await user.click(summary);
   expect(rules).not.toHaveAttribute("open");
-  expect(screen.getByTestId("assignment-task-rules-active")).toBeInTheDocument();
+  expect(terms).not.toBeVisible();
+  expect(qualification).not.toBeVisible();
+  expect(taskScope).not.toBeVisible();
+  expect(screen.getByTestId("assignment-task-rules-active")).toBeVisible();
+  expect(screen.getByTestId("assignment-task-rules-active")).toHaveTextContent(
+    "Active",
+  );
+
+  await user.click(summary);
+  expect(rules).toHaveAttribute("open");
+  expect(terms).toBeVisible();
+  expect(qualification).toBeVisible();
+  expect(taskScope).toBeVisible();
+  expect(terms).toHaveValue('{"currency":"USD"}');
+  expect(qualification).toHaveValue("Licensed contractor");
+  expect(taskScope).toHaveValue("Roof repair");
+  expect(screen.getByTestId("assignment-task-rules-active")).toBeVisible();
 });
 
-test("deliverable and calculation selects stack on mobile and sit side by side on desktop", async () => {
+test("deliverable and calculation selects wrap in narrow drawers and sit side by side when space allows", async () => {
   render(<AssignmentPanel />);
   await screen.findByTestId("assignment-start");
 
   const kind = screen.getByTestId("assignment-deliverable-kind");
   const measure = screen.getByTestId("assignment-measure-select");
-  expect(kind.parentElement).toHaveClass("flex", "flex-col", "sm:flex-row");
+  expect(kind.parentElement).toHaveClass("flex", "flex-wrap", "gap-2");
+  expect(kind.parentElement).not.toHaveClass("flex-col", "sm:flex-row");
   expect(measure.parentElement).toBe(kind.parentElement);
   for (const select of [kind, measure]) {
     expect(select).toHaveClass(
       "min-h-11",
       "w-full",
       "min-w-0",
+      "flex-[1_1_15rem]",
       "text-base",
-      "sm:flex-1",
     );
-    expect(select).not.toHaveClass("flex-1");
+    expect(select).not.toHaveClass("sm:flex-1", "flex-1");
   }
 
   fireEvent.change(kind, { target: { value: "document_reply" } });
@@ -15411,10 +15443,10 @@ test("deliverable and calculation selects stack on mobile and sit side by side o
     "min-h-11",
     "w-full",
     "min-w-0",
+    "flex-[1_1_15rem]",
     "text-base",
-    "sm:flex-1",
   );
-  expect(quoteMode).not.toHaveClass("flex-1");
+  expect(quoteMode).not.toHaveClass("sm:flex-1", "flex-1");
   expect(
     screen.getByRole("option", { name: "Quote line items" }),
   ).toBeInTheDocument();
