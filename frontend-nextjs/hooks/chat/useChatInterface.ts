@@ -78,6 +78,13 @@ const isFailedHistoryResponse = (response: any): boolean => {
 const optionalHistoryString = (value: unknown): string | undefined =>
     typeof value === "string" && value.trim() ? value : undefined;
 
+/** Only an explicit backend "partial" outcome maps to the UI marker; a
+ * missing or different outcome must leave the message shape untouched. */
+const explicitPartialOutcome = (value: unknown): "partial" | undefined =>
+    typeof value === "string" && value.trim().toLowerCase() === "partial"
+        ? "partial"
+        : undefined;
+
 /** The legacy `streaming:*` stream, when the frame names one. The main chat's
  * own orchestrator does NOT emit these (it emits chat_token*), but
  * `core/agent_execution_service.py` and `core/atom_agent_endpoints.py` do, and
@@ -206,6 +213,9 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 || optionalHistoryString(responseObject.failure_reason)
                                 || optionalHistoryString(responseObject.outcome))
                             : undefined;
+                        const partialOutcome = failed
+                            ? undefined
+                            : explicitPartialOutcome(responseObject.outcome);
                         const persistedModel = optionalHistoryString(responseObject.model);
                         const persistedProvider = optionalHistoryString(responseObject.provider);
                         const executionId = optionalHistoryString(historyItem.execution_id);
@@ -244,6 +254,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 reasoning: historyItem.reasoning || undefined,
                                 workbookResult: historyItem.workbook_result || undefined,
                                 ...(errorCode ? { errorCode } : {}),
+                                ...(partialOutcome ? { outcome: partialOutcome } : {}),
                                 ...(executionId ? { executionId } : {}),
                                 ...(persistedModel ? { model: persistedModel } : {}),
                                 ...(persistedProvider ? { provider: persistedProvider } : {}),
@@ -260,6 +271,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 actions: assistantContent.suggested_actions || [],
                                 reasoning: historyItem.reasoning || undefined,
                                 ...(errorCode ? { errorCode } : {}),
+                                ...(partialOutcome ? { outcome: partialOutcome } : {}),
                                 ...(executionId ? { executionId } : {}),
                                 ...(persistedModel ? { model: persistedModel } : {}),
                                 ...(persistedProvider ? { provider: persistedProvider } : {}),
@@ -636,6 +648,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 const documentSources = normalizeDocumentSources(
                     data.metadata?.document_sources,
                 );
+                const partialOutcome = explicitPartialOutcome(data.outcome);
                 const agentMsg: ChatMessageData = {
                     id: (Date.now() + 1).toString(),
                     type: "assistant",
@@ -649,6 +662,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         || (data as any)?.metadata?.workbook_result
                         || undefined,
                     reasoning: data.reasoning || undefined,
+                    ...(partialOutcome ? { outcome: partialOutcome } : {}),
                     ...(documentSources.length ? { documentSources } : {}),
                     // Train-from-chat: the backend attaches `teaching` to the
                     // turn (a /teach confirmation, or a detected directive
@@ -673,6 +687,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     memoryContext: agentMsg.memoryContext,
                     reasoning: agentMsg.reasoning,
                     ...(agentMsg.teaching ? { teaching: agentMsg.teaching } : {}),
+                    ...(agentMsg.outcome ? { outcome: agentMsg.outcome } : {}),
                     ...(agentMsg.documentSources ? { documentSources: agentMsg.documentSources } : {}),
                     ...(reasoningTrace.length ? { reasoningTrace } : {}),
                 });

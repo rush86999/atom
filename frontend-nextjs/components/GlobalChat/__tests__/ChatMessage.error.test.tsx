@@ -243,4 +243,82 @@ describe('ChatMessage error variant', () => {
     );
     expect(screen.queryByText('Check answer')).not.toBeInTheDocument();
   });
+
+  it('renders one collapsed, expandable partial status with intact assistant content', () => {
+    const partialMsg: ChatMessageData = {
+      id: 'partial-1',
+      type: 'assistant',
+      content: 'Useful partial draft with raw details.',
+      timestamp: new Date(),
+      outcome: 'partial',
+    };
+
+    render(<ChatMessage message={partialMsg} onActionClick={baseActionClick} />);
+
+    const status = screen.getByRole('status', { name: 'Partially complete' });
+    expect(status).toHaveTextContent('Partially complete');
+    expect(screen.getAllByText('Partially complete')).toHaveLength(1);
+
+    const details = screen.getByText('Partially complete').closest('details') as HTMLDetailsElement;
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    expect(details).toHaveTextContent(
+      'Atom could not confirm every step. Check the draft or evidence before acting.',
+    );
+    expect(screen.getByText('Useful partial draft with raw details.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Partially complete'));
+
+    expect(details.open).toBe(true);
+    expect(status).toHaveTextContent(
+      'Atom could not confirm every step. Check the draft or evidence before acting.',
+    );
+    expect(screen.getByText('Useful partial draft with raw details.')).toBeInTheDocument();
+  });
+
+  it('does not render partial status without the marker or on non-assistant messages', () => {
+    const assistantMsg: ChatMessageData = {
+      id: 'complete-1',
+      type: 'assistant',
+      content: 'Complete answer.',
+      timestamp: new Date(),
+    };
+
+    const { rerender } = render(
+      <ChatMessage message={assistantMsg} onActionClick={baseActionClick} />,
+    );
+    expect(screen.queryByText('Partially complete')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    const errorMsg: ChatMessageData = {
+      id: 'partial-error',
+      type: 'error',
+      content: 'Failed turn.',
+      timestamp: new Date(),
+      outcome: 'partial',
+    };
+    rerender(<ChatMessage message={errorMsg} onActionClick={baseActionClick} />);
+    expect(screen.queryByText('Partially complete')).not.toBeInTheDocument();
+
+    const systemMsg: ChatMessageData = {
+      id: 'partial-system',
+      type: 'system',
+      content: 'System note.',
+      timestamp: new Date(),
+      outcome: 'partial',
+    };
+    rerender(<ChatMessage message={systemMsg} onActionClick={baseActionClick} />);
+    expect(screen.queryByText('Partially complete')).not.toBeInTheDocument();
+
+    const userMsg: ChatMessageData = {
+      id: 'partial-user',
+      type: 'user',
+      content: 'User question.',
+      timestamp: new Date(),
+      outcome: 'partial',
+    };
+    rerender(<ChatMessage message={userMsg} onActionClick={baseActionClick} />);
+    expect(screen.queryByText('Partially complete')).not.toBeInTheDocument();
+  });
 });

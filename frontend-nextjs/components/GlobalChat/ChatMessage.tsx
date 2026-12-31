@@ -62,6 +62,9 @@ export interface ChatMessageData {
      * empty_reply, turn_budget_exceeded) — preserved from the structured
      * response so the UI can offer the right next action. */
     errorCode?: string;
+    /** Explicit partial backend outcome for a successful, finalized
+     * assistant reply. Omitted for complete, legacy, pending and failed turns. */
+    outcome?: "partial";
     /** User-submitted images (data URLs) — rendered on the user bubble and
      * routed to vision-capable models for the turn. */
     images?: string[];
@@ -280,6 +283,22 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                                     <ChatMarkdown content={message.content} />
                                 )}
                             </>
+                        )}
+
+                        {!isUser && message.type === 'assistant' && message.outcome === 'partial' && (
+                            <div role="status" aria-label="Partially complete" className="mt-2">
+                                <details
+                                    className="rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
+                                    data-testid="partial-outcome"
+                                >
+                                    <summary className="cursor-pointer select-none text-sm font-medium text-foreground">
+                                        Partially complete
+                                    </summary>
+                                    <p className="mt-1 text-sm leading-relaxed text-foreground">
+                                        Atom could not confirm every step. Check the draft or evidence before acting.
+                                    </p>
+                                </details>
+                            </div>
                         )}
 
                         {message.workflowData && (
