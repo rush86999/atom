@@ -131,6 +131,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
   >(null);
   const [policySaving, setPolicySaving] = useState(false);
   const [policyError, setPolicyError] = useState<string | null>(null);
+  const [providerFilter, setProviderFilter] = useState("");
+  const providerFilterInputRef = useRef<HTMLInputElement>(null);
 
   const bumpSampleEpoch = (provider: string) => {
     const next = (sampleEpoch.current[provider] || 0) + 1;
@@ -733,6 +735,54 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
     return "Specialized & Alternatives";
   };
 
+  // Provider names are not guaranteed to be unique across catalogue IDs.
+  // Only collide-prone names get the actual provider ID added, so existing
+  // unique names remain unchanged everywhere.
+  const providerEntries = Object.entries(userStatus?.status || {});
+  const providerNameCounts = new Map<string, number>();
+  providerEntries.forEach(([, providerStatus]) => {
+    const nameKey = (providerStatus.provider_info.name || "")
+      .trim()
+      .toLocaleLowerCase();
+    if (!nameKey) return;
+    providerNameCounts.set(nameKey, (providerNameCounts.get(nameKey) || 0) + 1);
+  });
+  const providerDisplayName = (
+    providerId: string,
+    providerStatus: AIProviderStatus,
+  ) => {
+    const rawName = (providerStatus.provider_info.name || "").trim()
+      || providerId;
+    const nameKey = rawName.toLocaleLowerCase();
+    return (providerNameCounts.get(nameKey) || 0) > 1
+      ? `${rawName} (${providerId})`
+      : rawName;
+  };
+
+  // The filter is purely a view over category cards. It intentionally
+  // searches only provider names, IDs, and models — never credentials.
+  const providerFilterQuery = providerFilter.trim().toLocaleLowerCase();
+  const filteredProviderEntries = providerFilterQuery
+    ? providerEntries.filter(([providerId, providerStatus]) => {
+        const name = providerDisplayName(providerId, providerStatus)
+          .toLocaleLowerCase();
+        const id = providerId.toLocaleLowerCase();
+        const models = (providerStatus.provider_info.models || [])
+          .map((model) => String(model).toLocaleLowerCase());
+        return name.includes(providerFilterQuery)
+          || id.includes(providerFilterQuery)
+          || models.some((model) => model.includes(providerFilterQuery));
+      })
+    : providerEntries;
+  const filteredProviderCount = filteredProviderEntries.length;
+  const totalProviderCount = providerEntries.length;
+  const noProvidersMatch = providerFilterQuery.length > 0
+    && filteredProviderCount === 0;
+  const clearProviderFilter = () => {
+    setProviderFilter("");
+    providerFilterInputRef.current?.focus();
+  };
+
   if (error) {
     return (
       <div className={`ai-provider-settings ${className}`}>
@@ -842,7 +892,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                       }
                     }}
                   />
-                  <span>{s.provider_info.name}</span>
+                  <span>{providerDisplayName(id, s)}</span>
                   {!s.configured && id === "ollama" && (
                     <span className="detail"> (local, no key)</span>
                   )}
@@ -884,11 +934,16 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
             <option value="">No preferred provider</option>
             {(policyMode === "selected" ? policyAllowed : Object.keys(userStatus?.status || {}))
               .filter((id) => id === "ollama" || userStatus?.status[id]?.configured)
-              .map((id) => (
-                <option key={id} value={id}>
-                  {userStatus?.status[id]?.provider_info.name || id}
-                </option>
-              ))}
+              .map((id) => {
+                const optionStatus = userStatus?.status[id];
+                return (
+                  <option key={id} value={id}>
+                    {optionStatus
+                      ? providerDisplayName(id, optionStatus)
+                      : id}
+                  </option>
+                );
+              })}
           </select>
           {(policyPreferred || policyOnlyModel) && (
             <div style={{ marginTop: 8 }}>
@@ -1019,11 +1074,11 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
             </div>
 
             {/* Browser Automation Setup */}
-            <div style={{ marginTop: '15px', borderTop: '1px solid #e9ecef', paddingTop: '15px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                <div style={{ flex: 1 }}>
-                  <h4 style={{ margin: 0, fontSize: '14px', color: '#2d3748' }}>Browser Automation</h4>
-                  <p style={{ fontSize: '11px', color: '#718096', margin: '2px 0 0 0' }}>
+            <div className="satellite-automation">
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <h4 style={{ margin: 0, fontSize: '14px' }}>Browser Automation</h4>
+                  <p className="detail" style={{ fontSize: '11px', margin: '2px 0 0 0' }}>
                     Setup Chromium and required libraries for local web exploration.
                   </p>
                 </div>
@@ -1060,15 +1115,15 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
               )}
             </div>
 
-            <div style={{ marginTop: '15px', background: 'rgba(49, 130, 206, 0.1)', border: '1px solid rgba(49, 130, 206, 0.2)', borderRadius: '8px', padding: '10px' }}>
-              <p style={{ fontSize: '11px', color: '#63B3ED', fontWeight: 'bold' }}>
+            <div className="satellite-info">
+              <p className="satellite-info-title">
                 💡 Human-in-the-loop:
               </p>
-              <p style={{ fontSize: '11px', color: '#A0AEC0' }}>
+              <p>
                 The agent&apos;s browser window is visible locally so you can assist with MFA or initial logins. Results are saved to a persistent profile.
               </p>
             </div>
-            <p style={{ fontSize: '10px', color: '#666', marginTop: '5px' }}>
+            <p className="detail" style={{ fontSize: '10px', marginTop: '5px' }}>
               Use this key with the <code>--key</code> flag when running <code>atom_satellite.py</code>.
             </p>
           </div>
@@ -1079,6 +1134,58 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         <div className="status-summary" id="provider-status">
           <div className="summary-card">
             <h3>Provider Status</h3>
+            <div
+              className="provider-filter"
+              role="search"
+              aria-label="Filter providers"
+            >
+              <label
+                className="provider-filter-label"
+                htmlFor="provider-filter-input"
+              >
+                Filter providers by name, ID, or model
+              </label>
+              <div className="provider-filter-row">
+                <input
+                  ref={providerFilterInputRef}
+                  id="provider-filter-input"
+                  type="search"
+                  className={`provider-filter-input${
+                    providerFilter.length > 0
+                      ? " provider-filter-input--clear"
+                      : ""
+                  }`}
+                  placeholder="Name, ID, or model"
+                  value={providerFilter}
+                  onChange={(event) =>
+                    setProviderFilter(event.target.value)
+                  }
+                  aria-controls="provider-categories"
+                  autoComplete="off"
+                  spellCheck={false}
+                  style={{ fontSize: 16 }}
+                />
+                {providerFilter.length > 0 && (
+                  <button
+                    type="button"
+                    className="cancel-btn provider-filter-clear"
+                    onClick={clearProviderFilter}
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <div className="provider-filter-meta">
+                <span
+                  className="provider-filter-count"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  Showing {filteredProviderCount} of {totalProviderCount}{" "}
+                  {totalProviderCount === 1 ? "provider" : "providers"}
+                </span>
+              </div>
+            </div>
             <div className="summary-stats">
               <div className="stat">
                 <span className="stat-number">
@@ -1103,14 +1210,26 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         </div>
       )}
 
-      {["Core Intelligence", "Vision & Extraction", "Specialized & Alternatives"].map(category => {
-        const providersInCategory = userStatus ? Object.entries(userStatus.status).filter(
-          ([_, status]) => getProviderCategory(status.provider_info.capabilities) === category
-        ) : [];
+      <div id="provider-categories">
+        {noProvidersMatch && (
+          <div className="provider-filter-empty" role="status">
+            <p className="provider-filter-empty-title">
+              No providers match “{providerFilter.trim()}”.
+            </p>
+            <p className="detail">
+              Try another provider name, ID, or model. API keys and other
+              credentials are never searched.
+            </p>
+          </div>
+        )}
+        {!noProvidersMatch && ["Core Intelligence", "Vision & Extraction", "Specialized & Alternatives"].map(category => {
+          const providersInCategory = filteredProviderEntries.filter(
+            ([_, status]) => getProviderCategory(status.provider_info.capabilities) === category
+          );
 
-        if (providersInCategory.length === 0) return null;
+          if (providersInCategory.length === 0) return null;
 
-        return (
+          return (
           <div key={category} className="category-section">
             <h3 className="category-title">{category}</h3>
             <div className="providers-grid">
@@ -1137,7 +1256,7 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                   className={`provider-card ${status.configured ? "configured" : "not-configured"}`}
                 >
                   <div className="provider-header">
-                    <h3>{status.provider_info.name}</h3>
+                    <h3>{providerDisplayName(provider, status)}</h3>
                     <div
                       className={`status-badge ${
                         status.check?.success
@@ -1225,7 +1344,8 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
                       <div className="key-input-section">
                         <input
                           type="password"
-                          placeholder={`Enter your ${status.provider_info.name} API key`}
+                          aria-label={`API key for ${providerDisplayName(provider, status)}`}
+                          placeholder="Enter API key"
                           value={apiKeys[provider] || ""}
                           onChange={(e) =>
                             handleKeyChange(provider, e.target.value)
@@ -1408,132 +1528,229 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
               })}
             </div>
           </div>
-        );
-      })}
+          );
+        })}
+      </div>
 
       <style>{`
         .ai-provider-settings {
+          --ai-text: #1f2937;
+          --ai-heading: #111827;
+          --ai-muted: #4b5563;
+          --ai-surface: #ffffff;
+          --ai-surface-muted: #f8f9fa;
+          --ai-border: #d1d5db;
+          --ai-input-bg: #ffffff;
+          --ai-input-border: #6b7280;
+          --ai-placeholder: #6b7280;
+          --ai-link: #1d4ed8;
+          --ai-accent: #1d4ed8;
+          --ai-badge-success-bg: #d1fae5;
+          --ai-badge-success-text: #065f46;
+          --ai-badge-error-bg: #fee2e2;
+          --ai-badge-error-text: #991b1b;
+          --ai-badge-neutral-bg: #e5e7eb;
+          --ai-badge-neutral-text: #374151;
+          --ai-error-bg: #fee2e2;
+          --ai-error-text: #991b1b;
+          --ai-info-bg: #eff6ff;
+          --ai-info-border: #bfdbfe;
+          color-scheme: light;
+          color: var(--ai-text);
+          overflow-wrap: anywhere;
           max-width: 1200px;
           margin: 0 auto;
           padding: 20px;
         }
 
-        .satellite-key-section {
+        .dark .ai-provider-settings,
+        [data-theme="dark"] .ai-provider-settings {
+          --ai-text: #e5e7eb;
+          --ai-heading: #f9fafb;
+          --ai-muted: #cbd5e1;
+          --ai-surface: #1f2937;
+          --ai-surface-muted: #111827;
+          --ai-border: #4b5563;
+          --ai-input-bg: #111827;
+          --ai-input-border: #6b7280;
+          --ai-placeholder: #9ca3af;
+          --ai-link: #93c5fd;
+          --ai-accent: #93c5fd;
+          --ai-badge-success-bg: #064e3b;
+          --ai-badge-success-text: #a7f3d0;
+          --ai-badge-error-bg: #7f1d1d;
+          --ai-badge-error-text: #fecaca;
+          --ai-badge-neutral-bg: #374151;
+          --ai-badge-neutral-text: #e5e7eb;
+          --ai-error-bg: #7f1d1d;
+          --ai-error-text: #fecaca;
+          --ai-info-bg: #172554;
+          --ai-info-border: #1e40af;
+          color-scheme: dark;
+        }
+
+        .ai-provider-settings h2,
+        .ai-provider-settings h3,
+        .ai-provider-settings h4 {
+          color: var(--ai-heading);
+        }
+
+        .ai-provider-settings a {
+          color: var(--ai-link);
+        }
+
+        .ai-provider-settings input[type="radio"],
+        .ai-provider-settings input[type="checkbox"] {
+          accent-color: var(--ai-accent);
+        }
+
+        .ai-provider-settings .description {
+          color: var(--ai-muted);
           margin-bottom: 30px;
         }
 
-        .description {
-          color: #666;
+        .ai-provider-settings .satellite-key-section {
           margin-bottom: 30px;
         }
 
-        .category-section {
+        .ai-provider-settings .satellite-automation {
+          margin-top: 15px;
+          border-top: 1px solid var(--ai-border);
+          padding-top: 15px;
+        }
+
+        .ai-provider-settings .satellite-info {
+          margin-top: 15px;
+          background: var(--ai-info-bg);
+          border: 1px solid var(--ai-info-border);
+          border-radius: 8px;
+          padding: 10px;
+        }
+
+        .ai-provider-settings .satellite-info p {
+          margin: 0;
+          font-size: 0.75rem;
+          color: var(--ai-text);
+        }
+
+        .ai-provider-settings .satellite-info .satellite-info-title {
+          color: var(--ai-link);
+          font-weight: 700;
+        }
+
+        .ai-provider-settings .category-section {
           margin-bottom: 40px;
         }
 
-        .category-title {
+        .ai-provider-settings .category-title {
           font-size: 1.5rem;
-          color: #2c3e50;
+          color: var(--ai-heading);
           margin-bottom: 20px;
           padding-bottom: 10px;
-          border-bottom: 2px solid #ecf0f1;
+          border-bottom: 2px solid var(--ai-border);
         }
 
-        .status-summary {
+        .ai-provider-settings .status-summary {
           margin-bottom: 30px;
         }
 
-        .summary-card {
-          background: #f8f9fa;
+        .ai-provider-settings .summary-card {
+          background: var(--ai-surface-muted);
           border-radius: 8px;
           padding: 20px;
-          border: 1px solid #e9ecef;
+          border: 1px solid var(--ai-border);
+          color: var(--ai-text);
         }
 
-        .summary-card h3 {
+        .ai-provider-settings .summary-card h3 {
           margin: 0 0 15px 0;
-          color: #333;
+          color: var(--ai-heading);
         }
 
-        .provider-policy-section {
+        .ai-provider-settings .provider-policy-section {
           margin-bottom: 24px;
         }
 
-        .policy-options {
+        .ai-provider-settings .policy-options {
           display: flex;
           flex-direction: column;
           gap: 10px;
         }
 
-        .policy-option,
-        .policy-provider-option {
+        .ai-provider-settings .policy-option,
+        .ai-provider-settings .policy-provider-option {
           display: flex;
           gap: 8px;
           align-items: flex-start;
           cursor: pointer;
+          color: var(--ai-text);
         }
 
-        .policy-option .detail {
+        .ai-provider-settings .policy-option .detail {
           display: block;
           margin-top: 2px;
-          color: #666;
+          color: var(--ai-muted);
           font-size: 0.9rem;
         }
 
-        .policy-provider-grid {
+        .ai-provider-settings .policy-provider-grid {
           display: grid;
           grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
           gap: 8px 16px;
         }
 
-        .policy-provider-option {
+        .ai-provider-settings .policy-provider-option {
           align-items: center;
         }
 
-        .summary-stats {
-          display: flex;
-          gap: 30px;
+        .ai-provider-settings .summary-stats {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 12px;
         }
 
-        .stat {
+        .ai-provider-settings .stat {
+          min-width: 0;
           text-align: center;
         }
 
-        .stat-number {
+        .ai-provider-settings .stat-number {
           display: block;
           font-size: 2rem;
           font-weight: bold;
-          color: #007bff;
+          color: var(--ai-accent);
         }
 
-        .stat-label {
+        .ai-provider-settings .stat-label {
+          display: block;
           font-size: 0.9rem;
-          color: #666;
+          color: var(--ai-muted);
         }
 
-        .providers-grid {
+        .ai-provider-settings .providers-grid {
           display: grid;
           grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
           gap: 20px;
         }
 
-        .provider-card {
+        .ai-provider-settings .provider-card {
           min-width: 0;
-          border: 1px solid #e9ecef;
+          border: 1px solid var(--ai-border);
           border-radius: 8px;
           padding: 20px;
-          background: white;
+          background: var(--ai-surface);
+          color: var(--ai-text);
         }
 
-        .provider-card.configured {
-          border-left: 4px solid #28a745;
+        .ai-provider-settings .provider-card.configured {
+          border-left: 4px solid #16a34a;
         }
 
-        .provider-card.not-configured {
-          border-left: 4px solid #6c757d;
+        .ai-provider-settings .provider-card.not-configured {
+          border-left: 4px solid #6b7280;
         }
 
-        .provider-header {
+        .ai-provider-settings .provider-header {
           display: flex;
           flex-wrap: wrap;
           justify-content: space-between;
@@ -1542,17 +1759,17 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           margin-bottom: 10px;
         }
 
-        .provider-header > * {
+        .ai-provider-settings .provider-header > * {
           min-width: 0;
         }
 
-        .provider-header h3 {
+        .ai-provider-settings .provider-header h3 {
           margin: 0;
-          color: #333;
+          color: var(--ai-heading);
           overflow-wrap: anywhere;
         }
 
-        .status-badge {
+        .ai-provider-settings .status-badge {
           max-width: 100%;
           overflow-wrap: anywhere;
           padding: 4px 8px;
@@ -1561,118 +1778,135 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           font-weight: bold;
         }
 
-        .status-badge.success {
-          background: #d4edda;
-          color: #155724;
+        .ai-provider-settings .status-badge.success {
+          background: var(--ai-badge-success-bg);
+          color: var(--ai-badge-success-text);
         }
 
-        .status-badge.error {
-          background: #f8d7da;
-          color: #721c24;
+        .ai-provider-settings .status-badge.error {
+          background: var(--ai-badge-error-bg);
+          color: var(--ai-badge-error-text);
         }
 
-        .status-badge.not-configured {
-          background: #e2e3e5;
-          color: #383d41;
+        .ai-provider-settings .status-badge.not-configured {
+          background: var(--ai-badge-neutral-bg);
+          color: var(--ai-badge-neutral-text);
         }
 
-        .provider-description {
-          color: #666;
+        .ai-provider-settings .provider-description {
+          color: var(--ai-muted);
           margin-bottom: 15px;
           line-height: 1.4;
           overflow-wrap: anywhere;
         }
 
-        .provider-details {
+        .ai-provider-settings .provider-details {
           margin-bottom: 15px;
+          color: var(--ai-text);
         }
 
-        .detail {
+        .ai-provider-settings .detail {
           margin-bottom: 5px;
           font-size: 0.9rem;
+          color: var(--ai-muted);
           overflow-wrap: anywhere;
         }
 
-        .provider-actions {
+        .ai-provider-settings .provider-details .detail {
+          color: var(--ai-text);
+        }
+
+        .ai-provider-settings .provider-details .detail strong {
+          color: var(--ai-heading);
+        }
+
+        .ai-provider-settings .provider-actions {
           display: flex;
           flex-direction: column;
           gap: 10px;
           min-width: 0;
         }
 
-        .provider-actions button,
-        .provider-actions .key-input {
+        .ai-provider-settings .provider-actions button,
+        .ai-provider-settings .provider-actions .key-input {
           max-width: 100%;
           box-sizing: border-box;
         }
 
-        .key-input-section {
+        .ai-provider-settings .key-input-section {
           display: flex;
           flex-direction: column;
           gap: 10px;
         }
 
-        .key-input {
+        .ai-provider-settings .key-input {
           min-width: 0;
           max-width: 100%;
           box-sizing: border-box;
           padding: 8px 12px;
-          border: 1px solid #ddd;
+          border: 1px solid var(--ai-input-border);
           border-radius: 4px;
+          background: var(--ai-input-bg);
+          color: var(--ai-text);
           font-family: monospace;
         }
 
-        .key-actions {
+        .ai-provider-settings .key-input::placeholder {
+          color: var(--ai-placeholder);
+          opacity: 1;
+        }
+
+        .ai-provider-settings .key-actions {
           display: flex;
           gap: 10px;
         }
 
-        .configured-actions {
+        .ai-provider-settings .configured-actions {
           display: flex;
           gap: 10px;
           flex-wrap: wrap;
         }
 
-        .sample-check {
+        .ai-provider-settings .sample-check {
           display: flex;
           flex-direction: column;
           gap: 8px;
           min-width: 0;
           padding-top: 10px;
-          border-top: 1px solid #e9ecef;
+          border-top: 1px solid var(--ai-border);
         }
 
-        .sample-check .key-input {
+        .ai-provider-settings .sample-check .key-input {
           width: 100%;
           max-width: 100%;
           min-width: 0;
           box-sizing: border-box;
         }
 
-        .sample-check button {
+        .ai-provider-settings .sample-check button {
           max-width: 100%;
           box-sizing: border-box;
         }
 
-        .sample-check .detail,
-        .sample-check .error-message {
+        .ai-provider-settings .sample-check .detail,
+        .ai-provider-settings .sample-check .error-message {
           overflow-wrap: anywhere;
         }
 
-        .sample-result {
+        .ai-provider-settings .sample-result {
           display: flex;
           flex-direction: column;
           gap: 6px;
           min-width: 0;
         }
 
-        .sample-result .status-badge {
+        .ai-provider-settings .sample-result .status-badge {
           align-self: flex-start;
           max-width: 100%;
           overflow-wrap: anywhere;
         }
 
-        button {
+        .ai-provider-settings button {
           padding: 8px 16px;
           border: none;
           border-radius: 4px;
@@ -1680,70 +1914,160 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           font-size: 0.9rem;
         }
 
-        button:disabled {
+        .ai-provider-settings button:disabled {
           opacity: 0.6;
           cursor: not-allowed;
         }
 
-        .save-btn {
-          background: #007bff;
-          color: white;
+        .ai-provider-settings .save-btn {
+          background: #1d4ed8;
+          color: #ffffff;
         }
 
-        .test-btn {
-          background: #28a745;
-          color: white;
+        .ai-provider-settings .test-btn {
+          background: #15803d;
+          color: #ffffff;
         }
 
-        .update-btn {
+        .ai-provider-settings .update-btn {
           background: #ffc107;
           color: #212529;
         }
 
-        .delete-btn {
-          background: #dc3545;
-          color: white;
+        .ai-provider-settings .delete-btn {
+          background: #b91c1c;
+          color: #ffffff;
         }
 
-        .cancel-btn {
-          background: #6c757d;
-          color: white;
+        .ai-provider-settings .cancel-btn {
+          background: #4b5563;
+          color: #ffffff;
         }
 
-        .get-key-link {
-          color: #007bff;
+        .ai-provider-settings .get-key-link {
+          color: var(--ai-link);
           text-decoration: none;
           font-size: 0.9rem;
           align-self: flex-start;
         }
 
-        .get-key-link:hover {
+        .ai-provider-settings .get-key-link:hover {
           text-decoration: underline;
         }
 
-        .error-message {
-          background: #f8d7da;
-          color: #721c24;
+        .ai-provider-settings .error-message {
+          background: var(--ai-error-bg);
+          color: var(--ai-error-text);
           padding: 8px 12px;
           border-radius: 4px;
           font-size: 0.9rem;
           margin-bottom: 10px;
         }
 
-        .configured-model-warning p {
+        .ai-provider-settings .configured-model-warning p {
           margin: 4px 0 0;
         }
 
-        .loading {
-          text-align: center;
-          padding: 40px;
-          color: #666;
+        .ai-provider-settings .provider-filter {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          margin-bottom: 15px;
         }
 
-        .retry-btn {
+        .ai-provider-settings .provider-filter-label {
+          font-size: 0.9rem;
+          font-weight: 600;
+          color: var(--ai-heading);
+        }
+
+        .ai-provider-settings .provider-filter-row {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          align-items: center;
+        }
+
+        .ai-provider-settings .provider-filter-input {
+          flex: 1 1 180px;
+          width: auto;
+          height: 44px;
+          min-height: 44px;
+          min-width: 0;
+          box-sizing: border-box;
+          padding: 8px 12px;
+          border: 1px solid var(--ai-input-border);
+          border-radius: 4px;
+          background: var(--ai-input-bg);
+          color: var(--ai-text);
+          font-family: inherit;
+          font-size: 16px;
+          line-height: 1.3;
+        }
+
+        .ai-provider-settings .provider-filter-input::placeholder {
+          color: var(--ai-placeholder);
+          opacity: 1;
+        }
+
+        .ai-provider-settings .provider-filter-input:focus-visible {
+          outline: 2px solid var(--ai-accent);
+          outline-offset: 1px;
+        }
+
+        .ai-provider-settings .provider-filter-input--clear::-webkit-search-cancel-button {
+          -webkit-appearance: none;
+          appearance: none;
+          display: none;
+        }
+
+        .ai-provider-settings .provider-filter-clear {
+          flex: 0 0 auto;
+          padding: 8px 12px;
+          min-height: 44px;
+        }
+
+        .ai-provider-settings .provider-filter-meta {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 4px 8px;
+          align-items: baseline;
+          font-size: 0.85rem;
+          color: var(--ai-muted);
+        }
+
+        .ai-provider-settings .provider-filter-empty {
+          border: 1px dashed var(--ai-border);
+          border-radius: 8px;
+          padding: 20px;
+          background: var(--ai-surface-muted);
+          color: var(--ai-text);
+        }
+
+        .ai-provider-settings .provider-filter-empty p {
+          margin: 0 0 6px;
+        }
+
+        .ai-provider-settings .provider-filter-empty-title {
+          font-weight: 600;
+          color: var(--ai-heading);
+        }
+
+        .ai-provider-settings .provider-filter-empty .detail {
+          margin-bottom: 0;
+          color: var(--ai-muted);
+        }
+
+        .ai-provider-settings .loading {
+          text-align: center;
+          padding: 40px;
+          color: var(--ai-muted);
+        }
+
+        .ai-provider-settings .retry-btn {
           margin-left: 10px;
-          background: #007bff;
-          color: white;
+          background: #1d4ed8;
+          color: #ffffff;
           padding: 5px 10px;
           border: none;
           border-radius: 4px;
@@ -1751,17 +2075,34 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
         }
 
         @media (max-width: 768px) {
-          .providers-grid {
+          .ai-provider-settings .providers-grid {
             grid-template-columns: minmax(0, 1fr);
           }
 
-          .summary-stats {
+          .ai-provider-settings .configured-actions {
             flex-direction: column;
-            gap: 15px;
+          }
+        }
+
+        @media (max-width: 480px) {
+          .ai-provider-settings {
+            padding: 16px;
           }
 
-          .configured-actions {
-            flex-direction: column;
+          .ai-provider-settings .key-input {
+            font-size: 16px;
+          }
+
+          .ai-provider-settings .summary-card {
+            padding: 14px;
+          }
+
+          .ai-provider-settings .summary-stats {
+            gap: 8px;
+          }
+
+          .ai-provider-settings .stat-number {
+            font-size: 1.5rem;
           }
         }
       `}</style>
