@@ -684,6 +684,29 @@ async def test_keyless_plan_rejects_invented_and_unrequested_urls(monkeypatch):
             "summarize the page", [], "user-1", llm) is None
 
 
+@pytest.mark.asyncio
+async def test_keyless_plan_quotes_approved_page_instead_of_datasets_calculate(
+        monkeypatch):
+    _enable_approved_pages(monkeypatch)
+    from core.chat_tool_planner import plan_tool_use
+
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=ToolPlan(
+        use_tool=True, service="web_fetch", intent="search",
+        query="the company about page", reason="read requested page"))
+    prompt = (
+        f"Read the public page {APPROVED_PAGE}. "
+        "Draft a two-sentence internal revision. "
+        "Quote one supporting sentence exactly, with its source URL. "
+        "Then suggest three optional fields for a service inquiry."
+    )
+    with patch("core.chat_tool_planner.get_connected_services", return_value=[]):
+        plan = await plan_tool_use(prompt, [], "user-1", llm)
+    assert plan is not None and plan.service == "web_fetch"
+    assert plan.query == APPROVED_PAGE
+    assert plan.service != "datasets.calculate"
+
+
 def _asset_response(status=200,
                     body=b"<h1>About Acme</h1><p>We weld &amp; supply.</p>",
                     content_type="text/html; charset=utf-8",

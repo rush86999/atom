@@ -1901,6 +1901,77 @@ class TestRound74ShadowingAndCompetingLessons:
         assert not message_requires_calculation(
             "what did the customer say about delivery?")
 
+    def test_textual_quote_requests_do_not_force_calculation(self):
+        from core.pricing_calculation import message_requires_calculation
+
+        hosted = (
+            "Read the public page https://example.com/services. "
+            "Draft a two-sentence revision. "
+            "Quote one supporting sentence exactly, with its source URL. "
+            "Then suggest three optional fields for a service inquiry.")
+        assert not message_requires_calculation(hosted)
+        # The literal citation and service mention share one sentence.
+        assert not message_requires_calculation(
+            "Quote one supporting sentence exactly about the service "
+            "described at https://example.com/services.")
+        assert not message_requires_calculation(
+            "Quote the service description exactly from the public page.")
+        assert not message_requires_calculation(
+            'Quote "We service every model" exactly from the page.')
+        # Genuine service/work/job estimates and explicit calculates stay.
+        assert message_requires_calculation(
+            "Quote this service job after 10 hours of work.")
+        assert message_requires_calculation(
+            "Please quote the plumbing service for 8 hours.")
+        assert message_requires_calculation("Estimate the work for this job.")
+        assert message_requires_calculation(
+            "Calculate a quote for this service job.")
+        assert message_requires_calculation(
+            "Calculate the service quote for 12 hours.")
+        # A real pricing request survives a separate literal quote clause.
+        assert message_requires_calculation(
+            "Estimate this service job, and quote one supporting sentence "
+            "from the page exactly.")
+        assert message_requires_calculation(
+            "Quote one supporting sentence from the page, then estimate "
+            "this service job for 10 hours.")
+        assert message_requires_calculation(
+            "Calculate the selling price for BurrKing 90703 and quote one "
+            "supporting sentence about the service.")
+
+    def test_textual_quote_masking_controls(self):
+        from core.pricing_calculation import message_requires_calculation
+
+        # Incidental service prose beside a literal target in one sentence
+        # is not its own pricing ask.
+        assert not message_requires_calculation(
+            "Quote one supporting sentence about this service job.")
+        assert not message_requires_calculation(
+            'Quote "We service every model" verbatim about this service job.')
+        # Real calculation clauses in separate clauses survive masking.
+        assert message_requires_calculation(
+            "Quote the service description, then estimate this service job.")
+        assert message_requires_calculation(
+            'Quote "We service every model" verbatim, then estimate '
+            'this service job.')
+        # A bare quoted SKU is not a literal-text target; the installation
+        # service request is still a real pricing ask.
+        assert message_requires_calculation(
+            'Quote "MCH-1000" for the installation service.')
+        # Commercial objects are not literal-text targets.
+        assert message_requires_calculation(
+            "Quote the service warranty for 10 hours of work.")
+        assert message_requires_calculation(
+            "Quote our terms for this service job.")
+        assert message_requires_calculation(
+            "Quote the page for this service job.")
+        assert message_requires_calculation(
+            "Quote the documents for this service job.")
+        # Decimals stay inside the clause; real sentence breaks do not.
+        assert message_requires_calculation("Quote a $5.00 service job.")
+        assert not message_requires_calculation(
+            "Quote a $5.00. This service job is separate.")
+
     @pytest.mark.asyncio
     async def test_competing_lessons_clarify_never_first_match(
             self, monkeypatch):
