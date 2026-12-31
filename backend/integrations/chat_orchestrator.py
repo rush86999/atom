@@ -6719,6 +6719,8 @@ def _build_evidence_requirement(
                 "names": [str(n)[:120]
                           for n in (_cont.get("names") or [])][:4],
             }
+            if _cont.get("unresolved_reason") == "additional_action":
+                identity["unresolved_reason"] = "additional_action"
     elif file_ref and (file_ref.get("file_name") or file_ref.get("name")
                        or file_ref.get("resource_id")):
         identity = _resolve_requirement_identity(
@@ -6740,7 +6742,8 @@ def _build_evidence_requirement(
     # ("my uploaded release smoke record"). Resolve that mention against
     # the actual catalog; a unique match becomes the accepted source, not
     # a filename rule and not a blanket message noun scan.
-    if not refs.get("sources") and not file_ref and not mentions:
+    if (identity.get("state") not in ("ambiguous", "unresolved")
+            and not refs.get("sources") and not file_ref and not mentions):
         _cat = _resolve_catalog_mention(str(message or ""), workspace_id)
         if _cat.get("state") == "resolved":
             refs = dict(refs)
