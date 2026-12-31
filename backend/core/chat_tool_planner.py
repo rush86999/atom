@@ -7463,6 +7463,103 @@ _DELEGATED_REVIEW_RE = re.compile(
 )
 
 
+_INLINE_MAX_RAW_LENGTH = 1000
+_INLINE_NUM = r"-?\d{1,12}(?:\.\d{1,12})?"
+_INLINE_NAME = r"[A-Za-z_]\w{0,39}"
+_INLINE_LITERAL = r"""(?:"[A-Za-z0-9_]{1,40}"|'[A-Za-z0-9_]{1,40}')"""
+_INLINE_ARG = (
+    r"(?:" + _INLINE_NUM + r"|" + _INLINE_NAME
+    + r"(?:\." + _INLINE_NAME + r"){0,2}|" + _INLINE_LITERAL + r")"
+)
+_INLINE_ARGS = (
+    r"(?:" + _INLINE_ARG + r"(?:\s*,\s*" + _INLINE_ARG + r"){0,5})?"
+)
+_INLINE_PARAM = _INLINE_NAME + r"(?:\s*=\s*" + _INLINE_ARG + r")?"
+_INLINE_PARAMS = (
+    r"(?:" + _INLINE_PARAM + r"(?:\s*,\s*" + _INLINE_PARAM + r"){0,5})?"
+)
+_INLINE_CALL = _INLINE_NAME + r"\(\s*" + _INLINE_ARGS + r"\s*\)"
+_INLINE_UNIT = (
+    r"(?:" + _INLINE_CALL + r"|" + _INLINE_NAME + r"|" + _INLINE_NUM + r")"
+)
+_INLINE_EXPR = (
+    _INLINE_UNIT
+    + r"(?:\s*(?:<=|>=|==|!=|<|>|[-+*/%])\s*" + _INLINE_UNIT + r")?"
+)
+_INLINE_PAYLOAD = (
+    r"""(?:"[^"\n]{1,300}"|“[^”\n]{1,300}”|'[^'\n]{1,300}')"""
+    r"|def\s+" + _INLINE_NAME + r"\s*\(\s*" + _INLINE_PARAMS
+    + r"\s*\)\s*:\s*return\s+" + _INLINE_EXPR
+    + r"|return\s+" + _INLINE_EXPR
+    + r"|" + _INLINE_UNIT + r"\s*(?:<=|>=|==|!=|<|>)\s*" + _INLINE_UNIT
+)
+_INLINE_COMPARE = (
+    r"(?:(?:strictly\s+)?(?:below|above|under|over|less\s+than|"
+    r"greater\s+than|equal\s+to|not\s+equal\s+to|at\s+(?:least|most)|"
+    r"no\s+(?:more|less)\s+than|at\s+or\s+(?:below|above))\s+"
+    + _INLINE_NUM
+    + r"|between\s+" + _INLINE_NUM + r"\s+and\s+" + _INLINE_NUM + r")"
+)
+_INLINE_NUMERIC_REQUIREMENT = (
+    r"(?:(?:true|false|value|result)\s+)?"
+    r"(?:" + _INLINE_COMPARE
+    + r"|" + _INLINE_UNIT + r"\s*(?:<=|>=|==|!=|<|>)\s*" + _INLINE_UNIT
+    + r")"
+)
+_INLINE_MECHANIC = (
+    r"(?:subject[- ]verb\s+agreement|grammar|spelling|punctuation|"
+    r"capitali[sz]ation|verb\s+tense|pronoun\s+agreement|"
+    r"word\s+choice|syntax|parallel\s+structure|"
+    r"singular/plural\s+agreement)"
+)
+_INLINE_MECHANICS = (
+    r"(?:to\s+)?(?:use\s+)?(?:correct\s+|proper\s+)?"
+    + _INLINE_MECHANIC
+    + r"(?:\s*(?:,\s*(?:and\s+)?|and\s+)(?:correct\s+|proper\s+)?"
+    + _INLINE_MECHANIC + r"){0,2}"
+)
+_INLINE_REQUIREMENT = (
+    r"(?:(?:the\s+)?requirement(?:\s+is\b|\s*:)\s*"
+    r"(?:" + _INLINE_NUMERIC_REQUIREMENT + r"|" + _INLINE_MECHANICS + r")"
+    r"\s*\.)\s*"
+)
+_INLINE_OUTPUT = (
+    r"(?:give|return|reply\s+with|respond\s+with|output|provide|show)\s+"
+    r"(?:(?:just|only)\s+(?:(?:the|a)\s+)?"
+    r"(?:corrected|fixed|revised)\s+"
+    r"(?:return\s+statement|statement|line|expression|sentence|phrase|text|code|function)"
+    r"|(?:(?:the|a)\s+)?(?:corrected|fixed|revised)\s+"
+    r"(?:return\s+statement|statement|line|expression|sentence|phrase|text|code|function)\s+only)"
+)
+_INLINE_TARGET_DESCRIPTOR = r"(?:quoted|inline|synthetic)"
+_INLINE_LANGUAGE = (
+    r"(?:javascript|typescript|python|java|kotlin|swift|rust|ruby|php|"
+    r"perl|sql|bash|shell|html|css|json|yaml|xml|markdown|go|c\+\+|c#|c)"
+)
+_INLINE_CORRECTION_RE = re.compile(
+    r"review\s+(?:this|that|the)\s+(?:following\s+)?"
+    r"(?:(?:" + _INLINE_TARGET_DESCRIPTOR + r")\s+)?"
+    r"(?:(?:" + _INLINE_LANGUAGE + r")\s+)?"
+    r"(?:snippet|code|text|sentence|phrase|line|expression|statement|function)"
+    r"(?:\s+only)?\s*[.,:;-]?\s*"
+    r"(?:" + _INLINE_PAYLOAD + r")\s*[.;]?\s*"
+    r"(?:" + _INLINE_REQUIREMENT + r")?"
+    + _INLINE_OUTPUT
+    + r"\s*\.?"
+    r"(?:\s*no\s+(?:tools|external\s+actions)"
+    r"(?:\s+or\s+(?:tools|external\s+actions))?\s*\.?)?",
+    re.IGNORECASE,
+)
+
+
+def _inline_correction_request(text: str) -> bool:
+    raw = str(text or "")
+    if len(raw) > _INLINE_MAX_RAW_LENGTH:
+        return False
+    normalized = re.sub(r"\s+", " ", raw).strip()
+    return bool(_INLINE_CORRECTION_RE.fullmatch(normalized))
+
+
 def _draft_only_review_mentions(normalized: str) -> bool:
     """Whether review appears only as a status or a delegated ask in a draft.
 
@@ -7523,6 +7620,8 @@ def review_requested(
     original ask is authoritative; a review must not degrade to a workbook
     display merely because the current turn is a confirmation.
     """
+    if not pending_task and _inline_correction_request(message):
+        return False
     texts = []
     if isinstance(pending_task, dict):
         texts.extend([
