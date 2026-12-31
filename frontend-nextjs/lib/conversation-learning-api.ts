@@ -1,4 +1,5 @@
 import { apiClient } from "./api-client";
+import type { EmailFactSuggestion } from "@/components/learning/EmailFactSuggestions";
 
 export interface LearningReferenceCandidate {
   resource_id: string;
@@ -39,6 +40,7 @@ export interface LearningReview {
   review_ready: boolean;
   proposed_lesson: string;
   commercial_terms?: LearningCommercialTerms | null;
+  email_source_binding?: EmailSourceBinding | null;
   evidence_screen?: Partial<Record<LearningCommercialTermKey,
     "matches_source" | "conflicts_with_source" | "unresolved">>;
   where_it_applies: {
@@ -154,6 +156,33 @@ export async function getConversationEvidence(
   return data;
 }
 
+export interface EmailFactSuggestionPreviewRequest {
+  agent_id: string;
+  thread_id: string;
+  source_revision: string;
+}
+
+export interface EmailFactSuggestionPreviewResult {
+  available: boolean;
+  source_revision: string;
+  suggestions: EmailFactSuggestion[];
+}
+
+export async function previewEmailFactSuggestions(
+  payload: EmailFactSuggestionPreviewRequest
+): Promise<EmailFactSuggestionPreviewResult> {
+  const { data } = await apiClient.post(
+    "/api/conversation-learning/email-fact-suggestions/preview",
+    {
+      agent_id: payload.agent_id,
+      thread_id: payload.thread_id,
+      source_revision: payload.source_revision,
+    },
+    { retry: false, timeout: 65_000 }
+  );
+  return data;
+}
+
 export interface CommunicationSuggestionPrefill {
   proposed_lesson?: string;
   format_spec?: {
@@ -258,6 +287,18 @@ export async function getLearningProposalIntent(threadId: string, operationId: s
   return data;
 }
 
+export interface EmailSourceBindingCitation {
+  message_id: string;
+  revision: string;
+  excerpt: string;
+  sent_at?: string | null;
+}
+
+export interface EmailSourceBinding {
+  source_revision: string;
+  citations: EmailSourceBindingCitation[];
+}
+
 export async function createLearningCandidate(payload: {
   operation_id?: string;
   thread_id: string;
@@ -275,6 +316,7 @@ export async function createLearningCandidate(payload: {
   references?: Array<Record<string, any>>;
   authority_message_id?: string;
   authority_excerpt?: string;
+  email_source_binding?: EmailSourceBinding;
 }): Promise<LearningCandidatePayload> {
   const { data } = await apiClient.post(
     "/api/conversation-learning/candidates",

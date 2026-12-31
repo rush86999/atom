@@ -31,7 +31,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -505,6 +505,19 @@ class LearningDependency(BaseModel):
         return self
 
 
+class EmailSourceCitation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message_id: str = Field(min_length=1, max_length=200)
+    revision: str = Field(min_length=1, max_length=200)
+    excerpt: str = Field(min_length=1, max_length=500)
+
+
+class EmailSourceBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source_revision: str = Field(min_length=1, max_length=200)
+    citations: List[EmailSourceCitation] = Field(min_length=1, max_length=2)
+
+
 class LearningCandidate(BaseModel):
     schema_version: str = SCHEMA_VERSION
     candidate_id: str
@@ -540,6 +553,9 @@ class LearningCandidate(BaseModel):
     authority_message_id: str = ""
     authority_excerpt: str = ""
     exact_authority_revision: str = ""
+    # Optional reviewed email citation binding, validated at create time and
+    # revalidated against the authorized thread before review/promotion.
+    email_source_binding: Dict[str, Any] = Field(default_factory=dict)
     status: str = "draft"
     revision: int = 1
     digest: str = ""
@@ -1254,6 +1270,16 @@ def derive_dependencies(candidate: LearningCandidate) -> List[LearningDependency
             "source content are not teaching authority.",
         )
 
+    if (candidate.email_source_binding
+            and not email_source_binding_context_ready(candidate.context)):
+        add(
+            "email_source_binding",
+            "missing",
+            "Which customer or qualification does this email-bound lesson "
+            "apply to? Confirm a structured customer or qualification "
+            "context before promotion.",
+        )
+
     if not candidate.applies_to and not candidate.context:
         add(
             "applicability",
@@ -1465,6 +1491,8 @@ def _candidate_digest(candidate: LearningCandidate) -> str:
         payload["commercial_terms"] = candidate.commercial_terms
     if candidate.exact_authority_revision:
         payload["exact_authority_revision"] = candidate.exact_authority_revision
+    if candidate.email_source_binding:
+        payload["email_source_binding"] = candidate.email_source_binding
     return canonical_sha256(payload)
 
 
@@ -1490,6 +1518,7 @@ def validate_authority(
     message_id: str,
     excerpt: str = "",
     proposed_lesson: str = "",
+    exact_excerpt: bool = False,
 ) -> MessageEvidence:
     """The authority must come from an authored, accessible message segment.
 
@@ -1512,7 +1541,13 @@ def validate_authority(
     # caller omitted the excerpt and only named the message.
     if not message.authored_text:
         raise ValueError("authority_no_authored_segment")
-    wanted = _bounded(excerpt, 500)
+    # Legacy callers keep bounded whitespace normalization. Email binding
+    # validation opts into literal matching, where whitespace, tabs and line
+    # breaks are part of the authorized source text.
+    wanted = (
+        str(excerpt or "")[:500] if exact_excerpt
+        else _bounded(excerpt, 500)
+    )
     lesson = _bounded(proposed_lesson, 2000)
     if lesson and _PERMISSION_EXPANSION_RE.search(lesson):
         if not wanted or not _PERMISSION_EXPANSION_RE.search(wanted):
@@ -1524,6 +1559,108 @@ def validate_authority(
     if wanted in message.quoted_text:
         raise ValueError("authority_is_quoted")
     raise ValueError("authority_excerpt_not_in_authored_segment")
+
+
+def email_source_binding_context_ready(context: Any) -> bool:
+    """A binding needs a normalized structured customer/qualification."""
+    try:
+        from core.artifact_teaching import (
+            normalize_lesson_context,
+            positive_context_keys,
+        )
+
+        normalized = normalize_lesson_context(dict(context or {}))
+        if not normalized:
+            return False
+        keys = {
+            str(key).strip().lower()
+            for key in positive_context_keys(normalized)
+        }
+        return bool(keys & {"customer", "qualification"})
+    except Exception:
+        return False
+
+
+def normalize_email_source_binding(raw: Any) -> Dict[str, Any]:
+    """Canonical shape for the optional email citation binding."""
+    if raw is None or (isinstance(raw, Mapping) and not raw):
+        return {}
+    if isinstance(raw, EmailSourceBinding):
+        data = raw.model_dump()
+    elif isinstance(raw, Mapping):
+        data = dict(raw)
+    else:
+        raise ValueError("email_source_binding_invalid")
+    if set(data) - {"source_revision", "citations"}:
+        raise ValueError("email_source_binding_invalid")
+    source_revision = str(data.get("source_revision") or "").strip()
+    raw_citations = data.get("citations")
+    if (not source_revision or not isinstance(raw_citations, (list, tuple))
+            or not 1 <= len(raw_citations) <= 2):
+        raise ValueError("email_source_binding_citations_required")
+    citations = []
+    for raw_citation in raw_citations:
+        if isinstance(raw_citation, EmailSourceCitation):
+            citation = raw_citation.model_dump()
+        elif isinstance(raw_citation, Mapping):
+            citation = dict(raw_citation)
+        else:
+            raise ValueError("email_source_binding_invalid")
+        if set(citation) != {"message_id", "revision", "excerpt"}:
+            raise ValueError("email_source_binding_invalid")
+        message_id = str(citation.get("message_id") or "").strip()
+        revision = str(citation.get("revision") or "").strip()
+        excerpt_raw = citation.get("excerpt")
+        if not isinstance(excerpt_raw, str) or len(excerpt_raw) > 500:
+            raise ValueError("email_source_binding_invalid")
+        # Keep the literal quote so validation and later re-checks match the
+        # exact authorized text, including multiline/tab/repeated whitespace.
+        excerpt = excerpt_raw
+        if not message_id or not revision or not excerpt.strip():
+            raise ValueError("email_source_binding_citation_required")
+        citations.append({
+            "message_id": message_id,
+            "revision": revision,
+            "excerpt": excerpt,
+        })
+    return {"source_revision": source_revision, "citations": citations}
+
+
+def validate_email_source_binding(
+    evidence: ConversationEvidence,
+    raw: Any,
+    *,
+    proposed_lesson: str = "",
+) -> Dict[str, Any]:
+    """Verify a binding against current authorized email evidence."""
+    binding = normalize_email_source_binding(raw)
+    if not binding:
+        return {}
+    if evidence.source_kind != SOURCE_KIND_EMAIL:
+        raise ValueError("email_source_binding_requires_email")
+    coverage = evidence.coverage
+    if coverage.source_access != "available":
+        raise ValueError("source_missing")
+    if not coverage.messages_known or coverage.messages_truncated:
+        raise ValueError("source_changed")
+    current_revision = str(evidence.source_revision or "")
+    if not current_revision or binding["source_revision"] != current_revision:
+        raise ValueError("source_revision_changed")
+    messages = {message.message_id: message for message in evidence.messages}
+    for citation in binding["citations"]:
+        message = messages.get(citation["message_id"])
+        if message is None or message.source_access_status != "available":
+            raise ValueError("email_source_binding_message_unavailable")
+        if str(message.revision or "") != citation["revision"]:
+            raise ValueError("email_source_binding_revision_changed")
+        validate_authority(
+            evidence,
+            message_id=citation["message_id"],
+            excerpt=citation["excerpt"],
+            proposed_lesson=proposed_lesson,
+            exact_excerpt=True,
+        )
+    return binding
 
 
 def build_candidate(
@@ -1545,6 +1682,7 @@ def build_candidate(
     references: Optional[Sequence[ReferenceEdge | Dict[str, Any]]] = None,
     authority_message_id: str = "",
     authority_excerpt: str = "",
+    email_source_binding: Optional[EmailSourceBinding | Dict[str, Any]] = None,
     created_by: str = "",
     candidate_id: Optional[str] = None,
 ) -> LearningCandidate:
@@ -1592,6 +1730,21 @@ def build_candidate(
             and evidence.thread_id == thread_id
         ):
             exact_authority_revision = authority_message.revision
+    validated_binding: Dict[str, Any] = {}
+    if not (email_source_binding is None
+            or (isinstance(email_source_binding, Mapping)
+                and not email_source_binding)):
+        if evidence is None or evidence.source_kind != SOURCE_KIND_EMAIL:
+            raise ValueError("email_source_binding_requires_email")
+        if (evidence.workspace_id != str(workspace_id or "")
+                or (evidence.tenant_id or evidence.workspace_id)
+                != str(tenant_id or "")
+                or evidence.thread_id != str(thread_id or "")):
+            raise ValueError("email_source_binding_scope_mismatch")
+        validated_binding = validate_email_source_binding(
+            evidence, email_source_binding, proposed_lesson=proposed_lesson)
+        if not email_source_binding_context_ready(context):
+            raise ValueError("email_source_binding_context_required")
     method_model = (
         method if isinstance(method, MethodSpec)
         else MethodSpec.model_validate(method or {}))
@@ -1650,6 +1803,7 @@ def build_candidate(
         authority_message_id=str(authority_message_id or ""),
         authority_excerpt=_bounded(authority_excerpt, 500),
         exact_authority_revision=exact_authority_revision,
+        email_source_binding=validated_binding,
         created_by=str(created_by or ""),
     )
     return refresh_candidate(candidate)
@@ -2694,6 +2848,9 @@ def promote_candidate(
     if candidate.commercial_terms:
         details["conversation_learning"]["commercial_terms"] = dict(
             candidate.commercial_terms)
+    if candidate.email_source_binding:
+        details["conversation_learning"]["email_source_binding"] = dict(
+            candidate.email_source_binding)
     if candidate.source_kind == SOURCE_KIND_EMAIL and candidate.exact_authority_revision:
         details["conversation_learning"]["screened_email_statement"] = {
             "message_id": candidate.authority_message_id,
@@ -2991,7 +3148,7 @@ def revalidate_candidate(
 
 def review_payload(candidate: LearningCandidate) -> Dict[str, Any]:
     readiness = candidate_readiness(candidate)
-    return {
+    payload = {
         "candidate_id": candidate.candidate_id,
         "status": candidate.status,
         "revision": candidate.revision,
@@ -3076,6 +3233,9 @@ def review_payload(candidate: LearningCandidate) -> Dict[str, Any]:
         "invalidated_reason": candidate.invalidated_reason,
         "promoted_entry_id": candidate.promoted_entry_id,
     }
+    if candidate.email_source_binding:
+        payload["email_source_binding"] = dict(candidate.email_source_binding)
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -3664,6 +3824,43 @@ def screened_email_statement_is_current(
             for message in evidence.messages
         )
     )
+
+
+def email_source_binding_is_current(
+    db: Session, *, owner_id: str, thread_id: str, workspace_id: str,
+    tenant_id: str, binding: Any,
+) -> bool:
+    """Read the authorized email thread and verify the reviewed binding."""
+    from core.models import User, UserRole
+    from core.security.rbac import role_level
+
+    if (not all((owner_id, thread_id, workspace_id, tenant_id))
+            or not isinstance(binding, Mapping)):
+        return False
+    try:
+        normalized = normalize_email_source_binding(binding)
+    except ValueError:
+        return False
+    if not normalized:
+        return False
+    with db.no_autoflush:
+        owner = db.query(
+            User.workspace_id, User.tenant_id, User.status, User.is_active, User.role,
+        ).filter(User.id == owner_id).first()
+        if (owner is None or not owner.is_active
+                or str(owner.status or "").strip().lower() != "active"
+                or role_level(owner.role) < role_level(UserRole.MEMBER)
+                or str(owner.workspace_id or "default") != workspace_id
+                or str(owner.tenant_id or "default") != tenant_id):
+            return False
+        evidence = collect_email_thread_evidence(
+            db, SimpleNamespace(id=owner_id, workspace_id=workspace_id,
+                                tenant_id=tenant_id), thread_id, catalog_limit=0)
+    try:
+        validate_email_source_binding(evidence, normalized)
+    except ValueError:
+        return False
+    return True
 
 
 def native_chat_source_is_current(

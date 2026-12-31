@@ -35,6 +35,14 @@ import {
   reviseLearningCandidate,
   suggestCommunicationFromFeedback,
 } from "@/lib/conversation-learning-api";
+import {
+  EmailCitationEvidence,
+  EmailEvidenceCitation,
+} from "./EmailFactSuggestions";
+import {
+  EmailLessonDraftAdoption,
+  EmailThreadFactPreview,
+} from "./EmailThreadFactPreview";
 
 function errorText(err: any, fallback: string): string {
   const payload = err?.response?.data
@@ -59,6 +67,76 @@ function errorText(err: any, fallback: string): string {
       || JSON.stringify(detail));
   }
   return String(err?.message || fallback);
+}
+
+type SavedEmailEvidenceCacheEntry = {
+  dates: Record<string, string>;
+  loaded: boolean;
+};
+
+type SavedEmailEvidenceCache = Record<string, SavedEmailEvidenceCacheEntry>;
+
+function savedEmailSentAt(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function savedEmailCitationKey(messageId: string, revision: string): string {
+  return JSON.stringify([messageId, revision]);
+}
+
+/**
+ * Persisted email bindings come from the typed review payload. Quotes are
+ * immutable and always render; dates only resolve from an exact message and
+ * revision match in evidence fetched for this same request scope.
+ */
+function savedEmailSourceCitations(
+  payload: LearningCandidatePayload | null,
+): EmailEvidenceCitation[] {
+  if (!payload) return [];
+  const binding = payload.review.email_source_binding;
+  const citations = Array.isArray(binding?.citations) ? binding.citations : [];
+  const out: EmailEvidenceCitation[] = [];
+  for (const item of citations) {
+    if (!item || typeof item !== "object" || typeof item.excerpt !== "string"
+        || !item.excerpt.trim()) continue;
+    const sentAt = savedEmailSentAt(item.sent_at);
+    out.push({
+      message_id: typeof item.message_id === "string" ? item.message_id : "",
+      revision: typeof item.revision === "string"
+        ? item.revision : String(item.revision ?? ""),
+      excerpt: item.excerpt,
+      ...(sentAt ? { sent_at: sentAt } : {}),
+    });
+  }
+  return out;
+}
+
+function verifiedSavedEmailDates(
+  evidence: ConversationEvidence | null | undefined,
+  citations: EmailEvidenceCitation[],
+): Record<string, string> {
+  const wanted = new Set<string>();
+  for (const citation of citations) {
+    if (savedEmailSentAt(citation.sent_at)) continue;
+    if (!citation.message_id || !citation.revision) continue;
+    wanted.add(savedEmailCitationKey(citation.message_id, citation.revision));
+  }
+  const dates: Record<string, string> = {};
+  if (!wanted.size) return dates;
+  for (const message of evidence?.messages || []) {
+    if (!message || typeof message.message_id !== "string") continue;
+    const revision = typeof message.revision === "string"
+      ? message.revision
+      : typeof message.revision === "number"
+        ? String(message.revision)
+        : "";
+    if (!revision) continue;
+    const key = savedEmailCitationKey(message.message_id, revision);
+    if (!wanted.has(key) || dates[key]) continue;
+    const sentAt = savedEmailSentAt(message.sent_at);
+    if (sentAt) dates[key] = sentAt;
+  }
+  return dates;
 }
 
 const STATUS_STYLES: Record<string, string> = {
@@ -966,8 +1044,28 @@ function ScopedConversationLearningReview({
     scope: string;
     fills: Record<string, string>;
   } | null>(null);
+  const [adoptedEmailLesson, setAdoptedEmailLesson] = useState<{
+    threadId: string;
+    sourceKind: string;
+    viewerId: string;
+    employeeId: string;
+    communicationGuidance: boolean;
+    sourceRevision: string;
+    citations: Array<{
+      message_id: string;
+      revision: string;
+      excerpt: string;
+    }>;
+    lesson: string;
+  } | null>(null);
+  const [savedEmailEvidenceCache, setSavedEmailEvidenceCache] =
+    useState<SavedEmailEvidenceCache>({});
+  const savedEmailEvidenceCacheRef = useRef<SavedEmailEvidenceCache>({});
+  savedEmailEvidenceCacheRef.current = savedEmailEvidenceCache;
+  const savedEmailEvidenceInFlightRef = useRef<Set<string>>(new Set());
   const feedbackRequestRef = useRef(0);
   const evidenceRequestRef = useRef(0);
+  const savedEmailEvidenceRef = useRef(0);
 
   // History pages are fetched asynchronously and can land after the reviewer
   // has already moved on. Each request remembers the exact scope it was made
@@ -1097,10 +1195,100 @@ function ScopedConversationLearningReview({
       historyRequestRef.current += 1;
       evidenceRequestRef.current += 1;
       feedbackRequestRef.current += 1;
+      savedEmailEvidenceRef.current += 1;
     };
   }, []);
 
   const review = payload?.review;
+  const savedEmailCitations = useMemo(
+    () => savedEmailSourceCitations(payload),
+    [payload],
+  );
+  const savedEmailEvidenceScope = payload?.review
+    ? JSON.stringify([
+        writeScope,
+        payload.review.candidate_id,
+        payload.review.revision,
+        payload.review.email_source_binding?.source_revision ?? "",
+      ])
+    : "";
+  // Remount the saved-source disclosure when the candidate, revision or
+  // authorized binding scope changes. This resets an open <details> so a new
+  // binding never inherits the previous open state and never auto-fetches; a
+  // later explicit open uses only that binding's own date cache/request.
+  const savedEmailDisclosureKey = payload?.review
+    ? JSON.stringify([
+        payload.review.candidate_id,
+        payload.review.revision,
+        savedEmailEvidenceScope,
+      ])
+    : "";
+  const savedEmailEvidenceScopeRef = useRef(savedEmailEvidenceScope);
+  savedEmailEvidenceScopeRef.current = savedEmailEvidenceScope;
+  const missingSavedEmailCitations = useMemo(
+    () => savedEmailCitations.filter((citation) =>
+      !savedEmailSentAt(citation.sent_at)
+      && Boolean(citation.message_id)
+      && Boolean(citation.revision)),
+    [savedEmailCitations],
+  );
+  const missingSavedEmailCitationsRef = useRef(missingSavedEmailCitations);
+  missingSavedEmailCitationsRef.current = missingSavedEmailCitations;
+  const savedEmailEvidenceEntry = savedEmailEvidenceScope
+    ? savedEmailEvidenceCache[savedEmailEvidenceScope]
+    : undefined;
+  const resolvedSavedEmailCitations = useMemo(
+    () => savedEmailCitations.map((citation) => {
+      const savedSentAt = savedEmailSentAt(citation.sent_at);
+      if (savedSentAt) return { ...citation, sent_at: savedSentAt };
+      const key = citation.message_id && citation.revision
+        ? savedEmailCitationKey(citation.message_id, citation.revision)
+        : "";
+      const verifiedSentAt = key
+        ? savedEmailEvidenceEntry?.dates[key]
+        : undefined;
+      return verifiedSentAt
+        ? { ...citation, sent_at: verifiedSentAt }
+        : citation;
+    }),
+    [savedEmailCitations, savedEmailEvidenceEntry],
+  );
+  const loadMissingSavedEmailDates = useCallback((open: boolean) => {
+    if (!open) return;
+    const scope = savedEmailEvidenceScopeRef.current;
+    const missing = missingSavedEmailCitationsRef.current;
+    if (!scope || !missing.length) return;
+    if (savedEmailEvidenceCacheRef.current[scope]?.loaded) return;
+    if (savedEmailEvidenceInFlightRef.current.has(scope)) return;
+    const requestId = savedEmailEvidenceRef.current + 1;
+    savedEmailEvidenceRef.current = requestId;
+    savedEmailEvidenceInFlightRef.current.add(scope);
+    const requestScope = scope;
+    const requestWriteScope = writeScopeRef.current;
+    void (async () => {
+      try {
+        const evidence = await getConversationEvidence(threadId, sourceKind);
+        if (!historyMountedRef.current
+            || savedEmailEvidenceRef.current !== requestId
+            || savedEmailEvidenceScopeRef.current !== requestScope
+            || writeScopeRef.current !== requestWriteScope) return;
+        const dates = verifiedSavedEmailDates(evidence, missing);
+        const entry = { dates, loaded: true };
+        savedEmailEvidenceCacheRef.current = {
+          ...savedEmailEvidenceCacheRef.current,
+          [requestScope]: entry,
+        };
+        setSavedEmailEvidenceCache((current) => ({
+          ...current,
+          [requestScope]: entry,
+        }));
+      } catch {
+        // The persisted quotes still render when a date cannot be verified.
+      } finally {
+        savedEmailEvidenceInFlightRef.current.delete(requestScope);
+      }
+    })();
+  }, [threadId, sourceKind]);
   const selectedAgentId = draft.agentId || employees[0]?.id || "";
   const feedbackScope = JSON.stringify([
     threadId,
@@ -1168,6 +1356,30 @@ function ScopedConversationLearningReview({
     ? communicationGuidanceError(editDraft) : null;
   const communicationGuidanceReview = review
     ? isCommunicationGuidanceReview(review) : false;
+  const emailBindingIdentity = JSON.stringify([
+    threadId,
+    sourceKind,
+    viewerId,
+    selectedAgentId,
+    draft.communicationGuidance,
+  ]);
+  const adoptedEmailBindingIdentity = adoptedEmailLesson
+    ? JSON.stringify([
+        adoptedEmailLesson.threadId,
+        adoptedEmailLesson.sourceKind,
+        adoptedEmailLesson.viewerId,
+        adoptedEmailLesson.employeeId,
+        adoptedEmailLesson.communicationGuidance,
+      ])
+    : "";
+  const emailBindingDetached = Boolean(
+    adoptedEmailLesson && adoptedEmailBindingIdentity !== emailBindingIdentity,
+  );
+  const emailBindingScopeMissing = Boolean(
+    adoptedEmailLesson
+    && !emailBindingDetached
+    && !hasTypedLessonScope(draft.customer, draft.qualification),
+  );
 
   const resourceOptions = useMemo(() => {
     const out: Array<{ id: string; label: string }> = [];
@@ -1581,6 +1793,49 @@ function ScopedConversationLearningReview({
     }
   };
 
+  const adoptEmailLessonDraft = (adoption: EmailLessonDraftAdoption) => {
+    if (sourceKind !== "email" || draft.communicationGuidance
+        || draft.lesson.trim()) return;
+    const statement = adoption.statement.trim() ? adoption.statement : "";
+    const sourceRevision = adoption.sourceRevision.trim();
+    if (!statement.trim() || !sourceRevision) return;
+    const citations = adoption.citations.map((citation) => ({
+      message_id: citation.message_id,
+      revision: citation.revision,
+      excerpt: citation.excerpt,
+    }));
+    setDraft({
+      ...draft,
+      lesson: statement,
+      guidanceOnly: true,
+    });
+    setAdoptedEmailLesson({
+      threadId,
+      sourceKind,
+      viewerId,
+      employeeId: selectedAgentId,
+      communicationGuidance: draft.communicationGuidance,
+      sourceRevision,
+      citations,
+      lesson: statement,
+    });
+    setError(null);
+  };
+
+  const discardAdoptedEmailLesson = () => {
+    const adopted = adoptedEmailLesson;
+    if (!adopted) return;
+    const unchanged = draft.lesson === adopted.lesson;
+    setAdoptedEmailLesson(null);
+    if (unchanged) {
+      setDraft({ ...draft, lesson: "" });
+    }
+    setNotice(unchanged
+      ? "Adopted email draft discarded. Its unchanged lesson text was removed."
+      : "Adopted email draft discarded. Your edited lesson text was kept as a manual draft.");
+    setError(null);
+  };
+
   const create = async () => {
     const requestScope = writeScopeRef.current;
     if (!startMutation()) return;
@@ -1622,6 +1877,21 @@ function ScopedConversationLearningReview({
           "Business terms need a customer or qualification as typed scope.",
         );
       }
+      if (adoptedEmailLesson && emailBindingDetached) {
+        throw new Error(
+          "This email lesson draft no longer matches the conversation, viewer, "
+          + "employee or email guidance setting. Discard it to keep the text "
+          + "as a manual lesson.",
+        );
+      }
+      if (adoptedEmailLesson && !hasTypedLessonScope(
+        typedCustomer, typedQualification)) {
+        throw new Error(
+          "Email lesson drafts need an existing customer or qualification "
+          + "as typed scope.",
+        );
+      }
+      const emailBinding = adoptedEmailLesson ? adoptedEmailLesson : null;
       const bytes = crypto.getRandomValues(new Uint8Array(16));
       const operationId = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
       const intent = { scope: requestScope, operationId, agentId: selectedAgentId };
@@ -1661,6 +1931,18 @@ function ScopedConversationLearningReview({
               authority_message_id: authority.messageId,
               authority_excerpt: authority.excerpt,
             } : {}),
+        ...(emailBinding
+          ? {
+              email_source_binding: {
+                source_revision: emailBinding.sourceRevision,
+                citations: emailBinding.citations.map((citation) => ({
+                  message_id: citation.message_id,
+                  revision: citation.revision,
+                  excerpt: citation.excerpt,
+                })),
+              },
+            }
+          : {}),
         ...(Object.keys(commercialTerms).length
           ? { commercial_terms: commercialTerms } : {}),
         ...(guidanceOnly
@@ -1681,6 +1963,7 @@ function ScopedConversationLearningReview({
       if (!currentWrite(requestScope)) return;
       clearProposalIntent(requestScope);
       resetFeedback();
+      setAdoptedEmailLesson(null);
       setPayload(created);
       setCandidates((rows) => [created, ...rows]);
       setNotice("Candidate drafted. Resolve the remaining questions before confirmation.");
@@ -2015,6 +2298,19 @@ function ScopedConversationLearningReview({
               </span>
             ) : null}
           </label>
+          {sourceKind === "email" && !candidateId ? (
+            <EmailThreadFactPreview
+              key={JSON.stringify([threadId, selectedAgentId, viewerId])}
+              threadId={threadId}
+              selectedAgentId={selectedAgentId}
+              viewerId={viewerId}
+              existingLessonText={draft.lesson}
+              lessonDraftBlockedReason={draft.communicationGuidance
+                ? "Turn off email communication guidance before using an email fact as a lesson draft."
+                : undefined}
+              onUseAsLessonDraft={adoptEmailLessonDraft}
+            />
+          ) : null}
           <label className="block">
             Proposed lesson
             <textarea
@@ -2025,6 +2321,50 @@ function ScopedConversationLearningReview({
               rows={2}
             />
           </label>
+          {adoptedEmailLesson ? (
+            <div
+              className={emailBindingDetached
+                ? "space-y-2 rounded border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+                : "space-y-2 rounded border border-sky-200 bg-sky-50 p-2 text-slate-700 dark:border-sky-800 dark:bg-sky-950 dark:text-slate-200"}
+              data-testid="learning-email-draft-binding"
+            >
+              <p className="font-semibold" data-testid="learning-email-draft-binding-title">
+                {emailBindingDetached
+                  ? "Email lesson draft can no longer be sent"
+                  : "Email lesson draft adopted"}
+              </p>
+              <p data-testid="learning-email-draft-binding-source">
+                {adoptedEmailLesson.citations.length} source citation(s) kept from the email preview.
+              </p>
+              <p>
+                Use Draft candidate, then Confirm, then Promote in review.
+                Creating the candidate does not confirm or promote it.
+              </p>
+              {emailBindingDetached ? (
+                <p role="alert" data-testid="learning-email-draft-binding-detached" className="font-medium">
+                  This draft no longer matches the conversation, viewer, employee
+                  or email guidance setting. Discard it to keep the lesson text
+                  as a manual draft.
+                </p>
+              ) : emailBindingScopeMissing ? (
+                <p role="status" data-testid="learning-email-draft-scope-hint">
+                  Enter an existing customer or qualification as typed scope above
+                  before drafting. The suggestion's scope label is not guessed or
+                  applied automatically.
+                </p>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="learning-email-draft-discard"
+                disabled={changeBlocked}
+                onClick={discardAdoptedEmailLesson}
+              >
+                Discard adopted draft
+              </Button>
+            </div>
+          ) : null}
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -2345,7 +2685,8 @@ function ScopedConversationLearningReview({
           <Button
             data-testid="learning-draft-button"
             disabled={changeBlocked || !selectedAgentId || !draft.lesson
-              || draftTermsScopeMissing || Boolean(communicationError)}
+              || draftTermsScopeMissing || Boolean(communicationError)
+              || emailBindingDetached || emailBindingScopeMissing}
             onClick={create}
           >
             Draft candidate
@@ -2429,6 +2770,20 @@ function ScopedConversationLearningReview({
               <p className="mt-1 text-slate-500">
                 Guidance only. Recipients are not changed.
               </p>
+            </div>
+          ) : null}
+          {resolvedSavedEmailCitations.length ? (
+            <div
+              className="min-w-0 rounded border border-sky-200 bg-sky-50 p-2 text-slate-700 dark:border-sky-800 dark:bg-sky-950 dark:text-slate-200"
+              data-testid="learning-email-source-binding"
+            >
+              <EmailCitationEvidence
+                key={savedEmailDisclosureKey}
+                citations={resolvedSavedEmailCitations}
+                testId="learning-email-source-binding-evidence"
+                className="min-w-0"
+                onToggle={loadMissingSavedEmailDates}
+              />
             </div>
           ) : null}
 
