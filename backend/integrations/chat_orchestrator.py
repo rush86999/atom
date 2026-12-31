@@ -2685,13 +2685,13 @@ async def _planner_timeout_evidence(
     to say (no user id)."""
     if not user_id:
         return None
-    from core.action_program import normalize_source_kind
+    from core.action_program import normalize_requested_source_kind
     from core.chat_tool_planner import _COMMISH
     from core.turn_decision import _requested_sources
 
     source_kinds = {
         kind
-        for kind in map(normalize_source_kind, _requested_sources(message))
+        for kind in map(normalize_requested_source_kind, _requested_sources(message))
         if kind
     }
     if source_kinds and not source_kinds & _COMMISH:
