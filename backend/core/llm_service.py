@@ -198,14 +198,24 @@ class LLMService:
     # explicit unresolved-scope result and zero provider calls.
     _UNRESOLVED = object()
 
-    def __init__(self, db=None, workspace_id: Optional[str] = None, tenant_id: Optional[str] = None):
+    def __init__(
+        self,
+        db=None,
+        workspace_id: Optional[str] = None,
+        tenant_id: Optional[str] = None,
+        discover_provider_models: bool = True,
+    ):
         """
         Args:
             db: Optional SQLAlchemy session.
             workspace_id: Primary identifier for workspace-level grouping.
             tenant_id: Identifier for the tenant (SaaS convention).
+            discover_provider_models: When False, handlers built by this
+                service skip constructor-time provider catalogue discovery.
+                Read-only callers use this; the default preserves behavior.
         """
         self._db = db
+        self._discover_provider_models = discover_provider_models
         self._tenant_id = tenant_id or "default"
         self._tenant_workspace_cache: Dict[str, str] = {}
         # WORKSPACE FROM THE AUTHORIZED CONTEXT (J2 provider-scope work
@@ -245,7 +255,7 @@ class LLMService:
         # scope builds NO handler: zero provider construction, zero
         # endpoint reachability.
         if self._scope_unresolved_reason is None:
-            self._handler = BYOKHandler(workspace_id=self._workspace_id, tenant_id=self._tenant_id, db_session=db)
+            self._handler = self._new_handler(self._workspace_id, self._tenant_id)
         # Handlers for OTHER (workspace, tenant) scopes, created on
         # demand and keyed by the FULL identity pair. The shared
         # handler is never mutated between requests; handler reuse
@@ -264,6 +274,23 @@ class LLMService:
         self._token_counter = TokenCounter()
         self._context_validator = ContextValidator()
         self._cognitive_classifier = CognitiveClassifier()
+
+    def _new_handler(self, workspace_id: str, tenant_id: str) -> BYOKHandler:
+        """Build a handler for this service's resolved scope.
+
+        The additive discovery opt-out is forwarded only when requested and
+        when the handler constructor accepts it; the default call shape stays
+        unchanged for older/mocked handlers.
+        """
+        kwargs = {
+            "workspace_id": workspace_id,
+            "tenant_id": tenant_id,
+            "db_session": self._db,
+        }
+        if (not getattr(self, "_discover_provider_models", True)
+                and _accepts_keyword(BYOKHandler, "discover_provider_models")):
+            kwargs["discover_provider_models"] = False
+        return BYOKHandler(**kwargs)
 
     @property
     def handler(self) -> BYOKHandler:
@@ -473,9 +500,7 @@ class LLMService:
             self._workspace_id = workspace_id
             self._scope_unresolved_reason = None
             self._workspace_from_tenant_resolution = True
-            self._handler = BYOKHandler(
-                workspace_id=self._workspace_id,
-                tenant_id=self._tenant_id, db_session=self._db)
+            self._handler = self._new_handler(self._workspace_id, self._tenant_id)
         logger.info(
             "workspace binding for tenant %s adopted -> %s; the handler "
             "was rebuilt for the adopted scope", self._tenant_id,
@@ -625,9 +650,7 @@ class LLMService:
                 logger.info(
                     "provider policy changed; rebuilding LLM handler for "
                     "workspace=%s tenant=%s", target_ws, target_tenant)
-            self._handler = BYOKHandler(
-                workspace_id=target_ws, tenant_id=target_tenant,
-                db_session=self._db)
+            self._handler = self._new_handler(target_ws, target_tenant)
             return self._handler
 
         key = (target_ws, target_tenant)
@@ -651,9 +674,7 @@ class LLMService:
                     "BYOK credential/policy changed; rebuilding scoped LLM "
                     "handler for workspace=%s tenant=%s",
                     target_ws, target_tenant)
-            handler = BYOKHandler(
-                workspace_id=target_ws, tenant_id=target_tenant,
-                db_session=self._db)
+            handler = self._new_handler(target_ws, target_tenant)
             self._scoped_handlers[key] = handler
         return handler
 

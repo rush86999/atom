@@ -813,7 +813,9 @@ class TestFirstCompletedResultProgress:
     def test_signal_is_independent_of_provider(
         self, client, mock_db, monkeypatch
     ):
-        monkeypatch.setattr(onboarding_routes, "_provider_configured", lambda: False)
+        monkeypatch.setattr(
+            onboarding_routes, "_provider_configured", lambda *_args, **_kwargs: False
+        )
         monkeypatch.setattr(
             onboarding_routes, "_has_completed_first_result", lambda db, user: True
         )
@@ -835,7 +837,9 @@ class TestFirstCompletedResultProgress:
         self._install_progress_queries(
             mock_db, has_execution=has_execution, has_chat=has_chat
         )
-        monkeypatch.setattr(onboarding_routes, "_provider_configured", lambda: True)
+        monkeypatch.setattr(
+            onboarding_routes, "_provider_configured", lambda *_args, **_kwargs: True
+        )
         monkeypatch.setattr(
             onboarding_routes, "_has_completed_first_result", lambda db, user: False
         )
@@ -846,3 +850,595 @@ class TestFirstCompletedResultProgress:
         data = response.json()["data"]
         assert data["first_job_done"] is True
         assert data["first_completed_result"] is False
+
+    @staticmethod
+    def _scoped_policy(*, allowed_providers=(), allowed_routes=None, mode="selected"):
+        from core.llm.provider_policy import ProviderPolicy
+
+        policy_kwargs = {}
+        if allowed_routes is not None:
+            policy_kwargs["allowed_routes"] = frozenset(allowed_routes)
+        return ProviderPolicy(
+            mode=mode,
+            allowed_providers=frozenset(allowed_providers),
+            error=None,
+            **policy_kwargs,
+        )
+
+    @staticmethod
+    def _local_route(
+        *, provider_key, provider_id=None, supports_chat=True
+    ):
+        return {
+            "provider_key": provider_key,
+            "provider_id": provider_id if provider_id is not None else provider_key,
+            "supports_chat": supports_chat,
+        }
+
+    @staticmethod
+    def _install_scoped_handler(
+        monkeypatch,
+        *,
+        clients,
+        policy,
+        local_routes=None,
+    ):
+        import core.llm_service
+
+        calls = []
+
+        class FakeBYOKHandler:
+            def __init__(
+                self,
+                workspace_id=None,
+                tenant_id=None,
+                db_session=None,
+                discover_provider_models=True,
+            ):
+                calls.append(
+                    {
+                        "db_session": db_session,
+                        "workspace_id": workspace_id,
+                        "tenant_id": tenant_id,
+                        "discover_provider_models": discover_provider_models,
+                    }
+                )
+                self.clients = clients
+                self.provider_policy = policy
+                self._local_routes = {} if local_routes is None else local_routes
+
+        monkeypatch.setattr(core.llm_service, "BYOKHandler", FakeBYOKHandler)
+        for name in (
+            "ContinuousLearningService",
+            "TokenCounter",
+            "ContextValidator",
+            "CognitiveClassifier",
+        ):
+            monkeypatch.setattr(
+                core.llm_service,
+                name,
+                lambda *args, **kwargs: SimpleNamespace(),
+                raising=False,
+            )
+        return calls
+
+    def _provider_configured_signal(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_progress_queries(mock_db, has_execution=False, has_chat=True)
+        monkeypatch.setattr(
+            onboarding_routes, "_has_completed_first_result", lambda db, user: False
+        )
+        mock_user.id = "user-tenant-b"
+        mock_user.tenant_id = "tenant-b"
+        mock_user.workspace_id = "workspace-b"
+
+        response = client.get("/api/onboarding/progress")
+
+        assert response.status_code == 200
+        return response.json()["data"]["provider_configured"]
+
+    def test_unrelated_tenant_credential_is_not_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        calls = self._install_scoped_handler(
+            monkeypatch,
+            clients={},
+            policy=self._scoped_policy(allowed_providers={"opencode-go"}),
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+        assert calls == [
+            {
+                "db_session": mock_db,
+                "workspace_id": "workspace-b",
+                "tenant_id": "tenant-b",
+                "discover_provider_models": False,
+            }
+        ]
+
+    def test_disallowed_provider_is_not_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"openai": object()},
+            policy=self._scoped_policy(allowed_providers={"opencode-go"}),
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_allowed_scoped_credential_is_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"opencode-go": object()},
+            policy=self._scoped_policy(allowed_providers={"opencode-go"}),
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is True
+
+    def test_bare_ollama_placeholder_is_not_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(mode="unset"),
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_non_chat_lux_client_is_not_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"lux": object()},
+            policy=self._scoped_policy(mode="unset"),
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_hosted_exact_allowlist_matches_configured_provider_and_chat_id(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"openai": object()},
+            policy=self._scoped_policy(
+                allowed_providers={"openai"},
+                allowed_routes={("openai", "gpt-4o")},
+            ),
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is True
+
+    def test_hosted_exact_allowlist_skips_unconfigured_provider(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"openai": object()},
+            policy=self._scoped_policy(
+                allowed_providers={"anthropic"},
+                allowed_routes={("anthropic", "claude-3-5-sonnet")},
+            ),
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_hosted_exact_allowlist_skips_invalid_chat_id(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"openai": object()},
+            policy=self._scoped_policy(
+                allowed_providers={"openai"},
+                allowed_routes={("openai", "  ")},
+            ),
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_explicit_allowed_registered_local_route_is_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"local_12345678": object()},
+            policy=self._scoped_policy(
+                allowed_providers={"local_12345678"},
+                allowed_routes={("local_12345678", "llama3")},
+            ),
+            local_routes={
+                "llama3": self._local_route(
+                    provider_key="local_12345678",
+                    provider_id="provider-uuid-1",
+                )
+            },
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is True
+
+    def test_local_route_denied_for_other_model_is_not_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"local_12345678": object()},
+            policy=self._scoped_policy(
+                allowed_providers={"local_12345678"},
+                allowed_routes={("local_12345678", "qwen2.5-coder:14b")},
+            ),
+            local_routes={
+                "llama3": self._local_route(provider_key="local_12345678")
+            },
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_local_route_uses_exact_runtime_provider_key_identity(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"local_12345678": object()},
+            policy=self._scoped_policy(
+                allowed_providers={"provider-uuid-1"},
+                allowed_routes={("provider-uuid-1", "llama3")},
+            ),
+            local_routes={
+                "llama3": self._local_route(
+                    provider_key="local_12345678",
+                    provider_id="provider-uuid-1",
+                )
+            },
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_unregistered_local_route_is_not_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={},
+            policy=self._scoped_policy(
+                allowed_providers={"local_deadbeef"},
+                allowed_routes={("local_deadbeef", "llama3")},
+            ),
+            local_routes={
+                "llama3": self._local_route(provider_key="local_deadbeef")
+            },
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_bare_ollama_local_route_is_not_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(
+                mode="unset",
+                allowed_providers={"ollama"},
+                allowed_routes={("ollama", "llama3")},
+            ),
+            local_routes={
+                "llama3": self._local_route(
+                    provider_key="ollama", provider_id="ollama"
+                )
+            },
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_lux_local_route_is_not_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"lux": object()},
+            policy=self._scoped_policy(
+                mode="unset", allowed_providers={"lux"}
+            ),
+            local_routes={
+                "lux-vision": self._local_route(
+                    provider_key="lux", provider_id="lux"
+                )
+            },
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_audio_only_local_route_is_not_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"local_12345678": object()},
+            policy=self._scoped_policy(mode="unset"),
+            local_routes={
+                "whisper-local": self._local_route(
+                    provider_key="local_12345678",
+                    supports_chat=False,
+                )
+            },
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+
+    def test_tenant_only_scope_resolves_owned_workspace(
+        self, mock_db, monkeypatch
+    ):
+        from core.models import Workspace
+
+        workspace_query = MagicMock()
+        workspace_query.filter.return_value = workspace_query
+        workspace_query.all.return_value = [
+            SimpleNamespace(id="workspace-owned")
+        ]
+
+        def query(model):
+            if model is Workspace:
+                return workspace_query
+            return MagicMock()
+
+        mock_db.query.side_effect = query
+        calls = self._install_scoped_handler(
+            monkeypatch,
+            clients={"openai": object()},
+            policy=self._scoped_policy(allowed_providers={"openai"}),
+        )
+        user = SimpleNamespace(
+            id="user-1", tenant_id="tenant-b", workspace_id=None
+        )
+
+        assert (
+            onboarding_routes._provider_configured(mock_db, user) is True
+        )
+        assert calls == [
+            {
+                "db_session": mock_db,
+                "workspace_id": "workspace-owned",
+                "tenant_id": "tenant-b",
+                "discover_provider_models": False,
+            }
+        ]
+
+    def test_tenant_only_ambiguous_scope_builds_no_handler(
+        self, mock_db, monkeypatch
+    ):
+        from core.models import Workspace
+
+        workspace_query = MagicMock()
+        workspace_query.filter.return_value = workspace_query
+        workspace_query.all.return_value = [
+            SimpleNamespace(id="workspace-1"),
+            SimpleNamespace(id="workspace-2"),
+        ]
+
+        def query(model):
+            if model is Workspace:
+                return workspace_query
+            return MagicMock()
+
+        mock_db.query.side_effect = query
+        calls = self._install_scoped_handler(
+            monkeypatch,
+            clients={"openai": object()},
+            policy=self._scoped_policy(allowed_providers={"openai"}),
+        )
+        user = SimpleNamespace(
+            id="user-1", tenant_id="tenant-b", workspace_id=None
+        )
+
+        assert (
+            onboarding_routes._provider_configured(mock_db, user) is False
+        )
+        assert calls == []
+
+
+def test_provider_configured_real_byok_constructor_skips_discovery(monkeypatch):
+    """Production-shape guard: the real BYOK constructor is built through
+    LLMService with discovery disabled, while the default still discovers."""
+    import sys
+
+    import core.llm.byok_handler as byok_module
+    import core.llm.provider_policy as provider_policy_module
+    import core.llm_service as llm_service_module
+    from core.llm.provider_policy import ProviderPolicy
+
+    class EmptyQuery:
+        def filter(self, *args, **kwargs):
+            return self
+
+        def all(self):
+            return []
+
+    fake_session = MagicMock()
+    fake_session.query.side_effect = lambda *args, **kwargs: EmptyQuery()
+    session_ctx = MagicMock()
+    session_ctx.__enter__.return_value = fake_session
+    session_ctx.__exit__.return_value = False
+    monkeypatch.setattr(
+        byok_module, "get_db_session", lambda *args, **kwargs: session_ctx
+    )
+
+    class FakeBYOKManager:
+        def get_api_key(self, provider_id, tenant_id=None):
+            if provider_id == "openai":
+                return "sk-test-openai-1234567890"
+            return None
+
+    monkeypatch.setattr(
+        byok_module,
+        "get_byok_manager",
+        lambda *args, **kwargs: FakeBYOKManager(),
+    )
+
+    class FakeOpenAIClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(byok_module, "OpenAI", FakeOpenAIClient)
+    monkeypatch.setattr(byok_module, "AsyncOpenAI", FakeOpenAIClient)
+    monkeypatch.setattr(
+        byok_module,
+        "lux_config",
+        SimpleNamespace(get_anthropic_key=lambda: None),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        byok_module,
+        "key_store_signature",
+        lambda *args, **kwargs: "test-signature",
+        raising=False,
+    )
+    pricing = SimpleNamespace(pricing_cache={})
+    monkeypatch.setattr(
+        byok_module, "get_pricing_fetcher", lambda *args, **kwargs: pricing
+    )
+    for name in (
+        "CacheAwareRouter",
+        "CognitiveTierService",
+        "CognitiveClassifier",
+        "get_provider_rate_tracker",
+    ):
+        monkeypatch.setattr(
+            byok_module,
+            name,
+            lambda *args, **kwargs: SimpleNamespace(),
+            raising=False,
+        )
+
+    import core.provider_health_monitor as health_module
+
+    monkeypatch.setattr(
+        health_module,
+        "get_provider_health_monitor",
+        lambda *args, **kwargs: SimpleNamespace(health_scores={}),
+        raising=False,
+    )
+    selected = ProviderPolicy(
+        mode="selected",
+        allowed_providers=frozenset({"openai"}),
+        source="env",
+        revision="test",
+    )
+    monkeypatch.setattr(
+        provider_policy_module,
+        "resolve_provider_policy",
+        lambda **kwargs: selected,
+    )
+
+    for name in (
+        "_load_local_providers",
+        "_seed_provider_auth_state",
+        "_refresh_excluded_cache",
+    ):
+        monkeypatch.setattr(
+            byok_module.BYOKHandler,
+            name,
+            lambda self, *args, **kwargs: None,
+        )
+
+    discovery_calls = []
+    monkeypatch.setattr(
+        byok_module.BYOKHandler,
+        "_refresh_provider_catalog",
+        lambda self, *args, **kwargs: discovery_calls.append(1) or {},
+    )
+    for name in (
+        "ContinuousLearningService",
+        "TokenCounter",
+        "ContextValidator",
+        "CognitiveClassifier",
+    ):
+        monkeypatch.setattr(
+            llm_service_module,
+            name,
+            lambda *args, **kwargs: SimpleNamespace(),
+            raising=False,
+        )
+
+    # Under pytest the constructor normally takes the pytest shortcut and
+    # never reaches the discovery branch; exercise the production branch.
+    monkeypatch.delitem(sys.modules, "pytest", raising=False)
+
+    user = SimpleNamespace(
+        id="user-1", tenant_id="tenant-1", workspace_id="workspace-1"
+    )
+    assert onboarding_routes._provider_configured(MagicMock(), user) is True
+    assert discovery_calls == []
+
+    byok_module.BYOKHandler(
+        workspace_id="workspace-1",
+        tenant_id="tenant-1",
+        db_session=MagicMock(),
+    )
+    assert discovery_calls == [1]

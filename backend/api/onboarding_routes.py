@@ -290,7 +290,7 @@ async def get_onboarding_progress(
     """
     from core.models import AgentExecution, AgentRegistry
 
-    provider_configured = _provider_configured()
+    provider_configured = _provider_configured(db, current_user)
 
     # Mirror the visibility rules of GET /api/agents/ (AgentGovernanceService
     # ._workspace_scope_condition): NULL/"default"-workspace agents are shared
@@ -347,32 +347,127 @@ async def get_onboarding_progress(
     )
 
 
-# Env vars whose presence means a cloud LLM provider is usable without BYOK.
-_PROVIDER_ENV_KEYS = (
-    "OPENAI_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "DEEPSEEK_API_KEY",
-    "OPENCODE_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "OPENROUTER_API_KEY",
-)
+# Non-chat clients are never evidence that a chat provider is configured.
+_NON_CHAT_PROVIDER_IDS = frozenset({"lux"})
+# BYOKHandler creates a placeholder Ollama client even without local config;
+# only an explicit local route can attest Ollama.
+_PLACEHOLDER_CLIENT_IDS = frozenset({"ollama"})
+_NON_CHAT_CLIENT_IDS = _NON_CHAT_PROVIDER_IDS | _PLACEHOLDER_CLIENT_IDS
 
 
-def _provider_configured() -> bool:
-    """True when any LLM provider is usable: a BYOK key saved through the
-    wizard/Settings, or a provider key in the environment. File-based check —
-    cheap and safe to call per request.
+def _provider_configured(db: Optional[Session], current_user: Optional[User]) -> bool:
+    """True when this user's scoped BYOK config has an allowed chat provider.
+
+    Uses LLMService so an authenticated tenant without an explicit workspace
+    resolves that tenant's own unique workspace; unresolved scopes build no
+    handler. The read-only check opts out of provider catalogue discovery, and
+    only scoped local configuration plus provider policy are inspected.
     """
-    if any(os.getenv(k) for k in _PROVIDER_ENV_KEYS):
-        return True
-    try:
-        from core.byok_endpoints import get_byok_manager
-
-        return len(get_byok_manager().api_keys) > 0
-    except Exception as exc:
-        logger.debug("provider_configured BYOK check failed: %s", exc)
+    if db is None or current_user is None:
         return False
+    try:
+        from core.chat_model_eligibility import is_known_non_chat_model_id
+        from core.llm.provider_policy import ProviderPolicy
+        from core.llm_service import LLMService
+
+        service = LLMService(
+            db=db,
+            workspace_id=getattr(current_user, "workspace_id", None),
+            tenant_id=getattr(current_user, "tenant_id", None),
+            discover_provider_models=False,
+        )
+        handler = getattr(service, "_handler", None)
+        if handler is None:
+            scope_unresolved = getattr(service, "scope_is_unresolved", None)
+            if scope_unresolved is not None and scope_unresolved():
+                return False
+            handler = getattr(service, "handler", None)
+        if handler is None:
+            return False
+        policy = getattr(handler, "provider_policy", None)
+        if not isinstance(policy, ProviderPolicy):
+            return False
+
+        def _is_chat_model_id(model_id) -> bool:
+            return (
+                isinstance(model_id, str)
+                and bool(model_id.strip())
+                and not is_known_non_chat_model_id(model_id)
+            )
+
+        clients = getattr(handler, "clients", None)
+        configured = set()
+        if isinstance(clients, dict):
+            for provider_id, client in clients.items():
+                if (
+                    client
+                    and isinstance(provider_id, str)
+                    and provider_id.strip()
+                ):
+                    configured.add(provider_id.strip())
+
+        # Hosted providers: provider-level policy works when no exact route
+        # allowlist exists. With one, policy.allows(provider, None) denies every
+        # route, so match allowed exact (provider, chat model) pairs against
+        # configured hosted clients instead.
+        hosted = {
+            provider_id for provider_id in configured
+            if provider_id not in _NON_CHAT_CLIENT_IDS
+            and not provider_id.startswith("local_")
+        }
+        exact_routes = getattr(policy, "allowed_routes", None)
+        if exact_routes is None:
+            for provider_id in hosted:
+                if policy.allows(provider_id, None):
+                    return True
+        else:
+            for route in exact_routes:
+                if not isinstance(route, (tuple, list)) or len(route) != 2:
+                    continue
+                provider_id, model_id = route
+                if not isinstance(provider_id, str):
+                    continue
+                provider_id = provider_id.strip()
+                if provider_id not in hosted:
+                    continue
+                if not _is_chat_model_id(model_id):
+                    continue
+                if policy.allows(provider_id, model_id):
+                    return True
+
+        # Registered local routes: runtime dispatch attributes a route to its
+        # provider_key and gates on that exact identity. _local_routes maps
+        # model_id -> route record (provider_key, provider_id, supports_chat).
+        local_routes = getattr(handler, "_local_routes", None)
+        if isinstance(local_routes, dict):
+            for model_id, route in local_routes.items():
+                if not isinstance(route, dict):
+                    continue
+                if route.get("supports_chat") is False:
+                    continue
+                if not _is_chat_model_id(model_id):
+                    continue
+                provider_key = route.get("provider_key")
+                provider_id = route.get("provider_id")
+                if not isinstance(provider_key, str) or not provider_key.strip():
+                    continue
+                provider_key = provider_key.strip()
+                if provider_key in _NON_CHAT_CLIENT_IDS:
+                    continue
+                if (
+                    isinstance(provider_id, str)
+                    and provider_id.strip() in _NON_CHAT_PROVIDER_IDS
+                ):
+                    continue
+                # An unregistered local_* record has no built client and is
+                # not a configured route; runtime dispatch skips it too.
+                if provider_key not in configured:
+                    continue
+                if policy.allows(provider_key, model_id):
+                    return True
+    except Exception as exc:
+        logger.debug("provider_configured scoped check failed: %s", exc)
+    return False
 
 
 @router.get("/probe-ollama")
