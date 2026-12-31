@@ -1402,3 +1402,226 @@ describe('useChatInterface goal-run context', () => {
     expect(ctx).not.toHaveProperty('goal_run_id');
   });
 });
+
+describe('useChatInterface partial outcomes', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    wsListeners.clear();
+    mockWsState = {
+      isConnected: false,
+      lastMessage: null,
+      streamingContent: '',
+      subscribe: jest.fn(),
+    };
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('/api/chat/sessions/')) {
+        return Promise.resolve({ status: 200, data: { title: 'Test Session' } });
+      }
+      return Promise.resolve({ status: 200, data: { messages: [] } });
+    });
+    mockPost.mockImplementation((url: string) => {
+      if (url === '/api/chat/feedback') {
+        return Promise.resolve({ status: 200, data: { success: true } });
+      }
+      return Promise.resolve({ status: 200, data: { success: true } });
+    });
+  });
+
+  test('marks a successful live partial response while preserving its content', async () => {
+    mockPost.mockImplementation((url: string) => {
+      if (url === '/api/chat/message') {
+        return Promise.resolve({
+          data: {
+            success: true,
+            outcome: 'partial',
+            message: 'Useful partial live draft',
+            session_id: 'live-partial',
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: { success: true } });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+
+    await act(async () => {
+      result.current.setInput('Draft the answer');
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+
+    const assistant = result.current.messages.find(
+      m => m.type === 'assistant' && m.content === 'Useful partial live draft'
+    );
+    expect(assistant).toBeDefined();
+    expect(assistant?.outcome).toBe('partial');
+    expect(result.current.isProcessing).toBe(false);
+  });
+
+  test.each([
+    {
+      label: 'complete outcome',
+      responseData: { success: true, outcome: 'completed', message: 'Complete live reply' },
+    },
+    {
+      label: 'legacy response without outcome',
+      responseData: { success: true, message: 'Legacy live reply' },
+    },
+  ])('omits the partial marker for a live $label', async ({ responseData }) => {
+    mockPost.mockImplementation((url: string) => {
+      if (url === '/api/chat/message') {
+        return Promise.resolve({
+          data: { ...responseData, session_id: 'live-non-partial' },
+        });
+      }
+      return Promise.resolve({ status: 200, data: { success: true } });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+
+    await act(async () => {
+      result.current.setInput('Answer normally');
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+
+    const assistant = result.current.messages.find(
+      m => m.type === 'assistant' && m.content === responseData.message
+    );
+    expect(assistant).toBeDefined();
+    expect(assistant).not.toHaveProperty('outcome');
+  });
+
+  test('does not mark a live failure as partial', async () => {
+    mockPost.mockImplementation((url: string) => {
+      if (url === '/api/chat/message') {
+        return Promise.resolve({
+          data: {
+            success: false,
+            outcome: 'partial',
+            error_code: 'outcome_unconfirmed',
+            message: 'The turn failed after a partial draft.',
+            session_id: 'live-failed-partial',
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: { success: true } });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+
+    await act(async () => {
+      result.current.setInput('Do the work');
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+
+    const failed = result.current.messages.find(
+      m => m.content === 'The turn failed after a partial draft.'
+    );
+    expect(failed?.type).toBe('error');
+    expect(failed).not.toHaveProperty('outcome');
+    expect(result.current.messages.some(m => m.outcome === 'partial')).toBe(false);
+  });
+
+  test('maps partial only onto nonfailed saved assistant history rows', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('/api/chat/history/')) {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            messages: [
+              {
+                id: 'saved-partial',
+                message: 'First question',
+                timestamp: '2026-09-01T00:00:00Z',
+                response: {
+                  message: 'Saved partial answer with draft details',
+                  success: true,
+                  outcome: 'partial',
+                },
+              },
+              {
+                id: 'saved-partial-object',
+                message: 'Second question',
+                timestamp: '2026-09-01T00:01:00Z',
+                response: {
+                  message: { message: 'Nested saved partial answer' },
+                  success: true,
+                  outcome: 'partial',
+                },
+              },
+              {
+                id: 'saved-complete',
+                message: 'Third question',
+                timestamp: '2026-09-01T00:02:00Z',
+                response: {
+                  message: 'Saved complete answer',
+                  success: true,
+                  outcome: 'completed',
+                },
+              },
+              {
+                id: 'saved-legacy',
+                message: 'Fourth question',
+                timestamp: '2026-09-01T00:03:00Z',
+                response: { message: 'Saved legacy answer' },
+              },
+              {
+                id: 'saved-failed-partial',
+                message: 'Fifth question',
+                timestamp: '2026-09-01T00:04:00Z',
+                response: {
+                  message: 'Saved failed partial answer',
+                  success: false,
+                  outcome: 'partial',
+                  failure_reason: 'outcome_unconfirmed',
+                },
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: {} });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: 'partial-history', initialAgentId: null })
+    );
+
+    await waitFor(() => {
+      expect(result.current.messages.some(m => m.content === 'Saved legacy answer')).toBe(true);
+    });
+
+    const byContent = (content: string) => result.current.messages.find(m => m.content === content);
+
+    expect(byContent('Saved partial answer with draft details')).toMatchObject({
+      type: 'assistant',
+      content: 'Saved partial answer with draft details',
+      outcome: 'partial',
+    });
+    expect(byContent('Nested saved partial answer')).toMatchObject({
+      type: 'assistant',
+      outcome: 'partial',
+    });
+    expect(byContent('Saved complete answer')).not.toHaveProperty('outcome');
+    expect(byContent('Saved legacy answer')).not.toHaveProperty('outcome');
+
+    const failed = byContent('Saved failed partial answer');
+    expect(failed?.type).toBe('error');
+    expect(failed?.errorCode).toBe('outcome_unconfirmed');
+    expect(failed).not.toHaveProperty('outcome');
+    for (const user of result.current.messages.filter(m => m.type === 'user')) {
+      expect(user).not.toHaveProperty('outcome');
+    }
+  });
+});

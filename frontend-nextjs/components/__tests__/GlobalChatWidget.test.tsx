@@ -207,6 +207,42 @@ describe('GlobalChatWidget', () => {
     expect(screen.getByText('View Template')).toBeInTheDocument();
   });
 
+  it('marks live partial responses without carrying the marker to later completed replies', async () => {
+    server.use(
+      rest.post('/api/chat/message', (req, res, ctx) => {
+        const partial = (req.body as any).message === 'Partial live';
+        return res(
+          ctx.status(200),
+          ctx.json({
+            success: true,
+            message: partial ? 'Partial live answer' : 'Completed live answer',
+            outcome: partial ? 'partial' : 'completed',
+          })
+        );
+      })
+    );
+
+    render(<GlobalChatWidget />);
+    openChat();
+    await screen.findByText('ATOM Assistant');
+
+    const send = async (text: string, answer: string) => {
+      fireEvent.change(screen.getByPlaceholderText(/Ask ATOM to schedule meetings/), {
+        target: { value: text },
+      });
+      fireEvent.keyDown(screen.getByPlaceholderText(/Ask ATOM to schedule meetings/), {
+        key: 'Enter',
+      });
+      await screen.findByText(answer);
+    };
+
+    await send('Partial live', 'Partial live answer');
+    expect(screen.getAllByRole('status', { name: /Partially complete/i })).toHaveLength(1);
+
+    await send('Completed live', 'Completed live answer');
+    expect(screen.getAllByRole('status', { name: /Partially complete/i })).toHaveLength(1);
+  });
+
   it('shows the error toast and a sorry bubble when the message POST fails', async () => {
     server.use(
       rest.post('/api/chat/message', (req, res, ctx) => {
@@ -413,6 +449,117 @@ describe('GlobalChatWidget', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /reasoning process \(1 steps\)/i }));
     expect(await screen.findByText('Checked the calendar before answering')).toBeInTheDocument();
+  });
+
+  it('marks nonfailed canonical history responses with an explicit partial outcome only', async () => {
+    localStorage.setItem('atom_chat_session_id', 'sess-partial-history');
+    server.use(
+      rest.get('/api/chat/history/:sid', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            messages: [
+              {
+                id: 'turn-partial',
+                role: 'user',
+                timestamp: '2026-09-01T00:00:00.000Z',
+                message: 'Partial question',
+                response: {
+                  message: 'Partial history answer',
+                  success: true,
+                  outcome: 'partial',
+                },
+              },
+              {
+                id: 'turn-failed-partial',
+                role: 'user',
+                timestamp: '2026-09-01T00:00:00.000Z',
+                message: 'Failed question',
+                response: {
+                  message: 'Failed despite partial marker',
+                  success: false,
+                  outcome: 'partial',
+                  failure_reason: 'turn_budget_exceeded',
+                },
+              },
+              {
+                id: 'turn-completed',
+                role: 'user',
+                timestamp: '2026-09-01T00:00:00.000Z',
+                message: 'Completed question',
+                response: {
+                  message: 'Completed history answer',
+                  success: true,
+                  outcome: 'completed',
+                },
+              },
+            ],
+          })
+        )
+      )
+    );
+
+    render(<GlobalChatWidget />);
+    openChat();
+
+    expect(await screen.findByText('Partial history answer')).toBeInTheDocument();
+    expect(await screen.findByText('Completed history answer')).toBeInTheDocument();
+    expect(screen.getAllByRole('status', { name: /Partially complete/i })).toHaveLength(1);
+    const errorBubble = await screen.findByTestId('chat-error-message');
+    expect(within(errorBubble).getByText('Failed despite partial marker')).toBeInTheDocument();
+    expect(within(errorBubble).queryByRole('status', { name: /Partially complete/i })).not.toBeInTheDocument();
+  });
+
+  it('marks flattened assistant history rows only when their explicit outcome is partial', async () => {
+    localStorage.setItem('atom_chat_session_id', 'sess-flat-partial-history');
+    server.use(
+      rest.get('/api/chat/history/:sid', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json({
+            messages: [
+              {
+                id: 'flat-partial',
+                role: 'assistant',
+                content: 'Flattened partial answer',
+                outcome: 'partial',
+                timestamp: '2026-09-01T00:00:00.000Z',
+              },
+              {
+                id: 'flat-user-partial',
+                role: 'user',
+                content: 'Flattened user question',
+                outcome: 'partial',
+                timestamp: '2026-09-01T00:00:00.000Z',
+              },
+              {
+                id: 'flat-pending',
+                role: 'assistant',
+                content: 'Flattened pending answer',
+                outcome: 'pending',
+                timestamp: '2026-09-01T00:00:00.000Z',
+              },
+              {
+                id: 'flat-completed',
+                role: 'assistant',
+                content: 'Flattened completed answer',
+                outcome: 'completed',
+                timestamp: '2026-09-01T00:00:00.000Z',
+              },
+            ],
+          })
+        )
+      )
+    );
+
+    render(<GlobalChatWidget />);
+    openChat();
+
+    expect(await screen.findByText('Flattened partial answer')).toBeInTheDocument();
+    expect(screen.getByText('Flattened user question')).toBeInTheDocument();
+    expect(screen.getByText('Flattened pending answer')).toBeInTheDocument();
+    expect(screen.getByText('Flattened completed answer')).toBeInTheDocument();
+    expect(screen.getAllByRole('status', { name: /Partially complete/i })).toHaveLength(1);
   });
 
   it('renders a failed canonical history response as the existing error message', async () => {

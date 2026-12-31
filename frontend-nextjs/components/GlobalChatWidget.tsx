@@ -8,6 +8,7 @@ import { ChatMessage, ChatMessageData, ChatAction, ReasoningStep, reasoningTextT
 import { useToast } from "@/components/ui/use-toast";
 import { cn } from "@/lib/utils";
 import { useTurnStream } from "@/hooks/chat/useTurnStream";
+import { explicitPartialOutcome } from "@/hooks/chat/partialOutcome";
 import type { TurnBound } from "@/hooks/chat/turnBinding";
 import { Badge } from "@/components/ui/badge";
 
@@ -328,6 +329,9 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                             if (!flattenedContent) return;
                             const historyReasoningStep = msg.role === 'assistant'
                                 ? reasoningTextToStep(msg.reasoning) : null;
+                            const partialOutcome = msg.role === 'assistant' && !isFailedHistoryResponse(msg)
+                                ? explicitPartialOutcome(msg.outcome)
+                                : undefined;
                             chatMessages.push({
                                 id: msg.id || `msg_${idx}`,
                                 type: msg.role === 'user' ? 'user' : 'assistant',
@@ -335,6 +339,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                                 timestamp,
                                 actions: [] as ChatAction[],
                                 reasoning: msg.reasoning || undefined,
+                                ...(partialOutcome ? { outcome: partialOutcome } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });
                         };
@@ -375,6 +380,9 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
 
                         if (assistantContent) {
                             const failed = isFailedHistoryResponse(responseObject);
+                            const partialOutcome = failed
+                                ? undefined
+                                : explicitPartialOutcome(responseObject.outcome);
                             const historyReasoningStep = reasoningTextToStep(msg.reasoning);
                             const assistantActions = Array.isArray(responseObject.suggested_actions)
                                 ? responseObject.suggested_actions
@@ -400,6 +408,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                                 actions: assistantActions,
                                 reasoning: msg.reasoning || undefined,
                                 ...(errorCode ? { errorCode } : {}),
+                                ...(partialOutcome ? { outcome: partialOutcome } : {}),
                                 ...(executionId ? { executionId } : {}),
                                 ...(model ? { model } : {}),
                                 ...(provider ? { provider } : {}),
@@ -527,6 +536,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                             (s) => (s.thought || "").trim() === (data.reasoning || "").trim()
                         ) ? [restReasoningStep] : []),
                     ];
+                    const partialOutcome = explicitPartialOutcome(data.outcome);
                     const assistantMessage: ChatMessageData = {
                         id: `assistant_${Date.now()}`,
                         type: "assistant",
@@ -541,6 +551,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                         ...(data.metadata?.teaching
                             ? { teaching: data.metadata.teaching }
                             : {}),
+                        ...(partialOutcome ? { outcome: partialOutcome } : {}),
                         ...(reasoningTrace.length ? { reasoningTrace } : {}),
                     };
                     // CONVERGE WITH THE STREAM. This turn may already have a
@@ -556,6 +567,7 @@ export function GlobalChatWidget({ userId = "anonymous" }: GlobalChatWidgetProps
                         provider: assistantMessage.provider,
                         reasoning: assistantMessage.reasoning,
                         ...(assistantMessage.teaching ? { teaching: assistantMessage.teaching } : {}),
+                        ...(assistantMessage.outcome ? { outcome: assistantMessage.outcome } : {}),
                         ...(reasoningTrace.length ? { reasoningTrace } : {}),
                     });
                     if (converged) {
