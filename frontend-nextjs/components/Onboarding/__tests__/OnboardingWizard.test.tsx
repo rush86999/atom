@@ -1507,12 +1507,20 @@ describe('OnboardingWizard', () => {
 
     const practiceTask = screen.getByLabelText("Practice task") as HTMLSelectElement;
     expect(practiceTask.tagName).toBe("SELECT");
+    expect(practiceTask.value).toBe("");
     expect(
-      screen.getByRole("option", { name: "Prepare a quote" })
+      screen.getByRole("option", { name: "Choose a practice task" })
     ).toBeInTheDocument();
+    const prepareQuote = screen.getByRole("option", {
+      name: "Prepare a quote",
+    }) as HTMLOptionElement;
     const planSeating = screen.getByRole("option", {
       name: "Plan seating",
     }) as HTMLOptionElement;
+
+    expect(screen.queryByText(/invented 30-day expiry/i)).not.toBeInTheDocument();
+    fireEvent.change(practiceTask, { target: { value: prepareQuote.value } });
+    expect(practiceTask.value).toBe(prepareQuote.value);
 
     expect(screen.getByText(/invented 30-day expiry/i)).toBeInTheDocument();
     expect(screen.getByText(/Total CAD 47/)).toBeInTheDocument();

@@ -138,7 +138,7 @@ export function GuidedAgentCreator({ open, onOpenChange, onAgentCreated, initial
                 <Textarea
                   id="guided-goal"
                   data-testid="guided-goal-input"
-                  placeholder="e.g. Watch our vendor invoices and flag anything overdue every morning"
+                  placeholder="e.g. Check the shared project notes every Monday morning and flag overdue action items"
                   value={goal}
                   onChange={(e) => setGoal(e.target.value)}
                   className="min-h-[90px]"

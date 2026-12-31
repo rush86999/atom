@@ -676,9 +676,8 @@ const AgentsDashboard = () => {
 
                 <EmployeeOnboardingGuide />
 
-                {/* Guided journey: connect Zoho/Outlook -> create sales agent ->
-                    ingest scoped data -> training. Hides itself once the core
-                    setup (both connections + a Sales-category agent) is done. */}
+                {/* Guided launch: step-by-step setup for connecting tools and
+                    launching an employee. Hides itself once the core setup is done. */}
                 <AgentLaunchGuide agents={agents} onAgentsChanged={fetchAgents} />
 
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -879,7 +878,8 @@ const AgentsDashboard = () => {
                             before the user starts a doomed execution. */}
                         {providerStatus.configured === false && <ProviderRequiredBanner />}
                         <Textarea
-                            placeholder="e.g. Reconcile inventory for SKU-123 and SKU-999..."
+                            aria-label="Run instructions"
+                            placeholder="e.g. Draft action items from the Project Atlas notes."
                             value={runInstructions}
                             onChange={(e) => setRunInstructions(e.target.value)}
                             className="min-h-[100px] text-base"
@@ -888,9 +888,9 @@ const AgentsDashboard = () => {
                         <div data-testid="run-dialog-guidance" className="text-xs text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-900/40 border border-gray-100 dark:border-gray-700 rounded p-3 space-y-1">
                             <p><strong>Tips for good instructions:</strong></p>
                             <ul className="list-disc pl-4 space-y-0.5">
-                                <li>Name the systems and records to act on (&ldquo;Zoho invoice INV-1001&rdquo;, not &ldquo;the invoice&rdquo;).</li>
+                                <li>Name the systems and records to act on (&ldquo;Project Atlas notes&rdquo;, not &ldquo;the notes&rdquo;).</li>
                                 <li>State the goal and any limits (&ldquo;draft, don&rsquo;t send&rdquo;).</li>
-                                <li>Include a success check (&ldquo;confirm stock levels match the sales order&rdquo;).</li>
+                                <li>Include a success check (&ldquo;confirm every action item has an owner and due date&rdquo;).</li>
                             </ul>
                             <p className="pt-1">
                                 Student/Intern employees will ask for approval before acting —
@@ -982,7 +982,7 @@ const AgentsDashboard = () => {
                             {/* data-testid="edit-dialog-guidance" */}
                             <p data-testid="edit-dialog-guidance" className="text-xs text-gray-500 dark:text-gray-400">
                                 This is the employee&rsquo;s job description: it steers behavior
-                                <em> and</em> which synced integration data (invoices, leads, tickets)
+                                <em> and</em> which synced integration data (files, messages, records)
                                 the employee recalls. Write it like a role spec — responsibilities,
                                 systems it owns, boundaries.
                             </p>

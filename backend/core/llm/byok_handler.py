@@ -8897,34 +8897,6 @@ class BYOKHandler:
                 outcome_sink, "trial_restricted",
                 "Trial Expired: Your free trial has ended. Please upgrade your plan in settings to continue using AI agents.")
         if not self.clients:
-            if task_type == "agentic":
-                # FOR DEMO: Return a mock JSON that continues the agentic loop
-                if "Check my inbox" in prompt or "analyze" in prompt.lower() or "market" in prompt.lower():
-                    _demo_text = json.dumps({
-                        "thought": "The user wants a full end-to-end machinery quote and client analysis. I will start by performing the market analysis.",
-                        "plan_update": ["Perform market analysis for brennan.ca", "Read inbound emails", "Calculate quote and save to Excel", "Update CRM", "Send final email with meeting invite"],
-                        "action": "perform_market_analysis",
-                        "action_input": {"client_url": "brennan.ca", "product_name": "5-Axis CNC Mill"},
-                        "log": "> Starting Market Analysis for Brennan.ca...",
-                        "deliverable": None
-                    })
-                    return _failed_text_return(
-                        outcome_sink, "no_providers_configured",
-                        _demo_text,
-                        message=(
-                            "No LLM provider is configured; a scripted agentic "
-                            "demo response was returned instead."))
-                _demo_text = json.dumps({
-                    "thought": "LLM not initialized, but running in agentic demo mode.",
-                    "action": "DONE",
-                    "log": "AI Employee Demo Mode active (No API Keys found)."
-                })
-                return _failed_text_return(
-                    outcome_sink, "no_providers_configured",
-                    _demo_text,
-                    message=(
-                        "No LLM provider is configured; a scripted agentic "
-                        "demo response was returned instead."))
             return _failed_text_return(
                 outcome_sink, "no_providers_configured",
                 "LLM Client not initialized (No API Keys configured).")

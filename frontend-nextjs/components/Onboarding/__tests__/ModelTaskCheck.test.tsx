@@ -46,13 +46,16 @@ const TASKS = {
 } as const;
 
 let writeText: jest.Mock;
+let fetchMock: jest.Mock;
 
 beforeEach(() => {
   writeText = jest.fn().mockResolvedValue(undefined);
+  fetchMock = jest.fn();
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText },
   });
+  (global.fetch as jest.Mock) = fetchMock;
 });
 
 afterEach(() => {
@@ -71,15 +74,49 @@ function renderCheck() {
   return result;
 }
 
+function selectTask(task: "quote" | "seating" | "routing" | "") {
+  fireEvent.change(screen.getByLabelText("Practice task"), {
+    target: { value: task },
+  });
+}
+
+test("starts with a neutral empty state and makes no API call or qualification", () => {
+  renderCheck();
+
+  const select = screen.getByLabelText("Practice task") as HTMLSelectElement;
+  expect(select.value).toBe("");
+  expect(
+    within(select).getByRole("option", { name: "Choose a practice task" }),
+  ).toBeTruthy();
+  expect(Array.from(select.options).map((option) => option.value)).toEqual([
+    "",
+    "quote",
+    "seating",
+    "routing",
+  ]);
+
+  expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  expect(screen.queryByRole("button", { name: /^Copy prompt/ })).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByText(/^Check\b/)).toBeNull();
+  expect(screen.queryByText(/Total CAD|tables|Billing|Scheduling/)).toBeNull();
+  expect(screen.queryByText(ROUTING_NOTE)).toBeNull();
+  expect(
+    screen.getByText(/Opening this guide uses no credits/i),
+  ).toBeTruthy();
+  expect(screen.getByText("Test Provider / Test Model")).toBeTruthy();
+  expect(screen.getByText(/leave the model unverified/i)).toBeTruthy();
+  expect(
+    screen.getByText(/keep review on, try another approved model/i),
+  ).toBeTruthy();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 test.each(["quote", "seating", "routing"] as const)(
   "renders numbered prompts, checks, and numbered copy buttons for %s",
   (task) => {
     renderCheck();
-    if (task !== "quote") {
-      fireEvent.change(screen.getByLabelText("Practice task"), {
-        target: { value: task },
-      });
-    }
+    selectTask(task);
     const note = screen.queryByText(ROUTING_NOTE);
     if (task === "routing") {
       expect(note).not.toBeNull();
@@ -111,6 +148,7 @@ test.each(["quote", "seating", "routing"] as const)(
 
 test("copies only the complete directive prompt on click", async () => {
   renderCheck();
+  selectTask("quote");
   expect(writeText).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Copy prompt 2" }));
@@ -131,13 +169,13 @@ test("switches to routing, copies each routing prompt, and expects null for the 
   renderCheck();
   const select = screen.getByLabelText("Practice task") as HTMLSelectElement;
 
-  expect(select.value).toBe("quote");
+  expect(select.value).toBe("");
   expect(
     screen.getByRole("option", { name: "Route a request for review" }),
   ).toBeTruthy();
   expect(screen.queryByText(ROUTING_NOTE)).toBeNull();
 
-  fireEvent.change(select, { target: { value: "routing" } });
+  selectTask("routing");
 
   expect(select.value).toBe("routing");
   expect(screen.getByText(ROUTING_NOTE)).toBeTruthy();
@@ -186,6 +224,7 @@ test("switches to routing, copies each routing prompt, and expects null for the 
 test("shows a manual selection fallback when clipboard writing is rejected", async () => {
   writeText.mockRejectedValueOnce(new Error("denied"));
   renderCheck();
+  selectTask("quote");
 
   fireEvent.click(screen.getByRole("button", { name: "Copy prompt 1" }));
 
@@ -199,11 +238,81 @@ test("shows a manual selection fallback when clipboard is unavailable", async ()
     value: undefined,
   });
   renderCheck();
+  selectTask("quote");
 
   fireEvent.click(screen.getByRole("button", { name: "Copy prompt 1" }));
 
   const status = await screen.findByRole("status");
   expect(status.textContent).toMatch(/select the prompt text and copy it manually/i);
+});
+
+test("resets copy notices when switching or clearing the selection", async () => {
+  renderCheck();
+  selectTask("routing");
+
+  expect(screen.getByText(ROUTING_NOTE)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Copy prompt 1" }));
+  expect((await screen.findByRole("status")).textContent).toBe(
+    "Copied prompt 1.",
+  );
+
+  selectTask("seating");
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByText(ROUTING_NOTE)).toBeNull();
+  const seatingItems = screen.getAllByRole("listitem");
+  expect(seatingItems).toHaveLength(3);
+  expect(seatingItems[0].textContent).toContain(TASKS.seating.prompts[0]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Copy prompt 1" }));
+  expect((await screen.findByRole("status")).textContent).toBe(
+    "Copied prompt 1.",
+  );
+
+  selectTask("");
+  const select = screen.getByLabelText("Practice task") as HTMLSelectElement;
+  expect(select.value).toBe("");
+  expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  expect(screen.queryByRole("button", { name: /^Copy prompt/ })).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByText(ROUTING_NOTE)).toBeNull();
+  expect(screen.queryByText(/^Check\b/)).toBeNull();
+  expect(
+    screen.getByText(/Opening this guide uses no credits/i),
+  ).toBeTruthy();
+  expect(screen.getByText("Test Provider / Test Model")).toBeTruthy();
+  expect(
+    screen.getByText(/keep review on, try another approved model/i),
+  ).toBeTruthy();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test("ignores a pending copy result after clearing the selection", async () => {
+  let resolveWrite!: () => void;
+  writeText.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveWrite = resolve;
+      }),
+  );
+  renderCheck();
+  selectTask("quote");
+
+  fireEvent.click(screen.getByRole("button", { name: "Copy prompt 1" }));
+  expect(writeText).toHaveBeenCalledTimes(1);
+
+  selectTask("");
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+
+  await act(async () => {
+    resolveWrite();
+    await Promise.resolve();
+  });
+
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  expect(screen.queryByRole("button", { name: /^Copy prompt/ })).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 test("ignores a late clipboard result after switching tasks", async () => {
@@ -215,6 +324,7 @@ test("ignores a late clipboard result after switching tasks", async () => {
       }),
   );
   renderCheck();
+  selectTask("quote");
 
   fireEvent.click(screen.getByRole("button", { name: "Copy prompt 1" }));
   expect(writeText).toHaveBeenCalledTimes(1);
@@ -246,6 +356,7 @@ test("does not submit an enclosing form", async () => {
     </form>,
   );
   openGuide();
+  selectTask("quote");
 
   fireEvent.click(screen.getByRole("button", { name: "Copy prompt 1" }));
   fireEvent.change(screen.getByLabelText("Practice task"), {

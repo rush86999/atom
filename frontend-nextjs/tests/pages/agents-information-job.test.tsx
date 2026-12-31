@@ -236,7 +236,7 @@ describe("Agents page information-question wiring", () => {
     await screen.findByTestId("agent-card");
     await user.click(screen.getByRole("button", { name: "Run" }));
     await user.type(
-      screen.getByPlaceholderText(/e.g. Reconcile inventory/),
+      screen.getByRole("textbox", { name: "Run instructions" }),
       objective,
     );
     await user.click(screen.getByRole("button", { name: "Run Agent" }));

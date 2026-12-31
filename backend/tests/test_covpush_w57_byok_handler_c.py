@@ -1,6 +1,6 @@
 """Coverage wave 57 — core/llm/byok_handler.py section C: generate_response paths.
 
-Trial gate, no-client (agentic demo + plain), budget gate, and the happy path
+Trial gate, no-client (agentic + plain), budget gate, and the happy path
 with a mocked client (system prompt, vision payload, cache recording, usage
 tracking). Uses the make_handler helper from section A.
 """
@@ -61,17 +61,15 @@ class TestGenerateResponseGates:
             result = await h.generate_response("hello")
         assert "Trial Expired" in result
 
-    async def test_no_clients_agentic_demo(self):
+    async def test_no_clients_agentic_returns_plain_error_market(self):
         h = make_handler(clients={})
         result = await h.generate_response("analyze the market", task_type="agentic")
-        parsed = json.loads(result)
-        assert parsed["action"] == "perform_market_analysis"
+        assert result == "LLM Client not initialized (No API Keys configured)."
 
-    async def test_no_clients_agentic_done(self):
+    async def test_no_clients_agentic_returns_plain_error_done(self):
         h = make_handler(clients={})
         result = await h.generate_response("something random", task_type="agentic")
-        parsed = json.loads(result)
-        assert parsed["action"] == "DONE"
+        assert result == "LLM Client not initialized (No API Keys configured)."
 
     async def test_no_clients_plain(self):
         h = make_handler(clients={})
@@ -79,7 +77,8 @@ class TestGenerateResponseGates:
         assert "not initialized" in result
 
     async def test_budget_exceeded(self):
-        h = make_handler(clients={"openai": 1})
+        h = make_handler(clients={"openai": Mock()})
+        h.refresh_credentials_if_changed = Mock(return_value=False)
         with patch("core.llm.byok_handler.llm_usage_tracker") as ut:
             ut.is_budget_exceeded.return_value = True
             result = await h.generate_response("hello")

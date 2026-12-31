@@ -55,7 +55,7 @@ interface TokenInfo {
     status: string;
 }
 
-type RoleId = 'sales' | 'marketing' | 'operations' | 'finance' | 'support';
+type RoleId = 'general' | 'sales' | 'marketing' | 'operations' | 'finance' | 'support';
 
 /**
  * One recommendable app. `mode` decides the ingest affordance:
@@ -163,6 +163,14 @@ const ROLES: Record<RoleId, {
      * and virtual apps (outlook). First hits win; capped at MAX_APPS. */
     prefs: string[];
 }> = {
+    general: {
+        label: 'General',
+        agentName: 'Team Assistant',
+        description:
+            'Uses the context you provide, asks when unsure, and prepares work for your review. Drafts everything for approval until promoted.',
+        // No preset connectors: a generic business starts vendor-neutral.
+        prefs: [],
+    },
     sales: {
         label: 'Sales',
         agentName: 'Sales Development Rep',
@@ -200,6 +208,9 @@ const ROLES: Record<RoleId, {
     },
 };
 
+const isRoleId = (value: string | null): value is RoleId =>
+    value !== null && Object.prototype.hasOwnProperty.call(ROLES, value);
+
 const MAX_APPS = 3;
 
 const CONFIG_HINTS: Record<string, string> = {
@@ -234,7 +245,7 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
     const { isCapabilityEnabled } = useProductProfile();
     const connectorsEnabled = isCapabilityEnabled('connectors');
     const [dismissed, setDismissed] = useState(true); // SSR-safe: hidden until mounted
-    const [roleId, setRoleId] = useState<RoleId>('sales');
+    const [roleId, setRoleId] = useState<RoleId>('general');
     const [connections, setConnections] = useState<Record<string, boolean>>({});
     const [serverConfigured, setServerConfigured] = useState<Record<string, boolean>>({});
     const [pendingTraining, setPendingTraining] = useState<number | null>(null);
@@ -274,8 +285,9 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
     /**
      * Role -> app matching. Walks the role's ordered prefs against the live
      * ingestion registry (plus virtual apps like Outlook), resolving
-     * wildcards ('zoho*' matches 'zoho', 'zoho_crm'). Falls back to Gmail so
-     * every role has at least one actionable row even on a bare install.
+     * wildcards ('zoho*' matches 'zoho', 'zoho_crm'). General has no prefs,
+     * so it never gets preset connectors or the bare-install Gmail fallback
+     * that explicit roles keep.
      */
     const recommendedApps = useMemo<AppSource[]>(() => {
         const matches: AppSource[] = [];
@@ -296,7 +308,9 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
                 push(KNOWN_APPS[hit] || genericApp(hit));
             }
         }
-        if (matches.length === 0 && registryIds) push(KNOWN_APPS.gmail);
+        if (matches.length === 0 && registryIds && role.prefs.length > 0) {
+            push(KNOWN_APPS.gmail);
+        }
         return matches;
     }, [role, registryIds]);
 
@@ -355,8 +369,8 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
     useEffect(() => {
         try {
             setDismissed(localStorage.getItem(DISMISS_KEY) === '1');
-            const saved = localStorage.getItem(ROLE_KEY) as RoleId | null;
-            if (saved && ROLES[saved]) {
+            const saved = localStorage.getItem(ROLE_KEY);
+            if (isRoleId(saved)) {
                 setRoleId(saved);
                 setNewName(ROLES[saved].agentName);
                 setNewDescription(ROLES[saved].description);
@@ -535,8 +549,10 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
     };
 
     const allSourcesConnected = recommendedApps.every(app => connections[app.id]);
-    const coreDone = connectorsEnabled
-        ? (registryIds !== null && recommendedApps.length > 0 && allSourcesConnected && !!primaryAgent)
+    // General has no recommended apps: a matching employee completes the guide
+    // without requiring any connector. Explicit roles still wait for their apps.
+    const coreDone = connectorsEnabled && recommendedApps.length > 0
+        ? (registryIds !== null && allSourcesConnected && !!primaryAgent)
         : !!primaryAgent;
     if (dismissed && !coreDone) {
         return (
@@ -546,7 +562,7 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
                     try { localStorage.removeItem(DISMISS_KEY); } catch { /* ignore */ }
                 }}
                 data-testid="agent-launch-restore"
-                className="inline-flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400 mb-4"
+                className="inline-flex min-h-11 items-center gap-1.5 text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400 mb-4"
             >
                 <Rocket className="w-4 h-4" /> First AI employee guide
             </button>
@@ -559,15 +575,18 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
         ? recommendedApps.filter(app => connections[app.id]).length
         : 0) + (primaryAgent ? 1 : 0);
     const totalSteps = connectorStepCount + 1;
+    const hireTitle = roleId === 'general'
+        ? 'Hire your AI employee'
+        : `Hire your ${role.label.toLowerCase()} employee`;
 
     const stepHeader = (icon: React.ReactNode, title: string, done: boolean) => (
         <>
             {done
                 ? <CheckCircle className="w-5 h-5 text-green-500 shrink-0" aria-label="Step complete" />
                 : <Circle className="w-5 h-5 text-gray-300 dark:text-gray-600 shrink-0" />}
-            <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                {icon}
-                <p className={`text-sm font-medium truncate ${done ? 'text-gray-400 dark:text-gray-500 line-through' : 'text-gray-800 dark:text-gray-100'}`}>
+            <div className="flex items-start gap-1.5 flex-1 min-w-0">
+                <span className="shrink-0">{icon}</span>
+                <p className={`text-sm font-medium break-words min-w-0 ${done ? 'text-gray-400 dark:text-gray-500 line-through' : 'text-gray-800 dark:text-gray-100'}`}>
                     {title}
                 </p>
             </div>
@@ -576,21 +595,22 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
 
     return (
         <div data-testid="agent-launch-guide" className="mb-6 bg-white dark:bg-gray-800 border border-indigo-100 dark:border-indigo-900 rounded-lg shadow-sm">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 dark:border-gray-700">
-                <div className="flex items-center gap-2">
-                    <Rocket className="w-4 h-4 text-indigo-600" />
+            <div className="flex items-start justify-between gap-2 px-4 py-3 border-b border-gray-100 dark:border-gray-700">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <Rocket className="w-4 h-4 text-indigo-600 shrink-0" />
                     <h2 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
                         Hire your first AI employee
                     </h2>
                     <span className="text-xs text-gray-400">{doneCount}/{totalSteps} setup steps complete</span>
                 </div>
                 <button
+                    type="button"
                     onClick={() => {
                         setDismissed(true);
                         try { localStorage.setItem(DISMISS_KEY, '1'); } catch { /* ignore */ }
                     }}
                     aria-label="Dismiss launch guide"
-                    className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                    className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
                 >
                     <X className="w-4 h-4" />
                 </button>
@@ -599,20 +619,25 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
             {/* Role picker drives app matching below */}
             <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700 flex flex-wrap items-center gap-2" data-testid="launch-role-picker">
                 <span className="text-sm font-medium text-gray-700 dark:text-gray-200 mr-1">Hire for:</span>
-                {(Object.keys(ROLES) as RoleId[]).map(id => (
-                    <button
-                        key={id}
-                        onClick={() => pickRole(id)}
-                        data-testid={`launch-role-${id}`}
-                        className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
-                            roleId === id
-                                ? 'bg-indigo-600 text-white border-indigo-600'
-                                : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-600 hover:border-indigo-400'
-                        }`}
-                    >
-                        {ROLES[id].label}
-                    </button>
-                ))}
+                {(Object.keys(ROLES) as RoleId[]).map(id => {
+                    const active = roleId === id;
+                    return (
+                        <button
+                            key={id}
+                            type="button"
+                            onClick={() => pickRole(id)}
+                            aria-pressed={active}
+                            data-testid={`launch-role-${id}`}
+                            className={`inline-flex min-h-11 items-center justify-center rounded-full border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${
+                                active
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-600 hover:bg-gray-100 hover:text-gray-900 hover:border-gray-300 dark:hover:bg-gray-700 dark:hover:text-gray-100 dark:hover:border-gray-500'
+                            }`}
+                        >
+                            {ROLES[id].label}
+                        </button>
+                    );
+                })}
             </div>
 
             <div className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -635,11 +660,11 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
                             {!connected && (
                                 configured ? (
                                     app.oauth ? (
-                                        <Button size="sm" variant="outline" onClick={() => connectProvider(app.oauth!)} data-testid={`connect-${app.id}-cta`}>
+                                        <Button className="min-h-11 text-sm" variant="outline" onClick={() => connectProvider(app.oauth!)} data-testid={`connect-${app.id}-cta`}>
                                             Connect {app.label}
                                         </Button>
                                     ) : (
-                                        <Button size="sm" variant="outline" onClick={() => { window.location.href = `/integrations/${app.id}`; }} data-testid={`setup-${app.id}-cta`}>
+                                        <Button className="min-h-11 text-sm" variant="outline" onClick={() => { window.location.href = `/integrations/${app.id}`; }} data-testid={`setup-${app.id}-cta`}>
                                             Set up {app.label}
                                         </Button>
                                     )
@@ -659,9 +684,9 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
 
                 {/* Hire the employee */}
                 <div className="flex flex-wrap items-center gap-3 px-4 py-3" data-testid="launch-step-agent">
-                    {stepHeader(<BadgeCheck className="w-4 h-4 text-gray-400" />, `Hire your ${role.label.toLowerCase()} employee`, !!primaryAgent)}
+                    {stepHeader(<BadgeCheck className="w-4 h-4 text-gray-400" />, hireTitle, !!primaryAgent)}
                     {!primaryAgent && (
-                        <Button size="sm" variant="outline" onClick={() => setCreateOpen(true)} data-testid="create-agent-cta">
+                        <Button className="min-h-11 text-sm bg-indigo-600 text-white hover:bg-indigo-700 dark:bg-indigo-600 dark:text-white dark:hover:bg-indigo-700" onClick={() => setCreateOpen(true)} data-testid="create-agent-cta">
                             Hire {role.agentName}
                         </Button>
                     )}
@@ -675,23 +700,26 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
                 {/* Feed it context */}
                 <div className="px-4 py-3 space-y-2" data-testid="launch-step-ingest">
                     <div className="flex items-center gap-1.5">
-                        <Database className="w-4 h-4 text-gray-400" />
+                        <Database className="w-4 h-4 text-gray-400 shrink-0" />
                         <p className="text-sm font-medium text-gray-800 dark:text-gray-100">Give it your business context</p>
                     </div>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                        {connectorsEnabled
-                            ? 'Synced records are tagged with this employee’s role, so when you ask it something it recalls the records, threads and messages that belong to its job.'
-                            : 'Connector sync is not part of this release. Upload company records from Data so the employee recalls the files that belong to its job.'}
-                    </p>
+                    {recommendedApps.length > 0 && (
+                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                            {connectorsEnabled
+                                ? 'Synced records are tagged with this employee’s role, so when you ask it something it recalls the records, threads and messages that belong to its job.'
+                                : 'Connector sync is not part of this release. Upload company records from Data so the employee recalls the files that belong to its job.'}
+                        </p>
+                    )}
                     {connectorsEnabled ? (
-                    <div className="flex flex-wrap gap-2">
-                        {recommendedApps.map(app => {
+                        recommendedApps.length > 0 ? (
+                            <div className="flex flex-wrap gap-2">
+                                {recommendedApps.map(app => {
                             const busy = busySource === app.id;
                             if (app.mode === 'backfill') {
                                 return (
                                     <Button
                                         key={app.id}
-                                        size="sm"
+                                        className="min-h-11 text-sm"
                                         variant="outline"
                                         disabled={busy}
                                         onClick={runOutlookBackfill}
@@ -705,7 +733,7 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
                                 return (
                                     <React.Fragment key={app.id}>
                                         <Button
-                                            size="sm"
+                                            className="min-h-11 text-sm"
                                             variant="outline"
                                             disabled={!primaryAgent || busy}
                                             onClick={() => runSync(app.id)}
@@ -714,7 +742,7 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
                                             {busy ? 'Syncing…' : `Sync ${app.label}`}
                                         </Button>
                                         <Button
-                                            size="sm"
+                                            className="min-h-11 text-sm"
                                             variant="ghost"
                                             disabled={!primaryAgent || busy || autoSyncEnabled[app.id]}
                                             onClick={() => enableAutoSync(app.id)}
@@ -730,11 +758,18 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
                                     Ingest {app.label} data from its integrations page once connected.
                                 </span>
                             );
-                        })}
-                    </div>
+                                })}
+                            </div>
+                        ) : (
+                            <p className="text-sm text-gray-500 dark:text-gray-400" data-testid="launch-general-hint">
+                                Use{' '}
+                                <Link href="/documents" className="text-blue-600 underline">Data</Link>{' '}
+                                to give it company context, or choose a role above to see relevant apps you can connect.
+                            </p>
+                        )
                     ) : (
                         <Link href="/documents">
-                            <Button size="sm" variant="outline" data-testid="open-data-cta">
+                            <Button className="min-h-11 text-sm" variant="outline" data-testid="open-data-cta">
                                 Open Data
                             </Button>
                         </Link>
@@ -747,10 +782,10 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
                 </div>
 
                 {/* Train */}
-                <div className="px-4 py-3 space-y-1" data-testid="launch-step-train">
-                    <div className="flex items-center gap-1.5 justify-between">
+                <div className="px-4 py-3 space-y-2" data-testid="launch-step-train">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 justify-between">
                         <div className="flex items-center gap-1.5">
-                            <GraduationCap className="w-4 h-4 text-gray-400" />
+                            <GraduationCap className="w-4 h-4 text-gray-400 shrink-0" />
                             <p className="text-sm font-medium text-gray-800 dark:text-gray-100">Train it, then give it more autonomy</p>
                         </div>
                         {!!pendingTraining && pendingTraining > 0 && (
@@ -759,17 +794,25 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
                             </span>
                         )}
                     </div>
-                    <ul className="text-xs text-gray-500 dark:text-gray-400 list-disc pl-4 space-y-0.5">
-                        <li>New employees are trainees: they start read-only and show you what they plan to do before any change.</li>
-                        <li>Run tasks with the Run button; approve their training plans under <Link href="/approvals" className="text-blue-600 underline">Approvals</Link>.</li>
-                        <li>Normal promotion needs readiness and a review of the employee&rsquo;s actual work for the role. An allowed owner exception is recorded with its reason; domain selectors do not create exemptions. A score alone does not promote.</li>
-                    </ul>
-                    <div className="pt-1">
-                        <PlayCircle className="inline w-3.5 h-3.5 mr-1 text-gray-400" />
-                        <span className="text-xs text-gray-500 dark:text-gray-400">
-                            Tip: thumbs up/down after runs teaches it your standards.
-                        </span>
-                    </div>
+                    <p className="text-sm text-gray-500 dark:text-gray-400" data-testid="training-overview">
+                        Starts with limited access and earns more autonomy as you review its work.
+                    </p>
+                    <details data-testid="training-details">
+                        <summary className="min-h-11 cursor-pointer rounded py-3 text-sm font-medium text-indigo-700 hover:text-indigo-800 dark:text-indigo-300 dark:hover:text-indigo-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
+                            How training and review work
+                        </summary>
+                        <ul className="mt-1 text-sm text-gray-500 dark:text-gray-400 list-disc pl-5 space-y-1">
+                            <li>New employees are trainees: they start read-only and show you what they plan to do before any change.</li>
+                            <li>Run tasks with the Run button; approve their training plans under <Link href="/approvals" className="text-blue-600 underline">Approvals</Link>.</li>
+                            <li>Normal promotion needs readiness and a review of the employee&rsquo;s actual work for the role. An allowed owner exception is recorded with its reason; domain selectors do not create exemptions. A score alone does not promote.</li>
+                        </ul>
+                        <div className="pt-2">
+                            <PlayCircle className="inline w-3.5 h-3.5 mr-1 text-gray-400" />
+                            <span className="text-sm text-gray-500 dark:text-gray-400">
+                                Tip: thumbs up/down after runs teaches it your standards.
+                            </span>
+                        </div>
+                    </details>
                 </div>
             </div>
 
@@ -777,7 +820,11 @@ export function AgentLaunchGuide({ agents, onAgentsChanged }: AgentLaunchGuidePr
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
                 <DialogContent>
                     <DialogHeader>
-                        <DialogTitle>Hire your {role.label.toLowerCase()} AI employee</DialogTitle>
+                        <DialogTitle>
+                            {roleId === 'general'
+                                ? 'Hire your AI employee'
+                                : `Hire your ${role.label.toLowerCase()} AI employee`}
+                        </DialogTitle>
                         <DialogDescription>
                             They start as a trainee — nothing risky happens without your OK. You can edit this later.
                         </DialogDescription>

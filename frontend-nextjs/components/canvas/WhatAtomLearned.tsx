@@ -671,14 +671,14 @@ export function WhatAtomLearned({
           data-testid="learned-freight-guidance"
         >
           <h4 className="text-base font-semibold text-foreground">
-            Assignment-bound freight guidance
+            Assignment evidence
           </h4>
           <p
             className="text-sm leading-relaxed text-muted-foreground"
             data-testid="learned-freight-unavailable"
           >
-            Journal guidance is not treated as approved freight guidance.
-            Eligibility and approval live on the assignment.
+            Journal entries alone do not approve a rule. Check the assignment
+            for its scope and approval.
           </p>
           <p>
             <a
@@ -686,7 +686,7 @@ export function WhatAtomLearned({
               className="inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-foreground underline decoration-muted-foreground underline-offset-2 hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               data-testid="learned-freight-assignments-link"
             >
-              Review assignment freight evidence
+              Review assignment evidence
             </a>
           </p>
         </div>
