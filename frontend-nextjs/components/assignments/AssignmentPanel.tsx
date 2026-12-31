@@ -5620,7 +5620,9 @@ export function AssignmentPanel({
               ) : null}
               <option value="document">Document</option>
               <option value="presentation">Presentation</option>
-              <option value="email_draft">Email draft</option>
+              {!startDraft.employeeDecides ? (
+                <option value="email_draft">Email draft</option>
+              ) : null}
               {!startDraft.employeeDecides || catalogQuoteActive ? (
                 <option value="document_reply">Document + total reply</option>
               ) : null}

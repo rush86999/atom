@@ -2979,6 +2979,8 @@ def _reopen_resolved_gap_steps(
     Kept pure over the supplied plan so both the human /gaps route and the
     /responses settlement re-run it on fresh CAS state with identical rules.
     """
+    from core.assignment_planner import _is_canonical_public_citation_step
+
     reopened: List[str] = []
     if mapping_applied:
         missing = str(mapping.get("missing_column") or "")
@@ -3024,6 +3026,11 @@ def _reopen_resolved_gap_steps(
             continue
         step["status"] = "pending"
         step["attempts"] = int(step.get("attempts") or 0) + 1
+        if (step.get("max_attempts") == 1
+                and _is_canonical_public_citation_step(step)):
+            # An answered evidence gap permits one retry. Clearing the
+            # operation below requires a new approval before dispatch.
+            step["max_attempts"] = 2
         step["operation_id"] = None
         step["waiting"] = None
         step["updated_at"] = _utc_now_iso()
@@ -15312,11 +15319,11 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
             "kind": "missing_evidence",
         })
     public_evidence: List[Tuple[str, str]] = []
+    public_sources: List[str] = []
     if not paired_quote:
         from core.assignment_planner import _is_canonical_public_citation_step
 
         assignment = context["assignment"]
-        citations = []
         seen_urls = set()
         for dependency_id in context["step"].get("depends_on") or []:
             dependency = step_by_id(assignment, dependency_id)
@@ -15332,14 +15339,12 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
                     title = " ".join(source["title"].split())
                     excerpt = " ".join(source["excerpt"].split())
                     date = source.get("published_date")
-                    citation = f"- {title}: {url}"
+                    citation = f"{title}: {url}"
                     if date:
                         citation += f" (Published {date})"
-                    citations.append(f"{citation}\n\n  {excerpt}")
+                    public_sources.append(f"{citation}\n{excerpt}")
                     public_evidence.append((url, excerpt))
                     seen_urls.add(url)
-        if citations:
-            content = content.rstrip() + "\n\n## Public sources for review\n\n" + "\n".join(citations)
     spec = _office_format_spec(inputs, context, output_type="document")
     service = OfficeService()
     if literal_evidence:
@@ -15348,6 +15353,7 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
             path, content, title=str(inputs.get("title") or ""),
             sources=list(inputs.get("literal_evidence_sources") or []),
             format_spec=spec,
+            literal_public_sources=public_sources,
             literal_evidence=True,
         )
     else:
@@ -15357,6 +15363,7 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
                                   else str(inputs.get("title") or "")),
             sources=[] if paired_quote else list(inputs.get("sources") or []),
             format_spec=spec,
+            literal_public_sources=public_sources,
         )
     if not result.get("success"):
         findings = result.get("teaching_findings") or []

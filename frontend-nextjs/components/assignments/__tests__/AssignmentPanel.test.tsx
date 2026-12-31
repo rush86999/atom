@@ -6126,6 +6126,7 @@ test.each([false, true])(
     await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
     await user.click(await screen.findByRole("checkbox", { name: /start with public research/i }));
     const deliverable = screen.getByRole("combobox", { name: "Deliverable kind" });
+    expect(within(deliverable).queryByRole("option", { name: "Email draft" })).not.toBeInTheDocument();
     if (brief) {
       await user.selectOptions(deliverable, "research_brief");
       await user.type(screen.getByRole("textbox", { name: /publisher domain/i }), "EXAMPLE.ORG");

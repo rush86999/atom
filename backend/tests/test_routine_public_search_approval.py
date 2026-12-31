@@ -85,12 +85,29 @@ def test_missing_public_search_evidence_leaves_an_open_question(
     assert gap["inputs"]["search_status"] == expected_status
     assert search.await_count == 1
 
+    search.return_value = {"results": [{
+        "url": "https://example.org/warranty", "title": "Warranty",
+        "content": "Published warranty terms.",
+    }]}
+    executor.resolve_gap(
+        run_id, gap["question_id"], resolution="Retry the same public search",
+        resolved_by="user-1",
+    )
+    resumed = _run(executor.resume(run_id))
+    pending_retry = step_by_id(resumed["assignment"], "research")
+    assert pending_retry["status"] == "awaiting_approval", pending_retry
+    assert search.await_count == 1
+    executor.approve_step(run_id, "research", approved_by="owner")
+    finished = _run(executor.execute(run_id))
+    assert step_by_id(finished["assignment"], "research")["status"] == "applied"
+    assert search.await_count == 2
+
 
 @pytest.mark.parametrize(("objective", "query", "title", "url", "excerpt"), [
     ("Prepare a supplier service evidence note", "Synthetic service manual",
-     "Service manual", "https://example.org/manual?revision=2", "Published procedure."),
+     "Service manual", "https://example.org/manual?revision=2", "# Published procedure."),
     ("Prepare a retail return-policy evidence note", "Synthetic retailer return terms",
-     "Return policy", "https://example.org/policies/returns", "Returns accepted within 30 days."),
+     "Return policy", "https://example.org/policies/returns", "- Returns accepted within 30 days."),
 ])
 def test_approved_public_search_carries_its_citation_into_word(
     env, monkeypatch, objective, query, title, url, excerpt,
