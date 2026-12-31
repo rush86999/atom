@@ -548,3 +548,44 @@ def test_strip_keeps_setext_heading_as_a_separate_block():
     dashed = "Results\n-------\nNo matching records"
     assert strip_uncovered_absence_claims(dashed, "") == (
         f"Results\n-------\n{_SCOPED_LIMITATION}")
+
+
+def test_quoted_headings_and_list_items_stay_separate_from_claims():
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        _markdown_blocks,
+        strip_uncovered_absence_claims,
+    )
+
+    reply = "> ## Results\n> No matching records"
+    assert _markdown_blocks(reply) == [
+        ("heading", "> ## Results\n"),
+        ("blockquote", "> No matching records"),
+    ]
+    assert universal_absence_claims(reply) == ["> No matching records"]
+    assert strip_uncovered_absence_claims(reply, "") == (
+        f"> ## Results\n> {_SCOPED_LIMITATION}")
+
+    listed = "> - Results\n> No matching files"
+    assert strip_uncovered_absence_claims(listed, "") == (
+        f"> - Results\n> {_SCOPED_LIMITATION}")
+
+    bullets = "> - No matching records\n> - No matching files"
+    assert universal_absence_claims(bullets) == [
+        "> - No matching records",
+        "> - No matching files",
+    ]
+    assert strip_uncovered_absence_claims(bullets, "") == (
+        f"> - {_SCOPED_LIMITATION}\n> - {_SCOPED_LIMITATION}")
+
+    wrapped = ("> No emails from Example Supplier\n"
+               "> were found.")
+    assert universal_absence_claims(wrapped) == [wrapped]
+    assert strip_uncovered_absence_claims(wrapped, "") == (
+        f"> {_SCOPED_LIMITATION}")
+
+    wrapped_list = ("> - No emails from Example Supplier\n"
+                    ">   were found.")
+    assert universal_absence_claims(wrapped_list) == [wrapped_list]
+    assert strip_uncovered_absence_claims(wrapped_list, "") == (
+        f"> - {_SCOPED_LIMITATION}")

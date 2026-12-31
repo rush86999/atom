@@ -235,49 +235,84 @@ _BLOCKQUOTE_PREFIX_RE = re.compile(r"^[ \t]*(?:>[ \t]?)*")
 _SETEXT_UNDERLINE_RE = re.compile(r"^[ \t]{0,3}(?:=+|-+)[ \t]*$")
 
 
+def _split_blockquote_prefix(line: str) -> tuple:
+    """Return ``(prefix, inner_body)`` for a quoted line, else ``("", body)``.
+
+    Consuming all nested quote markers before classification lets a quoted
+    ATX heading or list item be recognized as its own structural block instead
+    of being folded into the quoted paragraph that follows it.
+    """
+    body = line.rstrip("\r\n")
+    if not _BLOCKQUOTE_RE.match(body):
+        return "", body
+    prefix_match = _BLOCKQUOTE_PREFIX_RE.match(body)
+    prefix = prefix_match.group(0) if prefix_match else ""
+    if ">" not in prefix:
+        return "", body
+    return prefix, body[len(prefix):]
+
+
 def _markdown_line_kind(line: str) -> str:
     body = line.rstrip("\r\n")
     if not body.strip():
         return "blank"
+    quote_prefix, inner_body = _split_blockquote_prefix(line)
+    if quote_prefix:
+        inner_kind = _markdown_line_kind(inner_body)
+        if inner_kind in ("blank", "heading", "list_item"):
+            return inner_kind
+        return "blockquote"
     if _ATX_HEADING_RE.match(body):
         return "heading"
     if _LIST_ITEM_RE.match(body):
         return "list_item"
-    if _BLOCKQUOTE_RE.match(body):
-        return "blockquote"
     return "text"
 
 
 def _markdown_blocks(text: str) -> List[tuple]:
     """Split prose into structural Markdown blocks, preserving every byte.
 
-    An ATX or Setext heading, list item, or quoted paragraph begins its own
-    block, and a blank line closes the current block. Consecutive quoted
-    lines form one wrapped block (sentences are still split independently
-    within it), and ordinary continuation lines stay with the paragraph or
-    list item they wrap, so soft-wrapped prose remains one detection unit
-    rather than becoming separate claims per newline.
+    ATX or Setext headings and list items begin their own blocks even when
+    wrapped in blockquote markers, and a blank line closes the current block.
+    Consecutive ordinary quoted lines form one wrapped block (sentences are
+    still split independently within it), and indented quoted continuations
+    stay with the quoted list item they wrap. Ordinary continuation lines stay
+    with the unquoted paragraph or list item they wrap, so soft-wrapped prose
+    remains one detection unit rather than becoming separate claims per
+    newline.
     """
     blocks: List[tuple] = []
     current_kind: Optional[str] = None
     current_lines: List[str] = []
+    current_is_quoted_list = False
 
     def flush() -> None:
-        nonlocal current_kind, current_lines
+        nonlocal current_kind, current_lines, current_is_quoted_list
         if current_lines:
             blocks.append((current_kind, "".join(current_lines)))
             current_kind = None
             current_lines = []
+            current_is_quoted_list = False
 
     lines = text.splitlines(keepends=True)
     i = 0
     while i < len(lines):
         line = lines[i]
-        i += 1
         kind = _markdown_line_kind(line)
-        if (kind == "text" and i < len(lines)
-                and _SETEXT_UNDERLINE_RE.match(
-                    lines[i].rstrip("\r\n"))):
+        quote_prefix, inner_body = _split_blockquote_prefix(line)
+        i += 1
+        next_line = lines[i] if i < len(lines) else None
+        is_setext_heading = False
+        if next_line is not None:
+            if kind == "text" and not quote_prefix:
+                is_setext_heading = bool(
+                    _SETEXT_UNDERLINE_RE.match(next_line.rstrip("\r\n")))
+            elif kind == "blockquote" and quote_prefix:
+                next_prefix, next_inner = _split_blockquote_prefix(next_line)
+                is_setext_heading = bool(
+                    next_prefix
+                    and _SETEXT_UNDERLINE_RE.match(next_inner))
+        if is_setext_heading:
             flush()
             blocks.append(("heading", line + lines[i]))
             i += 1
@@ -293,23 +328,41 @@ def _markdown_blocks(text: str) -> List[tuple]:
             flush()
             blocks.append(("heading", line))
             continue
-        if kind == "blockquote" and current_kind == "blockquote":
-            current_lines.append(line)
+        if kind == "blockquote" and quote_prefix:
+            if current_kind == "blockquote":
+                current_lines.append(line)
+                continue
+            if (current_kind == "list_item" and current_is_quoted_list
+                    and inner_body[:1] in (" ", "\t")):
+                current_lines.append(line)
+                continue
+            flush()
+            current_kind = "blockquote"
+            current_lines = [line]
             continue
         if kind in ("list_item", "blockquote"):
             flush()
             current_kind = kind
             current_lines = [line]
+            current_is_quoted_list = bool(kind == "list_item" and quote_prefix)
             continue
+        if kind == "text":
+            if current_kind is None:
+                current_kind = "paragraph"
+                current_lines = [line]
+            elif current_kind in ("paragraph", "list_item", "blockquote"):
+                current_lines.append(line)
+            else:
+                flush()
+                current_kind = "paragraph"
+                current_lines = [line]
+            continue
+        # No other line kind should reach here; keep the line as prose.
         if current_kind is None:
             current_kind = "paragraph"
             current_lines = [line]
-        elif current_kind in ("paragraph", "list_item", "blockquote"):
-            current_lines.append(line)
         else:
-            flush()
-            current_kind = "paragraph"
-            current_lines = [line]
+            current_lines.append(line)
     flush()
     return blocks
 
@@ -597,11 +650,8 @@ def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
                 prefix, core, suffix = _split_sentence_decoration(raw)
                 if not core.strip():
                     continue
-                if kind == "blockquote":
-                    quote_prefix = _BLOCKQUOTE_PREFIX_RE.match(raw).group(0)
-                    candidate = quote_prefix + core
-                else:
-                    candidate = core
+                quote_prefix, _ = _split_blockquote_prefix(raw)
+                candidate = quote_prefix + core
                 if uncovered_absence_claims(candidate, tool_block):
                     parts[i] = prefix + _SCOPED_LIMITATION + suffix
                     changed = True
