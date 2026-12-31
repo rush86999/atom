@@ -1972,6 +1972,33 @@ class TestRound74ShadowingAndCompetingLessons:
         assert not message_requires_calculation(
             "Quote a $5.00. This service job is separate.")
 
+    def test_amount_commas_do_not_hide_pricing(self):
+        from core.pricing_calculation import message_requires_calculation
+
+        assert message_requires_calculation(
+            "Estimate $1,000 for this service job")
+        assert message_requires_calculation(
+            "Quote $2,500.50 for this service job")
+        assert message_requires_calculation(
+            "Estimate 1,000 hours for this job")
+        # A comma that ends the clause still ends the soft binding.
+        assert not message_requires_calculation(
+            "Estimate $1,000. This service job is separate.")
+
+    def test_attached_quoted_target_is_opaque_to_pricing(self):
+        from core.pricing_calculation import message_requires_calculation
+
+        assert not message_requires_calculation(
+            'Quote the sentence "We estimate every service job individually" '
+            'exactly from the page.')
+        assert not message_requires_calculation(
+            'Quote the sentence "We estimate $1,000 for this service job" '
+            'exactly from the page.')
+        # A genuinely separate pricing ask survives the quoted target.
+        assert message_requires_calculation(
+            'Quote the sentence "We estimate every service job individually" '
+            'exactly from the page, then estimate $1,000 for this service job.')
+
     @pytest.mark.asyncio
     async def test_competing_lessons_clarify_never_first_match(
             self, monkeypatch):

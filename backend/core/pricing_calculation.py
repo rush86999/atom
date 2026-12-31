@@ -3028,6 +3028,9 @@ _LITERAL_QUOTE_RE = _re.compile(
     r"[A-Za-z0-9][A-Za-z0-9'’-]*[ \t]+){0,4}?"
     r"(?:sentences?|passages?|paragraphs?|wording|excerpts?|texts?|"
     r"descriptions?)\b"
+    # A quoted target attached to the text object is part of the literal
+    # citation, not a separate pricing clause.
+    r"(?:[ \t]*[:,]?[ \t]*(?:" + _QUOTED_SPAN + r"))?"
     r"|"
     # Delimited span(s) with an explicit marker BEFORE the span.
     r"(?:[ \t]+" + _PLAIN_QUOTE_MODIFIER + r"){0,4}"
@@ -3049,10 +3052,11 @@ _LITERAL_QUOTE_RE = _re.compile(
 
 def _has_natural_estimate_ask(text: str) -> bool:
     """Whether an ordinary estimate/service-job ask is present. Literal
-    citation targets are masked first, and the soft quote/estimate
-    binding stays inside one sentence/clause, so a public-page read that
-    asks to quote a sentence about a service is not a calculation while
-    genuine pricing clauses in the same message remain recognized."""
+    citation targets (including an attached quoted target) are masked
+    first, and the soft quote/estimate binding stays inside one
+    sentence/clause, so a public-page read that asks to quote a sentence
+    about a service is not a calculation while genuine pricing clauses
+    in the same message remain recognized."""
     raw = str(text or "")
     if not raw:
         return False
@@ -3067,11 +3071,11 @@ def _has_natural_estimate_ask(text: str) -> bool:
 #: resolver must also recognize it or the ask falls through every
 #: lane and the reply narrates memory (live round 74). The soft
 #: quote/estimate binding stops at sentence/clause boundaries while
-#: allowing decimal amounts; callers use _has_natural_estimate_ask so
-#: literal citation targets are masked without losing a separate real
-#: pricing clause.
+#: allowing decimal amounts and commas internal to amounts; callers use
+#: _has_natural_estimate_ask so literal citation targets are masked
+#: without losing a separate real pricing clause.
 _NAT_ESTIMATE_RE = _re.compile(
-    r"\b(?:estimate|quote)\b(?:[^.!?\n;,]|\.(?=\d))*?"
+    r"\b(?:estimate|quote)\b(?:[^.!?\n;,]|\.(?=\d)|(?<=\d),(?=\d))*?"
     r"\b(?:job|service|work)\b"
     r"|\bservice\s+(?:job\s+)?estimate\b"
     r"|\bjob\s+(?:estimate|cost)\b"
