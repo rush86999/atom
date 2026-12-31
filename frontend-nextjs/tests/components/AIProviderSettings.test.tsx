@@ -122,8 +122,56 @@ const providersWith = (...providers: any[]) => ({
   data: { providers, total_providers: providers.length },
 });
 
+const catalogProvider = ({
+  id,
+  name,
+  model = `${id}-model`,
+  tasks = ["general"],
+  hasKeys = false,
+  usage = {},
+}: {
+  id: string;
+  name: string;
+  model?: string;
+  tasks?: string[];
+  hasKeys?: boolean;
+  usage?: Record<string, any>;
+}) => ({
+  provider: {
+    id,
+    name,
+    description: `${name} provider`,
+    base_url: `https://${id}.example.com`,
+    supported_tasks: tasks,
+    model,
+  },
+  has_api_keys: hasKeys,
+  status: hasKeys ? "active" : "inactive",
+  usage,
+});
+
+const selectedPolicy = (
+  allowedProviders: string[],
+  preferred: { provider: string; model: string } | null = null
+) => ({
+  success: true,
+  data: {
+    policy: {
+      mode: "selected",
+      allowed_providers: allowedProviders,
+      preferred,
+      source: "db",
+      managed_by_env: false,
+      revision: "rev-filter",
+      error: null,
+      scope: "installation",
+    },
+  },
+});
+
 type FetchSetup = {
   providers?: any;
+  policy?: any;
   test?: any;
   testResponse?: any;
   sample?: any;
@@ -134,6 +182,13 @@ const setupFetch = (options: FetchSetup = {}) => {
   const fetchMock = jest.fn((url: string) => {
     const target = String(url);
     if (target.includes("/ai/provider-policy")) {
+      if (options.policy) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => options.policy,
+        });
+      }
       return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
     }
     if (target.includes("/starter-check")) {
@@ -1408,5 +1463,282 @@ describe("AIProviderSettings", () => {
     expect(goCard.textContent).not.toMatch(/billed separately from Go/i);
     expect(opencodeCard.textContent).toMatch(/billed separately from Go/i);
     expect(opencodeCard.textContent).not.toMatch(/Go is designed for coding agents/i);
+  });
+
+  test("uses the actual provider ID only for duplicate names in headings, policy options, preferred list, and key labels", async () => {
+    setupFetch({
+      providers: providersWith(
+        catalogProvider({
+          id: "acme-us",
+          name: "Acme",
+          model: "acme-fast",
+          tasks: ["reasoning"],
+          hasKeys: true,
+        }),
+        catalogProvider({
+          id: "acme-eu",
+          name: "Acme",
+          model: "acme-eu-model",
+          hasKeys: true,
+        }),
+        catalogProvider({
+          id: "solo",
+          name: "Solo",
+          model: "solo-1",
+          tasks: ["vision"],
+          hasKeys: true,
+        }),
+      ),
+      policy: selectedPolicy(["acme-us", "acme-eu", "solo"]),
+    });
+
+    renderSettings();
+
+    await screen.findByRole("heading", { name: "Acme (acme-us)" });
+    expect(
+      screen.getByRole("heading", { name: "Acme (acme-eu)" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Solo", exact: true })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Acme", exact: true })
+    ).not.toBeInTheDocument();
+
+    const policySection = screen
+      .getByText("Where Atom may send requests")
+      .closest(".provider-policy-section") as HTMLElement;
+    expect(
+      await within(policySection).findByLabelText("Acme (acme-us)")
+    ).toBeInTheDocument();
+    expect(
+      within(policySection).getByLabelText("Acme (acme-eu)")
+    ).toBeInTheDocument();
+    expect(within(policySection).getByLabelText("Solo")).toBeInTheDocument();
+    expect(
+      within(policySection).queryByLabelText("Acme", { exact: true })
+    ).not.toBeInTheDocument();
+
+    const preferred = screen.getByLabelText(
+      /Preferred provider/i
+    ) as HTMLSelectElement;
+    expect(
+      within(preferred)
+        .getAllByRole("option")
+        .map((option) => option.textContent)
+    ).toEqual([
+      "No preferred provider",
+      "Acme (acme-us)",
+      "Acme (acme-eu)",
+      "Solo",
+    ]);
+
+    const keyCases = [
+      ["Acme (acme-us)", "Enter API key"],
+      ["Acme (acme-eu)", "Enter API key"],
+      ["Solo", "Enter API key"],
+    ] as const;
+    for (const [label, placeholder] of keyCases) {
+      const card = screen
+        .getByRole("heading", { name: label })
+        .closest(".provider-card") as HTMLElement;
+      fireEvent.click(within(card).getByRole("button", { name: "Update Key" }));
+      const input = within(card).getByLabelText(`API key for ${label}`);
+      expect(input).toHaveAttribute("type", "password");
+      expect(input).toHaveAttribute("placeholder", placeholder);
+      expect(input).toHaveValue("");
+    }
+  });
+
+  test("filters category cards by name, id, and model while preserving totals, policy, order, and a draft key", async () => {
+    const fetchMock = setupFetch({
+      providers: providersWith(
+        catalogProvider({
+          id: "acme-us",
+          name: "Acme",
+          model: "acme-fast",
+        }),
+        catalogProvider({
+          id: "acme-eu",
+          name: "Acme",
+          model: "acme-eu-model",
+          hasKeys: true,
+        }),
+        catalogProvider({
+          id: "solo",
+          name: "Solo",
+          model: "solo-1",
+          hasKeys: true,
+        }),
+      ),
+      policy: selectedPolicy(["acme-eu", "solo"]),
+    });
+
+    renderSettings();
+
+    const search = await screen.findByRole("searchbox", {
+      name: /Filter providers by name, ID, or model/i,
+    });
+    expect(search).toHaveAttribute("type", "search");
+    expect(search).toHaveAttribute("placeholder", "Name, ID, or model");
+
+    const statusSection = document.getElementById(
+      "provider-status"
+    ) as HTMLElement;
+    const policySection = screen
+      .getByText("Where Atom may send requests")
+      .closest(".provider-policy-section") as HTMLElement;
+    await within(policySection).findByLabelText("Acme (acme-eu)");
+    await screen.findByRole("heading", { name: "Acme (acme-us)" });
+    await settle();
+
+    const statValues = () =>
+      Array.from(statusSection.querySelectorAll(".stat-number")).map(
+        (node) => node.textContent
+      );
+    const cardHeadings = () =>
+      Array.from(
+        document.querySelectorAll("#provider-categories .provider-card h3")
+      ).map((node) => node.textContent);
+    const preferredLabels = () =>
+      Array.from(
+        (screen.getByLabelText(/Preferred provider/i) as HTMLSelectElement)
+          .options
+      ).map((option) => option.textContent);
+
+    expect(
+      within(statusSection).getByText(/Showing 3 of 3 providers/)
+    ).toBeInTheDocument();
+    expect(statValues()).toEqual(["2", "0", "3"]);
+    expect(cardHeadings()).toEqual([
+      "Acme (acme-us)",
+      "Acme (acme-eu)",
+      "Solo",
+    ]);
+    expect(preferredLabels()).toEqual([
+      "No preferred provider",
+      "Acme (acme-eu)",
+      "Solo",
+    ]);
+
+    const usCard = screen
+      .getByRole("heading", { name: "Acme (acme-us)" })
+      .closest(".provider-card") as HTMLElement;
+    const draftKeyInput = within(usCard).getByLabelText(
+      "API key for Acme (acme-us)"
+    );
+    fireEvent.change(draftKeyInput, {
+      target: { value: "sk-live-secret-123" },
+    });
+    expect(draftKeyInput).toHaveValue("sk-live-secret-123");
+
+    const fetchCallsBeforeFiltering = fetchMock.mock.calls.length;
+
+    fireEvent.change(search, { target: { value: "ACME" } });
+    expect(
+      within(statusSection).getByText(/Showing 2 of 3 providers/)
+    ).toBeInTheDocument();
+    expect(cardHeadings()).toEqual(["Acme (acme-us)", "Acme (acme-eu)"]);
+    expect(statValues()).toEqual(["2", "0", "3"]);
+
+    fireEvent.change(search, { target: { value: "solo" } });
+    expect(
+      within(statusSection).getByText(/Showing 1 of 3 providers/)
+    ).toBeInTheDocument();
+    expect(cardHeadings()).toEqual(["Solo"]);
+    expect(
+      within(policySection).getByLabelText("Acme (acme-eu)")
+    ).toBeChecked();
+    expect(within(policySection).getByLabelText("Solo")).toBeChecked();
+    expect(preferredLabels()).toEqual([
+      "No preferred provider",
+      "Acme (acme-eu)",
+      "Solo",
+    ]);
+    expect(statValues()).toEqual(["2", "0", "3"]);
+
+    fireEvent.change(search, { target: { value: "acme-us" } });
+    expect(
+      within(statusSection).getByText(/Showing 1 of 3 providers/)
+    ).toBeInTheDocument();
+    expect(cardHeadings()).toEqual(["Acme (acme-us)"]);
+
+    fireEvent.change(search, { target: { value: "ACME-FAST" } });
+    expect(
+      within(statusSection).getByText(/Showing 1 of 3 providers/)
+    ).toBeInTheDocument();
+    expect(cardHeadings()).toEqual(["Acme (acme-us)"]);
+
+    fireEvent.change(search, {
+      target: { value: "sk-live-secret-123" },
+    });
+    expect(
+      within(statusSection).getByText(/Showing 0 of 3 providers/)
+    ).toBeInTheDocument();
+    expect(cardHeadings()).toEqual([]);
+    expect(screen.getByText(/No providers match/i)).toHaveTextContent(
+      "sk-live-secret-123"
+    );
+    expect(
+      screen.getByText(/credentials are never searched/i)
+    ).toBeInTheDocument();
+    expect(statValues()).toEqual(["2", "0", "3"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /clear/i }));
+    expect(search).toHaveValue("");
+    expect(document.activeElement).toBe(search);
+    expect(
+      within(statusSection).getByText(/Showing 3 of 3 providers/)
+    ).toBeInTheDocument();
+    expect(cardHeadings()).toEqual([
+      "Acme (acme-us)",
+      "Acme (acme-eu)",
+      "Solo",
+    ]);
+    expect(screen.queryByText(/No providers match/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByLabelText("API key for Acme (acme-us)")
+    ).toHaveValue("sk-live-secret-123");
+    expect(statValues()).toEqual(["2", "0", "3"]);
+    expect(
+      within(policySection).getByLabelText("Acme (acme-eu)")
+    ).toBeChecked();
+    expect(fetchMock.mock.calls).toHaveLength(fetchCallsBeforeFiltering);
+  });
+
+  test("keeps sample selection and result when filtering hides and restores the provider card", async () => {
+    setupFetch();
+
+    renderSettings();
+    const { select, run } = await revealSampleChoices();
+    await chooseWhenReady(select, "alpha");
+    await clickWhenReady(run);
+    await expectTitle("Sample passed");
+
+    const search = screen.getByRole("searchbox", {
+      name: /Filter providers by name, ID, or model/i,
+    });
+    fireEvent.change(search, { target: { value: "openrouter" } });
+
+    expect(
+      screen.getByRole("heading", { name: "OpenRouter", exact: true })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "OpenAI", exact: true })
+    ).not.toBeInTheDocument();
+    expect(screen.queryAllByText("Sample passed")).toHaveLength(0);
+    expect(
+      screen.getByText(/Showing 1 of 2 providers/)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /clear/i }));
+
+    expect(
+      screen.getByRole("heading", { name: "OpenAI", exact: true })
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("Sample passed").length).toBeGreaterThan(0);
+    expect(screen.getByLabelText("Sample model for openai")).toHaveValue(
+      "alpha"
+    );
   });
 });
