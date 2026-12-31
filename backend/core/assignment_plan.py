@@ -1760,6 +1760,72 @@ def _projected_reviewed_quantity(
     return projected
 
 
+_QUOTE_REVIEW_MAX_LINES = 40
+_QUOTE_REVIEW_LINE_LIMIT = 500
+
+
+def _projected_quote_review_lines(
+    step: Dict[str, Any],
+) -> Optional[List[str]]:
+    """Verified quote summary lines for one current applied calculation.
+
+    Any malformed, overlong, or excess nonblank summary line rejects the
+    entire disclosure; only blank string separators are skipped.
+    """
+    if step.get("operation_type") != "calculate":
+        return None
+    if step.get("adapter") != "quote.calculate":
+        return None
+    if step.get("status") != "applied":
+        return None
+    result = step.get("result")
+    if not isinstance(result, dict) or result.get("measure") != "quote_total":
+        return None
+    if result.get("operation") != "line_items":
+        return None
+    if _price_proof_text(result.get("value")) is None:
+        return None
+    unit = result.get("unit")
+    if not _exact_currency_code(unit):
+        return None
+    receipt = result.get("calculation_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    if unit != receipt.get("currency"):
+        return None
+    if "currency" in result and result.get("currency") != unit:
+        return None
+    if any(field in receipt for field in (
+            "gross_margin", "selling_subtotal", "landed_cost")):
+        return None
+    key = str(step.get("step_id") or "quote")
+    try:
+        from core.assignment_executor import _document_quote_receipt_summaries
+        summaries = _document_quote_receipt_summaries(
+            {"result_step_ids": [key]},
+            {"previous_results": {key: result}},
+        )
+    except Exception:  # noqa: BLE001 — unreadable quotes are omitted
+        return None
+    if not isinstance(summaries, list) or len(summaries) != 1:
+        return None
+    summary = summaries[0]
+    if not isinstance(summary, list):
+        return None
+    lines: List[str] = []
+    for line in summary:
+        if not isinstance(line, str):
+            return None
+        if not line.strip():
+            continue
+        if len(line) > _QUOTE_REVIEW_LINE_LIMIT:
+            return None
+        lines.append(line)
+        if len(lines) > _QUOTE_REVIEW_MAX_LINES:
+            return None
+    return lines or None
+
+
 def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
     """Bounded read model — no raw source content or secrets."""
     if not isinstance(assignment, dict):
@@ -1860,6 +1926,10 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
         reviewed_quantity = _projected_reviewed_quantity(step)
         if reviewed_quantity is not None:
             step_view["reviewed_quantity"] = reviewed_quantity
+        if "historical_result" not in step_view:
+            quote_review_lines = _projected_quote_review_lines(step)
+            if quote_review_lines is not None:
+                step_view["quote_review_lines"] = quote_review_lines
         steps.append(step_view)
     sources = assignment.get("sources") or []
     mappings = []

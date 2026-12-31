@@ -1252,6 +1252,162 @@ function hasCurrentDisplayedFreightLessonReceipt(
   ));
 }
 
+function validQuoteReviewLines(step: AssignmentStep): string[] | null {
+  if (
+    step.status !== "applied"
+    || step.adapter !== "quote.calculate"
+    || step.historical_result === true
+  ) {
+    return null;
+  }
+  const lines = step.quote_review_lines;
+  if (!Array.isArray(lines) || lines.length === 0) return null;
+  if (!lines.every((line) => typeof line === "string" && line.trim() !== "")) {
+    return null;
+  }
+  return lines;
+}
+
+type QuoteReviewTableRow = {
+  label: string;
+  amount: string;
+};
+
+type QuoteReviewEntry =
+  | { kind: "table"; rows: QuoteReviewTableRow[] }
+  | { kind: "prose"; text: string };
+
+function splitQuoteReviewPipeRow(line: string): string[] | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("|") || !trimmed.endsWith("|")) return null;
+  return trimmed.slice(1, -1).split("|").map((cell) => cell.trim());
+}
+
+function parseQuoteReviewTable(block: string[]): QuoteReviewTableRow[] | null {
+  if (block.length < 3) return null;
+  const header = splitQuoteReviewPipeRow(block[0]);
+  if (
+    !header
+    || header.length !== 2
+    || header[0].toLowerCase() !== "summary"
+    || header[1].toLowerCase() !== "amount"
+  ) {
+    return null;
+  }
+  const separator = splitQuoteReviewPipeRow(block[1]);
+  if (
+    !separator
+    || separator.length !== 2
+    || !separator.every((cell) => /^:?-{1,}:?$/.test(cell))
+  ) {
+    return null;
+  }
+  const rows: QuoteReviewTableRow[] = [];
+  for (const line of block.slice(2)) {
+    const cells = splitQuoteReviewPipeRow(line);
+    if (!cells || cells.length !== 2 || !cells[0] || !cells[1]) return null;
+    rows.push({ label: cells[0], amount: cells[1] });
+  }
+  return rows.length > 0 ? rows : null;
+}
+
+function parseQuoteReviewEntries(lines: string[]): {
+  entries: QuoteReviewEntry[];
+  hasPipeLine: boolean;
+} {
+  const entries: QuoteReviewEntry[] = [];
+  let hasPipeLine = false;
+  let index = 0;
+  while (index < lines.length) {
+    if (!lines[index].includes("|")) {
+      entries.push({ kind: "prose", text: lines[index] });
+      index += 1;
+      continue;
+    }
+    hasPipeLine = true;
+    const start = index;
+    while (index < lines.length && lines[index].includes("|")) index += 1;
+    const rows = parseQuoteReviewTable(lines.slice(start, index));
+    if (rows) entries.push({ kind: "table", rows });
+  }
+  return { entries, hasPipeLine };
+}
+
+function isQuoteReviewTotalLabel(label: string): boolean {
+  return /(?:^|\s)total$/i.test(label.trim());
+}
+
+function isRawQuoteTotalMeasure(value: unknown): boolean {
+  return typeof value === "string" && value.toLowerCase().includes("quote_total");
+}
+
+function QuoteMathReview({ step }: { step: AssignmentStep }) {
+  const lines = validQuoteReviewLines(step);
+  if (!lines) return null;
+  const { entries, hasPipeLine } = parseQuoteReviewEntries(lines);
+  if (entries.length === 0) return null;
+  return (
+    <details
+      className="mt-2 max-w-[40rem] rounded-md border border-border bg-card p-2 text-base leading-6 text-foreground"
+      data-testid={`assignment-result-quote-review-${step.step_id}`}
+    >
+      <summary className="list-item min-h-[44px] cursor-pointer rounded-sm py-2.5 font-semibold text-base leading-6 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 focus-visible:ring-offset-card dark:focus-visible:ring-indigo-300">
+        Check quote math
+      </summary>
+      {hasPipeLine ? (
+        <div className="mt-1 min-w-0 max-w-[40rem] space-y-1 text-base leading-6 text-foreground">
+          {entries.map((entry, index) => {
+            if (entry.kind === "prose") {
+              return (
+                <p
+                  key={`prose-${index}`}
+                  className="break-words [overflow-wrap:anywhere]"
+                >
+                  {entry.text}
+                </p>
+              );
+            }
+            return (
+              <dl
+                key={`table-${index}`}
+                className="min-w-0 max-w-[40rem] space-y-1 text-base leading-6 text-foreground"
+                data-testid={`assignment-result-quote-review-table-${step.step_id}`}
+              >
+                {entry.rows.map((row, rowIndex) => {
+                  const isTotal = isQuoteReviewTotalLabel(row.label);
+                  return (
+                    <div
+                      key={`${row.label}-${rowIndex}`}
+                      className={`grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,7em),1fr))] gap-x-2 ${
+                        isTotal ? "border-t border-border pt-1.5 font-semibold" : ""
+                      }`}
+                    >
+                      <dt className={`min-w-0 text-muted-foreground${isTotal ? " font-semibold" : ""}`}>
+                        {row.label}
+                      </dt>
+                      <dd className={`min-w-0 text-right tabular-nums${isTotal ? " font-semibold" : ""}`}>
+                        {row.amount}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            );
+          })}
+        </div>
+      ) : (
+        <ul className="mt-1 min-w-0 max-w-[40rem] list-disc space-y-1 pl-5 text-base leading-6 text-foreground">
+          {lines.map((line, index) => (
+            <li key={index} className="break-words [overflow-wrap:anywhere]">
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
 function SourceFormulaEvidence({
   steps,
   sourceStepId,
@@ -7935,6 +8091,7 @@ export function AssignmentPanel({
                           {s.result_value} {s.result_unit || ""}
                         </span>
                       ) : null}
+                      <QuoteMathReview step={s} />
                       <FreightGuidanceAudit
                         stepId={s.step_id}
                         freight={s.reviewed_freight}
@@ -7951,7 +8108,11 @@ export function AssignmentPanel({
                         steps={s.historical_result ? [] : detail.assignment.steps}
                       />
                       {s.result_measure
-                      && s.result_measure.trim() !== (s.result_unit || "").trim() ? (
+                      && s.result_measure.trim() !== (s.result_unit || "").trim()
+                      && !(
+                        validQuoteReviewLines(s)
+                        && isRawQuoteTotalMeasure(s.result_measure)
+                      ) ? (
                         <span className="text-muted-foreground">
                           {" "}· {s.result_measure}
                         </span>

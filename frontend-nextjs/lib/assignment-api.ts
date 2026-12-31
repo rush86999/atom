@@ -43,6 +43,7 @@ export interface AssignmentStep {
   result_measure?: string | null;
   result_sources?: Array<{ kind: string; resource_id: string; version: string }>;
   result_breakdown?: { item_subtotal: string; freight: string; tax_amount: string; tax_treatment: "added" | "included" };
+  quote_review_lines?: string[];
   row_scope?: { column: string; selected_count: number };
   aggregate_proof?: {
     operation: "sum" | "count";
