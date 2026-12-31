@@ -16,6 +16,31 @@ the source rows, then download the document. Nothing is emailed.
 
 ![Completed sample showing the CSV calculation, USD 232,990.00 total and Word download](docs/demo/evidence/browser-sample-result.png)
 
+<details>
+<summary><strong>Try a review here on GitHub</strong> · Would you approve a draft for USD 768.40?</summary>
+
+This is a fictional exercise using the same [price sheet](sample-workspace/sample_quote.csv).
+The screenshot above totals all five rows. For this new request, a customer
+wants **two laser nozzle packs**. Row 6 lists USD 340.00 each. The agreed
+freight is USD 20.00 and the sample tax amount is USD 88.40.
+
+A draft says “Your total including freight and tax is USD 768.40.”
+What would you change before sending it?
+
+<details>
+<summary>Check your decision</summary>
+
+**Hold the draft.** It leaves out freight. Two packs cost USD 680.00.
+Adding USD 20.00 freight and USD 88.40 tax gives **USD 788.40**.
+
+Check both the quote and the reply before approving either.
+[Recreate the two-item quote in Atom](docs/demo/REVIEWED_QUOTE.md)
+or [see how to correct a quote](docs/getting_started/reviewed-totals.md#prepare-a-quote-from-a-price-sheet).
+
+</details>
+
+</details>
+
 ## Where Atom helps
 
 - **Review a calculation.** Trace a quote or grant assessment back to the
