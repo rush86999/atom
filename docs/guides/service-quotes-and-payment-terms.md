@@ -18,7 +18,20 @@ For a technician working 2.5 hours at CAD 120 per hour, travel at CAD 80 per tri
 
 Give each line an item ID, quantity, selling unit, unit price, price basis, currency and category. For services, use an explicit service category and a rate or contract basis. A visit or fixed job uses a quantity of one. Keep the rate unit consistent with the selling unit. Supply pack size for parts. If a shop has a minimum call-out time or a travel zone, confirm the billable quantity and applicable rate first.
 
-Set the document tax explicitly. Use a rate as a decimal fraction, a confirmed amount, or an explicit exemption. A line can override a document rate with its own tax descriptor. For a tax-inclusive price use `{"basis":"rate","rate":"0.13","inclusive":true}`. Check the calculation receipt for extracted tax and net amounts. The ordinary line-item rate path excludes freight from taxable goods. Confirm freight treatment before using that path.
+Set the document tax explicitly. Use a rate as a decimal fraction, a confirmed amount, or an explicit exemption. A line can override a document rate with its own tax descriptor. For a tax-inclusive price use `{"basis":"rate","rate":"0.13","inclusive":true}`. Check the calculation receipt for extracted tax and net amounts. Confirm whether freight is taxable before preparing the quote.
+
+### Show how freight affects tax
+
+For a structured quote, put the confirmed treatment in `calculation.tax`. Omit `freight_taxable` to keep the existing calculation, which excludes freight from the ordinary rate calculation. Use a JSON boolean when the business has made the choice explicit.
+
+| Fictional terms for CAD 475 in work and parts plus CAD 25 freight | Tax on work and parts | Tax on freight | Total |
+| --- | ---: | ---: | ---: |
+| `{"basis":"rate","rate":"0.13","freight_taxable":true}` | 61.75 | 3.25 | 565.00 |
+| `{"basis":"rate","rate":"0.13","freight_taxable":false}` | 61.75 | 0.00 | 561.75 |
+
+With `true`, Atom applies the exclusive document rate to the rounded freight charge and rounds the freight tax separately. Check `calculation_receipt.tax.freight_tax` before approving the total. Any eligible card fee uses the resulting total, including tax and freight. The example rate is illustrative.
+
+Use this option only for structured quotes with confirmed terms. A fixed tax amount, inclusive document tax, or exemption cannot be combined with `true`. Leave the setting out of margin calculations and quotes bound to compiled terms. If the business needs a different rate for freight or the treatment is unclear, ask the reviewer to confirm the amounts before using the quote.
 
 ## Distinguish charges from payment options
 
