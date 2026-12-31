@@ -3234,13 +3234,43 @@ async def run_tests(
 # ---------------------------------------------------------------------------
 # Constraint probe — what the agent can rely on before iterating
 # ---------------------------------------------------------------------------
+def run_support_probe(app: Any, deps: Any) -> Dict[str, Any]:
+    """Shared rootfs + runtime checks; never scans, saves, or executes."""
+    import os
+
+    from core.mini_app_runtime import get_miniapp_rootfs_dir, get_miniapp_runtime
+
+    rootfs: Optional[Dict[str, Any]] = None
+    if deps:
+        path = os.path.join(get_miniapp_rootfs_dir(), f"miniapp-{app.id}.ext4")
+        rootfs = {
+            "path": path,
+            "present": os.path.isfile(path),
+            # docker-dev builds a Docker image from deps instead — no ext4
+            # rootfs needed on a dev host.
+            "required": not is_docker_dev_selected(),
+        }
+
+    runtime_available, runtime_reason = True, None
+    try:
+        get_miniapp_runtime()
+    except RuntimeError as e:
+        runtime_available, runtime_reason = False, str(e)
+    except Exception as e:  # noqa: BLE001
+        runtime_available, runtime_reason = False, "runtime init failed"
+
+    return {
+        "rootfs": rootfs,
+        "runtime_available": runtime_available,
+        "runtime_reason": runtime_reason,
+    }
+
+
 def status_probe(app: Any, db: Session, viewer: Any = None) -> Dict[str, Any]:
     """Return the app's authoring constraints: syntax, scopes, deps, rootfs, FC."""
-    import os
 
     from core.canvas_logic_service import CanvasLogicService
     from core.mini_app_db_service import db_store_enabled
-    from core.mini_app_runtime import get_miniapp_rootfs_dir, get_miniapp_runtime
     from core.package_dependency_scanner import PackageDependencyScanner
 
     manifest = app.manifest or {}
@@ -3261,24 +3291,10 @@ def status_probe(app: Any, db: Session, viewer: Any = None) -> Dict[str, Any]:
         except Exception as e:  # noqa: BLE001
             scan = {"safe": False, "error": "scan failed"}
 
-    rootfs: Optional[Dict[str, Any]] = None
-    if deps:
-        path = os.path.join(get_miniapp_rootfs_dir(), f"miniapp-{app.id}.ext4")
-        rootfs = {
-            "path": path,
-            "present": os.path.isfile(path),
-            # docker-dev builds a Docker image from deps instead — no ext4
-            # rootfs needed on a dev host.
-            "required": not is_docker_dev_selected(),
-        }
-
-    runtime_available, runtime_reason = True, None
-    try:
-        get_miniapp_runtime()
-    except RuntimeError as e:
-        runtime_available, runtime_reason = False, str(e)
-    except Exception as e:  # noqa: BLE001
-        runtime_available, runtime_reason = False, "runtime init failed"
+    support = run_support_probe(app, deps)
+    rootfs = support["rootfs"]
+    runtime_available = support["runtime_available"]
+    runtime_reason = support["runtime_reason"]
 
     return {
         "app_id": app.id,

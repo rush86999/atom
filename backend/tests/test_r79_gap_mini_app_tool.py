@@ -415,3 +415,34 @@ class TestTestsHistoryRevertStatus:
                 result = await mat.mini_app_status({"app_id": "app-1"}, _viewer_context())
         assert result["success"] is True
         assert result["status"] == {"stage": "authoring"}
+
+    async def test_run_support_skips_scanner_and_hides_details(self, patched_db):
+        app = _make_app()
+        app.manifest = {**(app.manifest or {}), "dependencies": ["requests"]}
+        with patched_db(MiniApp, app):
+            with patch("core.package_dependency_scanner.PackageDependencyScanner") as scanner:
+                with patch("core.mini_app_runtime.get_miniapp_rootfs_dir", return_value="/secret/rootfs"), \
+                     patch("core.mini_app_runtime.get_miniapp_runtime", side_effect=RuntimeError("secret reason")), \
+                     patch("core.mini_app_service.is_docker_dev_selected", return_value=False):
+                    result = await mat.mini_app_run_support({"app_id": "app-1"}, _viewer_context())
+            scanner.assert_not_called()
+        assert result == {
+            "success": True,
+            "status": {
+                "app_id": "app-1",
+                "runtime": {"available": False},
+                "rootfs": {"present": False, "required": True},
+            },
+        }
+        assert "/secret" not in str(result)
+        assert "secret reason" not in str(result)
+        assert "scan" not in str(result)
+
+    async def test_run_support_denies_nonowner(self, patched_db):
+        app = _make_app()
+        app.manifest = {**(app.manifest or {}), "dependencies": ["requests"]}
+        nonowner = type("Viewer", (), {"id": "__not_owner__"})()
+        with patched_db(MiniApp, app):
+            with patch.object(mat, "_require_actor", return_value=nonowner):
+                result = await mat.mini_app_run_support({"app_id": "app-1"}, _viewer_context())
+        assert result == {"success": False, "error": "Not the app owner"}
