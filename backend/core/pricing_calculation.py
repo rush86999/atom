@@ -3000,17 +3000,90 @@ async def calculate_expression_from_query(
 # and invokes deterministically, and asks ONLY necessary questions.
 # ---------------------------------------------------------------------------
 
+#: Unmistakable literal-text asks only: quote a text object
+#: (sentence/passage/paragraph/wording/excerpt/text/description) after a
+#: small one-line modifier phrase, or quote a delimited span ONLY with an
+#: explicit textual marker (exactly/verbatim/word for word) before or
+#: after the span. A bare quoted SKU is not a literal-text target. Tight
+#: word and clause bounds keep incidental prose local so a separate
+#: genuine pricing clause remains visible.
+_QUOTED_SPAN = (
+    r"\"[^\"\n]{1,400}\""
+    r"|(?<![A-Za-z0-9])'[^'\n]{1,400}'(?![A-Za-z0-9])"
+    r"|“[^”\n]{1,400}”|‘[^’\n]{1,400}’"
+)
+_LITERAL_MARKER = r"(?:exactly|verbatim|word[ \t]+for[ \t]+word)\b"
+_QUOTE_MODIFIER = (
+    r"(?:me|us|back|please|exactly|verbatim|word[ \t]+for[ \t]+word)"
+)
+_PLAIN_QUOTE_MODIFIER = r"(?:me|us|back|please)"
+
+_LITERAL_QUOTE_RE = _re.compile(
+    r"\bquote\b(?:"
+    # Text-object citation target (unchanged; no marker required).
+    r"(?:[ \t]+" + _QUOTE_MODIFIER + r"){0,4}"
+    r"[ \t]*[:,]?[ \t]*"
+    r"(?:(?!(?:and|then|or|but|for|of|to|from|in|on|at|with|about|as|by|"
+    r"per|into|over|under|quote|estimate|calculate|compute)\b)"
+    r"[A-Za-z0-9][A-Za-z0-9'’-]*[ \t]+){0,4}?"
+    r"(?:sentences?|passages?|paragraphs?|wording|excerpts?|texts?|"
+    r"descriptions?)\b"
+    # A quoted target attached to the text object is part of the literal
+    # citation, not a separate pricing clause.
+    r"(?:[ \t]*[:,]?[ \t]*(?:" + _QUOTED_SPAN + r"))?"
+    r"|"
+    # Delimited span(s) with an explicit marker BEFORE the span.
+    r"(?:[ \t]+" + _PLAIN_QUOTE_MODIFIER + r"){0,4}"
+    r"[ \t]+" + _LITERAL_MARKER +
+    r"(?:[ \t]+" + _QUOTE_MODIFIER + r"){0,4}"
+    r"[ \t]*[:,]?[ \t]*"
+    r"(?:" + _QUOTED_SPAN + r")"
+    r"(?:[ \t]*[:,]?[ \t]*(?:" + _QUOTED_SPAN + r"))?"
+    r"|"
+    # Delimited span(s) with an explicit marker AFTER the span.
+    r"(?:[ \t]+" + _QUOTE_MODIFIER + r"){0,4}"
+    r"[ \t]*[:,]?[ \t]*"
+    r"(?:" + _QUOTED_SPAN + r")"
+    r"(?:[ \t]*[:,]?[ \t]*(?:" + _QUOTED_SPAN + r"))?"
+    r"[ \t]*[:,]?[ \t]*" + _LITERAL_MARKER +
+    r")",
+    _re.IGNORECASE)
+
+
+def _has_natural_estimate_ask(text: str) -> bool:
+    """Whether an ordinary estimate/service-job ask is present. Literal
+    citation targets (including an attached quoted target) are masked
+    first, and the soft quote/estimate binding stays inside one
+    sentence/clause, so a public-page read that asks to quote a sentence
+    about a service is not a calculation while genuine pricing clauses
+    in the same message remain recognized."""
+    raw = str(text or "")
+    if not raw:
+        return False
+    masked = _LITERAL_QUOTE_RE.sub(
+        lambda m: " " * len(m.group(0)), raw)
+    return bool(_NAT_ESTIMATE_RE.search(masked))
+
+
 #: An estimate/service-job ask (the non-pricing family). A
 #: RECALCULATE-that-estimate ask belongs here too — "recalculate"
 #: alone is matched by message_requires_calculation, but the family
 #: resolver must also recognize it or the ask falls through every
-#: lane and the reply narrates memory (live round 74).
+#: lane and the reply narrates memory (live round 74). The soft
+#: quote/estimate binding stops at sentence/clause boundaries while
+#: allowing decimal amounts and commas internal to amounts; callers use
+#: _has_natural_estimate_ask so literal citation targets are masked
+#: without losing a separate real pricing clause.
 _NAT_ESTIMATE_RE = _re.compile(
-    r"\b(?:estimate|quote)\b.*\b(?:job|service|work)\b"
+    r"\b(?:estimate|quote)\b(?:[^.!?\n;,]|\.(?=\d)|(?<=\d),(?=\d))*?"
+    r"\b(?:job|service|work)\b"
     r"|\bservice\s+(?:job\s+)?estimate\b"
     r"|\bjob\s+(?:estimate|cost)\b"
-    r"|\brecalculate\b[^.?!\n]*\bestimate\b",
-    _re.IGNORECASE | _re.DOTALL)
+    r"|\b(?:calculate|compute|work\s+out|figure)\s+"
+    r"(?:(?:a|an|the|this|that)\s+)?(?:job|service|work)\s+"
+    r"(?:quote|estimate)\b"
+    r"|\brecalculate\b[^.!?\n]*\bestimate\b",
+    _re.IGNORECASE)
 
 #: A selling-price ask (the workbook family).
 _NAT_PRICE_RE = _re.compile(
@@ -3283,7 +3356,7 @@ async def calculate_natural_from_query(
     lessons = _workspace_lessons(user_id, workspace_id)
 
     # --- the estimate family (taught expressions) ---------------------
-    if _NAT_ESTIMATE_RE.search(q) or "taught rate" in q.lower():
+    if _has_natural_estimate_ask(q) or "taught rate" in q.lower():
         exprs = parse_taught_expressions(lessons)
         if not exprs:
             return _grounded(
@@ -3514,7 +3587,7 @@ def record_pending_for_failed_calc_ask(
         q = str(message or "").strip()
         if not q or not conversation_id:
             return False
-        if not (_NAT_ESTIMATE_RE.search(q) or "taught rate" in q.lower()):
+        if not (_has_natural_estimate_ask(q) or "taught rate" in q.lower()):
             return False
         if _pending_calc_question(conversation_id, workspace_id) is not None:
             return False  # the lane already asked; its question stands
@@ -3549,7 +3622,7 @@ def message_requires_calculation(message: str) -> bool:
         return False
     if _WB_QUERY_RE.search(m) or _EXPR_QUERY_RE.match(m):
         return True
-    if _NAT_ESTIMATE_RE.search(m):
+    if _has_natural_estimate_ask(m):
         return True
     if _NAT_PRICE_RE.search(m):
         return True
