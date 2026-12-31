@@ -39,6 +39,15 @@ type TurnBoundMessage = ChatMessageData & {
     pending?: boolean;
     /** The agent that produced this turn, when the frame carried one. */
     agentId?: string;
+    /** Exact identity of a persisted failure, so its synthetic POST bubble and
+     * durable history row converge in either arrival order. */
+    failureIdentity?: FailureIdentity;
+};
+
+type FailureIdentity = {
+    sessionId?: string;
+    executionId?: string;
+    errorType?: string;
 };
 
 const CHECKING_ANSWER_STATUS = "Checking answer...";
@@ -87,6 +96,19 @@ const isFailedHistoryResponse = (response: any): boolean => {
 
 const optionalHistoryString = (value: unknown): string | undefined =>
     typeof value === "string" && value.trim() ? value : undefined;
+
+const responseFailureType = (response: any): string | undefined =>
+    optionalHistoryString(response?.error_code)
+    || optionalHistoryString(response?.failure_reason)
+    || optionalHistoryString(response?.outcome);
+
+const sameFailureIdentity = (a?: FailureIdentity, b?: FailureIdentity): boolean => {
+    if (!a || !b || !a.sessionId || !b.sessionId || a.sessionId !== b.sessionId) return false;
+    return !!a.executionId
+        && a.executionId === b.executionId
+        && !!a.errorType
+        && a.errorType === b.errorType;
+};
 
 /** The legacy `streaming:*` stream, when the frame names one. The main chat's
  * own orchestrator does NOT emit these (it emits chat_token*), but
@@ -241,16 +263,14 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             if (response && response.status === 200) {
                 const data = response.data || {};
                 if (data.messages && Array.isArray(data.messages)) {
-                    const chatMessages: ChatMessageData[] = [];
+                    const chatMessages: TurnBoundMessage[] = [];
 
                     data.messages.forEach((historyItem: any, idx: number) => {
                         const responseObject = historyItem.response && typeof historyItem.response === 'object'
                             ? historyItem.response : {};
                         const failed = isFailedHistoryResponse(responseObject);
                         const errorCode = failed
-                            ? (optionalHistoryString(responseObject.error_code)
-                                || optionalHistoryString(responseObject.failure_reason)
-                                || optionalHistoryString(responseObject.outcome))
+                            ? responseFailureType(responseObject)
                             : undefined;
                         const partialOutcome = failed
                             ? undefined
@@ -258,6 +278,11 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         const persistedModel = optionalHistoryString(responseObject.model);
                         const persistedProvider = optionalHistoryString(responseObject.provider);
                         const executionId = optionalHistoryString(historyItem.execution_id);
+                        const failureIdentity: FailureIdentity | undefined = failed ? {
+                            sessionId: sid,
+                            executionId,
+                            errorType: errorCode,
+                        } : undefined;
 
                         // Prefer the durable backend message id (needed by
                         // fork-from-here); fall back to a positional id for
@@ -293,6 +318,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 reasoning: historyItem.reasoning || undefined,
                                 workbookResult: historyItem.workbook_result || undefined,
                                 ...(errorCode ? { errorCode } : {}),
+                                ...(failureIdentity ? { failureIdentity } : {}),
                                 ...(partialOutcome ? { outcome: partialOutcome } : {}),
                                 ...(executionId ? { executionId } : {}),
                                 ...(persistedModel ? { model: persistedModel } : {}),
@@ -310,6 +336,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 actions: assistantContent.suggested_actions || [],
                                 reasoning: historyItem.reasoning || undefined,
                                 ...(errorCode ? { errorCode } : {}),
+                                ...(failureIdentity ? { failureIdentity } : {}),
                                 ...(partialOutcome ? { outcome: partialOutcome } : {}),
                                 ...(executionId ? { executionId } : {}),
                                 ...(persistedModel ? { model: persistedModel } : {}),
@@ -325,10 +352,15 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     // that optimistic message (ids are Date.now() strings,
                     // never `msg_*_${idx}`) must survive the history landing,
                     // otherwise sends during history load silently vanish.
+                    const historyFailureIdentities = chatMessages
+                        .map((m) => m.failureIdentity)
+                        .filter((identity): identity is FailureIdentity => !!identity);
                     const historyIds = new Set(chatMessages.map((m) => m.id));
                     setMessages((prev) => [
                         ...chatMessages,
-                        ...prev.filter((m) => !historyIds.has(m.id)),
+                        ...prev.filter((m) => !historyIds.has(m.id)
+                            && !historyFailureIdentities.some((identity) =>
+                                sameFailureIdentity(m.failureIdentity, identity))),
                     ]);
                 }
             }
@@ -529,7 +561,8 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 // Prefer the execution this panel actually bound its stream to;
                 // an HTTP echo of a different id must not delete another turn's
                 // draft.
-                const discardedBusyExecutionId = turn.localExecution() || busyExecutionId || null;
+                const boundExecutionId = turn.localExecution();
+                const discardedBusyExecutionId = boundExecutionId || busyExecutionId || null;
                 if (discardedBusyExecutionId) {
                     _discardedExecutionsRef.current.add(discardedBusyExecutionId);
                 }
@@ -537,24 +570,44 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     `model-busy-${busyExecutionId || Date.now()}`;
                 const streamedBusyMessageId =
                     `model-busy-${discardedBusyExecutionId || Date.now()}`;
-                setMessages(prev => [
-                    ...prev.filter(m => !(
+                const httpExecutionId = optionalHistoryString(busyExecutionId);
+                const failureIdentity: FailureIdentity = {
+                    sessionId: (() => {
+                        const responseSessionId = optionalHistoryString(data.session_id);
+                        return responseSessionId && responseSessionId !== "unknown"
+                            ? responseSessionId
+                            : optionalHistoryString(sessionId);
+                    })(),
+                    executionId: boundExecutionId && httpExecutionId
+                        && boundExecutionId !== httpExecutionId
+                        ? undefined
+                        : httpExecutionId || boundExecutionId || undefined,
+                    errorType: responseFailureType(data) || "model_busy",
+                };
+                const busyFailureMessage: TurnBoundMessage = {
+                    id: busyMessageId,
+                    type: "error",
+                    content: isBusyStreamErrorText(data.message)
+                        ? BUSY_STREAM_ERROR_TEXT
+                        : (data.message || BUSY_STREAM_ERROR_TEXT),
+                    errorCode: "model_busy",
+                    timestamp: new Date(),
+                    failureIdentity,
+                };
+                setMessages(prev => {
+                    const messagesWithoutBusy = prev.filter(m => !(
                         (m.type === "assistant"
                          && !!discardedBusyExecutionId
                          && m.id === streamBubbleId(discardedBusyExecutionId))
                         || (m.type === "error"
                          && (m.id === busyMessageId || m.id === streamedBusyMessageId))
-                    )),
-                    {
-                        id: busyMessageId,
-                        type: "error",
-                        content: isBusyStreamErrorText(data.message)
-                            ? BUSY_STREAM_ERROR_TEXT
-                            : (data.message || BUSY_STREAM_ERROR_TEXT),
-                        errorCode: "model_busy",
-                        timestamp: new Date(),
-                    },
-                ]);
+                    ));
+                    if (messagesWithoutBusy.some(m => m.id === busyMessageId
+                            || sameFailureIdentity(m.failureIdentity, failureIdentity))) {
+                        return messagesWithoutBusy;
+                    }
+                    return [...messagesWithoutBusy, busyFailureMessage];
+                });
                 return false;
             }
 
@@ -672,26 +725,40 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 if (discardedExecutionId) {
                     _discardedExecutionsRef.current.add(discardedExecutionId);
                 }
+                const failureIdentity: FailureIdentity = {
+                    sessionId: (() => {
+                        const responseSessionId = optionalHistoryString(data.session_id);
+                        return responseSessionId && responseSessionId !== "unknown"
+                            ? responseSessionId
+                            : optionalHistoryString(sessionId);
+                    })(),
+                    executionId: boundExecutionId && httpExecutionId
+                        && boundExecutionId !== httpExecutionId
+                        ? undefined
+                        : httpExecutionId || boundExecutionId || undefined,
+                    errorType: responseFailureType(data),
+                };
                 const failureId = `failure-${data.error_code || "unknown"}-${
                     discardedExecutionId || Date.now()}`;
-                setMessages(prev => [
-                    ...prev.filter(m => {
-                        if (m.id === failureId) return false;
-                        // Remove ONLY this turn's bound provisional assistant,
-                        // by its exact execution-keyed bubble id — never by
-                        // text/type, and never by an HTTP id that differs from
-                        // what this panel streamed under.
-                        if (!discardedExecutionId || m.type !== "assistant") return true;
-                        return m.id !== streamBubbleId(discardedExecutionId);
-                    }),
-                    {
-                        id: failureId,
-                        type: "error",
-                        content: data.message,
-                        errorCode: data.error_code || undefined,
-                        timestamp: new Date(),
-                    },
-                ]);
+                const failureMessage: TurnBoundMessage = {
+                    id: failureId,
+                    type: "error",
+                    content: data.message,
+                    errorCode: data.error_code || undefined,
+                    timestamp: new Date(),
+                    failureIdentity,
+                };
+                setMessages(prev => {
+                    const messagesWithoutDraft = prev.filter(m =>
+                        !discardedExecutionId || m.type !== "assistant"
+                        || m.id !== streamBubbleId(discardedExecutionId),
+                    );
+                    if (messagesWithoutDraft.some(m => m.id === failureId
+                            || sameFailureIdentity(m.failureIdentity, failureIdentity))) {
+                        return messagesWithoutDraft;
+                    }
+                    return [...messagesWithoutDraft, failureMessage];
+                });
                 return false;
             }
 
@@ -1171,21 +1238,31 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 const busyExecutionId = action.execution;
                 const busyMessageId =
                     `model-busy-${busyExecutionId || Date.now()}`;
+                const failureIdentity: FailureIdentity = {
+                    sessionId: optionalHistoryString(sessionId),
+                    executionId: optionalHistoryString(busyExecutionId),
+                    errorType: "model_busy",
+                };
                 setMessages(prev => {
                     if (_discardedExecutionsRef.current.has(action.execution)) return prev;
+                    const messagesWithoutBusy = prev.filter(m => !(
+                        (m.type === "assistant"
+                         && !!busyExecutionId
+                         && m.id === streamBubbleId(busyExecutionId))
+                        || (m.type === "error" && m.id === busyMessageId)
+                    ));
+                    if (messagesWithoutBusy.some(m => sameFailureIdentity(m.failureIdentity, failureIdentity))) {
+                        return messagesWithoutBusy;
+                    }
                     return [
-                        ...prev.filter(m => !(
-                            (m.type === "assistant"
-                             && !!busyExecutionId
-                             && m.id === streamBubbleId(busyExecutionId))
-                            || (m.type === "error" && m.id === busyMessageId)
-                        )),
+                        ...messagesWithoutBusy,
                         {
                             id: busyMessageId,
                             type: "error",
                             content: BUSY_STREAM_ERROR_TEXT,
                             errorCode: "model_busy",
                             timestamp: new Date(),
+                            failureIdentity,
                         },
                     ];
                 });
