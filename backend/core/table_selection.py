@@ -38,18 +38,47 @@ _CALC_WORD_RE = re.compile(
     re.IGNORECASE,
 )
 # Row/column nouns that are the bounded object of an explicit negative
-# write constraint do not make the turn a selection request.
-_NEGATED_WRITE_SELECTION_RE = re.compile(
-    r"\b(?:do\s+not|never|don['’]t|must\s+not|without)\s+"
-    r"(?:(?:send|share|return|provide|give|output|touch|change|modify|"
-    r"edit|update|alter|overwrite|write|delete|insert|append|add|create|"
-    r"remove|replace)\s+anything\s+or\s+)?"
+# write constraint do not make the turn a selection request. Coordinated
+# verbs/objects inside that constraint are bounded and stay within a clause.
+_WRITE_VERB = (
     r"(?:modify|modifying|change|changing|edit|editing|update|updating|"
     r"alter|altering|overwrite|overwriting|write|writing|delete|deleting|"
     r"insert|inserting|append|appending|add|adding|create|creating|"
-    r"remove|removing|replace|replacing)\s+"
+    r"remove|removing|replace|replacing)"
+)
+_ROW_COL_OBJECT = (
     r"(?:(?:the|any|existing|source)\s+){0,3}"
-    r"(?:rows?|records?|entries?|lines?|columns?)\b",
+    r"(?:rows?|records?|entries?|lines?|columns?)\b"
+)
+_COORD_SEP = r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)"
+# A coordinated lead-in may not cross a selection verb, a row/column noun,
+# or contrast "but": the lead must never swallow the selection's own object
+# or a positive ask.
+_NEG_LEAD_WORD = (
+    r"(?!(?:but|list|show|display|return|select|extract|give|pull|filter"
+    r"|rows?|records?|entries?|lines?|columns?)\b)"
+    r"[A-Za-z0-9][\w'’-]*"
+)
+_NEG_LEAD_WORD_SEP = (
+    rf"{_NEG_LEAD_WORD}"
+    r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:(?:and|or)\s+)?)"
+)
+# The explicit negated "return/give anything or" form is bounded and belongs
+# to the lead; ordinary selection verbs remain excluded from _NEG_LEAD_WORD.
+_NEG_LEAD_ITEM = (
+    r"(?:(?:return|give)\s+anything\s*,?\s*(?:or|and)\s+"
+    rf"|{_NEG_LEAD_WORD_SEP})"
+)
+# A single bounded tail: each coordinated item is either a write verb with
+# its object or an object, never a nested repetition of object lists.
+_NEG_WRITE_ITEM = (
+    rf"(?:{_WRITE_VERB}\s+{_ROW_COL_OBJECT}|{_ROW_COL_OBJECT})"
+)
+_NEGATED_WRITE_SELECTION_RE = re.compile(
+    r"\b(?:do\s+not|never|don['’]t|must\s+not|without)\s+"
+    rf"(?:{_NEG_LEAD_ITEM}){{0,16}}"
+    rf"{_WRITE_VERB}\s+{_ROW_COL_OBJECT}"
+    rf"(?:{_COORD_SEP}{_NEG_WRITE_ITEM}){{0,8}}",
     re.IGNORECASE,
 )
 

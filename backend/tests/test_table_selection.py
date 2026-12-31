@@ -91,6 +91,8 @@ def test_selection_classifier_ignores_negated_write_objects():
         "Return a note. Never edit the rows.",
         "Give me the result without modifying records.",
         "Show ticket HD-88 without updating the columns.",
+        "Show an answer. Do not return anything or change records.",
+        "Show an answer. Never give anything or edit rows.",
     ]
     genuine = [
         "List the open records. Do not modify records.",
@@ -105,6 +107,76 @@ def test_selection_classifier_ignores_negated_write_objects():
         assert is_table_selection_request(ask) is False, ask
         assert classify_file_operation(ask) != "table_select", ask
     for ask in genuine:
+        assert is_table_selection_request(ask) is True, ask
+        assert classify_file_operation(ask) == "table_select", ask
+
+
+def test_selection_classifier_handles_coordinated_negative_restrictions():
+    false_positives = [
+        (
+            "Show the original words and a proposed edit. Do not publish, "
+            "submit a form, send, or change records."
+        ),
+        "Give me a summary. Do not publish, submit a form, send, or change rows.",
+        "Give me a summary. Never edit, update, or delete the entries.",
+        "Give me a summary. Don't change or delete records.",
+        "Give me a summary. Do not change rows or columns.",
+        "Give me a summary. Do not change rows or delete columns.",
+        "Give me a summary. Do not change records, entries, or columns.",
+        "Give me a summary without changing rows or updating columns.",
+        "Show ticket HD-88 without updating rows or columns.",
+        (
+            "Show the original words. Do not publish, submit a form, send, "
+            "or change records, entries, or columns."
+        ),
+    ]
+    genuine = [
+        (
+            "Do not publish, submit a form, send, or change records. "
+            "Show the original rows."
+        ),
+        (
+            "Do not publish, submit a form, send, or change rows; "
+            "list the open columns."
+        ),
+        (
+            "Show the rows, but do not publish, submit a form, send, "
+            "or change records."
+        ),
+        (
+            "Show the columns and do not publish, submit a form, send, "
+            "or change rows."
+        ),
+        "Do not modify records, but list the open columns.",
+        "Do not change rows; show the open entries.",
+        "Do not edit rows, and list the open columns.",
+        "Do not change records and show the open rows.",
+        (
+            "Do not publish, submit a form, send, or change records, "
+            "and show the open rows."
+        ),
+        "Show the rows without changing records or columns.",
+    ]
+    for ask in false_positives:
+        assert is_table_selection_request(ask) is False, ask
+        assert classify_file_operation(ask) != "table_select", ask
+    for ask in genuine:
+        assert is_table_selection_request(ask) is True, ask
+        assert classify_file_operation(ask) == "table_select", ask
+
+
+def test_selection_classifier_negated_lead_preserves_row_and_column_nouns():
+    genuine = [
+        "Show results. Do not share selected rows and update records.",
+        "Show results. Do not share selected columns and update records.",
+    ]
+    unambiguous = [
+        "Show results. Do not share selected rows and change records.",
+        "Show results. Do not share selected columns and change records.",
+    ]
+    for ask in genuine:
+        assert is_table_selection_request(ask) is True, ask
+    for ask in unambiguous:
         assert is_table_selection_request(ask) is True, ask
         assert classify_file_operation(ask) == "table_select", ask
 
