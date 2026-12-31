@@ -225,6 +225,188 @@ def _prose_and_tables(reply: str) -> List[tuple]:
     return segments
 
 
+#: Markdown block starters. A sentence never crosses one of these block
+#: boundaries: a heading, status bullet or new paragraph is an independent
+#: block even when it has no sentence-ending punctuation. Without this, the
+#: whole collection of adjacent blocks up to the first period became ONE
+#: "sentence", so a heading and valid "Sent: No" bullets were reported as
+#: part of a later absence claim and deleted together with it.
+_HEADING_LINE_RE = re.compile(r"^\s{0,3}#{1,6}(?:\s|$)")
+_LIST_ITEM_LINE_RE = re.compile(r"^\s*(?:[-+*•]|\d{1,9}[.)])\s+")
+_BLOCKQUOTE_LINE_RE = re.compile(r"^\s*>")
+_BLOCKQUOTE_BLANK_RE = re.compile(r"^\s*>\s*$")
+_BLOCKQUOTE_PREFIX_RE = re.compile(r"^(?:[ \t]*>[ \t]?)+")
+_RULE_LINE_RE = re.compile(
+    r"^\s{0,3}(?:(?:([-*_])(?:\s*\1){2,})|(?:=+))\s*$")
+_SETEXT_UNDERLINE_RE = re.compile(r"^\s{0,3}(?:=+|-+)\s*$")
+#: Structural Markdown prefix of a block sentence, kept in place when the
+#: sentence's prose is rewritten (a bullet stays a bullet, a quote a quote).
+_BLOCK_PREFIX_RE = re.compile(
+    r"^(?P<prefix>"
+    r"(?:(?:[ \t]*>[ \t]?)+)?"
+    r"(?:[ \t]{0,3}#{1,6}[ \t]+"
+    r"|[ \t]*(?:[-+*•]|\d{1,9}[.)])[ \t]+)?"
+    r")")
+
+
+#: A fully formed checklist/status list item: a short label followed by a
+#: scalar status value ("- **Contacted:** No"). Unlike an open prose bullet,
+#: such an item is complete on its own line, so a following unindented line
+#: starts a separate block instead of lazily continuing the status value.
+_STATUS_LABEL_RE = re.compile(r"[A-Za-z][A-Za-z0-9 /&-]{0,39}")
+_STATUS_VALUE_RE = re.compile(
+    r"(?:no|yes|none|n/?a|not\s+applicable|not\s+yet|"
+    r"not\s+(?:sent|forwarded|contacted|published|submitted|saved|changed|"
+    r"found|available)|pending|done|complete[ds]?|sent|forwarded|"
+    r"published|submitted|unchanged|saved|draft|unknown|skipped|true|false|"
+    r"0|[1-9]\d*)",
+    re.IGNORECASE,
+)
+
+
+def _is_complete_status_item(body: str) -> bool:
+    """True for a list item that is complete on its own line.
+
+    A terminal sentence mark closes the item, as does the narrow
+    label-colon-scalar-status shape from the adjacent-block fixture. Open
+    prose bullets (e.g. ``- No file with that name``) return False so an
+    unindented next line can still lazily continue them.
+    """
+    match = _LIST_ITEM_LINE_RE.match(body)
+    if not match:
+        return False
+    content = body[match.end():].strip()
+    normalized = content.replace("*", "").replace("_", "").replace(
+        "`", "").strip()
+    if re.search(r"[.!?][\"'”’)]?$", normalized):
+        return True
+    label, sep, value = normalized.partition(":")
+    if not sep:
+        return False
+    label = label.strip()
+    value = value.strip()
+    if not label or not value:
+        return False
+    if not _STATUS_LABEL_RE.fullmatch(label) or len(label.split()) > 4:
+        return False
+    return _STATUS_VALUE_RE.fullmatch(value) is not None
+
+
+def _quote_line_leaves_paragraph_open(body: str) -> bool:
+    """True when an explicitly quoted line leaves a paragraph open.
+
+    Markdown lazy continuation lets an unmarked following line continue that
+    paragraph inside the blockquote, even after a completed sentence. A quoted
+    heading, rule or fully formed checklist/status item is closed on its own
+    line, so a following unmarked line starts an independent block instead.
+    """
+    content = _BLOCKQUOTE_PREFIX_RE.sub("", body, count=1).strip()
+    if not content:
+        return False
+    if _HEADING_LINE_RE.match(content):
+        return False
+    if _SETEXT_UNDERLINE_RE.match(content) or _RULE_LINE_RE.match(content):
+        return False
+    if _LIST_ITEM_LINE_RE.match(content):
+        return not _is_complete_status_item(content)
+    return True
+
+
+def _prose_sentence_spans(segment: str) -> List[tuple]:
+    """Return ``(start, end)`` spans of prose sentences in ``segment``.
+
+    Blocks are split on blank lines, headings, list items, blockquote
+    boundaries and horizontal rules; lines INSIDE a paragraph, list item or
+    blockquote are allowed to wrap into one sentence. Unmarked lines lazily
+    continuing an open quoted paragraph stay in that quote block, while
+    unmarked blocks after a closed quote/header/list start independently.
+    Offsets index the original ``segment`` so callers can rebuild it
+    byte-for-byte around any rewritten sentence.
+    """
+    lines = segment.splitlines(keepends=True)
+    blocks: List[tuple] = []
+    current_start: Optional[int] = None
+    current_end: Optional[int] = None
+    current_kind: Optional[str] = None
+    quote_paragraph_open = False
+    offset = 0
+
+    def close_block() -> None:
+        nonlocal current_start, current_end, current_kind
+        nonlocal quote_paragraph_open
+        if (current_start is not None and current_end is not None
+                and current_end > current_start):
+            blocks.append((current_start, current_end))
+        current_start = current_end = current_kind = None
+        quote_paragraph_open = False
+
+    for line in lines:
+        body = line.rstrip("\r\n")
+        line_end = offset + len(body)
+        stripped = body.strip()
+        if not stripped or _BLOCKQUOTE_BLANK_RE.match(body):
+            close_block()
+        elif _HEADING_LINE_RE.match(body):
+            close_block()
+            if line_end > offset:
+                blocks.append((offset, line_end))
+        elif _SETEXT_UNDERLINE_RE.match(body) or _RULE_LINE_RE.match(body):
+            close_block()
+        elif _LIST_ITEM_LINE_RE.match(body):
+            close_block()
+            current_start, current_end, current_kind = (
+                offset, line_end, "list")
+            if _is_complete_status_item(body):
+                current_kind = "complete_list"
+        elif _BLOCKQUOTE_LINE_RE.match(body):
+            if current_kind != "quote":
+                close_block()
+                current_start, current_kind = offset, "quote"
+            quote_paragraph_open = _quote_line_leaves_paragraph_open(body)
+            current_end = line_end
+        elif current_kind == "complete_list":
+            if body[:1].isspace():
+                current_end = line_end
+                current_kind = "list"
+            else:
+                close_block()
+                current_start, current_end, current_kind = (
+                    offset, line_end, "paragraph")
+        elif current_kind == "quote" and quote_paragraph_open:
+            current_end = line_end
+        elif current_kind in ("paragraph", "list"):
+            current_end = line_end
+        else:
+            close_block()
+            current_start, current_end, current_kind = (
+                offset, line_end, "paragraph")
+        offset += len(line)
+    close_block()
+
+    spans: List[tuple] = []
+    for block_start, block_end in blocks:
+        text = segment[block_start:block_end]
+        last = 0
+        for match in _SENTENCE_SPLIT_RE.finditer(text):
+            sentence_end = match.start()
+            if sentence_end > last:
+                spans.append(
+                    (block_start + last, block_start + sentence_end))
+            last = match.end()
+        if last < len(text):
+            spans.append((block_start + last, block_start + len(text)))
+    return spans
+
+
+def _rewrite_sentence(sentence: str) -> str:
+    """Rewrite a sentence's prose while retaining its block-level Markdown
+    prefix (heading marker, bullet, blockquote marker)."""
+    match = _BLOCK_PREFIX_RE.match(sentence)
+    if match:
+        return match.group("prefix") + _SCOPED_LIMITATION
+    return _SCOPED_LIMITATION
+
+
 def universal_absence_claims(reply: str) -> List[str]:
     """Sentences in ``reply`` that assert absence universally, capped at
     ``_MAX_CLAIMS``. Empty list = nothing to guard. Markdown TABLE
@@ -236,9 +418,10 @@ def universal_absence_claims(reply: str) -> List[str]:
     for is_table, segment in _prose_and_tables(reply):
         if is_table:
             continue
-        for sentence in _SENTENCE_SPLIT_RE.split(segment):
+        for start, end in _prose_sentence_spans(segment):
             if len(out) >= _MAX_CLAIMS:
                 return out
+            sentence = segment[start:end]
             if not sentence or _is_mostly_html_table(sentence):
                 continue
             for pat in _ABSENCE_RES:
@@ -435,8 +618,7 @@ def uncovered_absence_claims(reply: str, tool_block: str) -> List[str]:
 #: the absence detectors (checked against every _ABSENCE_RES pattern), or the
 #: guard would re-flag its own fallback and loop.
 _SCOPED_LIMITATION = (
-    "I did not find one in what this turn actually searched, and I can't "
-    "rule out places that were not searched.")
+    "This claim cannot be verified from the available evidence.")
 
 
 def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
@@ -454,11 +636,10 @@ def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
     """
     if not reply:
         return reply
-    # SEGMENT-PRESERVING rebuild (2026-10-03 independence audit): the old
-    # tail — " ".join(part.strip() …) — stripped newlines, so a rewrite
-    # that touched any sentence ALSO flattened every table in the reply.
-    # Rebuild per segment instead: tables verbatim, prose with its
-    # sentences space-joined.
+    # SEGMENT-PRESERVING rebuild: tables pass through verbatim, and prose is
+    # rebuilt by replacing ONLY the offending sentence spans. Newlines,
+    # blank lines, headings, bullets, quotes and untouched wrapping are kept
+    # exactly as written (the old split/join flattened them all).
     out: List[str] = []
     changed = False
     for is_table, segment in _prose_and_tables(reply):
@@ -466,22 +647,23 @@ def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
             out.append(segment)
             continue
         prose_parts: List[str] = []
-        for sentence in _SENTENCE_SPLIT_RE.split(segment):
-            if not sentence.strip():
-                continue
-            if _is_mostly_html_table(sentence):
+        position = 0
+        for start, end in _prose_sentence_spans(segment):
+            sentence = segment[start:end]
+            prose_parts.append(segment[position:start])
+            if (not sentence.strip()
+                    or _is_mostly_html_table(sentence)
+                    or not uncovered_absence_claims(sentence, tool_block)):
                 prose_parts.append(sentence)
-                continue
-            if uncovered_absence_claims(sentence, tool_block):
-                prose_parts.append(_SCOPED_LIMITATION)
-                changed = True
             else:
-                prose_parts.append(sentence)
-        if prose_parts:
-            out.append(" ".join(part.strip() for part in prose_parts))
+                prose_parts.append(_rewrite_sentence(sentence))
+                changed = True
+            position = end
+        prose_parts.append(segment[position:])
+        out.append("".join(prose_parts))
     if not changed:
         return reply
-    return "\n".join(out)
+    return "".join(out)
 
 
 def absence_correction_message(claims: List[str],

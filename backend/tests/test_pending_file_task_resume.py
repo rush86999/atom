@@ -4951,7 +4951,7 @@ def test_workbook_absence_needs_workbook_evidence():
     assert uncovered_absence_claims(reply, mailbox_block)
     stripped = strip_uncovered_absence_claims(reply, mailbox_block)
     assert "no matching row" not in stripped
-    assert "did not find one in what this turn actually searched" in stripped
+    assert "This claim cannot be verified from the available evidence." in stripped
 
 
 class TestEmailProvenanceFileAsks:
