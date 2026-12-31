@@ -561,7 +561,8 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 // Prefer the execution this panel actually bound its stream to;
                 // an HTTP echo of a different id must not delete another turn's
                 // draft.
-                const discardedBusyExecutionId = turn.localExecution() || busyExecutionId || null;
+                const boundExecutionId = turn.localExecution();
+                const discardedBusyExecutionId = boundExecutionId || busyExecutionId || null;
                 if (discardedBusyExecutionId) {
                     _discardedExecutionsRef.current.add(discardedBusyExecutionId);
                 }
@@ -569,24 +570,44 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     `model-busy-${busyExecutionId || Date.now()}`;
                 const streamedBusyMessageId =
                     `model-busy-${discardedBusyExecutionId || Date.now()}`;
-                setMessages(prev => [
-                    ...prev.filter(m => !(
+                const httpExecutionId = optionalHistoryString(busyExecutionId);
+                const failureIdentity: FailureIdentity = {
+                    sessionId: (() => {
+                        const responseSessionId = optionalHistoryString(data.session_id);
+                        return responseSessionId && responseSessionId !== "unknown"
+                            ? responseSessionId
+                            : optionalHistoryString(sessionId);
+                    })(),
+                    executionId: boundExecutionId && httpExecutionId
+                        && boundExecutionId !== httpExecutionId
+                        ? undefined
+                        : httpExecutionId || boundExecutionId || undefined,
+                    errorType: responseFailureType(data) || "model_busy",
+                };
+                const busyFailureMessage: TurnBoundMessage = {
+                    id: busyMessageId,
+                    type: "error",
+                    content: isBusyStreamErrorText(data.message)
+                        ? BUSY_STREAM_ERROR_TEXT
+                        : (data.message || BUSY_STREAM_ERROR_TEXT),
+                    errorCode: "model_busy",
+                    timestamp: new Date(),
+                    failureIdentity,
+                };
+                setMessages(prev => {
+                    const messagesWithoutBusy = prev.filter(m => !(
                         (m.type === "assistant"
                          && !!discardedBusyExecutionId
                          && m.id === streamBubbleId(discardedBusyExecutionId))
                         || (m.type === "error"
                          && (m.id === busyMessageId || m.id === streamedBusyMessageId))
-                    )),
-                    {
-                        id: busyMessageId,
-                        type: "error",
-                        content: isBusyStreamErrorText(data.message)
-                            ? BUSY_STREAM_ERROR_TEXT
-                            : (data.message || BUSY_STREAM_ERROR_TEXT),
-                        errorCode: "model_busy",
-                        timestamp: new Date(),
-                    },
-                ]);
+                    ));
+                    if (messagesWithoutBusy.some(m => m.id === busyMessageId
+                            || sameFailureIdentity(m.failureIdentity, failureIdentity))) {
+                        return messagesWithoutBusy;
+                    }
+                    return [...messagesWithoutBusy, busyFailureMessage];
+                });
                 return false;
             }
 
@@ -1217,21 +1238,31 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 const busyExecutionId = action.execution;
                 const busyMessageId =
                     `model-busy-${busyExecutionId || Date.now()}`;
+                const failureIdentity: FailureIdentity = {
+                    sessionId: optionalHistoryString(sessionId),
+                    executionId: optionalHistoryString(busyExecutionId),
+                    errorType: "model_busy",
+                };
                 setMessages(prev => {
                     if (_discardedExecutionsRef.current.has(action.execution)) return prev;
+                    const messagesWithoutBusy = prev.filter(m => !(
+                        (m.type === "assistant"
+                         && !!busyExecutionId
+                         && m.id === streamBubbleId(busyExecutionId))
+                        || (m.type === "error" && m.id === busyMessageId)
+                    ));
+                    if (messagesWithoutBusy.some(m => sameFailureIdentity(m.failureIdentity, failureIdentity))) {
+                        return messagesWithoutBusy;
+                    }
                     return [
-                        ...prev.filter(m => !(
-                            (m.type === "assistant"
-                             && !!busyExecutionId
-                             && m.id === streamBubbleId(busyExecutionId))
-                            || (m.type === "error" && m.id === busyMessageId)
-                        )),
+                        ...messagesWithoutBusy,
                         {
                             id: busyMessageId,
                             type: "error",
                             content: BUSY_STREAM_ERROR_TEXT,
                             errorCode: "model_busy",
                             timestamp: new Date(),
+                            failureIdentity,
                         },
                     ];
                 });

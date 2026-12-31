@@ -872,6 +872,31 @@ def test_standalone_text_only_output_clause_is_not_a_requested_source():
     assert sourced["action_program"] is not None, sourced
 
 
+def test_text_only_output_guidance_versus_text_input_source():
+    """Both meanings: standalone "Text only." is output guidance, while
+    "Search email and text only." keeps text as an input source."""
+    output_only = (
+        "Write Markdown status lines for the rollout using these facts: "
+        "build is green and review is pending. Text only.")
+    assert _requested_sources(output_only) == []
+    output_decision = build_turn_decision(
+        output_only, {"id": "s-text-output"}, session_id="s-text-output")
+    assert output_decision["references"]["sources"] == [], output_decision
+    assert "research" not in _kinds(output_decision), output_decision
+
+    text_input = "Search email and text only."
+    assert _requested_sources(text_input) == ["email", "text"]
+    input_decision = build_turn_decision(
+        text_input, {"id": "s-text-input"}, session_id="s-text-input")
+    assert input_decision["references"]["sources"] == [
+        "email", "text"], input_decision
+    assert "research" in _kinds(input_decision), input_decision
+
+    # A comma before "and" still coordinates the source list.
+    assert _requested_sources("Search email, and text only.") == [
+        "email", "text"]
+
+
 def test_text_only_output_label_requires_standalone_boundaries():
     """Verbs, source extensions, plurals and negatives keep text as a
     requested source, including in the turn decision."""

@@ -503,9 +503,12 @@ _CHAT_DRAFT_ONLY_RE = re.compile(
 # text source. Like the chat delivery labels, it must start at a clause
 # boundary and end at a tight terminator; a verb before it ("read the
 # text only"), a source extension ("text only from the attachment"), a
-# plural or a negative keeps text as a source.
+# coordinate source ("Search email and text only."), a plural or a
+# negative keeps text as a source. "and"/"then" are NOT boundary
+# prefixes here: they can join an object list ("email and text only")
+# where text is still an input, so they stay source wording.
 _TEXT_ONLY_OUTPUT_RE = re.compile(
-    r"(?:^|[.!?;:,\n]\s*|\b(?:and|then)\s+|\bplease\s+)"
+    r"(?:^|[.!?;:,\n]\s*|\bplease\s+)"
     r"(?:please\s+)?(?:then\s+)?"
     r"(?P<text>text)\s+only"
     r"(?=\s*(?:[.!?;:,\n]|$|\b(?:and|then|but|please)\b))",
