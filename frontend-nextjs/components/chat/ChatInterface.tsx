@@ -26,9 +26,9 @@ interface ChatInterfaceProps {
 // user has an obvious first message to send. Clicking one drops it into the
 // input box and sends immediately via the existing handleSend path.
 const EXAMPLE_PROMPTS = [
-    "Summarize the benefits of multi-agent governance",
-    "Show me a sample sales chart",
-    "Draft a welcome email for new customers",
+    "List action items from this note. Sam will book a room by Friday.",
+    "Draft a 15-minute team check-in agenda.",
+    "Make a table of deadlines. Notes due Monday, review Tuesday.",
     "What can you help me automate?",
 ];
 

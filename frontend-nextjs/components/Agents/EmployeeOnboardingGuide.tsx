@@ -135,7 +135,7 @@ export function EmployeeOnboardingGuide() {
                         <p>
                             An employee&apos;s <em>category</em> (its role) and
                             <em> description</em> (its job description) decide which
-                            company data you make available — invoices, leads, tickets
+                            company data you make available — files, messages, records
                             — it recalls at work. Keep both specific: a
                             &ldquo;Finance&rdquo; employee sees the books, not the
                             support inbox.

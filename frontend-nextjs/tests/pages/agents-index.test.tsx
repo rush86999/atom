@@ -465,7 +465,7 @@ describe("AgentsDashboard", () => {
     fireEvent.click(screen.getAllByText("Run")[0]);
     expect(screen.getByRole("heading", { name: "Run Agent" })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByPlaceholderText(/e.g. Reconcile inventory/), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Run instructions" }), {
       target: { value: "Close the books" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Run Agent" }));
@@ -552,7 +552,7 @@ describe("AgentsDashboard", () => {
     const deadlineInput = screen.getByLabelText("Deadline (optional)");
     expect(deadlineInput).toHaveAttribute("type", "datetime-local");
     fireEvent.change(deadlineInput, { target: { value: "2099-01-15T09:30" } });
-    fireEvent.change(screen.getByPlaceholderText(/e.g. Reconcile inventory/), {
+    fireEvent.change(screen.getByRole("textbox", { name: "Run instructions" }), {
       target: { value: "Close the books" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Run Agent" }));
