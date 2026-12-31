@@ -1682,15 +1682,22 @@ def _catalogue_starter_suggestion(
         load_feedback_evidence,
         select_profile_candidates,
     )
+    from core.llm.provider_policy import ProviderPolicy
+    from core.llm.route_economics import KNOWN, resolve_configured_economics
 
     handler._refresh_excluded_cache()
     if not isinstance(MODEL_QUALITY_SCORES, Mapping):
         return []
+    provider_policy = getattr(handler, "provider_policy", None)
+    policy = (
+        provider_policy if isinstance(provider_policy, ProviderPolicy) else None)
     excluded_ids = set(catalogue.get("excluded_ids", ()) or ())
     excluded_ids.update(getattr(handler, "excluded_models", ()) or ())
     candidates: List[Dict[str, Any]] = []
     for index, model_id in enumerate(catalogue.get("ids", [])):
         if model_id in excluded_ids:
+            continue
+        if policy is not None and not policy.allows(provider_id, model_id):
             continue
         if _is_placeholder_model_target(model_id):
             continue
@@ -1746,19 +1753,49 @@ def _catalogue_starter_suggestion(
 
     # Passing measured evidence outranks prior-only routes; select's quality
     # ordering and stable catalogue order break ties within each group.
-    for candidate in ranked:
-        model = candidate.get("model")
-        if (model in eligible_models
-                and candidate.get("expected_success") is not None
-                and candidate.get("evidence_state") == "measured"):
-            value = str(model)
-            if value in suggestions:
-                continue
-            if _is_benched(value):
-                continue
-            suggestions.append(value)
-            if len(suggestions) == 2:
-                return suggestions
+    measured = [
+        candidate for candidate in ranked
+        if candidate.get("model") in eligible_models
+        and candidate.get("expected_success") is not None
+        and candidate.get("evidence_state") == "measured"
+        and not _is_benched(str(candidate.get("model")))
+    ]
+    measured_models = [str(candidate["model"]) for candidate in measured]
+    if len(measured) >= 2:
+        try:
+            economics = resolve_configured_economics(
+                [{"provider": provider_id, "model": m} for m in measured_models],
+                task_text="starter model suggestion",
+                input_tokens=512, output_tokens=160)
+            prepared, known = [], []
+            for candidate in measured:
+                model = str(candidate["model"])
+                cost = economics.get((provider_id, model)) or {}
+                known.append(cost.get("state") == KNOWN)
+                prepared.append({
+                    **candidate,
+                    "cost_state": (
+                        "known" if cost.get("state") == KNOWN else "unknown"),
+                    "cost": cost.get("cost"),
+                    "cost_reason": cost.get("reason"),
+                })
+            if sum(known) >= 2 and known[0]:
+                economy = select_profile_candidates(
+                    profile, prepared, evidence=evidence, preference="economy")
+                if (isinstance(economy, Mapping)
+                        and economy.get("outcome") == "selected"):
+                    measured_models = [
+                        str(c["model"]) for c in economy.get("ranked") or ()
+                        if isinstance(c, Mapping)
+                    ]
+        except Exception:  # noqa: BLE001 — economics is advisory only
+            pass
+    for model in measured_models:
+        if model in suggestions or _is_benched(model):
+            continue
+        suggestions.append(model)
+        if len(suggestions) == 2:
+            return suggestions
     for candidate in ranked:
         if len(suggestions) == 2:
             break
