@@ -2842,6 +2842,7 @@ export function AssignmentPanel({
   const [measure, setMeasure] = useState("");
   const [customMeasure, setCustomMeasure] = useState("");
   const [businessContext, setBusinessContext] = useState("");
+  const [emailAudience, setEmailAudience] = useState("");
   const [connectedRead, setConnectedRead] = useState("");
   const [teachingTerms, setTeachingTerms] = useState("");
   const [qualification, setQualification] = useState("");
@@ -3506,7 +3507,16 @@ export function AssignmentPanel({
     )
       ? startDraft.deliverableKind
       : undefined;
-
+  const emailAudienceEligible =
+    isDocumentReply
+    || requestedOutput === "document_reply"
+    || (
+      !startDraft.employeeDecides
+      && startDraft.deliverableKind === "email_draft"
+    );
+  useEffect(() => {
+    if (!emailAudienceEligible) setEmailAudience("");
+  }, [emailAudienceEligible]);
   useEffect(() => {
     setRequesterQuoteItemColumn("");
   }, [
@@ -3764,6 +3774,9 @@ export function AssignmentPanel({
         ...(businessContext.trim()
           ? { business_category: businessContext.trim() }
           : {}),
+        ...(emailAudienceEligible && emailAudience.trim()
+          ? { audience: emailAudience.trim() }
+          : {}),
         ...(qualification.trim()
           ? { qualification: qualification.trim() }
           : {}),
@@ -3862,6 +3875,7 @@ export function AssignmentPanel({
           employeeDecides: false,
         });
         setConnectedRead("");
+        setEmailAudience("");
         const firstKey = sources[0] ? sourceKey(sources[0]) : "";
         guidedSourceChanged.current = false;
         setAutomaticSourceKey(firstKey);
@@ -4158,6 +4172,7 @@ export function AssignmentPanel({
         scopeQuery: "",
         employeeDecides: false,
       });
+      setEmailAudience("");
       setCorrectsRunId("");
       const firstKey = sources[0] ? sourceKey(sources[0]) : "";
       guidedSourceChanged.current = false;
@@ -4224,6 +4239,7 @@ export function AssignmentPanel({
         setNotice("The original submission was discarded. No task was started.");
       } else {
         setSelected(result.run_id);
+        setEmailAudience("");
         setNotice("The original task was found. No replacement was started.");
         await refreshList(); await refreshDetail(result.run_id);
       }
@@ -4648,13 +4664,14 @@ export function AssignmentPanel({
       ) : null}
       <option value="document">Document</option>
       <option value="presentation">Presentation</option>
-      <option value="email_draft">Email draft</option>
+      {!startDraft.employeeDecides ? (
+        <option value="email_draft">Email draft</option>
+      ) : null}
       {!startDraft.employeeDecides || catalogQuoteActive ? (
         <option value="document_reply">Document + total reply</option>
       ) : null}
     </select>
   );
-
   return (
     <div className={`space-y-3 text-xs text-foreground dark:[color-scheme:dark] ${className}`} data-testid="assignment-panel">
       {pendingLaunch && (
@@ -5962,6 +5979,33 @@ export function AssignmentPanel({
             ) : null}
           </div>
         ) : null}
+        {emailAudienceEligible ? (
+          <div className="w-full min-w-0">
+            <label
+              htmlFor="assignment-email-audience"
+              className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300"
+            >
+              Email audience <span className="font-normal">(optional)</span>
+            </label>
+            <input
+              id="assignment-email-audience"
+              value={emailAudience}
+              onChange={(e) => setEmailAudience(e.target.value)}
+              maxLength={200}
+              placeholder="For example, enterprise customers"
+              className="w-full min-h-11 rounded border px-3 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+              aria-label="Email audience"
+              aria-describedby="assignment-email-audience-help"
+              data-testid="assignment-email-audience-input"
+            />
+            <p
+              id="assignment-email-audience-help"
+              className="mt-0.5 text-sm leading-5 text-slate-600 dark:text-slate-300"
+            >
+              Use the audience from the approved lesson. Recipients stay unchanged.
+            </p>
+          </div>
+        ) : null}
         <input
           value={businessContext}
           onChange={(e) => setBusinessContext(e.target.value)}
@@ -6056,12 +6100,16 @@ export function AssignmentPanel({
                 deliverableKind:
                   d.deliverableKind === "document_reply"
                     ? checked ? "" : "document"
-                    : d.deliverableKind,
+                    : d.deliverableKind === "email_draft" && checked
+                      ? ""
+                      : d.deliverableKind,
               }));
             }}
             aria-label="Let the employee decide the next work"
             data-testid="assignment-employee-decides-checkbox"
-            disabled={isDocumentReply}
+            disabled={
+              isDocumentReply || startDraft.deliverableKind === "email_draft"
+            }
           />
           Let the employee decide the next supported work
         </label>
