@@ -47,4 +47,42 @@ describe("ChatMarkdown", () => {
         render(<ChatMarkdown content="plain" />);
         expect(screen.getByTestId("chat-markdown")).toBeInTheDocument();
     });
+
+    it("wraps long links within a width-constrained markdown container", () => {
+        const url = "https://example.com/" + "a".repeat(180);
+        const { container } = render(<ChatMarkdown content={`[${url}](${url})`} />);
+        const root = screen.getByTestId("chat-markdown");
+        expect(root.className).toContain("min-w-0");
+        expect(root.className).toContain("max-w-full");
+        expect(root.className).toContain("[&_a]:break-words");
+        expect(root.className).toContain("[&_a]:[overflow-wrap:anywhere]");
+        expect(container.querySelector("a")?.textContent).toBe(url);
+    });
+
+    it("wraps fenced code while preserving indentation and raw content", () => {
+        const code = [
+            "    const indented = 1;",
+            "const raw = '<div>  untouched  </div>' + '" + "x".repeat(160) + "';",
+        ].join("\n");
+        const { container } = render(<ChatMarkdown content={"```ts\n" + code + "\n```"} />);
+        const pre = container.querySelector("pre");
+        expect(pre).not.toBeNull();
+        expect(pre?.textContent).toContain(code);
+        const root = screen.getByTestId("chat-markdown");
+        expect(root.className).toContain("[&_pre]:max-w-full");
+        expect(root.className).toContain("[&_pre]:whitespace-pre-wrap");
+        expect(root.className).toContain("[&_pre]:break-words");
+        expect(root.className).toContain("[&_pre]:[overflow-wrap:anywhere]");
+        expect(root.className).toContain("[&_pre_code]:whitespace-pre-wrap");
+    });
+
+    it("keeps wide tables locally scrollable without removing desktop max width", () => {
+        const { container } = render(<ChatMarkdown content={COMPARISON_REPLY} />);
+        const root = screen.getByTestId("chat-markdown");
+        expect(root.className).toContain("max-w-full");
+        expect(root.className).toContain("[&_table]:block");
+        expect(root.className).toContain("[&_table]:overflow-x-auto");
+        expect(root.className).toContain("[&_table]:max-w-full");
+        expect(container.querySelector("table")).not.toBeNull();
+    });
 });

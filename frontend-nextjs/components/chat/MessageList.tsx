@@ -75,8 +75,11 @@ export const MessageList: React.FC<MessageListProps> = ({
     handleOpenInCanvas,
 }) => {
     return (
-        <ScrollArea className="flex-1 p-4" data-testid="message-list">
-            <div className="space-y-4 max-w-3xl mx-auto">
+        <ScrollArea
+            className="flex-1 p-4 [&_[data-radix-scroll-area-viewport]>div]:!block [&_[data-radix-scroll-area-viewport]>div]:!w-full [&_[data-radix-scroll-area-viewport]>div]:!max-w-full"
+            data-testid="message-list"
+        >
+            <div className="space-y-4 w-full min-w-0 max-w-3xl mx-auto">
                 {Array.isArray(messages) && messages.map((msg) => (
                     <ChatMessage
                         key={msg.id}
@@ -99,7 +102,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                         <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                             <Loader2 className="h-4 w-4 animate-spin text-primary" />
                         </div>
-                        <div className="flex-1 space-y-2 overflow-hidden">
+                        <div className="min-w-0 flex-1 space-y-2 overflow-hidden">
                             <div className="font-semibold text-sm">Atom Assistant</div>
                             <ChatMarkdown content={streamingContent.get(currentStreamId) || ""} />
                         </div>

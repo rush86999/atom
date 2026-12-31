@@ -346,6 +346,95 @@ describe('MessageList', () => {
 
     expect(container.textContent).toContain('Test');
   });
+
+  // Test 16: constrains Radix's display:table viewport wrapper without global changes
+  test('constrains the Radix viewport inner wrapper and preserves desktop max width', () => {
+    const { container } = renderWithProviders(
+      <MessageList
+        messages={[]}
+        currentStreamId={null}
+        streamingContent={new Map()}
+        isProcessing={false}
+        statusMessage=""
+        messagesEndRef={mockMessagesEndRef}
+        handleActionClick={mockHandleActionClick}
+        handleFeedback={mockHandleFeedback}
+      />
+    );
+
+    const root = screen.getByTestId('message-list');
+    expect(root.className).toContain('[&_[data-radix-scroll-area-viewport]>div]:!block');
+    expect(root.className).toContain('[&_[data-radix-scroll-area-viewport]>div]:!w-full');
+    expect(root.className).toContain('[&_[data-radix-scroll-area-viewport]>div]:!max-w-full');
+    const content = container.querySelector('.max-w-3xl');
+    expect(content).not.toBeNull();
+    expect(content?.className).toContain('w-full');
+    expect(content?.className).toContain('min-w-0');
+  });
+
+  // Test 17: long fenced code cannot widen the flex/card chain
+  test('constrains message flex and card widths around long assistant code', () => {
+    const messages: ChatMessageData[] = [
+      { id: 'long-code', type: 'assistant', content: '```\n' + 'x'.repeat(400) + '\n```', timestamp: new Date() },
+    ];
+
+    renderWithProviders(
+      <MessageList
+        messages={messages}
+        currentStreamId={null}
+        streamingContent={new Map()}
+        isProcessing={false}
+        statusMessage=""
+        messagesEndRef={mockMessagesEndRef}
+        handleActionClick={mockHandleActionClick}
+        handleFeedback={mockHandleFeedback}
+      />
+    );
+
+    const row = screen.getByTestId('assistant-message');
+    expect(row.className).toContain('min-w-0');
+    const column = row.querySelector('.flex-col');
+    expect(column?.className).toContain('min-w-0');
+    const card = column?.querySelector('[class*="border-none"]');
+    expect(card?.className).toContain('max-w-full');
+    expect(card?.className).toContain('min-w-0');
+
+    const markdown = screen.getByTestId('chat-markdown');
+    expect(markdown.className).toContain('min-w-0');
+    expect(markdown.className).toContain('max-w-full');
+    expect(markdown.className).toContain('[&_pre]:whitespace-pre-wrap');
+    expect(markdown.className).toContain('[&_pre]:[overflow-wrap:anywhere]');
+  });
+
+  // Test 18: long unbroken user text wraps inside its card
+  test('wraps long unbroken user text inside its card', () => {
+    const longToken = 'x'.repeat(400);
+    const messages: ChatMessageData[] = [
+      { id: 'long-user', type: 'user', content: longToken, timestamp: new Date() },
+    ];
+
+    renderWithProviders(
+      <MessageList
+        messages={messages}
+        currentStreamId={null}
+        streamingContent={new Map()}
+        isProcessing={false}
+        statusMessage=""
+        messagesEndRef={mockMessagesEndRef}
+        handleActionClick={mockHandleActionClick}
+        handleFeedback={mockHandleFeedback}
+      />
+    );
+
+    const row = screen.getByTestId('user-message');
+    const card = row.querySelector('[class*="border-none"]');
+    expect(card?.className).toContain('max-w-full');
+    expect(card?.className).toContain('min-w-0');
+    const body = card?.querySelector('[class*="whitespace-pre-wrap"]');
+    expect(body?.textContent).toBe(longToken);
+    expect(body?.className).toContain('break-words');
+    expect(body?.className).toContain('[overflow-wrap:anywhere]');
+  });
 });
 
 describe('background-run indicator', () => {
