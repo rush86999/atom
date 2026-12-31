@@ -3118,11 +3118,16 @@ class BYOKHandler:
         cache_router: Optional[CacheAwareRouter] = None,
         db_session=None,
         tier_service: Optional[CognitiveTierService] = None,
-        user_id: Optional[str] = None  # OAuth: User ID for credential resolution
+        user_id: Optional[str] = None,  # OAuth: User ID for credential resolution
+        discover_provider_models: bool = True,
     ):
         self.workspace_id = workspace_id
         self.tenant_id = tenant_id
         self.user_id = user_id  # OAuth: Store user ID for credential service
+        # Opt-out for read-only callers (e.g. onboarding status): skip the
+        # constructor-time remote catalogue discovery. Default preserves the
+        # established behavior.
+        self.discover_provider_models = discover_provider_models
         self.default_provider_id = provider_id if provider_id != "auto" else None
         self.clients: Dict[str, Any] = {}
         self.async_clients: Dict[str, Any] = {}
@@ -5570,7 +5575,8 @@ class BYOKHandler:
         # catalogue cannot be read stays "unknown", which is not the same as
         # "serves everything".
         try:
-            if "pytest" not in sys.modules:
+            if ("pytest" not in sys.modules
+                    and getattr(self, "discover_provider_models", True)):
                 self._refresh_provider_catalog()
         except Exception as _disc_err:  # noqa: BLE001 — never block init
             logger.debug(f"provider model discovery skipped: {_disc_err}")

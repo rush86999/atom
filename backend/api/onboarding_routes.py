@@ -290,7 +290,7 @@ async def get_onboarding_progress(
     """
     from core.models import AgentExecution, AgentRegistry
 
-    provider_configured = _provider_configured()
+    provider_configured = _provider_configured(db, current_user)
 
     # Mirror the visibility rules of GET /api/agents/ (AgentGovernanceService
     # ._workspace_scope_condition): NULL/"default"-workspace agents are shared
@@ -347,32 +347,187 @@ async def get_onboarding_progress(
     )
 
 
-# Env vars whose presence means a cloud LLM provider is usable without BYOK.
-_PROVIDER_ENV_KEYS = (
-    "OPENAI_API_KEY",
-    "ANTHROPIC_API_KEY",
-    "DEEPSEEK_API_KEY",
-    "OPENCODE_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "OPENROUTER_API_KEY",
-)
+# Non-chat clients are never evidence that a chat provider is configured.
+_NON_CHAT_PROVIDER_IDS = frozenset({"lux"})
+# BYOKHandler creates a placeholder Ollama client even without local config;
+# only an explicit local route or the saved wizard marker can attest Ollama.
+_PLACEHOLDER_CLIENT_IDS = frozenset({"ollama"})
+_NON_CHAT_CLIENT_IDS = _NON_CHAT_PROVIDER_IDS | _PLACEHOLDER_CLIENT_IDS
+# The standard onboarding wizard stores this tenant-owned marker instead of
+# registering a local provider.
+_OLLAMA_KEY_PROVIDER = "ollama"
+_OLLAMA_KEY_NAME = "default"
+_OLLAMA_KEY_ENVIRONMENT = "production"
+_OLLAMA_NO_KEY_MARKER = "ollama-local-no-key-required"
 
 
-def _provider_configured() -> bool:
-    """True when any LLM provider is usable: a BYOK key saved through the
-    wizard/Settings, or a provider key in the environment. File-based check —
-    cheap and safe to call per request.
+def _owned_ollama_marker(manager, tenant_id: str) -> Optional[str]:
+    """Decrypt the exact wizard marker only when ``tenant_id`` owns the entry.
+
+    ``_find_stored_key`` may fall back to a global or other-scope candidate, so
+    ownership is re-proved against the manager's live entry map before any
+    decryption. Read-only: no usage counters are touched.
     """
-    if any(os.getenv(k) for k in _PROVIDER_ENV_KEYS):
-        return True
+    entry = manager._find_stored_key(
+        _OLLAMA_KEY_PROVIDER,
+        _OLLAMA_KEY_NAME,
+        _OLLAMA_KEY_ENVIRONMENT,
+        tenant_id=tenant_id,
+    )
+    if entry is None or not isinstance(manager.api_keys, dict):
+        return None
+    key_id = next(
+        (
+            candidate_id
+            for candidate_id, stored in manager.api_keys.items()
+            if stored is entry
+        ),
+        None,
+    )
+    if key_id is None or manager._entry_scope(key_id, entry) != tenant_id:
+        return None
     try:
-        from core.byok_endpoints import get_byok_manager
+        return manager.decrypt_api_key(entry.encrypted_key)
+    except Exception:
+        return None
 
-        return len(get_byok_manager().api_keys) > 0
-    except Exception as exc:
-        logger.debug("provider_configured BYOK check failed: %s", exc)
+
+def _provider_configured(db: Optional[Session], current_user: Optional[User]) -> bool:
+    """True when this user's scoped BYOK config has an allowed chat provider.
+
+    Uses LLMService so an authenticated tenant without an explicit workspace
+    resolves that tenant's own unique workspace; unresolved scopes build no
+    handler. The read-only check opts out of provider catalogue discovery, and
+    only scoped local configuration plus provider policy are inspected.
+    """
+    if db is None or current_user is None:
         return False
+    try:
+        from core.chat_model_eligibility import is_known_non_chat_model_id
+        from core.llm.provider_policy import ProviderPolicy
+        from core.llm_service import LLMService
+        from core.personal_scope import resolve_execution_scope
+
+        execution_scope = resolve_execution_scope(current_user)
+        service = LLMService(
+            db=db,
+            workspace_id=execution_scope.get("workspace_id"),
+            tenant_id=execution_scope.get("tenant_id"),
+            discover_provider_models=False,
+        )
+        handler = getattr(service, "_handler", None)
+        if handler is None:
+            scope_unresolved = getattr(service, "scope_is_unresolved", None)
+            if scope_unresolved is not None and scope_unresolved():
+                return False
+            handler = getattr(service, "handler", None)
+        if handler is None:
+            return False
+        policy = getattr(handler, "provider_policy", None)
+        if not isinstance(policy, ProviderPolicy):
+            return False
+
+        def _is_chat_model_id(model_id) -> bool:
+            return (
+                isinstance(model_id, str)
+                and bool(model_id.strip())
+                and not is_known_non_chat_model_id(model_id)
+            )
+
+        clients = getattr(handler, "clients", None)
+        configured = set()
+        if isinstance(clients, dict):
+            for provider_id, client in clients.items():
+                if (
+                    client
+                    and isinstance(provider_id, str)
+                    and provider_id.strip()
+                ):
+                    configured.add(provider_id.strip())
+
+        exact_routes = policy.allowed_routes
+
+        def _policy_allows_chat_provider(provider_id: str) -> bool:
+            if exact_routes is None:
+                return bool(policy.allows(provider_id, None))
+            for route in exact_routes:
+                if not isinstance(route, (tuple, list)) or len(route) != 2:
+                    continue
+                route_provider, model_id = route
+                if not isinstance(route_provider, str):
+                    continue
+                if route_provider.strip() != provider_id:
+                    continue
+                if not _is_chat_model_id(model_id):
+                    continue
+                if policy.allows(provider_id, model_id):
+                    return True
+            return False
+
+        # The standard onboarding wizard saves a tenant-owned Ollama marker
+        # (default/production) without creating a local registration. The bare
+        # placeholder client above never attests it; only the exact resolved
+        # tenant's saved marker plus an eligible scoped Ollama chat policy does.
+        if _policy_allows_chat_provider(_OLLAMA_KEY_PROVIDER):
+            effective_tenant = execution_scope.get("tenant_id")
+            if isinstance(effective_tenant, str) and effective_tenant.strip():
+                manager = handler.byok_manager
+                if (
+                    manager is not None
+                    and _owned_ollama_marker(
+                        manager, effective_tenant.strip()
+                    ) == _OLLAMA_NO_KEY_MARKER
+                ):
+                    return True
+
+        # Hosted providers: provider-level policy works when no exact route
+        # allowlist exists. With one, policy.allows(provider, None) denies every
+        # route, so match allowed exact (provider, chat model) pairs against
+        # configured hosted clients instead.
+        hosted = {
+            provider_id for provider_id in configured
+            if provider_id not in _NON_CHAT_CLIENT_IDS
+            and not provider_id.startswith("local_")
+        }
+        if any(
+            _policy_allows_chat_provider(provider_id)
+            for provider_id in hosted
+        ):
+            return True
+
+        # Registered local routes: runtime dispatch attributes a route to its
+        # provider_key and gates on that exact identity. _local_routes maps
+        # model_id -> route record (provider_key, provider_id, supports_chat).
+        local_routes = getattr(handler, "_local_routes", None)
+        if isinstance(local_routes, dict):
+            for model_id, route in local_routes.items():
+                if not isinstance(route, dict):
+                    continue
+                if route.get("supports_chat") is False:
+                    continue
+                if not _is_chat_model_id(model_id):
+                    continue
+                provider_key = route.get("provider_key")
+                provider_id = route.get("provider_id")
+                if not isinstance(provider_key, str) or not provider_key.strip():
+                    continue
+                provider_key = provider_key.strip()
+                if provider_key in _NON_CHAT_CLIENT_IDS:
+                    continue
+                if (
+                    isinstance(provider_id, str)
+                    and provider_id.strip() in _NON_CHAT_PROVIDER_IDS
+                ):
+                    continue
+                # An unregistered local_* record has no built client and is
+                # not a configured route; runtime dispatch skips it too.
+                if provider_key not in configured:
+                    continue
+                if policy.allows(provider_key, model_id):
+                    return True
+    except Exception as exc:
+        logger.debug("provider_configured scoped check failed: %s", exc)
+    return False
 
 
 @router.get("/probe-ollama")
