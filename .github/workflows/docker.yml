@@ -6,10 +6,11 @@ on:
   pull_request:
     branches: [main]
 
-# Keep the latest run for each PR. Unique run IDs preserve main and manual runs.
+# Cancel superseded first-attempt PRs and main pushes: PRs group by number,
+# pushes by ref. Manual runs and reruns are isolated by run ID and never cancel.
 concurrency:
-  group: atom-docker-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: atom-docker-${{ github.event_name }}-${{ (github.event_name == 'workflow_dispatch' || github.run_attempt > 1) && github.run_id || (github.event_name == 'pull_request' && github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.run_attempt == 1 && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
 
 jobs:
   docker-build:
