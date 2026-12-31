@@ -8603,6 +8603,244 @@ test("accountant review note flags unavailable versions for recheck", async () =
   expect(draft.value).toContain("Recheck sources marked Version unavailable before filing.");
 });
 
+function quoteMathReviewDetail(lines?: unknown) {
+  const reviewed = JSON.parse(JSON.stringify(detail));
+  Object.assign(reviewed.assignment.steps[0], {
+    adapter: "quote.calculate",
+    result_value: "43.00",
+    result_unit: "CAD",
+    result_sources: [
+      { kind: "bill", resource_id: "501", version: "v2" },
+      { kind: "purchase_receive", resource_id: "11", version: "" },
+    ],
+    result_breakdown: {
+      item_subtotal: "35.00",
+      freight: "5.00",
+      tax_amount: "3.00",
+      tax_treatment: "added",
+    },
+  });
+  if (lines !== undefined) {
+    reviewed.assignment.steps[0].quote_review_lines = lines;
+  }
+  return reviewed;
+}
+
+test("quote math review starts collapsed and opens plain lines in order", async () => {
+  const lines = [
+    "Item subtotal 35.00 CAD plus freight 5.00 CAD.",
+    "Tax on freight: 0.65 CAD.",
+    "Optional method unavailable; the standard tax method was used.",
+    "<script>alert('not html')</script>",
+  ];
+  (getAssignment as jest.Mock).mockResolvedValue(quoteMathReviewDetail(lines));
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const result = await screen.findByTestId("assignment-result-doc");
+  const summary = within(result).getByText("Check quote math");
+  const details = summary.closest("details") as HTMLDetailsElement;
+  expect(details).not.toHaveAttribute("open");
+  expect(details).toHaveClass(
+    "border-border",
+    "bg-card",
+    "text-base",
+    "text-foreground",
+  );
+  expect(summary.tagName).toBe("SUMMARY");
+  expect(summary).toHaveClass(
+    "min-h-[44px]",
+    "cursor-pointer",
+    "text-base",
+  );
+  expect(summary.className).toMatch(/focus-visible:ring-2/);
+
+  await userEvent.setup().click(summary);
+  expect(details).toHaveAttribute("open");
+  const items = within(details).getAllByRole("listitem");
+  expect(items.map((item) => item.textContent)).toEqual(lines);
+  for (const item of items) {
+    expect(item).toBeVisible();
+  }
+  expect(details).toHaveTextContent("Tax on freight: 0.65 CAD.");
+  expect(details).toHaveTextContent(
+    "Optional method unavailable; the standard tax method was used.",
+  );
+  expect(details.querySelector("script")).toBeNull();
+});
+
+test("quote math review renders the real summary table and trailing prose without raw markup", async () => {
+  const lines = [
+    "| Summary | Amount |",
+    "|---|---|",
+    "| Subtotal | 475.00 CAD |",
+    "| Freight | 25.00 CAD |",
+    "| Tax amount | 65.00 CAD |",
+    "| Total | 565.00 CAD |",
+    "Tax calculated at 13% on 475.00 CAD plus 3.25 CAD tax on 25.00 CAD freight.",
+    "Optional payment method Credit card: unavailable, use another method.",
+  ];
+  const reviewed = quoteMathReviewDetail(lines);
+  Object.assign(reviewed.assignment.steps[0], {
+    result_value: "565.00",
+    result_unit: "CAD",
+    result_measure: "quote_total",
+  });
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const result = await screen.findByTestId("assignment-result-doc");
+  expect(result).not.toHaveTextContent("quote_total");
+  const summary = within(result).getByText("Check quote math");
+  const details = summary.closest("details") as HTMLDetailsElement;
+  expect(details).not.toHaveAttribute("open");
+  expect(details).toHaveClass(
+    "max-w-[40rem]",
+    "border-border",
+    "bg-card",
+    "text-base",
+    "text-foreground",
+  );
+  expect(summary).toHaveClass("list-item", "min-h-[44px]", "cursor-pointer", "text-base");
+  expect(summary.className).not.toMatch(/(?:^|\s)flex(?:\s|$)/);
+
+  await userEvent.setup().click(summary);
+  expect(details).toHaveAttribute("open");
+
+  const table = details.querySelector("dl") as HTMLDListElement;
+  expect(table).toBeInTheDocument();
+  expect(table).toHaveClass("min-w-0", "max-w-[40rem]");
+  const rows = Array.from(table.children) as HTMLDivElement[];
+  expect(rows).toHaveLength(4);
+  for (const row of rows) {
+    expect(row.tagName).toBe("DIV");
+    expect(row).toHaveClass(
+      "grid",
+      "min-w-0",
+      "grid-cols-[repeat(auto-fit,minmax(min(100%,7em),1fr))]",
+      "gap-x-2",
+    );
+  }
+  const terms = Array.from(table.querySelectorAll("dt"));
+  const definitions = Array.from(table.querySelectorAll("dd"));
+  expect(terms.map((term) => term.textContent)).toEqual([
+    "Subtotal",
+    "Freight",
+    "Tax amount",
+    "Total",
+  ]);
+  expect(definitions.map((definition) => definition.textContent)).toEqual([
+    "475.00 CAD",
+    "25.00 CAD",
+    "65.00 CAD",
+    "565.00 CAD",
+  ]);
+  rows.forEach((row, index) => {
+    expect(Array.from(row.children).map((cell) => cell.tagName)).toEqual(["DT", "DD"]);
+    expect(row.children[0]).toBe(terms[index]);
+    expect(row.children[1]).toBe(definitions[index]);
+  });
+  for (const term of terms) {
+    expect(term).toHaveClass("min-w-0", "text-muted-foreground");
+    expect(term).not.toHaveClass("pr-4");
+  }
+  for (const definition of definitions) {
+    expect(definition).toHaveClass("min-w-0", "text-right", "tabular-nums");
+  }
+  expect(rows[3]).toHaveClass("font-semibold", "border-t", "border-border");
+  expect(terms[3]).toHaveClass("font-semibold");
+  expect(definitions[3]).toHaveClass("font-semibold");
+  expect(terms[3]).not.toHaveClass("border-t", "border-border");
+  expect(definitions[3]).not.toHaveClass("border-t", "border-border");
+
+  const paragraphs = Array.from(details.querySelectorAll("p"));
+  expect(paragraphs.map((paragraph) => paragraph.textContent)).toEqual([
+    "Tax calculated at 13% on 475.00 CAD plus 3.25 CAD tax on 25.00 CAD freight.",
+    "Optional payment method Credit card: unavailable, use another method.",
+  ]);
+  expect(details.textContent).not.toMatch(/\|/);
+  expect(details.textContent).not.toContain("---");
+  expect(details.textContent).not.toContain("quote_total");
+});
+
+test("quote math review omits an invalid pipe table while keeping trailing prose", async () => {
+  const reviewed = quoteMathReviewDetail([
+    "| Summary | Amount |",
+    "|---|---|",
+    "| Subtotal | 475.00 CAD |",
+    "| Broken row |",
+    "Tax note stays visible.",
+  ]);
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const result = await screen.findByTestId("assignment-result-doc");
+  const summary = within(result).getByText("Check quote math");
+  const details = summary.closest("details") as HTMLDetailsElement;
+  await userEvent.setup().click(summary);
+  expect(details.querySelector("dl")).toBeNull();
+  expect(details.textContent).not.toMatch(/\|/);
+  expect(within(details).getByText("Tax note stays visible.")).toBeVisible();
+});
+
+test("quote math review renders without result sources", async () => {
+  const reviewed = quoteMathReviewDetail(["Tax on freight: 0.65 CAD."]);
+  delete reviewed.assignment.steps[0].result_sources;
+  delete reviewed.assignment.steps[0].result_breakdown;
+  (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const result = await screen.findByTestId("assignment-result-doc");
+  expect(within(result).queryByText(/Verify sources/)).not.toBeInTheDocument();
+  const summary = within(result).getByText("Check quote math");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  await userEvent.setup().click(summary);
+  expect(within(result).getByText("Tax on freight: 0.65 CAD.")).toBeVisible();
+});
+
+test("quote math review is omitted for legacy results without lines", async () => {
+  (getAssignment as jest.Mock).mockResolvedValue(quoteMathReviewDetail());
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const result = await screen.findByTestId("assignment-result-doc");
+  expect(result).toHaveTextContent("Result: 43.00 CAD");
+  expect(within(result).queryByText("Check quote math")).not.toBeInTheDocument();
+});
+
+test.each([
+  ["non-array", "Tax on freight: 0.65 CAD."],
+  ["null", null],
+  ["empty array", []],
+  ["blank entry", ["Tax on freight: 0.65 CAD.", "   "]],
+  ["non-string entry", ["Tax on freight: 0.65 CAD.", { text: "hidden" }]],
+] as Array<[string, unknown]>)(
+  "quote math review is omitted for malformed lines (%s)",
+  async (_label, lines) => {
+    (getAssignment as jest.Mock).mockResolvedValue(quoteMathReviewDetail(lines));
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const result = await screen.findByTestId("assignment-result-doc");
+    expect(result).toHaveTextContent("Result: 43.00 CAD");
+    expect(within(result).queryByText("Check quote math")).not.toBeInTheDocument();
+  },
+);
+
+test.each([
+  ["historical", { historical_result: true }],
+  ["non-quote", { adapter: "dataset.read" }],
+] as Array<[string, Record<string, unknown>]>)(
+  "quote math review is omitted for %s results",
+  async (_label, overrides) => {
+    const reviewed = quoteMathReviewDetail(["Tax on freight: 0.65 CAD."]);
+    Object.assign(reviewed.assignment.steps[0], overrides);
+    (getAssignment as jest.Mock).mockResolvedValue(reviewed);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const result = await screen.findByTestId("assignment-result-doc");
+    expect(result).toHaveTextContent(/result: 43\.00 CAD/i);
+    expect(within(result).queryByText("Check quote math")).not.toBeInTheDocument();
+  },
+);
+
 test("shows the recheck limit guidance and keeps the failure message when no rechecks remain", async () => {
   const failed = JSON.parse(JSON.stringify(detail));
   failed.assignment.status = "failed";
