@@ -1313,6 +1313,26 @@ def apply_interpretation_references(
     return decision
 
 
+_COMPOUND_ACTION_VERB_PATTERN = (
+    r"updat(?:e|es|ed|ing)|edit(?:s|ed|ing)?|"
+    r"chang(?:e|es|ed|ing)|set|sets|setting|apply|applies|applied|"
+    r"applying|send|sends|sent|sending|email|emails|emailed|emailing|"
+    r"forward|forwards|forwarded|forwarding|reply|replies|replied|"
+    r"replying|notify|notifies|notified|notifying|creat(?:e|es|ed|ing)|"
+    r"add|adds|added|adding|remov(?:e|es|ed|ing)|"
+    r"delet(?:e|es|ed|ing)|writ(?:e|es|ten|ing)|"
+    r"schedul(?:e|es|ed|ing)|book|books|booked|booking|"
+    r"pay|pays|paid|paying|submit|submits|submitted|submitting|"
+    r"upload|uploads|uploaded|uploading|remember|remembers|remembered|"
+    r"remembering|learn|learns|learned|learning|"
+    r"replac(?:e|es|ed|ing)|correct(?:s|ed|ing)?|fix(?:es|ed|ing)?"
+)
+_COMPOUND_ACTION_VERB_RE = re.compile(
+    r"\b(?:" + _COMPOUND_ACTION_VERB_PATTERN + r"|"
+    r"publish(?:es|ed|ing)?|"
+    r"draft|prepare|compose|rewrite|revise|adjust|insert|append|prepend"
+    r")\b", re.IGNORECASE)
+
 #: Imperative work that makes a turn MORE than a bounded read-only
 #: continuation. A deterministic fast path must never skip planning for a
 #: request that also mutates, sends, schedules, or submits. "draft" is
@@ -2264,16 +2284,94 @@ def extract_request_assignments(
         (int(span[0]), int(span[1]))
         for span in (a.get("span") for a in assignments)
         if isinstance(span, (list, tuple)) and len(span) == 2]
+    negation_re = _re.compile(
+        r"\b(?:do[ \t]+not|don['’]t|must[ \t]+not|never|neither)\b",
+        _re.I)
+    negation_reset_re = _re.compile(
+        r"[!?;:\n]|\.(?=\s|$)|\b(?:but|however|instead|rather|please|"
+        r"then|forget|except|unless|if|when|whenever|while|whereas|"
+        r"although|though|yet|still|also)\b",
+        _re.I)
+    list_connector_re = _re.compile(
+        r"(?:(?:,\s*(?:and|or|nor)?\s*)|\b(?:and|or|nor)\s+)$", _re.I)
+    conjunction_re = _re.compile(r"\b(?:and|or|nor)\b", _re.I)
+    future_conjunction_re = _re.compile(
+        r"(?:,\s*(?:and|or|nor)\b|\b(?:or|nor)\b)", _re.I)
+    # Pre-scan clause boundaries and negative cues ONCE; per-action
+    # negation checks advance cursors instead of rescanning the full prefix.
+    reset_ends = [m.end() for m in negation_reset_re.finditer(text)]
+    negation_cues = list(negation_re.finditer(text))
+    reset_cursor = 0
+    cue_cursor = 0
+    clause_start = 0
+    last_cue_start = -1
+    last_cue_end = -1
+
+    def _sync_negation_context(position: int) -> None:
+        nonlocal reset_cursor, cue_cursor, clause_start
+        nonlocal last_cue_start, last_cue_end
+        while (reset_cursor < len(reset_ends)
+               and reset_ends[reset_cursor] <= position):
+            clause_start = reset_ends[reset_cursor]
+            reset_cursor += 1
+            if last_cue_start >= 0 and last_cue_start < clause_start:
+                last_cue_start = -1
+                last_cue_end = -1
+        while (cue_cursor < len(negation_cues)
+               and negation_cues[cue_cursor].end() <= position):
+            cue = negation_cues[cue_cursor]
+            cue_cursor += 1
+            if cue.start() >= clause_start:
+                last_cue_start = cue.start()
+                last_cue_end = cue.end()
+
+    def _is_negated_action(start: int, end: int) -> bool:
+        _sync_negation_context(start)
+        if last_cue_end < 0:
+            return False
+        if not text[last_cue_end:start].strip(" \t"):
+            return True
+        # A coordinated prohibition starts with a real action verb right
+        # after its cue ("Do not publish, submit..."), checked with the
+        # compound action-verb grammar. A cue followed by a non-action
+        # ("Do not wait and send it") does not negate the later action.
+        verb_pos = last_cue_end
+        while verb_pos < len(text) and text[verb_pos] in " \t":
+            verb_pos += 1
+        if (verb_pos == last_cue_end
+                or not _COMPOUND_ACTION_VERB_RE.match(text, verb_pos)):
+            return False
+        between = text[last_cue_end:start]
+        connector = list_connector_re.search(between)
+        if not connector:
+            return False
+        # A conjunction directly coordinates the action into the negative
+        # list. A comma before "and" is ambiguous after a single item or
+        # after an already-coordinated list (it may introduce a new
+        # imperative), so keep those affirmative. A bare comma is also
+        # ambiguous; require explicit later coordination in the same
+        # clause before treating it as part of the prohibition.
+        connector_text = connector.group(0)
+        if conjunction_re.search(connector_text):
+            before = between[:connector.start()]
+            if conjunction_re.search(before):
+                return False
+            if (_re.search(r",\s*and\b", connector_text, _re.I)
+                    and "," not in before):
+                return False
+            return True
+        tail = text[end:]
+        stop = negation_reset_re.search(tail)
+        if stop:
+            tail = tail[:stop.start()]
+        return bool(future_conjunction_re.search(tail))
+
     additional_actions: List[Dict[str, Any]] = []
     for m in _COMPOUND_ACTION_VETO_RE.finditer(text):
         if any(start <= m.start() < end or start < m.end() <= end
                for start, end in occupied):
             continue
-        if _re.search(
-            r"\b(?:do[ \t]+not|don['’]t|must[ \t]+not|never)\b[ \t]*\Z",
-            text[:m.start()],
-            _re.I,
-        ):
+        if _is_negated_action(m.start(), m.end()):
             continue
         clause = text[m.start():]
         stop = _re.search(r"(?:[;\n]|\.(?:\s|$))", clause)
