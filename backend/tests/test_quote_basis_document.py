@@ -112,6 +112,87 @@ def _structured_result(freight_taxable=True, freight="20.00"):
     return result
 
 
+def _split_cent_line_items():
+    return [{
+        "item_id": "Widget",
+        "description": "Widget",
+        "quantity": "1",
+        "unit": "each",
+        "pack_size": "1",
+        "unit_price": "0.04",
+        "price_basis": "list",
+        "currency": "CAD",
+        "category": "parts",
+    } for _ in range(2)]
+
+
+def _split_cent_result(freight_taxable=True, amounts=("0.01", "0.00")):
+    result = _quote_result(
+        line_items=_split_cent_line_items(), freight="20.00")
+    receipt = result["calculation_receipt"]
+    rows = result["rows"]
+    tax = receipt["tax"]
+    freight_amount = Decimal("20.00")
+    freight_tax_amount = (
+        (freight_amount * Decimal("0.13")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if freight_taxable else Decimal("0.00")
+    )
+    line_tax_amount = Decimal("0.01")
+    tax_amount = (line_tax_amount + freight_tax_amount).quantize(
+        Decimal("0.01"))
+    total = (Decimal("0.08") + freight_amount + tax_amount).quantize(
+        Decimal("0.01"))
+    freight_tax = f"{freight_tax_amount:.2f}"
+    tax_amount_text = f"{tax_amount:.2f}"
+    total_text = f"{total:.2f}"
+    lines = []
+    for index, amount in enumerate(amounts):
+        rows[index]["tax"] = amount
+        lines.append({
+            "item_id": rows[index]["item_id"],
+            "basis": "rate",
+            "amount": amount,
+            "currency": "CAD",
+            "source": "document",
+            "rate": "0.13",
+            "inclusive": False,
+            "taxable_amount": rows[index]["net"],
+        })
+    receipt["subtotal"] = "0.08"
+    receipt["freight"] = "20.00"
+    tax.clear()
+    tax.update({
+        "basis": "rate",
+        "rate": "0.13",
+        "amount": tax_amount_text,
+        "line_tax": "0.01",
+        "fee_tax": "0.00",
+        "freight_taxable": freight_taxable,
+        "freight_tax": freight_tax,
+        "lines": [dict(line) for line in lines],
+    })
+    receipt["taxes"] = [dict(line) for line in lines]
+    if freight_taxable and freight_tax_amount != 0:
+        receipt["taxes"].append({
+            "item_id": "freight",
+            "basis": "rate",
+            "rate": "0.13",
+            "amount": freight_tax,
+            "currency": "CAD",
+            "source": "freight",
+            "taxable_amount": "20.00",
+        })
+    receipt["total"] = total_text
+    result["value"] = total_text
+    result["values"][0]["value"] = total_text
+    result["evidence"][0]["total"] = total_text
+    result["expression"] = (
+        f"Subtotal 0.08 + freight 20.00 + tax {tax_amount_text}")
+    result["summary"] = f"quote total {total_text} CAD (2 lines)"
+    return result
+
+
 def _ordinary_document(result):
     return _compose_evidence_content(
         "document",
@@ -403,6 +484,50 @@ def test_explicit_document_freight_tax_flag_controls_basis(
             {}, {"previous_results": {"calculate": result}})
         assert len(summaries) == 1
         assert expected in summaries[0]
+
+
+@pytest.mark.parametrize("document", ["ordinary", "paired"])
+@pytest.mark.parametrize("freight_taxable", [True, False])
+def test_repeated_item_id_split_cent_allocation_is_valid(
+    document, freight_taxable,
+):
+    result = _split_cent_result(freight_taxable)
+    expected = "Tax calculated at 13% on 0.08 CAD"
+    expected += (
+        " plus 2.60 CAD tax on 20.00 CAD freight."
+        if freight_taxable else f". {FREIGHT_EXCLUSION}"
+    )
+
+    content = (
+        _ordinary_document(result)
+        if document == "ordinary" else _paired_document(result)
+    )
+
+    assert _verified_quote_tax_basis_line(result) == expected
+    assert expected in content
+
+
+@pytest.mark.parametrize("document", ["ordinary", "paired"])
+@pytest.mark.parametrize("freight_taxable", [True, False])
+@pytest.mark.parametrize(
+    "amounts",
+    [("0.00", "0.01"), ("0.01", "0.01"), ("0.00", "0.00")],
+    ids=["reordered", "over_split", "under_split"],
+)
+def test_altered_split_cent_allocation_omits_basis(
+    document, freight_taxable, amounts,
+):
+    result = _split_cent_result(freight_taxable, amounts)
+
+    content = (
+        _ordinary_document(result)
+        if document == "ordinary" else _paired_document(result)
+    )
+
+    assert "| Total |" in content
+    assert "Tax calculated at" not in content
+    assert FREIGHT_EXCLUSION not in content
+    assert _verified_quote_tax_basis_line(result) is None
 
 
 def _wrong_freight_flag(result):

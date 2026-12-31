@@ -14557,21 +14557,15 @@ def _verified_quote_tax_basis_line(result: Any) -> Optional[str]:
                 rows = result.get("rows")
                 if not isinstance(rows, list) or len(rows) != len(lines):
                     return None
-                rows_by_item = {}
                 for row in rows:
                     if not isinstance(row, dict):
                         return None
-                    item_id = row.get("item_id")
-                    if (not isinstance(item_id, str) or not item_id
-                            or item_id in rows_by_item):
-                        return None
-                    rows_by_item[item_id] = row
-                if len(rows_by_item) != len(lines):
-                    return None
                 line_amounts = Decimal(0)
                 taxable_amounts = Decimal(0)
-                seen_items = set()
-                for line in lines:
+                line_amount_list = []
+                line_taxable_list = []
+                rounded_line_amounts = []
+                for index, line in enumerate(lines):
                     if (not isinstance(line, dict)
                             or set(line) != {
                                 "item_id", "basis", "amount", "currency",
@@ -14579,12 +14573,10 @@ def _verified_quote_tax_basis_line(result: Any) -> Optional[str]:
                                 "taxable_amount"}):
                         return None
                     item_id = line.get("item_id")
-                    if (not isinstance(item_id, str) or not item_id
-                            or item_id in seen_items):
+                    if not isinstance(item_id, str) or not item_id:
                         return None
-                    seen_items.add(item_id)
-                    row = rows_by_item.get(item_id)
-                    if row is None:
+                    row = rows[index]
+                    if row.get("item_id") != item_id:
                         return None
                     line_basis = line.get("basis")
                     line_rate = _quote_receipt_amount(line.get("rate"))
@@ -14605,16 +14597,40 @@ def _verified_quote_tax_basis_line(result: Any) -> Optional[str]:
                             or _quote_receipt_amount(row.get("net"))
                             != line_taxable
                             or _quote_currency_code(row.get("currency"))
-                            != currency
-                            or (line_taxable * line_rate).quantize(
-                                quantum, rounding=ROUND_HALF_UP)
-                            != line_amount):
+                            != currency):
                         return None
                     line_amounts += line_amount
                     taxable_amounts += line_taxable
+                    line_amount_list.append(line_amount)
+                    line_taxable_list.append(line_taxable)
+                    rounded_line_amounts.append(
+                        (line_taxable * line_rate).quantize(
+                            quantum, rounding=ROUND_HALF_UP))
                 if (line_amounts != line_tax
                         or taxable_amounts != subtotal
                         or tax_entries[:len(lines)] != lines):
+                    return None
+                if sum(rounded_line_amounts, Decimal(0)) == line_tax:
+                    expected_line_amounts = rounded_line_amounts
+                else:
+                    from core.assignment_quote import _allocate_fixed_tax
+                    with localcontext() as allocation_context:
+                        allocation_context.prec = 28
+                        allocation_rows = [
+                            {"net": format(taxable, "f")}
+                            for taxable in line_taxable_list
+                        ]
+                        allocated_values = [None] * len(allocation_rows)
+                        _allocate_fixed_tax(
+                            allocation_rows,
+                            allocated_values,
+                            line_tax,
+                            scale,
+                        )
+                    if None in allocated_values:
+                        return None
+                    expected_line_amounts = allocated_values
+                if line_amount_list != expected_line_amounts:
                     return None
                 freight_entries = tax_entries[len(lines):]
                 expected_freight_base = (
