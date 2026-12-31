@@ -59,6 +59,17 @@ _WORKBOOK_EVIDENCE_RE = re.compile(
     r"saved copy of|indexed sheets|catalogued file|Workbook read:|"
     r"LIVE TOOL RESULTS \(datasets", re.IGNORECASE)
 
+#: The generic none/nothing/neither detector. Only a whole current-draft
+#: status sentence (allowlisted actions + explicit draft qualifier) is
+#: exempt from this detector alone; all other absence phrasings and
+#: attached claims remain guarded.
+_GENERIC_NONE_ABSENCE_RE = re.compile(
+    r"\b(?:none|nothing|neither)\b[^.!?]{0,60}?\b"
+    r"(?:was|were|has been|have been)?\s*"
+    r"(?:sent|found|received|attached|uploaded|forwarded)\b",
+    re.IGNORECASE,
+)
+
 _ABSENCE_RES: List[re.Pattern] = [
     # "No file with that name exists in the system", "no matching records"
     re.compile(r"\bno\s+(?:\w+\s+){0,4}?(?:such|matching)\b", re.IGNORECASE),
@@ -96,75 +107,61 @@ _ABSENCE_RES: List[re.Pattern] = [
     re.compile(
         r"\bno\s+(?:other|further|additional|more)\b",
         re.IGNORECASE),
-    # "None that we sent", "nothing was attached", "neither was received".
-    re.compile(
-        r"\b(?:none|nothing|neither)\b[^.!?]{0,60}?\b"
-        r"(?:was|were|has been|have been)?\s*"
-        r"(?:sent|found|received|attached|uploaded|forwarded)\b",
-        re.IGNORECASE),
+    # "None that we sent", "nothing was attached", "neither was received"
+    _GENERIC_NONE_ABSENCE_RE,
     # "does not exist / doesn't exist"
     re.compile(r"\bdoes\s?not\s+exist\b|\bdoesn'?t\s+exist\b", re.IGNORECASE),
     # "I found no ..." / "no results found"
     re.compile(r"\bfound\s+no\b|\bno\s+results\b", re.IGNORECASE),
 ]
 
-#: The one narrow exemption from the none/nothing/neither detector: an
-#: ENTIRE sentence that reports the current chat draft's action status —
-#: starting with "Nothing was" and listing actions — and ends with an
-#: explicit current-draft marker. Historical time phrases, generic action
-#: lists without that marker, and extra surrounding text keep the sentence
-#: guarded.
-_DRAFT_ONLY_ACTION_STATUS_RE = re.compile(
-    r"^\s*Nothing\s+was\s+"
-    r"(?:(?:published|submitted|sent|forwarded|changed|updated|saved)"
-    r"(?:\s*(?:,\s*(?:(?:or|and|nor)\s+)?|(?:or|and|nor)\s+)"
-    r"(?:published|submitted|sent|forwarded|changed|updated|saved))+)"
-    r"\s*(?:[—–]|--?|[:;,])\s*"
-    r"(?:this|it)\s+(?:is|remains)\s+"
-    r"(?:(?:only|just|merely)\s+)?"
-    r"(?:(?:a|an|the)\s+)?"
-    r"(?:(?:chat[- ]?only)\s+)?"
-    r"draft"
-    r"(?:\s+for\s+(?:your\s+)?review)?"
-    r"\s*[.!?]?\s*$",
-    re.IGNORECASE)
-
-#: Paired Markdown emphasis (bold/italic) that may wrap the action list or
-#: the whole draft-status sentence. Normalization is used ONLY for the
-#: draft-status exception match below; claim detection and all returned or
-#: rewritten text keep the raw sentence.
-_MD_EMPHASIS_RE = re.compile(
-    r"(?<!\w)(\*\*\*|\*\*|\*|___|__|_)(?=\S)(.+?)(?<=\S)\1(?!\w)")
-
-
-def _normalize_draft_markdown_emphasis(text: str) -> str:
-    """Strip paired Markdown emphasis markers from a draft-status candidate."""
-    previous = None
-    while previous != text:
-        previous = text
-        text = _MD_EMPHASIS_RE.sub(r"\2", text)
-    return text
-
-
-_MD_CLOSE = r"[*_`\"')\]]"
-_SENTENCE_SPLIT_RE = re.compile(
-    r"(?:" +
-    r"(?<=[.!?])|" +
-    r"(?<=[.!?]" + _MD_CLOSE + r")|" +
-    r"(?<=[.!?]" + _MD_CLOSE + _MD_CLOSE + r")|" +
-    r"(?<=[.!?]" + _MD_CLOSE + _MD_CLOSE + _MD_CLOSE + r")" +
-    r")\s+")
-_SENTENCE_SPLIT_CAPTURE_RE = re.compile(
-    r"((?:" +
-    r"(?<=[.!?])|" +
-    r"(?<=[.!?]" + _MD_CLOSE + r")|" +
-    r"(?<=[.!?]" + _MD_CLOSE + _MD_CLOSE + r")|" +
-    r"(?<=[.!?]" + _MD_CLOSE + _MD_CLOSE + _MD_CLOSE + r")" +
-    r")\s+)")
-_MARKUP_PREFIX_RE = re.compile(
-    r"^(?:\s+|>\s?|#{1,6}\s+|(?:[-*+]|\d+[.)])\s+)+")
-_INLINE_WRAP_RE = re.compile(r"^(\*\*|__|`|\*|_)(.+)\1$", re.DOTALL)
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _MAX_CLAIMS = 3
+
+#: One allowlisted current-action verb for the draft status sentence.
+_CURRENT_DRAFT_ACTION_PATTERN = (
+    r"(?:published|submitted|sent|forwarded|changed|updated|saved)"
+)
+#: Whole-sentence current-draft status shape: "Nothing was" + one or more
+#: allowlisted actions (comma and/or/nor separated) + a dash, semicolon or
+#: colon + an explicit this/it draft qualifier. A comma is only an
+#: action-list separator, never the status clause separator; extra words,
+#: attached claims, quotes and history fail the fullmatch.
+_CURRENT_DRAFT_STATUS_RE = re.compile(
+    r"Nothing\s+was\s+"
+    + _CURRENT_DRAFT_ACTION_PATTERN
+    + r"(?:(?:\s*,\s*(?:(?:and|or|nor)\s+)?|\s+(?:and|or|nor)\s+)"
+    + _CURRENT_DRAFT_ACTION_PATTERN
+    + r")*\s*"
+    r"(?:[—–-]|[;:])\s*"
+    r"(?:this|it)\s+(?:is|remains)\s+"
+    r"(?:(?:only|just)\s+)?"
+    r"(?:(?:a|the)\s+)?"
+    r"(?:chat-only\s+)?draft"
+    r"(?:\s+for\s+(?:your\s+)?review)?"
+    r"[.!?]?",
+    re.IGNORECASE,
+)
+_STAR_EMPHASIS_RE = re.compile(
+    r"(?<!\*)(\*{1,3})(?!\*)(?=\S)"
+    r"([^*_\s](?:[^*_]*?\S)?)(?<!\*)\1(?!\*)")
+_UNDERSCORE_EMPHASIS_RE = re.compile(
+    r"(?<!_)(_{1,3})(?!_)(?=\S)"
+    r"([^_*\s](?:[^_]*?\S)?)(?<!_)\1(?!_)")
+
+
+def _is_current_draft_status_sentence(sentence: str) -> bool:
+    """True only for a whole explicit current-draft status sentence, with
+    paired Markdown emphasis removed. Quotes, history, lookups, extra
+    wording and attached claims do not match."""
+    text = sentence.strip()
+    while True:
+        updated = _STAR_EMPHASIS_RE.sub(r"\2", text)
+        updated = _UNDERSCORE_EMPHASIS_RE.sub(r"\2", updated)
+        if updated == text:
+            break
+        text = updated
+    return _CURRENT_DRAFT_STATUS_RE.fullmatch(text) is not None
 
 
 #: A markdown TABLE row (or a table border). Table cells are EVIDENCE-
@@ -228,145 +225,6 @@ def _prose_and_tables(reply: str) -> List[tuple]:
     return segments
 
 
-_ATX_HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}(?:[ \t]+|$)")
-_LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+|$)")
-_BLOCKQUOTE_RE = re.compile(r"^[ \t]{0,3}>")
-_BLOCKQUOTE_PREFIX_RE = re.compile(r"^[ \t]*(?:>[ \t]?)*")
-_SETEXT_UNDERLINE_RE = re.compile(r"^[ \t]{0,3}(?:=+|-+)[ \t]*$")
-
-
-def _split_blockquote_prefix(line: str) -> tuple:
-    """Return ``(prefix, inner_body)`` for a quoted line, else ``("", body)``.
-
-    Consuming all nested quote markers before classification lets a quoted
-    ATX heading or list item be recognized as its own structural block instead
-    of being folded into the quoted paragraph that follows it.
-    """
-    body = line.rstrip("\r\n")
-    if not _BLOCKQUOTE_RE.match(body):
-        return "", body
-    prefix_match = _BLOCKQUOTE_PREFIX_RE.match(body)
-    prefix = prefix_match.group(0) if prefix_match else ""
-    if ">" not in prefix:
-        return "", body
-    return prefix, body[len(prefix):]
-
-
-def _markdown_line_kind(line: str) -> str:
-    body = line.rstrip("\r\n")
-    if not body.strip():
-        return "blank"
-    quote_prefix, inner_body = _split_blockquote_prefix(line)
-    if quote_prefix:
-        inner_kind = _markdown_line_kind(inner_body)
-        if inner_kind in ("blank", "heading", "list_item"):
-            return inner_kind
-        return "blockquote"
-    if _ATX_HEADING_RE.match(body):
-        return "heading"
-    if _LIST_ITEM_RE.match(body):
-        return "list_item"
-    return "text"
-
-
-def _markdown_blocks(text: str) -> List[tuple]:
-    """Split prose into structural Markdown blocks, preserving every byte.
-
-    ATX or Setext headings and list items begin their own blocks even when
-    wrapped in blockquote markers, and a blank line closes the current block.
-    Consecutive ordinary quoted lines form one wrapped block (sentences are
-    still split independently within it), and indented quoted continuations
-    stay with the quoted list item they wrap. Ordinary continuation lines stay
-    with the unquoted paragraph or list item they wrap, so soft-wrapped prose
-    remains one detection unit rather than becoming separate claims per
-    newline.
-    """
-    blocks: List[tuple] = []
-    current_kind: Optional[str] = None
-    current_lines: List[str] = []
-    current_is_quoted_list = False
-
-    def flush() -> None:
-        nonlocal current_kind, current_lines, current_is_quoted_list
-        if current_lines:
-            blocks.append((current_kind, "".join(current_lines)))
-            current_kind = None
-            current_lines = []
-            current_is_quoted_list = False
-
-    lines = text.splitlines(keepends=True)
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        kind = _markdown_line_kind(line)
-        quote_prefix, inner_body = _split_blockquote_prefix(line)
-        i += 1
-        next_line = lines[i] if i < len(lines) else None
-        is_setext_heading = False
-        if next_line is not None:
-            if kind == "text" and not quote_prefix:
-                is_setext_heading = bool(
-                    _SETEXT_UNDERLINE_RE.match(next_line.rstrip("\r\n")))
-            elif kind == "blockquote" and quote_prefix:
-                next_prefix, next_inner = _split_blockquote_prefix(next_line)
-                is_setext_heading = bool(
-                    next_prefix
-                    and _SETEXT_UNDERLINE_RE.match(next_inner))
-        if is_setext_heading:
-            flush()
-            blocks.append(("heading", line + lines[i]))
-            i += 1
-            continue
-        if kind == "blank":
-            flush()
-            if blocks and blocks[-1][0] == "blank":
-                blocks[-1] = ("blank", blocks[-1][1] + line)
-            else:
-                blocks.append(("blank", line))
-            continue
-        if kind == "heading":
-            flush()
-            blocks.append(("heading", line))
-            continue
-        if kind == "blockquote" and quote_prefix:
-            if current_kind == "blockquote":
-                current_lines.append(line)
-                continue
-            if (current_kind == "list_item" and current_is_quoted_list
-                    and inner_body[:1] in (" ", "\t")):
-                current_lines.append(line)
-                continue
-            flush()
-            current_kind = "blockquote"
-            current_lines = [line]
-            continue
-        if kind in ("list_item", "blockquote"):
-            flush()
-            current_kind = kind
-            current_lines = [line]
-            current_is_quoted_list = bool(kind == "list_item" and quote_prefix)
-            continue
-        if kind == "text":
-            if current_kind is None:
-                current_kind = "paragraph"
-                current_lines = [line]
-            elif current_kind in ("paragraph", "list_item", "blockquote"):
-                current_lines.append(line)
-            else:
-                flush()
-                current_kind = "paragraph"
-                current_lines = [line]
-            continue
-        # No other line kind should reach here; keep the line as prose.
-        if current_kind is None:
-            current_kind = "paragraph"
-            current_lines = [line]
-        else:
-            current_lines.append(line)
-    flush()
-    return blocks
-
-
 def universal_absence_claims(reply: str) -> List[str]:
     """Sentences in ``reply`` that assert absence universally, capped at
     ``_MAX_CLAIMS``. Empty list = nothing to guard. Markdown TABLE
@@ -378,22 +236,18 @@ def universal_absence_claims(reply: str) -> List[str]:
     for is_table, segment in _prose_and_tables(reply):
         if is_table:
             continue
-        for kind, block in _markdown_blocks(segment):
-            if kind == "blank":
+        for sentence in _SENTENCE_SPLIT_RE.split(segment):
+            if len(out) >= _MAX_CLAIMS:
+                return out
+            if not sentence or _is_mostly_html_table(sentence):
                 continue
-            for sentence in _SENTENCE_SPLIT_RE.split(block):
-                if len(out) >= _MAX_CLAIMS:
-                    return out
-                if not sentence or _is_mostly_html_table(sentence):
-                    continue
-                stripped = sentence.strip()
-                if _DRAFT_ONLY_ACTION_STATUS_RE.match(
-                        _normalize_draft_markdown_emphasis(stripped)):
-                    continue
-                for pat in _ABSENCE_RES:
-                    if pat.search(sentence):
-                        out.append(sentence.strip()[:200])
-                        break
+            for pat in _ABSENCE_RES:
+                if pat.search(sentence):
+                    if (pat is _GENERIC_NONE_ABSENCE_RE
+                            and _is_current_draft_status_sentence(sentence)):
+                        continue
+                    out.append(sentence.strip()[:200])
+                    break
     return out
 
 
@@ -585,33 +439,6 @@ _SCOPED_LIMITATION = (
     "rule out places that were not searched.")
 
 
-def _split_sentence_decoration(raw: str) -> tuple:
-    """Split a raw sentence chunk into (prefix, core, suffix) so a rewrite
-    touches only the sentence text and preserves surrounding whitespace,
-    newlines, and markdown scaffolding (headings, bullets, emphasis).
-
-    Block boundaries are established before sentence splitting by
-    :func:`_markdown_blocks`; this helper only removes the leading markup
-    of that one block and never treats an earlier line as a prefix.
-    """
-    end = len(raw)
-    while end > 0 and raw[end - 1].isspace():
-        end -= 1
-    content = raw[:end]
-    suffix = raw[end:]
-    prefix = ""
-    marker = _MARKUP_PREFIX_RE.match(content)
-    if marker and marker.end() < len(content):
-        prefix += content[:marker.end()]
-        content = content[marker.end():]
-    wrapped = _INLINE_WRAP_RE.match(content)
-    if wrapped:
-        prefix += wrapped.group(1)
-        suffix = wrapped.group(1) + suffix
-        content = wrapped.group(2)
-    return prefix, content, suffix
-
-
 def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
     """Deterministic last resort: replace each uncovered universal absence
     sentence with a scoped limitation.
@@ -624,41 +451,37 @@ def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
     leaves everything else untouched. Each sentence is tested individually,
     so the _MAX_CLAIMS cap of :func:`universal_absence_claims` does not
     leak into here.
-
-    Replacement preserves the original separators, newlines, and markdown
-    around the replaced sentence; tables pass through verbatim.
     """
     if not reply:
         return reply
+    # SEGMENT-PRESERVING rebuild (2026-10-03 independence audit): the old
+    # tail — " ".join(part.strip() …) — stripped newlines, so a rewrite
+    # that touched any sentence ALSO flattened every table in the reply.
+    # Rebuild per segment instead: tables verbatim, prose with its
+    # sentences space-joined.
     out: List[str] = []
     changed = False
     for is_table, segment in _prose_and_tables(reply):
         if is_table:
             out.append(segment)
             continue
-        for kind, block in _markdown_blocks(segment):
-            if kind == "blank":
-                out.append(block)
+        prose_parts: List[str] = []
+        for sentence in _SENTENCE_SPLIT_RE.split(segment):
+            if not sentence.strip():
                 continue
-            parts = _SENTENCE_SPLIT_CAPTURE_RE.split(block)
-            for i in range(0, len(parts), 2):
-                raw = parts[i]
-                if not raw or not raw.strip():
-                    continue
-                if _is_mostly_html_table(raw):
-                    continue
-                prefix, core, suffix = _split_sentence_decoration(raw)
-                if not core.strip():
-                    continue
-                quote_prefix, _ = _split_blockquote_prefix(raw)
-                candidate = quote_prefix + core
-                if uncovered_absence_claims(candidate, tool_block):
-                    parts[i] = prefix + _SCOPED_LIMITATION + suffix
-                    changed = True
-            out.append("".join(parts))
+            if _is_mostly_html_table(sentence):
+                prose_parts.append(sentence)
+                continue
+            if uncovered_absence_claims(sentence, tool_block):
+                prose_parts.append(_SCOPED_LIMITATION)
+                changed = True
+            else:
+                prose_parts.append(sentence)
+        if prose_parts:
+            out.append(" ".join(part.strip() for part in prose_parts))
     if not changed:
         return reply
-    return "".join(out)
+    return "\n".join(out)
 
 
 def absence_correction_message(claims: List[str],

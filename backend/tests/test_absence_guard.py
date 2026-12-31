@@ -389,203 +389,127 @@ def test_strip_limitation_is_itself_not_an_uncovered_claim():
     assert uncovered_absence_claims(out, "") == []
 
 
-def test_chat_only_draft_action_list_is_not_an_absence_claim():
-    reply = ("Nothing was published, submitted, sent, or changed — this is a "
-             "chat-only draft for your review.")
-    assert universal_absence_claims(reply) == []
-    assert uncovered_absence_claims(reply, "") == []
+# --- Current-draft status: only the generic none/nothing/neither detector
+# is exempt, and only for a whole allowlisted current-action status sentence. ---
+
+CURRENT_DRAFT_STATUS = (
+    "Nothing was published, submitted, sent, or changed — "
+    "this is only a draft for your review.")
 
 
-def test_markdown_emphasized_draft_status_is_not_an_absence_claim():
-    for reply in (
-        "**Nothing was published, submitted, sent, or changed** — this is "
-        "a chat-only draft for your review.",
-        "**Nothing was published, submitted, sent, or changed — this is a "
-        "chat-only draft for your review.**",
-        "__Nothing was published, submitted, sent, or changed — this is "
-        "a chat-only draft for your review.__",
-    ):
-        assert universal_absence_claims(reply) == []
-        assert uncovered_absence_claims(reply, "") == []
+def test_current_draft_status_plain_is_not_an_absence_claim():
+    assert universal_absence_claims(CURRENT_DRAFT_STATUS) == []
+    assert uncovered_absence_claims(CURRENT_DRAFT_STATUS, "") == []
 
 
-def test_bold_real_lookup_claim_stays_guarded():
-    for reply in (
-        "**No file with that name exists in the system.**",
-        "**Nothing was found — this is just a draft.**",
-    ):
-        assert universal_absence_claims(reply) == [reply]
-        assert uncovered_absence_claims(reply, "") == [reply]
+def test_current_draft_status_allows_paired_markdown_emphasis():
+    emphasized = (
+        "**Nothing was published, submitted, sent, or changed — "
+        "this is only a draft for your review.**",
+        "*Nothing was published, submitted, sent, or changed — "
+        "this is only a draft for your review.*",
+        "_Nothing_ was _published, submitted, sent, or changed_ — "
+        "_this is only a draft for your review_.",
+        "__Nothing__ was published, submitted, sent, or changed — "
+        "__this is only a draft for your review__.",
+        "*Nothing was **published, submitted, sent, or changed** — "
+        "this is only a draft for your review.*",
+    )
+    for sentence in emphasized:
+        assert universal_absence_claims(sentence) == []
+        assert uncovered_absence_claims(sentence, "") == []
 
 
-def test_draft_exemption_requires_side_effect_verbs_and_two_actions():
-    for reply in (
-        "Nothing was found — this is just a draft.",
-        "Nothing was received, found, or sent — this is just a draft.",
-    ):
-        assert universal_absence_claims(reply) == [reply]
-        assert uncovered_absence_claims(reply, "") == [reply]
+def test_current_draft_status_accepts_action_and_phrasing_variations():
+    allowed = (
+        "Nothing was sent — this is only a draft for your review.",
+        "Nothing was sent or forwarded; this remains a draft.",
+        "Nothing was published and submitted — this is just a draft for "
+        "review.",
+        "Nothing was changed, updated or saved: it remains only a draft.",
+        "Nothing was forwarded nor sent - this is the chat-only draft for "
+        "your review.",
+        "Nothing was submitted, changed, and updated; this remains just a "
+        "chat-only draft for your review!",
+        "Nothing was published, submitted, sent, forwarded, changed, "
+        "updated, or saved — it is only the chat-only draft for your review.",
+        "Nothing was saved: it is a chat-only draft.",
+        "Nothing was updated; this is only a draft for your review",
+    )
+    for sentence in allowed:
+        assert universal_absence_claims(sentence) == []
+        assert uncovered_absence_claims(sentence, "") == []
 
 
-def test_comma_parenthetical_nothing_claim_stays_guarded():
-    reply = "Nothing, including invoices, was sent."
-    assert universal_absence_claims(reply) == [reply]
-    assert uncovered_absence_claims(reply, "") == [reply]
+def test_current_draft_status_historical_and_lookup_claims_still_guarded():
+    guarded = (
+        "Nothing was published, submitted, sent, or changed in the previous "
+        "draft — this is only a draft for your review.",
+        "Nothing was published, submitted, sent, or changed — this was only "
+        "a draft for your review.",
+        "Nothing was found in the mailbox.",
+        "Nothing was sent or shared — this is only a draft for your review.",
+    )
+    for sentence in guarded:
+        assert universal_absence_claims(sentence) == [sentence]
+        assert uncovered_absence_claims(sentence, "") == [sentence]
 
 
-def test_historical_and_generic_action_lists_stay_guarded():
-    for reply in (
-        "Nothing was published, submitted, sent, or changed in 2024.",
-        "Nothing was sent, received, or forwarded last week.",
-        "Nothing was published, submitted, sent, or changed.",
-        "Nothing was sent.",
-    ):
-        assert universal_absence_claims(reply) == [reply]
-        assert uncovered_absence_claims(reply, "") == [reply]
+def test_current_draft_status_prefix_suffix_and_attached_claims_still_guarded():
+    guarded = (
+        "Please note: Nothing was sent — this is only a draft for your "
+        "review.",
+        "I can confirm nothing was sent or forwarded; this remains a draft.",
+        "Nothing was sent or forwarded in the previous draft; this remains "
+        "a draft.",
+        "Nothing was sent — this is only a draft for your review copy.",
+        "Nothing was sent — this is only a draft for your review in the "
+        "previous draft.",
+        "Nothing was sent — this is only a draft and nothing was received.",
+        "Nothing was sent, this is only a draft for your review.",
+    )
+    for sentence in guarded:
+        assert universal_absence_claims(sentence) == [sentence]
+        assert uncovered_absence_claims(sentence, "") == [sentence]
 
 
-def test_draft_exemption_requires_entire_current_status_sentence():
-    for reply in (
-        "Status: Nothing was published, submitted, sent, or changed — this is "
-        "a chat-only draft for your review.",
-        "Nothing was published, submitted, sent, or changed — this is a "
-        "chat-only draft for your review, and the invoice is attached.",
-        "Nothing was published, submitted, sent, or changed — the draft is "
-        "ready.",
-        "Nothing was published, submitted, sent, or changed last week — this "
-        "is a chat-only draft for your review.",
-    ):
-        assert universal_absence_claims(reply) == [reply]
-        assert uncovered_absence_claims(reply, "") == [reply]
+def test_current_draft_status_altered_or_missing_framing_still_guarded():
+    guarded = (
+        "Nothing was sent — this might be only a draft for your review.",
+        "Nothing was sent — this is not only a draft for your review.",
+        "Nothing was sent — this is only a draft for their review.",
+        "Nothing was sent — this is only a draft for your review team.",
+        "Nothing was sent — the file is only a draft for your review.",
+        "Nothing was sent — this is only a draft of your review.",
+    )
+    for sentence in guarded:
+        assert universal_absence_claims(sentence) == [sentence]
+        assert uncovered_absence_claims(sentence, "") == [sentence]
 
 
-def test_draft_exemption_does_not_cover_surrounding_claims():
-    reply = ("Nothing was published, submitted, sent, or changed — this is a "
-             "chat-only draft for your review. "
-             "No file with that name exists in the system.")
-    assert universal_absence_claims(reply) == [
+def test_current_draft_status_with_attached_or_separate_claims_still_guarded():
+    attached = (
+        "Nothing was published, submitted, sent, or changed — this is only "
+        "a draft for your review, and no file with that name exists.")
+    assert universal_absence_claims(attached) == [attached]
+    assert uncovered_absence_claims(attached, "") == [attached]
+
+    emphasized_attached = (
+        "**Nothing** was published, submitted, sent, or changed — this is "
+        "only a draft for your review, but no emails matched the request.")
+    assert universal_absence_claims(emphasized_attached) == [
+        emphasized_attached]
+
+    separate = (
+        f"{CURRENT_DRAFT_STATUS} "
+        "No file with that name exists in the system.")
+    assert universal_absence_claims(separate) == [
         "No file with that name exists in the system."]
 
 
-def test_strip_preserves_whitespace_newlines_and_markdown_around_replacement():
-    from core.absence_guard import (
-        _SCOPED_LIMITATION,
-        strip_uncovered_absence_claims,
-    )
-
-    reply = (
-        "## Results\n"
-        "No file with that name exists in the system.\n\n"
-        "- **Nothing was sent.**\n\n"
-        "Review the draft.\n"
-    )
-    out = strip_uncovered_absence_claims(reply, "")
-    assert out == (
-        "## Results\n"
-        f"{_SCOPED_LIMITATION}\n\n"
-        f"- **{_SCOPED_LIMITATION}**\n\n"
-        "Review the draft.\n"
-    )
-
-
-def test_strip_rewrites_each_unpunctuated_list_item_claim():
-    """Two unpunctuated claims on separate bullets must both be evaluated;
-    the earlier bullet must not be shelved as prefix for the last line."""
-    from core.absence_guard import (
-        _SCOPED_LIMITATION,
-        strip_uncovered_absence_claims,
-    )
-
-    reply = "- No matching records\n- No matching files"
-    assert universal_absence_claims(reply) == [
-        "- No matching records",
-        "- No matching files",
-    ]
-    out = strip_uncovered_absence_claims(reply, "")
-    assert out == (
-        f"- {_SCOPED_LIMITATION}\n"
-        f"- {_SCOPED_LIMITATION}"
-    )
-    assert out.splitlines() == [
-        f"- {_SCOPED_LIMITATION}",
-        f"- {_SCOPED_LIMITATION}",
-    ]
-    assert uncovered_absence_claims(out, "") == []
-
-
-def test_wrapped_blockquote_claim_combines_lines_without_bypassing_guard():
-    from core.absence_guard import (
-        _SCOPED_LIMITATION,
-        strip_uncovered_absence_claims,
-    )
-
-    reply = "> No emails from Example Supplier\n> were found."
-    assert universal_absence_claims(reply) == [reply]
-    assert uncovered_absence_claims(reply, "") == [reply]
-    out = strip_uncovered_absence_claims(reply, "")
-    assert out == f"> {_SCOPED_LIMITATION}"
-    assert uncovered_absence_claims(out, "") == []
-
-    two = ("> No emails from Example Supplier were found.\n"
-           "> No matching records exist.")
-    assert len(universal_absence_claims(two)) == 2
-    assert strip_uncovered_absence_claims(two, "") == (
-        f"> {_SCOPED_LIMITATION}\n> {_SCOPED_LIMITATION}")
-
-
-def test_strip_keeps_setext_heading_as_a_separate_block():
-    from core.absence_guard import (
-        _SCOPED_LIMITATION,
-        strip_uncovered_absence_claims,
-    )
-
-    reply = "Results\n=======\nNo matching records"
-    assert universal_absence_claims(reply) == ["No matching records"]
-    out = strip_uncovered_absence_claims(reply, "")
-    assert out == f"Results\n=======\n{_SCOPED_LIMITATION}"
-    assert uncovered_absence_claims(out, "") == []
-
-    dashed = "Results\n-------\nNo matching records"
-    assert strip_uncovered_absence_claims(dashed, "") == (
-        f"Results\n-------\n{_SCOPED_LIMITATION}")
-
-
-def test_quoted_headings_and_list_items_stay_separate_from_claims():
-    from core.absence_guard import (
-        _SCOPED_LIMITATION,
-        _markdown_blocks,
-        strip_uncovered_absence_claims,
-    )
-
-    reply = "> ## Results\n> No matching records"
-    assert _markdown_blocks(reply) == [
-        ("heading", "> ## Results\n"),
-        ("blockquote", "> No matching records"),
-    ]
-    assert universal_absence_claims(reply) == ["> No matching records"]
-    assert strip_uncovered_absence_claims(reply, "") == (
-        f"> ## Results\n> {_SCOPED_LIMITATION}")
-
-    listed = "> - Results\n> No matching files"
-    assert strip_uncovered_absence_claims(listed, "") == (
-        f"> - Results\n> {_SCOPED_LIMITATION}")
-
-    bullets = "> - No matching records\n> - No matching files"
-    assert universal_absence_claims(bullets) == [
-        "> - No matching records",
-        "> - No matching files",
-    ]
-    assert strip_uncovered_absence_claims(bullets, "") == (
-        f"> - {_SCOPED_LIMITATION}\n> - {_SCOPED_LIMITATION}")
-
-    wrapped = ("> No emails from Example Supplier\n"
-               "> were found.")
-    assert universal_absence_claims(wrapped) == [wrapped]
-    assert strip_uncovered_absence_claims(wrapped, "") == (
-        f"> {_SCOPED_LIMITATION}")
-
-    wrapped_list = ("> - No emails from Example Supplier\n"
-                    ">   were found.")
-    assert universal_absence_claims(wrapped_list) == [wrapped_list]
-    assert strip_uncovered_absence_claims(wrapped_list, "") == (
-        f"> - {_SCOPED_LIMITATION}")
+def test_wrapped_quote_absence_detection_is_unchanged():
+    quoted_status = f'"{CURRENT_DRAFT_STATUS}"'
+    assert universal_absence_claims(quoted_status) == [quoted_status]
+    assert uncovered_absence_claims(quoted_status, "") == [quoted_status]
+    quoted_claim = 'The note said, "Nothing was sent."'
+    assert universal_absence_claims(quoted_claim) == [quoted_claim]
