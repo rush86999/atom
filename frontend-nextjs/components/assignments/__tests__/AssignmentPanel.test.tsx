@@ -15341,3 +15341,81 @@ test("quote item correction submits replacements for all 51 affected IDs", async
     replacements,
   );
 });
+
+test("noncatalog email draft task rules start collapsed and stay editable with a persistent active indicator", async () => {
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  expect(screen.getByText("New assignment")).toBeInTheDocument();
+
+  fireEvent.change(screen.getByTestId("assignment-deliverable-kind"), {
+    target: { value: "email_draft" },
+  });
+
+  const summary = screen.getByText("Task rules (optional)");
+  const rules = summary.closest("details");
+  expect(rules).not.toBeNull();
+  expect(rules).not.toHaveAttribute("open");
+  expect(
+    screen.queryByTestId("assignment-task-rules-active"),
+  ).not.toBeInTheDocument();
+
+  const terms = screen.getByTestId("assignment-teaching-terms-input");
+  const qualification = screen.getByTestId("assignment-qualification-input");
+  const taskScope = screen.getByTestId("assignment-task-scope-input");
+  expect(rules).toContainElement(terms);
+  expect(rules).toContainElement(qualification);
+  expect(rules).toContainElement(taskScope);
+  expect(screen.getByLabelText("Teaching terms")).toBe(terms);
+  expect(screen.getByText("Teaching terms")).toBeInTheDocument();
+
+  fireEvent.change(terms, { target: { value: '{"currency":"USD"}' } });
+  expect(rules).not.toHaveAttribute("open");
+  expect(screen.getByTestId("assignment-task-rules-active")).toHaveTextContent(
+    "Active",
+  );
+
+  fireEvent.change(qualification, {
+    target: { value: "Licensed contractor" },
+  });
+  fireEvent.change(taskScope, { target: { value: "Roof repair" } });
+  expect(terms).toHaveValue('{"currency":"USD"}');
+  expect(qualification).toHaveValue("Licensed contractor");
+  expect(taskScope).toHaveValue("Roof repair");
+  expect(rules).not.toHaveAttribute("open");
+  expect(screen.getByTestId("assignment-task-rules-active")).toBeInTheDocument();
+});
+
+test("deliverable and calculation selects stack on mobile and sit side by side on desktop", async () => {
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+
+  const kind = screen.getByTestId("assignment-deliverable-kind");
+  const measure = screen.getByTestId("assignment-measure-select");
+  expect(kind.parentElement).toHaveClass("flex", "flex-col", "sm:flex-row");
+  expect(measure.parentElement).toBe(kind.parentElement);
+  for (const select of [kind, measure]) {
+    expect(select).toHaveClass(
+      "min-h-11",
+      "w-full",
+      "min-w-0",
+      "text-base",
+      "sm:flex-1",
+    );
+    expect(select).not.toHaveClass("flex-1");
+  }
+
+  fireEvent.change(kind, { target: { value: "document_reply" } });
+  const quoteMode = screen.getByTestId("assignment-quote-mode-select");
+  expect(quoteMode.parentElement).toBe(kind.parentElement);
+  expect(quoteMode).toHaveClass(
+    "min-h-11",
+    "w-full",
+    "min-w-0",
+    "text-base",
+    "sm:flex-1",
+  );
+  expect(quoteMode).not.toHaveClass("flex-1");
+  expect(
+    screen.getByRole("option", { name: "Quote line items" }),
+  ).toBeInTheDocument();
+});
