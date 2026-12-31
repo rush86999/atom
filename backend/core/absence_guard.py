@@ -228,6 +228,74 @@ def _prose_and_tables(reply: str) -> List[tuple]:
     return segments
 
 
+_ATX_HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}(?:[ \t]+|$)")
+_LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+|$)")
+_BLOCKQUOTE_RE = re.compile(r"^[ \t]{0,3}>")
+
+
+def _markdown_line_kind(line: str) -> str:
+    body = line.rstrip("\r\n")
+    if not body.strip():
+        return "blank"
+    if _ATX_HEADING_RE.match(body):
+        return "heading"
+    if _LIST_ITEM_RE.match(body):
+        return "list_item"
+    if _BLOCKQUOTE_RE.match(body):
+        return "blockquote"
+    return "text"
+
+
+def _markdown_blocks(text: str) -> List[tuple]:
+    """Split prose into structural Markdown blocks, preserving every byte.
+
+    A heading, list item, or quoted line begins its own block, and a blank
+    line closes the current block. Ordinary continuation lines stay with
+    the paragraph or list item they wrap, so soft-wrapped prose remains one
+    detection unit rather than becoming separate claims per newline.
+    """
+    blocks: List[tuple] = []
+    current_kind: Optional[str] = None
+    current_lines: List[str] = []
+
+    def flush() -> None:
+        nonlocal current_kind, current_lines
+        if current_lines:
+            blocks.append((current_kind, "".join(current_lines)))
+            current_kind = None
+            current_lines = []
+
+    for line in text.splitlines(keepends=True):
+        kind = _markdown_line_kind(line)
+        if kind == "blank":
+            flush()
+            if blocks and blocks[-1][0] == "blank":
+                blocks[-1] = ("blank", blocks[-1][1] + line)
+            else:
+                blocks.append(("blank", line))
+            continue
+        if kind == "heading":
+            flush()
+            blocks.append(("heading", line))
+            continue
+        if kind in ("list_item", "blockquote"):
+            flush()
+            current_kind = kind
+            current_lines = [line]
+            continue
+        if current_kind is None:
+            current_kind = "paragraph"
+            current_lines = [line]
+        elif current_kind in ("paragraph", "list_item", "blockquote"):
+            current_lines.append(line)
+        else:
+            flush()
+            current_kind = "paragraph"
+            current_lines = [line]
+    flush()
+    return blocks
+
+
 def universal_absence_claims(reply: str) -> List[str]:
     """Sentences in ``reply`` that assert absence universally, capped at
     ``_MAX_CLAIMS``. Empty list = nothing to guard. Markdown TABLE
@@ -239,19 +307,22 @@ def universal_absence_claims(reply: str) -> List[str]:
     for is_table, segment in _prose_and_tables(reply):
         if is_table:
             continue
-        for sentence in _SENTENCE_SPLIT_RE.split(segment):
-            if len(out) >= _MAX_CLAIMS:
-                return out
-            if not sentence or _is_mostly_html_table(sentence):
+        for kind, block in _markdown_blocks(segment):
+            if kind == "blank":
                 continue
-            stripped = sentence.strip()
-            if _DRAFT_ONLY_ACTION_STATUS_RE.match(
-                    _normalize_draft_markdown_emphasis(stripped)):
-                continue
-            for pat in _ABSENCE_RES:
-                if pat.search(sentence):
-                    out.append(sentence.strip()[:200])
-                    break
+            for sentence in _SENTENCE_SPLIT_RE.split(block):
+                if len(out) >= _MAX_CLAIMS:
+                    return out
+                if not sentence or _is_mostly_html_table(sentence):
+                    continue
+                stripped = sentence.strip()
+                if _DRAFT_ONLY_ACTION_STATUS_RE.match(
+                        _normalize_draft_markdown_emphasis(stripped)):
+                    continue
+                for pat in _ABSENCE_RES:
+                    if pat.search(sentence):
+                        out.append(sentence.strip()[:200])
+                        break
     return out
 
 
@@ -446,19 +517,18 @@ _SCOPED_LIMITATION = (
 def _split_sentence_decoration(raw: str) -> tuple:
     """Split a raw sentence chunk into (prefix, core, suffix) so a rewrite
     touches only the sentence text and preserves surrounding whitespace,
-    newlines, and markdown scaffolding (headings, bullets, emphasis)."""
+    newlines, and markdown scaffolding (headings, bullets, emphasis).
+
+    Block boundaries are established before sentence splitting by
+    :func:`_markdown_blocks`; this helper only removes the leading markup
+    of that one block and never treats an earlier line as a prefix.
+    """
     end = len(raw)
     while end > 0 and raw[end - 1].isspace():
         end -= 1
     content = raw[:end]
     suffix = raw[end:]
     prefix = ""
-    newline = content.rfind("\n")
-    if newline != -1:
-        tail = content[newline + 1:]
-        if tail.strip() and universal_absence_claims(tail):
-            prefix = content[:newline + 1]
-            content = tail
     marker = _MARKUP_PREFIX_RE.match(content)
     if marker and marker.end() < len(content):
         prefix += content[:marker.end()]
@@ -495,20 +565,24 @@ def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
         if is_table:
             out.append(segment)
             continue
-        parts = _SENTENCE_SPLIT_CAPTURE_RE.split(segment)
-        for i in range(0, len(parts), 2):
-            raw = parts[i]
-            if not raw or not raw.strip():
+        for kind, block in _markdown_blocks(segment):
+            if kind == "blank":
+                out.append(block)
                 continue
-            if _is_mostly_html_table(raw):
-                continue
-            prefix, core, suffix = _split_sentence_decoration(raw)
-            if not core.strip():
-                continue
-            if uncovered_absence_claims(core, tool_block):
-                parts[i] = prefix + _SCOPED_LIMITATION + suffix
-                changed = True
-        out.append("".join(parts))
+            parts = _SENTENCE_SPLIT_CAPTURE_RE.split(block)
+            for i in range(0, len(parts), 2):
+                raw = parts[i]
+                if not raw or not raw.strip():
+                    continue
+                if _is_mostly_html_table(raw):
+                    continue
+                prefix, core, suffix = _split_sentence_decoration(raw)
+                if not core.strip():
+                    continue
+                if uncovered_absence_claims(core, tool_block):
+                    parts[i] = prefix + _SCOPED_LIMITATION + suffix
+                    changed = True
+            out.append("".join(parts))
     if not changed:
         return reply
     return "".join(out)

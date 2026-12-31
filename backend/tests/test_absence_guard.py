@@ -486,3 +486,28 @@ def test_strip_preserves_whitespace_newlines_and_markdown_around_replacement():
         f"- **{_SCOPED_LIMITATION}**\n\n"
         "Review the draft.\n"
     )
+
+
+def test_strip_rewrites_each_unpunctuated_list_item_claim():
+    """Two unpunctuated claims on separate bullets must both be evaluated;
+    the earlier bullet must not be shelved as prefix for the last line."""
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+    )
+
+    reply = "- No matching records\n- No matching files"
+    assert universal_absence_claims(reply) == [
+        "- No matching records",
+        "- No matching files",
+    ]
+    out = strip_uncovered_absence_claims(reply, "")
+    assert out == (
+        f"- {_SCOPED_LIMITATION}\n"
+        f"- {_SCOPED_LIMITATION}"
+    )
+    assert out.splitlines() == [
+        f"- {_SCOPED_LIMITATION}",
+        f"- {_SCOPED_LIMITATION}",
+    ]
+    assert uncovered_absence_claims(out, "") == []
