@@ -1,30 +1,37 @@
 # Atom — Self-hosted AI workflow automation with human review
 
-**Delegate spreadsheet work, document drafting, and request routing to AI agents
-you can teach and supervise.**
+**Teach an AI agent how your team works. Check its work before you approve it.**
 
-Atom is an open-source workspace for operations teams and developers building
-repeatable business workflows. Give an agent your spreadsheet or connected
-records and teach it how your team does the work. Review the source data,
-calculations, and draft before approving an action. Save approved corrections
-as guidance the agent can reuse on similar assignments.
+Give Atom a spreadsheet, a document or a task that depends on several people.
+Review the sources behind a draft, correct a rule, and let the agent reuse
+approved guidance on similar assignments.
 
-[Run the sample without an API key](#try-atom-locally) ·
-[Explore verified workflows](#see-what-an-employee-can-do) ·
-[Share your use case](#bring-a-workflow)
+[Try the sample locally](#try-atom-locally) ·
+[Inspect the source evidence](docs/demo/evidence/browser-sample-evidence.png) ·
+[Explore verified workflows](#see-what-an-employee-can-do)
 
-- **Sales operations** — Check how a quote was calculated, then download the
-  Word document for review.
-- **Operations and finance** — Review spreadsheet calculations, teach inventory
-  rules in Canvas, and route requests by topic to the right workflow.
-- **Internal tools teams** — Build Canvas mini-apps for repeatable data entry
-  and calculations, and add human review where your process calls for it.
+**From five prices to a Word quote.** This built-in example uses fictional
+data and needs no API key or connected account. Check the calculation against
+the source rows, then download the document. Nothing is emailed.
+
+![Completed sample showing the CSV calculation, USD 232,990.00 total and Word download](docs/demo/evidence/browser-sample-result.png)
+
+## Where Atom helps
+
+- **Review a calculation.** Trace a quote or grant assessment back to the
+  spreadsheet and the rules your team taught the agent.
+- **Coordinate a service.** See how a [training coordinator](docs/acceptance/evidence/training_repeated_elapsed_20261207/README.md)
+  waited for a venue and an instructor before preparing a document.
+- **Build an internal tool.** Use a Canvas mini-app to collect data, check
+  calculations and review exceptions with an agent.
+
+Atom is an open-source workspace for teams. **Star this repository** to save it for your next
+workflow, or [tell us what you want to automate](#bring-a-workflow).
 
 ## Try Atom locally
 
-**Turn five fictional prices into a Word document you can check.** Start
-without a generative AI model, API key or connected account. Atom saves the
-sample spreadsheet and assignment in your workspace. Nothing is emailed.
+The sample runs without a generative AI model. Atom saves the sample
+spreadsheet and assignment in your workspace.
 
 You’ll need Git, Make, Python **3.11–3.13** (3.11 recommended), Node.js **20.9+**,
 and npm. On Intel macOS use Python 3.11 or 3.12: torch Intel wheels end at 2.4.1
@@ -49,8 +56,6 @@ make dev
 3. Check **232,990.00 USD** against the [five prices in the CSV](sample-workspace/sample_quote.csv).
    Expand **Review evidence** to see which sheet Atom used, then download
    the Word document.
-
-![Completed sample showing the CSV calculation, USD 232,990.00 total and Word download](docs/demo/evidence/browser-sample-result.png)
 
 [See the expanded evidence](docs/demo/evidence/browser-sample-evidence.png)
 to compare the source version, row count and document checksum.
@@ -147,9 +152,6 @@ requirements before relying on them in production.
 | [Deployment guide](docs/deployment/README.md) | Choose the deployment setup and prerequisites for your use. |
 
 ## Bring a workflow
-
-If you’re evaluating self-hosted AI for your team, **star Atom on GitHub** to
-save it and find it again when you’re ready to try a workflow.
 
 What recurring job does your team want to hand off?
 [Share a workflow in GitHub Discussions](https://github.com/rush86999/atom/discussions/new?category=ideas).
