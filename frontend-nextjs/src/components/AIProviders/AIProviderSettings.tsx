@@ -1589,33 +1589,6 @@ const AIProviderSettings: React.FC<AIProviderSettingsProps> = ({
           color-scheme: dark;
         }
 
-        @media (prefers-color-scheme: dark) {
-          :root:not(.light):not([data-theme="light"]) .ai-provider-settings {
-            --ai-text: #e5e7eb;
-            --ai-heading: #f9fafb;
-            --ai-muted: #cbd5e1;
-            --ai-surface: #1f2937;
-            --ai-surface-muted: #111827;
-            --ai-border: #4b5563;
-            --ai-input-bg: #111827;
-            --ai-input-border: #6b7280;
-            --ai-placeholder: #9ca3af;
-            --ai-link: #93c5fd;
-            --ai-accent: #93c5fd;
-            --ai-badge-success-bg: #064e3b;
-            --ai-badge-success-text: #a7f3d0;
-            --ai-badge-error-bg: #7f1d1d;
-            --ai-badge-error-text: #fecaca;
-            --ai-badge-neutral-bg: #374151;
-            --ai-badge-neutral-text: #e5e7eb;
-            --ai-error-bg: #7f1d1d;
-            --ai-error-text: #fecaca;
-            --ai-info-bg: #172554;
-            --ai-info-border: #1e40af;
-            color-scheme: dark;
-          }
-        }
-
         .ai-provider-settings h2,
         .ai-provider-settings h3,
         .ai-provider-settings h4 {
