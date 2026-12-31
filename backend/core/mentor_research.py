@@ -8,6 +8,7 @@ Nothing here fetches URLs, reads application state, or verifies provider claims.
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 from collections.abc import Mapping
 from typing import Any, List, Literal, NamedTuple, Optional, Set, Tuple, TypedDict
@@ -18,9 +19,46 @@ MAX_EXCERPT_CHARS = 200
 MAX_TITLE_CHARS = 160
 MAX_DATE_CHARS = 64
 MAX_URL_CHARS = 2048
+#: Encoded evidence envelope shared with task_lifecycle persistence.
+MAX_EVIDENCE_BYTES = 16384
+#: Persistence bounds the server-stamped actor identity to this many chars.
+EVIDENCE_ACTOR_MAX_CHARS = 200
 
 Status = Literal["no_results", "unavailable", "sources_found"]
 _UrlKey = Tuple[str, str, str, str]
+
+
+def encoded_evidence_bytes(value: Any) -> int:
+    """Return the ASCII-safe encoded byte length used by persistence."""
+    blob = json.dumps(
+        value, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=True, default=None)
+    return len(blob.encode("utf-8"))
+
+
+def _evidence_provenance_reserve_bytes() -> int:
+    """Worst-case bytes added by persistence-owned provenance fields.
+
+    Mirrors ``_normalize_question_research_evidence``: evidence_id (36
+    chars), attached_at (UTC ISO timestamp, at most 32 chars) and attached_by
+    (actor id bounded to ``EVIDENCE_ACTOR_MAX_CHARS``). Escaped JSON can
+    spend 12 bytes on one astral character, so use that worst case rather
+    than an ASCII estimate.
+    """
+    base = {"notice": None, "sources": [], "status": "unavailable"}
+    stamped = {
+        **base,
+        "evidence_id": "0" * 36,
+        "attached_at": "0" * 32,
+        "attached_by": "\U0010ffff" * EVIDENCE_ACTOR_MAX_CHARS,
+    }
+    return encoded_evidence_bytes(stamped) - encoded_evidence_bytes(base)
+
+
+_EVIDENCE_PROVENANCE_RESERVE_BYTES = _evidence_provenance_reserve_bytes()
+_PROVIDER_EVIDENCE_MAX_BYTES = (
+    MAX_EVIDENCE_BYTES - _EVIDENCE_PROVENANCE_RESERVE_BYTES
+)
 
 
 class _SourceFields(TypedDict):
@@ -217,7 +255,9 @@ def normalize_provider_response(response: Any) -> EvidenceResult:
     Only each source's exact link (``url``), ``title``, ``publisher_host``, bounded
     ``excerpt``, and optional ``published_date`` are kept. Answers, ranking metadata, raw
     content, malformed records, non-public links, duplicate links, and records beyond the
-    fifth are omitted.
+    fifth are omitted. A source whose encoded evidence would exceed the shared 16 KiB
+    envelope (leaving room for persistence provenance) is also omitted whole so a URL is
+    never truncated or rewritten.
     """
     if not isinstance(response, Mapping):
         return _result("unavailable", [], _UNAVAILABLE_NOTICE)
@@ -237,8 +277,13 @@ def normalize_provider_response(response: Any) -> EvidenceResult:
         key, source = parsed
         if key in seen:
             continue
+        candidate_sources = sources + [source]
+        candidate = _result(
+            "sources_found", candidate_sources, _REVIEW_NOTICE)
+        if encoded_evidence_bytes(candidate) > _PROVIDER_EVIDENCE_MAX_BYTES:
+            continue
         seen.add(key)
-        sources.append(source)
+        sources = candidate_sources
         if len(sources) == MAX_SOURCES:
             break
 
@@ -248,9 +293,12 @@ def normalize_provider_response(response: Any) -> EvidenceResult:
 
 
 __all__ = [
+    "EVIDENCE_ACTOR_MAX_CHARS",
+    "MAX_EVIDENCE_BYTES",
     "MAX_EXCERPT_CHARS",
     "MAX_SOURCES",
     "EvidenceResult",
     "SourceEvidence",
+    "encoded_evidence_bytes",
     "normalize_provider_response",
 ]

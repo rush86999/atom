@@ -3363,3 +3363,99 @@ def test_public_research_survives_database_read_without_resolving_question(lifec
             run_id, question_before["question_id"], evidence=evidence,
             actor_id="mentor", expected_task_version=before["task_version"],
         )
+
+
+def test_public_research_unicode_envelope_bounds_sources_without_truncating_urls(
+        lifecycle):
+    import json
+
+    from core.mentor_research import (
+        MAX_EVIDENCE_BYTES,
+        normalize_provider_response,
+    )
+    from core.task_lifecycle import open_unresolved_questions
+
+    urls = [
+        "https://example.org/" + f"{index}-" + "é" * 1880
+        for index in range(5)
+    ]
+    evidence = normalize_provider_response({"results": [{
+        "url": url,
+        "title": f"Unicode guide {index}",
+        "content": "A public excerpt for the reviewer.",
+        "published_date": "2026-01-15",
+    } for index, url in enumerate(urls)]})
+
+    assert evidence["status"] == "sources_found"
+    assert 1 <= len(evidence["sources"]) < 5
+    assert [source["url"] for source in evidence["sources"]] == (
+        urls[:len(evidence["sources"])])
+    assert all(
+        source["url"] == urls[index]
+        for index, source in enumerate(evidence["sources"]))
+    assert len(json.dumps(
+        evidence, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=True).encode("utf-8")) <= MAX_EVIDENCE_BYTES
+
+    run_id = lifecycle.create_task(
+        "research-unicode", "Review one synthetic Unicode question",
+        initial_questions=[{
+            "question": "Which public guide applies?",
+            "kind": "business_decision",
+            "concept": "public_reference",
+        }],
+    )["run_id"]
+    before = lifecycle.get_task(run_id)
+    question_before = open_unresolved_questions(before)[0]
+    saved = lifecycle.attach_question_research_evidence(
+        run_id, question_before["question_id"], evidence=evidence,
+        actor_id="mentor", expected_task_version=before["task_version"],
+    )
+    after = lifecycle.get_task(run_id)
+    question_after = open_unresolved_questions(after)[0]
+    assert question_after == {**question_before, "research_evidence": [saved]}
+    assert [source["url"] for source in saved["sources"]] == (
+        urls[:len(saved["sources"])])
+    assert len(json.dumps(
+        saved, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=True).encode("utf-8")) <= MAX_EVIDENCE_BYTES
+    assert after["operations"] == before["operations"]
+    assert after["assignment"] == before["assignment"]
+
+
+def test_question_research_evidence_size_error_is_distinct_from_stale_version(
+        lifecycle):
+    from core.task_lifecycle import (
+        QuestionResearchEvidenceTooLarge,
+        open_unresolved_questions,
+    )
+
+    run_id = lifecycle.create_task(
+        "research-oversize", "Review one synthetic oversize question",
+        initial_questions=[{
+            "question": "Which public guide applies?",
+            "kind": "business_decision",
+            "concept": "public_reference",
+        }],
+    )["run_id"]
+    before = lifecycle.get_task(run_id)
+    question = open_unresolved_questions(before)[0]
+    oversized = {
+        "status": "sources_found",
+        "notice": "Review notice.",
+        "sources": [{
+            "url": "https://example.org/" + f"{index}-" + "é" * 1880,
+            "title": "Guide",
+            "publisher_host": "example.org",
+            "excerpt": "Public excerpt.",
+        } for index in range(5)],
+    }
+    with pytest.raises(QuestionResearchEvidenceTooLarge, match="16 KiB"):
+        lifecycle.attach_question_research_evidence(
+            run_id, question["question_id"], evidence=oversized,
+            actor_id="mentor", expected_task_version=before["task_version"],
+        )
+    after = lifecycle.get_task(run_id)
+    assert after["task_version"] == before["task_version"]
+    assert after["task_revision"] == before["task_revision"]
+    assert open_unresolved_questions(after) == [question]

@@ -31,6 +31,12 @@ from contextlib import contextmanager
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
+from core.mentor_research import (
+    EVIDENCE_ACTOR_MAX_CHARS as _RESEARCH_EVIDENCE_ACTOR_MAX_CHARS,
+    MAX_EVIDENCE_BYTES as _RESEARCH_EVIDENCE_MAX_BYTES,
+    encoded_evidence_bytes as _encoded_evidence_bytes,
+)
+
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
@@ -240,6 +246,14 @@ class TaskLifecycleConcurrencyError(TaskLifecycleError):
     """A concurrent writer changed the task between read and write and
     retries were exhausted. The caller must re-read and decide again —
     never silently overwrite."""
+
+
+class QuestionResearchEvidenceError(TaskLifecycleError):
+    """Question research evidence failed server-side normalization."""
+
+
+class QuestionResearchEvidenceTooLarge(QuestionResearchEvidenceError):
+    """Encoded question research evidence exceeds the 16 KiB envelope."""
 
 
 _CAS_RETRIES = 5
@@ -1030,7 +1044,7 @@ def _normalize_question(question: Dict[str, Any],
 
 
 _QUESTION_RESEARCH_EVIDENCE_HISTORY_LIMIT = 3
-_QUESTION_RESEARCH_EVIDENCE_MAX_BYTES = 16384
+_QUESTION_RESEARCH_EVIDENCE_MAX_BYTES = _RESEARCH_EVIDENCE_MAX_BYTES
 
 
 def _normalize_question_research_evidence(
@@ -1038,43 +1052,45 @@ def _normalize_question_research_evidence(
 ) -> Dict[str, Any]:
     """Normalize one explicit research-evidence snapshot on the server.
 
-    The provider supplies an already-normalized contract payload. Source
-    URLs are kept verbatim (never truncated or rewritten); malformed or
-    oversize required fields are rejected. Only contract keys are projected,
-    provenance fields are stamped by the server so they cannot be spoofed
-    by the caller, and the 16 KiB cap still applies. This snapshot is stored
-    beside the question ledger, never merged into its decision state or its
-    legacy prose ``evidence`` field.
+    The provider supplies an already-normalized contract payload within the
+    same encoded 16 KiB envelope. Source URLs are kept verbatim (never
+    truncated or rewritten); malformed or oversize fields are rejected, with
+    size failures raised as a distinct non-concurrency error. Only contract
+    keys are projected and provenance fields are stamped by the server so
+    they cannot be spoofed by the caller. This snapshot is stored beside the
+    question ledger, never merged into its decision state or its legacy prose
+    ``evidence`` field.
     """
     if not isinstance(evidence, dict) or not evidence:
-        raise TaskLifecycleError(
+        raise QuestionResearchEvidenceError(
             "question research evidence must be a non-empty object")
     status = evidence.get("status")
     if (not isinstance(status, str)
             or status not in ("sources_found", "no_results", "unavailable")):
-        raise TaskLifecycleError(
+        raise QuestionResearchEvidenceError(
             "question research evidence has an invalid status")
     raw_sources = evidence.get("sources")
     if not isinstance(raw_sources, list):
-        raise TaskLifecycleError(
+        raise QuestionResearchEvidenceError(
             "question research evidence sources must be a list")
     if len(raw_sources) > 5:
-        raise TaskLifecycleError(
+        raise QuestionResearchEvidenceTooLarge(
             "question research evidence supports at most 5 sources")
 
     def required_source_text(name: str, value: Any, limit: int) -> str:
         if not isinstance(value, str) or not value.strip():
-            raise TaskLifecycleError(
+            raise QuestionResearchEvidenceError(
                 f"research source {name} must be a non-empty string")
         if len(value) > limit:
-            raise TaskLifecycleError(
+            raise QuestionResearchEvidenceTooLarge(
                 f"research source {name} exceeds the {limit} character limit")
         return value
 
     sources = []
     for raw_source in raw_sources:
         if not isinstance(raw_source, dict):
-            raise TaskLifecycleError("each research source must be an object")
+            raise QuestionResearchEvidenceError(
+                "each research source must be an object")
         source = {
             "url": required_source_text("url", raw_source.get("url"), 2048),
             "title": required_source_text(
@@ -1087,10 +1103,10 @@ def _normalize_question_research_evidence(
         published_date = raw_source.get("published_date")
         if published_date is not None:
             if not isinstance(published_date, str):
-                raise TaskLifecycleError(
+                raise QuestionResearchEvidenceError(
                     "research source published_date must be a string")
             if len(published_date) > 64:
-                raise TaskLifecycleError(
+                raise QuestionResearchEvidenceTooLarge(
                     "research source published_date exceeds the 64 character "
                     "limit")
             if published_date.strip():
@@ -1100,10 +1116,10 @@ def _normalize_question_research_evidence(
     notice = evidence.get("notice")
     if notice is not None:
         if not isinstance(notice, str):
-            raise TaskLifecycleError(
+            raise QuestionResearchEvidenceError(
                 "question research evidence notice must be a string")
         if len(notice) > 300:
-            raise TaskLifecycleError(
+            raise QuestionResearchEvidenceTooLarge(
                 "question research evidence notice exceeds the 300 character "
                 "limit")
     normalized = {
@@ -1113,11 +1129,10 @@ def _normalize_question_research_evidence(
     }
     normalized["evidence_id"] = str(uuid.uuid4())
     normalized["attached_at"] = _utc_now_iso()
-    normalized["attached_by"] = _bounded_text(actor_id, 200)
-    blob = json.dumps(normalized, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=True, default=None)
-    if len(blob.encode("utf-8")) > _QUESTION_RESEARCH_EVIDENCE_MAX_BYTES:
-        raise TaskLifecycleError(
+    normalized["attached_by"] = _bounded_text(
+        actor_id, _RESEARCH_EVIDENCE_ACTOR_MAX_CHARS)
+    if _encoded_evidence_bytes(normalized) > _QUESTION_RESEARCH_EVIDENCE_MAX_BYTES:
+        raise QuestionResearchEvidenceTooLarge(
             "question research evidence exceeds the 16 KiB limit")
     return normalized
 

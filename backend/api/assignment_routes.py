@@ -60,7 +60,11 @@ from core.assignment_plan import (
     new_teaching_snapshot,
     normalize_standing_authority,
 )
-from core.task_lifecycle import TaskLifecycleError
+from core.task_lifecycle import (
+    QuestionResearchEvidenceError,
+    QuestionResearchEvidenceTooLarge,
+    TaskLifecycleError,
+)
 from core.assignment_resources import same_business_source as _same_business_source
 from core.assignment_resources import (
     AssignmentResourceError,
@@ -482,6 +486,28 @@ def _scoped_run(run_id: str, current_user: User) -> Dict[str, Any]:
     if not run:
         raise HTTPException(status_code=404, detail="Assignment not found")
     return run
+
+
+def _research_effective_scope(user: Any) -> Optional[tuple]:
+    """Return ``(tenant_id, workspace_id)`` for public gap research.
+
+    Reuses Personal Edition's guarded bootstrap fallback: only the
+    server-owned bootstrap identity (raw NULL tenant/workspace bindings, as
+    created by ``admin_bootstrap``) resolves to the Personal default. An
+    account with explicit bindings keeps exactly those bindings, and any
+    other unbound or partially bound account is refused instead of being
+    silently placed in the shared default workspace.
+    """
+    from core.personal_scope import resolve_execution_scope
+
+    resolved = resolve_execution_scope(user)
+    tenant_raw = resolved.get("tenant_id")
+    workspace_raw = resolved.get("workspace_id")
+    tenant_id = str(tenant_raw) if tenant_raw not in (None, "") else ""
+    workspace_id = str(workspace_raw) if workspace_raw not in (None, "") else ""
+    if not tenant_id.strip() or not workspace_id.strip():
+        return None
+    return tenant_id, workspace_id
 
 
 def _executor(run: Dict[str, Any]):
@@ -5696,14 +5722,14 @@ async def assignment_status(
     status["can_review_formula"] = can_review
     run_workspace_id = str(run.get("workspace_id") or "").strip()
     run_tenant_id = str(run.get("tenant_id") or "").strip()
+    research_scope = _research_effective_scope(current_user)
     status["can_research_questions"] = bool(
         can_review
-        and current_user.workspace_id
-        and current_user.tenant_id
+        and research_scope is not None
         and run_workspace_id
         and run_tenant_id
-        and run_workspace_id == (current_user.workspace_id or "default")
-        and run_tenant_id == (current_user.tenant_id or "default")
+        and run_tenant_id == research_scope[0]
+        and run_workspace_id == research_scope[1]
     )
     status["task_version"] = record.get("task_version")
     status["can_assign_question_recipient"] = run.get("created_by") == current_user.id
@@ -7387,8 +7413,10 @@ async def research_assignment_gap(
     except AuditAccessDenied as exc:
         raise HTTPException(
             status_code=exc.status_code, detail=exc.message) from None
-    if not actor.workspace_id or not actor.tenant_id:
+    research_scope = _research_effective_scope(actor)
+    if research_scope is None:
         raise HTTPException(status_code=403, detail="Assignment scope unavailable")
+    provider_tenant_id, effective_workspace_id = research_scope
     if not user_meets_role(actor, UserRole.TEAM_LEAD):
         raise HTTPException(
             status_code=403,
@@ -7397,8 +7425,8 @@ async def research_assignment_gap(
     workspace_id = str(run.get("workspace_id") or "").strip()
     tenant_id = str(run.get("tenant_id") or "").strip()
     if not workspace_id or not tenant_id or (
-            workspace_id != (actor.workspace_id or "default")
-            or tenant_id != (actor.tenant_id or "default")):
+            workspace_id != effective_workspace_id
+            or tenant_id != provider_tenant_id):
         raise HTTPException(status_code=404, detail="Assignment not found")
 
     executor = _executor(run)
@@ -7435,7 +7463,8 @@ async def research_assignment_gap(
                 "missing_evidence or external_research gaps."))
 
     result = await search_public_citations(
-        mcp_service, body.public_query, actor.tenant_id, body.publisher_domain,
+        mcp_service, body.public_query, provider_tenant_id,
+        body.publisher_domain,
     )
 
     try:
@@ -7443,6 +7472,18 @@ async def research_assignment_gap(
             run_id, question_id, evidence=result,
             actor_id=str(actor.id),
             expected_task_version=body.expected_task_version)
+    except QuestionResearchEvidenceError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": (
+                    "research_evidence_too_large"
+                    if isinstance(exc, QuestionResearchEvidenceTooLarge)
+                    else "research_evidence_invalid"
+                ),
+                "message": str(exc),
+            },
+        ) from None
     except TaskLifecycleError:
         raise HTTPException(
             status_code=409,
