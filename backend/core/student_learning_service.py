@@ -352,7 +352,8 @@ def _current_reference_lessons(
     """
     stale_ids = (_reference_bound_stale_ids(db, lessons)
                  | _native_source_stale_ids(db, lessons)
-                 | _screened_email_stale_ids(db, lessons))
+                 | _screened_email_stale_ids(db, lessons)
+                 | _email_source_binding_stale_ids(db, lessons))
     return [entry for entry in lessons
             if not _lesson_revalidation_required(entry)
             and str(entry.get("id") or "") not in stale_ids]
@@ -414,6 +415,44 @@ def _screened_email_stale_ids(
                     authored_sha256=key[6])
             except Exception as exc:
                 logger.debug("Screened email source unavailable (%s)", type(exc).__name__)
+                checked[key] = False
+        if not checked[key]:
+            stale.add(str(entry.get("id") or ""))
+    return stale
+
+
+def _email_source_binding_stale_ids(
+    db: Session, lessons: Sequence[Dict[str, Any]],
+) -> set:
+    """Withhold email-bound guidance when its authorized thread changed."""
+    from core.conversation_learning import email_source_binding_is_current
+
+    stale = set()
+    checked = {}
+    for entry in lessons:
+        details = entry.get("details")
+        learning = details.get("conversation_learning") if isinstance(details, dict) else None
+        if not isinstance(learning, dict) or "email_source_binding" not in learning:
+            continue
+        binding = learning.get("email_source_binding")
+        if not isinstance(binding, dict) or not binding:
+            # Explicit marker with no valid content cannot certify reuse.
+            stale.add(str(entry.get("id") or ""))
+            continue
+        scope = tuple(str(learning.get(field) or "") for field in (
+            "source_owner_id", "thread_id", "workspace_id", "tenant_id"))
+        try:
+            version = json.dumps(binding, sort_keys=True, default=str)
+        except (TypeError, ValueError):
+            version = repr(binding)
+        key = scope + (version,)
+        if key not in checked:
+            try:
+                checked[key] = email_source_binding_is_current(
+                    db, owner_id=key[0], thread_id=key[1], workspace_id=key[2],
+                    tenant_id=key[3], binding=binding)
+            except Exception as exc:
+                logger.debug("Email source binding unavailable (%s)", type(exc).__name__)
                 checked[key] = False
         if not checked[key]:
             stale.add(str(entry.get("id") or ""))

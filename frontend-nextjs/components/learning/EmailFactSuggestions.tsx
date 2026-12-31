@@ -19,6 +19,9 @@ export interface EmailFactSuggestionsProps {
   error?: string;
   suggestions: EmailFactSuggestion[] | null;
   onSuggest: () => void;
+  existingLessonText?: string;
+  lessonDraftBlockedReason?: string;
+  onUseAsLessonDraft?: (suggestion: EmailFactSuggestion) => void;
 }
 
 const MAX_VISIBLE_SUGGESTIONS = 3;
@@ -44,7 +47,16 @@ const CARD_CLASS = "min-w-0 rounded border border-slate-200 bg-white p-3 text-ba
 const BOX_CLASS = "break-words rounded border border-slate-200 bg-white p-2 text-base leading-6 text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300";
 const ERROR_CLASS = "break-words rounded border border-rose-200 bg-rose-50 p-2 text-base leading-6 text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200";
 
-export function EmailFactSuggestions({ ready, pending, error, suggestions, onSuggest }: EmailFactSuggestionsProps) {
+export function EmailFactSuggestions({
+  ready,
+  pending,
+  error,
+  suggestions,
+  onSuggest,
+  existingLessonText,
+  lessonDraftBlockedReason,
+  onUseAsLessonDraft,
+}: EmailFactSuggestionsProps) {
   const errorMessage = error?.trim() ?? "";
   const visible = !errorMessage && !pending && suggestions ? suggestions.slice(0, MAX_VISIBLE_SUGGESTIONS) : [];
   const hasFeedback = Boolean(errorMessage || pending || suggestions !== null);
@@ -81,6 +93,15 @@ export function EmailFactSuggestions({ ready, pending, error, suggestions, onSug
               const scope = suggestion.scope?.trim() || "Not specified";
               const conflictNote = suggestion.conflict_note?.trim();
               const label = CLASSIFICATION_LABELS[suggestion.classification] ?? suggestion.classification;
+              const isStandingRule = suggestion.classification === "standing_rule";
+              const hasConflict = Boolean(conflictNote);
+              const hasExistingLesson = Boolean(existingLessonText?.trim());
+              const useDraftBlockedReason = hasExistingLesson
+                ? "The proposed lesson already has text. Clear it before using this suggestion."
+                : lessonDraftBlockedReason?.trim() || "";
+              const canUseAsLessonDraft = isStandingRule && !hasConflict
+                && Boolean(onUseAsLessonDraft) && !useDraftBlockedReason
+                && Boolean(suggestion.statement.trim());
               return (
                 <li key={`${suggestion.classification}-${index}`} data-testid={`email-fact-suggestion-${index}`} className={CARD_CLASS}>
                   <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -96,6 +117,28 @@ export function EmailFactSuggestions({ ready, pending, error, suggestions, onSug
                     <p data-testid={`email-fact-conflict-${index}`} className="mt-2 break-words rounded border border-amber-200 bg-amber-50 p-2 text-base leading-6 text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
                       <span className="font-semibold">Conflict note: </span>{conflictNote}
                     </p>
+                  ) : null}
+                  {isStandingRule && !hasConflict ? (
+                    <div className="mt-2 space-y-1">
+                      <button
+                        type="button"
+                        data-testid={`email-fact-use-draft-${index}`}
+                        onClick={() => onUseAsLessonDraft?.(suggestion)}
+                        disabled={!canUseAsLessonDraft}
+                        className="min-h-[44px] rounded border border-slate-300 bg-white px-3 py-2 text-base font-medium text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        Use as lesson draft
+                      </button>
+                      {useDraftBlockedReason ? (
+                        <p data-testid={`email-fact-use-draft-blocked-${index}`} className="break-words text-sm leading-5 text-slate-600 dark:text-slate-300">
+                          {useDraftBlockedReason}
+                        </p>
+                      ) : (
+                        <p className="break-words text-sm leading-5 text-slate-600 dark:text-slate-300">
+                          Fills the proposed lesson and turns on Guidance only. You enter the typed scope.
+                        </p>
+                      )}
+                    </div>
                   ) : null}
                   {citations.length > 0 ? (
                     <details data-testid={`email-fact-evidence-${index}`} className="mt-2 min-w-0">

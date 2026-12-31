@@ -15,13 +15,17 @@ jest.mock("@/lib/conversation-learning-api", () => ({
   promoteLearningCandidate: jest.fn(),
   applyLearningCandidate: jest.fn(),
   rejectLearningCandidate: jest.fn(),
+  getConversationEvidence: jest.fn(),
+  previewEmailFactSuggestions: jest.fn(),
 }));
 
 import {
   confirmLearningCandidate,
   createLearningCandidate,
+  getConversationEvidence,
   listLearningCandidates,
   listLearningEmployees,
+  previewEmailFactSuggestions,
   promoteLearningCandidate,
   rejectLearningCandidate,
   resolveLearningDependency,
@@ -263,5 +267,101 @@ describe("ConversationLearningReview", () => {
         })
       );
     });
+  });
+
+  it("adopts an email fact suggestion as a draft and binds its citations only on explicit draft", async () => {
+    const sourceRevision = "email-source-revision-7f3a9c";
+    const statement = "Open quote emails with 'Dear colleague,'.";
+    const citation = {
+      message_id: "msg-42",
+      revision: "2",
+      sent_at: "2026-02-03T10:15:00Z",
+      excerpt: "Please always open quote emails with 'Dear colleague,'.",
+    };
+    (listLearningCandidates as jest.Mock).mockResolvedValue([]);
+    (createLearningCandidate as jest.Mock).mockResolvedValue(payload());
+    (getConversationEvidence as jest.Mock).mockResolvedValue({
+      source_revision: sourceRevision,
+      messages: [{
+        message_id: "msg-42",
+        role: "user",
+        authored_segments: [citation.excerpt],
+      }],
+    });
+    (previewEmailFactSuggestions as jest.Mock).mockResolvedValue({
+      available: true,
+      source_revision: sourceRevision,
+      suggestions: [{
+        classification: "standing_rule",
+        statement,
+        scope: "email",
+        citations: [citation],
+      }],
+    });
+
+    render(<ConversationLearningReview threadId="thread-1" reviewer="owner" />);
+    fireEvent.change(await screen.findByTestId("learning-employee-select"), {
+      target: { value: "agent-1" },
+    });
+    fireEvent.click(screen.getByTestId("email-fact-suggestions-button"));
+
+    await waitFor(() => {
+      expect(getConversationEvidence).toHaveBeenCalledWith("thread-1", "email");
+      expect(previewEmailFactSuggestions).toHaveBeenCalledWith({
+        agent_id: "agent-1",
+        thread_id: "thread-1",
+        source_revision: sourceRevision,
+      });
+    });
+    fireEvent.click(await screen.findByTestId("email-fact-use-draft-0"));
+
+    expect(screen.getByTestId("learning-lesson-input")).toHaveValue(statement);
+    expect(screen.getByTestId("learning-guidance-only")).toBeChecked();
+    const binding = screen.getByTestId("learning-email-draft-binding");
+    expect(binding).toHaveTextContent(
+      "1 source citation(s) kept from the email preview."
+    );
+    expect(binding).not.toHaveTextContent(sourceRevision);
+    expect(binding).not.toHaveTextContent(/source revision/i);
+    expect(binding).not.toHaveTextContent(/detached/i);
+    expect(createLearningCandidate).not.toHaveBeenCalled();
+    expect(confirmLearningCandidate).not.toHaveBeenCalled();
+    expect(promoteLearningCandidate).not.toHaveBeenCalled();
+
+    const draftButton = screen.getByTestId("learning-draft-button");
+    expect(draftButton).toBeDisabled();
+    fireEvent.click(draftButton);
+    expect(createLearningCandidate).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("learning-customer-input"), {
+      target: { value: "Acme" },
+    });
+    expect(draftButton).toBeEnabled();
+    fireEvent.click(draftButton);
+
+    await waitFor(() => {
+      expect(createLearningCandidate).toHaveBeenCalledTimes(1);
+    });
+    expect(createLearningCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        thread_id: "thread-1",
+        source_kind: "email",
+        agent_id: "agent-1",
+        proposed_lesson: statement,
+        method: {},
+        method_status: "not_applicable",
+        context: { customer: "Acme" },
+        email_source_binding: {
+          source_revision: sourceRevision,
+          citations: [{
+            message_id: citation.message_id,
+            revision: citation.revision,
+            excerpt: citation.excerpt,
+          }],
+        },
+      }),
+    );
+    expect(confirmLearningCandidate).not.toHaveBeenCalled();
+    expect(promoteLearningCandidate).not.toHaveBeenCalled();
   });
 });

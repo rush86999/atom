@@ -35,7 +35,10 @@ import {
   reviseLearningCandidate,
   suggestCommunicationFromFeedback,
 } from "@/lib/conversation-learning-api";
-import { EmailThreadFactPreview } from "./EmailThreadFactPreview";
+import {
+  EmailLessonDraftAdoption,
+  EmailThreadFactPreview,
+} from "./EmailThreadFactPreview";
 
 function errorText(err: any, fallback: string): string {
   const payload = err?.response?.data
@@ -967,6 +970,20 @@ function ScopedConversationLearningReview({
     scope: string;
     fills: Record<string, string>;
   } | null>(null);
+  const [adoptedEmailLesson, setAdoptedEmailLesson] = useState<{
+    threadId: string;
+    sourceKind: string;
+    viewerId: string;
+    employeeId: string;
+    communicationGuidance: boolean;
+    sourceRevision: string;
+    citations: Array<{
+      message_id: string;
+      revision: string;
+      excerpt: string;
+    }>;
+    lesson: string;
+  } | null>(null);
   const feedbackRequestRef = useRef(0);
   const evidenceRequestRef = useRef(0);
 
@@ -1169,6 +1186,30 @@ function ScopedConversationLearningReview({
     ? communicationGuidanceError(editDraft) : null;
   const communicationGuidanceReview = review
     ? isCommunicationGuidanceReview(review) : false;
+  const emailBindingIdentity = JSON.stringify([
+    threadId,
+    sourceKind,
+    viewerId,
+    selectedAgentId,
+    draft.communicationGuidance,
+  ]);
+  const adoptedEmailBindingIdentity = adoptedEmailLesson
+    ? JSON.stringify([
+        adoptedEmailLesson.threadId,
+        adoptedEmailLesson.sourceKind,
+        adoptedEmailLesson.viewerId,
+        adoptedEmailLesson.employeeId,
+        adoptedEmailLesson.communicationGuidance,
+      ])
+    : "";
+  const emailBindingDetached = Boolean(
+    adoptedEmailLesson && adoptedEmailBindingIdentity !== emailBindingIdentity,
+  );
+  const emailBindingScopeMissing = Boolean(
+    adoptedEmailLesson
+    && !emailBindingDetached
+    && !hasTypedLessonScope(draft.customer, draft.qualification),
+  );
 
   const resourceOptions = useMemo(() => {
     const out: Array<{ id: string; label: string }> = [];
@@ -1582,6 +1623,49 @@ function ScopedConversationLearningReview({
     }
   };
 
+  const adoptEmailLessonDraft = (adoption: EmailLessonDraftAdoption) => {
+    if (sourceKind !== "email" || draft.communicationGuidance
+        || draft.lesson.trim()) return;
+    const statement = adoption.statement.trim() ? adoption.statement : "";
+    const sourceRevision = adoption.sourceRevision.trim();
+    if (!statement.trim() || !sourceRevision) return;
+    const citations = adoption.citations.map((citation) => ({
+      message_id: citation.message_id,
+      revision: citation.revision,
+      excerpt: citation.excerpt,
+    }));
+    setDraft({
+      ...draft,
+      lesson: statement,
+      guidanceOnly: true,
+    });
+    setAdoptedEmailLesson({
+      threadId,
+      sourceKind,
+      viewerId,
+      employeeId: selectedAgentId,
+      communicationGuidance: draft.communicationGuidance,
+      sourceRevision,
+      citations,
+      lesson: statement,
+    });
+    setError(null);
+  };
+
+  const discardAdoptedEmailLesson = () => {
+    const adopted = adoptedEmailLesson;
+    if (!adopted) return;
+    const unchanged = draft.lesson === adopted.lesson;
+    setAdoptedEmailLesson(null);
+    if (unchanged) {
+      setDraft({ ...draft, lesson: "" });
+    }
+    setNotice(unchanged
+      ? "Adopted email draft discarded. Its unchanged lesson text was removed."
+      : "Adopted email draft discarded. Your edited lesson text was kept as a manual draft.");
+    setError(null);
+  };
+
   const create = async () => {
     const requestScope = writeScopeRef.current;
     if (!startMutation()) return;
@@ -1623,6 +1707,21 @@ function ScopedConversationLearningReview({
           "Business terms need a customer or qualification as typed scope.",
         );
       }
+      if (adoptedEmailLesson && emailBindingDetached) {
+        throw new Error(
+          "This email lesson draft no longer matches the conversation, viewer, "
+          + "employee or email guidance setting. Discard it to keep the text "
+          + "as a manual lesson.",
+        );
+      }
+      if (adoptedEmailLesson && !hasTypedLessonScope(
+        typedCustomer, typedQualification)) {
+        throw new Error(
+          "Email lesson drafts need an existing customer or qualification "
+          + "as typed scope.",
+        );
+      }
+      const emailBinding = adoptedEmailLesson ? adoptedEmailLesson : null;
       const bytes = crypto.getRandomValues(new Uint8Array(16));
       const operationId = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
       const intent = { scope: requestScope, operationId, agentId: selectedAgentId };
@@ -1662,6 +1761,18 @@ function ScopedConversationLearningReview({
               authority_message_id: authority.messageId,
               authority_excerpt: authority.excerpt,
             } : {}),
+        ...(emailBinding
+          ? {
+              email_source_binding: {
+                source_revision: emailBinding.sourceRevision,
+                citations: emailBinding.citations.map((citation) => ({
+                  message_id: citation.message_id,
+                  revision: citation.revision,
+                  excerpt: citation.excerpt,
+                })),
+              },
+            }
+          : {}),
         ...(Object.keys(commercialTerms).length
           ? { commercial_terms: commercialTerms } : {}),
         ...(guidanceOnly
@@ -1682,6 +1793,7 @@ function ScopedConversationLearningReview({
       if (!currentWrite(requestScope)) return;
       clearProposalIntent(requestScope);
       resetFeedback();
+      setAdoptedEmailLesson(null);
       setPayload(created);
       setCandidates((rows) => [created, ...rows]);
       setNotice("Candidate drafted. Resolve the remaining questions before confirmation.");
@@ -2022,6 +2134,11 @@ function ScopedConversationLearningReview({
               threadId={threadId}
               selectedAgentId={selectedAgentId}
               viewerId={viewerId}
+              existingLessonText={draft.lesson}
+              lessonDraftBlockedReason={draft.communicationGuidance
+                ? "Turn off email communication guidance before using an email fact as a lesson draft."
+                : undefined}
+              onUseAsLessonDraft={adoptEmailLessonDraft}
             />
           ) : null}
           <label className="block">
@@ -2034,6 +2151,50 @@ function ScopedConversationLearningReview({
               rows={2}
             />
           </label>
+          {adoptedEmailLesson ? (
+            <div
+              className={emailBindingDetached
+                ? "space-y-2 rounded border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+                : "space-y-2 rounded border border-sky-200 bg-sky-50 p-2 text-slate-700 dark:border-sky-800 dark:bg-sky-950 dark:text-slate-200"}
+              data-testid="learning-email-draft-binding"
+            >
+              <p className="font-semibold" data-testid="learning-email-draft-binding-title">
+                {emailBindingDetached
+                  ? "Email lesson draft can no longer be sent"
+                  : "Email lesson draft adopted"}
+              </p>
+              <p data-testid="learning-email-draft-binding-source">
+                {adoptedEmailLesson.citations.length} source citation(s) kept from the email preview.
+              </p>
+              <p>
+                Use Draft candidate, then Confirm, then Promote in review.
+                Creating the candidate does not confirm or promote it.
+              </p>
+              {emailBindingDetached ? (
+                <p role="alert" data-testid="learning-email-draft-binding-detached" className="font-medium">
+                  This draft no longer matches the conversation, viewer, employee
+                  or email guidance setting. Discard it to keep the lesson text
+                  as a manual draft.
+                </p>
+              ) : emailBindingScopeMissing ? (
+                <p role="status" data-testid="learning-email-draft-scope-hint">
+                  Enter an existing customer or qualification as typed scope above
+                  before drafting. The suggestion's scope label is not guessed or
+                  applied automatically.
+                </p>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="learning-email-draft-discard"
+                disabled={changeBlocked}
+                onClick={discardAdoptedEmailLesson}
+              >
+                Discard adopted draft
+              </Button>
+            </div>
+          ) : null}
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -2354,7 +2515,8 @@ function ScopedConversationLearningReview({
           <Button
             data-testid="learning-draft-button"
             disabled={changeBlocked || !selectedAgentId || !draft.lesson
-              || draftTermsScopeMissing || Boolean(communicationError)}
+              || draftTermsScopeMissing || Boolean(communicationError)
+              || emailBindingDetached || emailBindingScopeMissing}
             onClick={create}
           >
             Draft candidate

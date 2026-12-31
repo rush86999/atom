@@ -286,6 +286,17 @@ export async function getLearningProposalIntent(threadId: string, operationId: s
   return data;
 }
 
+export interface EmailSourceBindingCitation {
+  message_id: string;
+  revision: string;
+  excerpt: string;
+}
+
+export interface EmailSourceBinding {
+  source_revision: string;
+  citations: EmailSourceBindingCitation[];
+}
+
 export async function createLearningCandidate(payload: {
   operation_id?: string;
   thread_id: string;
@@ -303,6 +314,7 @@ export async function createLearningCandidate(payload: {
   references?: Array<Record<string, any>>;
   authority_message_id?: string;
   authority_excerpt?: string;
+  email_source_binding?: EmailSourceBinding;
 }): Promise<LearningCandidatePayload> {
   const { data } = await apiClient.post(
     "/api/conversation-learning/candidates",

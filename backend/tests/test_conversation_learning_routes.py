@@ -1756,3 +1756,290 @@ def test_email_suggestion_schema_bounds_suggestions_and_citations():
                 for _ in range(4)
             ],
         })
+
+
+def _email_binding_payload(evidence, *, excerpt="Use the attached workbook"):
+    message = evidence.messages[0]
+    return {
+        "source_revision": evidence.source_revision,
+        "citations": [{
+            "message_id": message.message_id,
+            "revision": message.revision,
+            "excerpt": excerpt,
+        }],
+    }
+
+
+def _create_email_bound_candidate(env, evidence, binding, *,
+                                  context=None, lesson="Use the workbook."):
+    return env["client"].post(
+        "/api/conversation-learning/candidates",
+        json={
+            "thread_id": "thread-1", "agent_id": "agent-1",
+            "proposed_lesson": lesson,
+            "method_status": "not_applicable",
+            "applies_to": ["pricing"],
+            "context": context if context is not None else {
+                "customer": "Customer-A", "qualification": "licensed"},
+            "authority_message_id": "m1",
+            "authority_excerpt": "Use the attached workbook",
+            "email_source_binding": binding,
+        },
+    )
+
+
+def test_route_email_source_binding_is_reviewed_and_promoted(route_env):
+    from core.student_learning_service import get_agent_lessons
+
+    evidence = _email_preview_evidence(route_env)
+    binding = _email_binding_payload(evidence)
+    created = _create_email_bound_candidate(route_env, evidence, binding)
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["candidate"]["email_source_binding"] == binding
+    assert body["review"]["email_source_binding"] == binding
+    assert body["review_ready"] is True, body
+    candidate_id = body["candidate"]["candidate_id"]
+
+    confirmed = route_env["client"].post(
+        f"/api/conversation-learning/candidates/{candidate_id}/confirm",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    promoted = route_env["client"].post(
+        f"/api/conversation-learning/candidates/{candidate_id}/promote",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1,
+              "expected_digest": confirmed.json()["review"]["digest"]},
+    )
+    assert promoted.status_code == 200, promoted.text
+    assert promoted.json()["review"]["email_source_binding"] == binding
+    details = promoted.json()["entry"]["details"]["conversation_learning"]
+    assert details["email_source_binding"] == binding
+    lesson_id = promoted.json()["lesson_id"]
+    assert any(entry.get("id") == lesson_id for entry in get_agent_lessons(
+        route_env["db"], "agent-1", include_context_bound=True))
+
+
+def test_route_email_source_binding_rejects_stale_unauthored_and_unscoped(
+        route_env):
+    from core.models import ConversationEvent
+
+    evidence = _email_preview_evidence(route_env)
+    valid = _email_binding_payload(evidence)
+    before = route_env["db"].query(ConversationEvent).count()
+
+    stale = _create_email_bound_candidate(
+        route_env, evidence,
+        {"source_revision": "stale-revision", "citations": valid["citations"]})
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"] == "source_revision_changed"
+
+    unauthored = _create_email_bound_candidate(
+        route_env, evidence,
+        _email_binding_payload(evidence, excerpt="Fabricated authored claim"))
+    assert unauthored.status_code == 400, unauthored.text
+    assert unauthored.json()["detail"] == (
+        "authority_excerpt_not_in_authored_segment")
+
+    unscoped = _create_email_bound_candidate(
+        route_env, evidence, valid, context={"workspace_id": "ws-1"})
+    assert unscoped.status_code == 400, unscoped.text
+    assert unscoped.json()["detail"] == (
+        "email_source_binding_context_required")
+
+    too_many = _create_email_bound_candidate(
+        route_env, evidence,
+        {"source_revision": valid["source_revision"],
+         "citations": valid["citations"] * 3})
+    assert too_many.status_code == 422, too_many.text
+    assert route_env["db"].query(ConversationEvent).count() == before
+
+
+def test_route_email_source_binding_refuses_stale_and_filters_runtime_reuse(
+        route_env):
+    from core.models import CanvasAudit, ConversationEvent
+    from core.student_learning_service import get_agent_lessons
+
+    db = route_env["db"]
+    client = route_env["client"]
+    evidence = _email_preview_evidence(route_env)
+    binding = _email_binding_payload(evidence)
+    lesson_id = None
+
+    first = _create_email_bound_candidate(route_env, evidence, binding)
+    assert first.status_code == 200, first.text
+    first_id = first.json()["candidate"]["candidate_id"]
+    assert client.post(
+        f"/api/conversation-learning/candidates/{first_id}/confirm",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1}).status_code == 200
+    promoted = client.post(
+        f"/api/conversation-learning/candidates/{first_id}/promote",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1,
+              "expected_digest": first.json()["review"]["digest"]})
+    assert promoted.status_code == 200, promoted.text
+    lesson_id = promoted.json()["lesson_id"]
+    assert any(entry.get("id") == lesson_id for entry in get_agent_lessons(
+        db, "agent-1", include_context_bound=True))
+
+    to_confirm = _create_email_bound_candidate(route_env, evidence, binding)
+    to_revise = _create_email_bound_candidate(route_env, evidence, binding)
+    to_promote = _create_email_bound_candidate(route_env, evidence, binding)
+    assert to_confirm.status_code == to_revise.status_code == 200
+    assert to_promote.status_code == 200
+    promote_id = to_promote.json()["candidate"]["candidate_id"]
+    assert client.post(
+        f"/api/conversation-learning/candidates/{promote_id}/confirm",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1}).status_code == 200
+
+    audit = db.get(CanvasAudit, "audit-1")
+    audit.details_json = {
+        **audit.details_json,
+        "messages": [{
+            **audit.details_json["messages"][0],
+            "body": "Use the attached workbook to price this order. Updated.",
+        }],
+    }
+    db.commit()
+
+    confirm_id = to_confirm.json()["candidate"]["candidate_id"]
+    confirm = client.post(
+        f"/api/conversation-learning/candidates/{confirm_id}/confirm",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1})
+    assert confirm.status_code == 409, confirm.text
+    assert confirm.json()["detail"] == "candidate_invalidated"
+
+    revise_id = to_revise.json()["candidate"]["candidate_id"]
+    revise = client.post(
+        f"/api/conversation-learning/candidates/{revise_id}/revise",
+        json={"thread_id": "thread-1", "expected_revision": 1,
+              "proposed_lesson": "Use the updated workbook."})
+    assert revise.status_code == 409, revise.text
+    assert revise.json()["detail"] == "candidate_invalidated"
+
+    promote = client.post(
+        f"/api/conversation-learning/candidates/{promote_id}/promote",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1,
+              "expected_digest": to_promote.json()["review"]["digest"]})
+    assert promote.status_code == 409, promote.text
+
+    assert all(entry.get("id") != lesson_id for entry in get_agent_lessons(
+        db, "agent-1", include_context_bound=True))
+    fetched = client.get(
+        f"/api/conversation-learning/candidates/{first_id}",
+        params={"thread_id": "thread-1"})
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["candidate"]["status"] == "invalidated"
+    assert db.query(ConversationEvent).filter(
+        ConversationEvent.kind == "learning_candidate_promoted").count() == 1
+
+
+def _add_same_workspace_mentor(env):
+    mentor = User(
+        id="user-mentor", email="mentor@example.com", hashed_password="x",
+        first_name="M", last_name="Mentor", role="member", status="active",
+        workspace_id="ws-1", tenant_id="t-1", is_active=True)
+    env["db"].add(mentor)
+    env["db"].commit()
+    return mentor
+
+
+def test_email_bound_candidate_same_workspace_mentor_can_confirm(route_env):
+    from core.conversation_learning import (
+        SOURCE_KIND_EMAIL,
+        collect_thread_evidence,
+    )
+
+    db = route_env["db"]
+    mentor = _add_same_workspace_mentor(route_env)
+    evidence = _email_preview_evidence(route_env)
+    created = _create_email_bound_candidate(
+        route_env, evidence, _email_binding_payload(evidence))
+    assert created.status_code == 200, created.text
+    assert created.json()["candidate"]["source_owner_id"] == "user-1"
+    mentor_evidence = collect_thread_evidence(
+        db, mentor, "thread-1", SOURCE_KIND_EMAIL)
+    assert mentor_evidence.source_revision != evidence.source_revision
+    route_env["client"].app.dependency_overrides[get_current_user] = (
+        lambda: mentor)
+    candidate_id = created.json()["candidate"]["candidate_id"]
+    confirmed = route_env["client"].post(
+        f"/api/conversation-learning/candidates/{candidate_id}/confirm",
+        json={"thread_id": "thread-1", "reviewer": "mentor",
+              "expected_revision": 1})
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["candidate"]["confirmed_by"] == (
+        "mentor@example.com")
+
+
+def test_email_bound_candidate_original_owner_change_is_stale(route_env):
+    db = route_env["db"]
+    mentor = _add_same_workspace_mentor(route_env)
+    evidence = _email_preview_evidence(route_env)
+    created = _create_email_bound_candidate(
+        route_env, evidence, _email_binding_payload(evidence))
+    assert created.status_code == 200, created.text
+    route_env["user"].workspace_id = "ws-other"
+    db.commit()
+    route_env["client"].app.dependency_overrides[get_current_user] = (
+        lambda: mentor)
+    candidate_id = created.json()["candidate"]["candidate_id"]
+    confirmed = route_env["client"].post(
+        f"/api/conversation-learning/candidates/{candidate_id}/confirm",
+        json={"thread_id": "thread-1", "reviewer": "mentor",
+              "expected_revision": 1})
+    assert confirmed.status_code == 409, confirmed.text
+    assert confirmed.json()["detail"] == "candidate_invalidated"
+
+
+@pytest.mark.parametrize("marker", [{}, [], None, "malformed"])
+def test_work_time_withholds_invalid_explicit_email_binding_marker(
+        route_env, marker):
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from core.student_learning_service import get_agent_lessons
+
+    db = route_env["db"]
+    client = route_env["client"]
+    evidence = _email_preview_evidence(route_env)
+    created = _create_email_bound_candidate(
+        route_env, evidence, _email_binding_payload(evidence))
+    assert created.status_code == 200, created.text
+    candidate_id = created.json()["candidate"]["candidate_id"]
+    assert client.post(
+        f"/api/conversation-learning/candidates/{candidate_id}/confirm",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1}).status_code == 200
+    promoted = client.post(
+        f"/api/conversation-learning/candidates/{candidate_id}/promote",
+        json={"thread_id": "thread-1", "reviewer": "owner",
+              "expected_revision": 1,
+              "expected_digest": created.json()["review"]["digest"]})
+    assert promoted.status_code == 200, promoted.text
+    lesson_id = promoted.json()["lesson_id"]
+    assert any(entry.get("id") == lesson_id for entry in get_agent_lessons(
+        db, "agent-1", include_context_bound=True))
+
+    agent = db.query(AgentRegistry).filter(
+        AgentRegistry.id == "agent-1").first()
+    entry = next(item for item in agent.configuration["learning"]["log"]
+                 if item.get("id") == lesson_id)
+    learning = entry["details"]["conversation_learning"]
+    learning["email_source_binding"] = marker
+    flag_modified(agent, "configuration")
+    db.commit()
+    assert all(entry.get("id") != lesson_id for entry in get_agent_lessons(
+        db, "agent-1", include_context_bound=True))
+
+    # Legacy journals with no explicit marker key keep their prior behavior.
+    del learning["email_source_binding"]
+    flag_modified(agent, "configuration")
+    db.commit()
+    assert any(entry.get("id") == lesson_id for entry in get_agent_lessons(
+        db, "agent-1", include_context_bound=True))
