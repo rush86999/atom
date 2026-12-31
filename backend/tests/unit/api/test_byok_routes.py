@@ -1268,6 +1268,69 @@ class TestStarterSuggestion:
         assert calls["kwargs"]["input_tokens"] == 512
         assert calls["kwargs"]["output_tokens"] == 160
 
+    def test_real_provider_policy_filters_cheaper_measured_model_before_cost_sort(
+            self, monkeypatch):
+        """A selected real ProviderPolicy blocks the cheaper route it denies."""
+        import core.benchmarks as benchmarks
+        import core.llm.capability_profiles as capability_profiles
+        import core.llm.route_economics as route_economics
+        from api import byok_routes
+        from core.llm.provider_policy import ProviderPolicy
+
+        entries = ["chat-allowed", "chat-cheaper"]
+        monkeypatch.setattr(
+            benchmarks, "MODEL_QUALITY_SCORES",
+            {"chat-allowed": 99, "chat-cheaper": 90},
+            raising=False)
+        evidence = {
+            f"openai/{model}": {
+                "samples": 5, "successes": 5, "retries": 0,
+                "unsafe_failures": 0, "last_failure_kind": "",
+            }
+            for model in entries
+        }
+        monkeypatch.setattr(
+            capability_profiles, "load_feedback_evidence",
+            lambda profile, **kwargs: evidence)
+        costs = {
+            ("openai", "chat-allowed"): 0.02,
+            ("openai", "chat-cheaper"): 0.01,
+        }
+        monkeypatch.setattr(
+            route_economics, "resolve_configured_economics",
+            lambda routes, **kwargs: {
+                (route["provider"], route["model"]): {
+                    "state": "known",
+                    "cost": costs[(route["provider"], route["model"])],
+                    "reason": None,
+                }
+                for route in routes
+            })
+
+        restricted = ProviderPolicy(
+            mode="selected",
+            allowed_providers=frozenset({"openai"}),
+            allowed_routes=frozenset({("openai", "chat-allowed")}),
+        )
+        unrestricted = ProviderPolicy()
+
+        def suggest(policy):
+            handler = SimpleNamespace(
+                excluded_models=set(),
+                provider_policy=policy,
+                _refresh_excluded_cache=lambda: None,
+                _fabrication_benched=lambda provider_id, model: False,
+            )
+            return byok_routes._catalogue_starter_suggestion(
+                "openai", {"ids": entries, "excluded_ids": set()},
+                workspace_id="w-1", tenant_id="t-1",
+                policy_revision=policy.revision, handler=handler)
+
+        assert restricted.allows("openai", "chat-allowed") is True
+        assert restricted.allows("openai", "chat-cheaper") is False
+        assert suggest(restricted) == ["chat-allowed"]
+        assert suggest(unrestricted) == ["chat-cheaper", "chat-allowed"]
+
     def test_excluded_and_failed_routes_are_skipped_for_both_suggestions(
             self, catalogue_client, monkeypatch):
         client, manager = catalogue_client
