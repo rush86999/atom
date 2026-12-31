@@ -32,10 +32,12 @@ import io
 import ipaddress
 import socket
 import ssl
+import threading
+import time
 import warnings
 from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 #: Decode bound for the image-usability sub-contract.  Dimensions are checked
@@ -74,17 +76,48 @@ class AssetHttpResponse:
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     """HTTPS connection to a vetted IP, preserving Host and TLS SNI."""
 
-    def __init__(self, host: str, pinned_ip: str, *, timeout: float):
+    def __init__(
+        self, host: str, pinned_ip: str, *, timeout: float,
+        deadline: Optional[float] = None,
+    ):
         super().__init__(
             host, 443, timeout=timeout,
             context=ssl.create_default_context())
         self._pinned_ip = pinned_ip
+        self._deadline = deadline
+
+    def _remaining(self) -> float:
+        timeout = self.timeout
+        if self._deadline is None:
+            return timeout
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("asset GET deadline exceeded")
+        if timeout is None:
+            return remaining
+        return min(float(timeout), remaining)
 
     def connect(self) -> None:  # noqa: D401 - stdlib hook
-        self.sock = socket.create_connection(
-            (self._pinned_ip, self.port), self.timeout)
-        self.sock = self._context.wrap_socket(
-            self.sock, server_hostname=self.host)
+        sock = None
+        try:
+            sock = socket.create_connection(
+                (self._pinned_ip, self.port), self._remaining())
+            self.sock = sock
+            sock.settimeout(self._remaining())
+            wrapped = self._context.wrap_socket(
+                sock, server_hostname=self.host)
+            self.sock = wrapped
+            if self._deadline is not None:
+                wrapped.settimeout(self._remaining())
+        except BaseException:
+            target = self.sock if self.sock is not None else sock
+            if target is not None:
+                try:
+                    target.close()
+                except OSError:
+                    pass
+            self.sock = None
+            raise
 
 
 def _normalized_host(host: str) -> str:
@@ -139,17 +172,70 @@ def resolve_public_addresses(
     return tuple(addresses)
 
 
+def _wire_path(parsed) -> str:
+    path = parsed.path or "/"
+    if parsed.params:
+        path += ";" + parsed.params
+    # Encode only non-ASCII/control path bytes on the wire; keep existing
+    # percent escapes and leave the query string and receipt URL unchanged.
+    path = quote(path, safe="".join(chr(code) for code in range(0x21, 0x7F)))
+    if parsed.query:
+        path += "?" + parsed.query
+    return path
+
+
 def _http_get_pinned(
     url: str, host: str, pinned_ip: str, *,
     timeout: float = 10.0, max_bytes: int = DEFAULT_MAX_BYTES,
+    deadline: Optional[float] = None,
 ) -> AssetHttpResponse:
     """Bounded GET through the pinned IP; tests double this HTTP leaf."""
+    if deadline is not None and deadline - time.monotonic() <= 0:
+        raise TimeoutError("asset GET deadline exceeded")
     parsed = urlparse(url)
-    path = parsed.path or "/"
-    if parsed.query:
-        path += "?" + parsed.query
-    connection = _PinnedHTTPSConnection(host, pinned_ip, timeout=timeout)
+    if deadline is None:
+        path = parsed.path or "/"
+        if parsed.query:
+            path += "?" + parsed.query
+        connection = _PinnedHTTPSConnection(host, pinned_ip, timeout=timeout)
+    else:
+        path = _wire_path(parsed)
+        connection = _PinnedHTTPSConnection(
+            host, pinned_ip, timeout=timeout, deadline=deadline)
+    expiry = threading.Event()
+    timer = None
+    timer_started = False
+    active_socket = [None]
+    response = None
+
+    def _expired() -> bool:
+        return expiry.is_set() or (
+            deadline is not None and time.monotonic() >= deadline)
+
+    def _raise_if_expired() -> None:
+        if _expired():
+            raise TimeoutError("asset GET deadline exceeded")
+
+    def _expire() -> None:
+        expiry.set()
+        sock = active_socket[0]
+        if sock is None:
+            sock = getattr(connection, "sock", None)
+        if sock is None:
+            return
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
     try:
+        if deadline is not None:
+            timer = threading.Timer(
+                max(0.0, deadline - time.monotonic()), _expire)
+            timer.daemon = True
+            timer.start()
+            timer_started = True
+            _raise_if_expired()
         connection.request(
             "GET", path,
             headers={
@@ -158,7 +244,15 @@ def _http_get_pinned(
                 "Connection": "close",
                 "User-Agent": "atom-asset-receipt/1",
             })
+        # Connection: close lets getresponse detach connection.sock; retain
+        # the socket so the deadline timer can shut down headers and body.
+        if deadline is not None:
+            active_socket[0] = connection.sock
+        _raise_if_expired()
         response = connection.getresponse()
+        if deadline is not None and active_socket[0] is None:
+            active_socket[0] = connection.sock
+        _raise_if_expired()
         headers = {
             str(name).lower(): str(value)
             for name, value in response.getheaders()
@@ -173,12 +267,34 @@ def _http_get_pinned(
                 raise AssetContentError(
                     "invalid_content_length", f"invalid content-length {declared!r}")
         body = response.read(int(max_bytes) + 1)
+        _raise_if_expired()
         if len(body) > int(max_bytes):
             raise AssetContentError("oversize", "asset body exceeds byte bound")
         return AssetHttpResponse(
             status=int(response.status), headers=headers, body=body, url=url)
+    except Exception:
+        if _expired():
+            raise TimeoutError("asset GET deadline exceeded") from None
+        raise
     finally:
+        if timer is not None:
+            timer.cancel()
+            if timer_started:
+                join = getattr(timer, "join", None)
+                if callable(join):
+                    join()
+        if response is not None and deadline is not None:
+            try:
+                response.close()
+            except Exception:
+                pass
         connection.close()
+        retained = active_socket[0]
+        if retained is not None:
+            try:
+                retained.close()
+            except OSError:
+                pass
 
 
 def _decode_supported_image(body: bytes, content_type: str) -> Dict[str, Any]:

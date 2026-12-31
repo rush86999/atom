@@ -1065,6 +1065,15 @@ def unbacked_result_counts(
 _ALWAYS_AVAILABLE_SERVICES = ("memory",)
 
 
+def _requested_keyless_public_page(message: Optional[str]) -> Optional[str]:
+    """Exact admin-approved page URL requested in this message, keyless only."""
+    if os.getenv("TAVILY_API_KEY") or not message:
+        return None
+    from core.approved_public_pages import requested_approved_public_page_url
+
+    return requested_approved_public_page_url(message)
+
+
 def _datasets_service_available() -> bool:
     """Cheap 60s-cached gate: datasets show up in the planner catalog only
     when the feature is on AND at least one dataset exists."""
@@ -1092,16 +1101,23 @@ def _datasets_service_available() -> bool:
 _datasets_avail_cache: Optional[tuple] = None
 
 
-def _available_platform_services() -> List[str]:
+def _available_platform_services(message: Optional[str] = None) -> List[str]:
     """Platform web tools usable right now. Tavily key check is env-only
     here (cheap, every chat turn); tenant BYOK keys are resolved at
-    execution time inside mcp_service."""
+    execution time inside mcp_service.
+
+    Zero-arg callers keep the original catalog. When a message is supplied
+    without a Tavily key, web_fetch is offered ONLY if that message contains
+    an exact admin-approved public page URL; web_search stays off."""
     # memory is always available — it searches the workspace's OWN ingested
     # data (no external key). Only key-gated web tools depend on Tavily.
     services = [
         s for s in _PLATFORM_SERVICES
         if s not in _ALWAYS_AVAILABLE_SERVICES and os.getenv("TAVILY_API_KEY")
     ]
+    if (message is not None and _requested_keyless_public_page(message)
+            and "web_fetch" not in services):
+        services.append("web_fetch")
     services.extend(_ALWAYS_AVAILABLE_SERVICES)
     if "datasets" not in services and _datasets_service_available():
         services.append("datasets")
@@ -1118,6 +1134,7 @@ def _available_platform_services() -> List[str]:
         except Exception:  # noqa: BLE001 — catalog entry is best-effort
             pass
     return services
+
 
 _PLANNER_SYSTEM = """You are the tool planner for an AI automation platform.
 Given the recent conversation and the user's latest message, decide whether
@@ -1816,13 +1833,17 @@ def _planner_canvas_block(canvas: Optional[Dict[str, Any]]) -> str:
     )
 
 
-def _catalog_line(connected: List[str]) -> str:
+def _catalog_line(connected: List[str], message: Optional[str] = None) -> str:
     lines = []
     try:
         from integrations.universal_integration_service import SEARCHABLE_SERVICES
     except Exception:
         SEARCHABLE_SERVICES = frozenset()
-    for svc in list(connected) + _available_platform_services():
+    if message is not None and _requested_keyless_public_page(message):
+        platform_services = _available_platform_services(message)
+    else:
+        platform_services = _available_platform_services()
+    for svc in list(connected) + platform_services:
         desc = _SERVICE_DESCRIPTIONS.get(svc)
         if desc is None:
             if svc in SEARCHABLE_SERVICES or svc in _INTENT_ACTIONS:
@@ -1833,6 +1854,8 @@ def _catalog_line(connected: List[str]) -> str:
                 # fallback while the model CLAIMED a live search ran.
                 desc = ("integration data — no live search; use memory for "
                         "its ingested records")
+        if svc == "web_fetch" and not os.getenv("TAVILY_API_KEY"):
+            desc = "read the exact approved public page URL in the current message"
         lines.append(f"- {svc}: {desc}")
     return "\n".join(lines) if lines else "- (none connected)"
 
@@ -2023,6 +2046,34 @@ async def _repair_plan_via_llm(
         return None
 
 
+def _gate_approved_public_page_plan(
+    plan: Optional[ToolPlan], message: str,
+) -> Optional[ToolPlan]:
+    """Final keyless opt-in gate: only the exact requested approved URL."""
+    if plan is None or not plan.use_tool or os.getenv("TAVILY_API_KEY"):
+        return plan
+    from core.approved_public_pages import (
+        approved_public_page_urls,
+        requested_approved_public_page_url,
+        urls_in_text,
+    )
+
+    configured = approved_public_page_urls()
+    if not configured:
+        return plan
+    if plan.service == "web_search":
+        return None
+    if plan.service != "web_fetch":
+        return plan
+    requested = requested_approved_public_page_url(message, configured)
+    if not requested:
+        return None
+    if any(url != requested for url in urls_in_text(plan.query or "")):
+        return None
+    plan.query = requested
+    return plan
+
+
 async def plan_tool_use(
     message: str,
     history: List[Dict[str, Any]],
@@ -2065,7 +2116,11 @@ async def plan_tool_use(
     if llm_service is None:
         return None
     connected = get_connected_services(user_id)
-    catalog = _catalog_line(connected)
+    keyless_public_page = _requested_keyless_public_page(message)
+    catalog = (
+        _catalog_line(connected, message)
+        if keyless_public_page else _catalog_line(connected)
+    )
     canvas_block = _planner_canvas_block(canvas)
     _collaboration = (
         collaboration_requirement
@@ -2195,9 +2250,10 @@ async def plan_tool_use(
     # the reply still claimed no web-search tool exists). The escalation
     # lets the LLM re-route among web tools and falls to a deterministic
     # web_search rung only when it won't.
-    if _explicit_web_research_requested(message) and (
-            plan is None or not plan.use_tool
-            or (plan.service or "") not in ("web_search", "web_fetch")):
+    if (_explicit_web_research_requested(message)
+            and not keyless_public_page
+            and (plan is None or not plan.use_tool
+                 or (plan.service or "") not in ("web_search", "web_fetch"))):
         plan = await _escalate_declined_web_research(
             llm_service, plan, connected, catalog, history, message)
         if plan is not None:
@@ -2325,7 +2381,11 @@ async def plan_tool_use(
     if plan is None:
         return None
     if plan.use_tool:
-        allowed = set(connected) | set(_available_platform_services())
+        platform_services = (
+            _available_platform_services(message)
+            if keyless_public_page else _available_platform_services()
+        )
+        allowed = set(connected) | set(platform_services)
         if not plan.service or plan.service not in allowed:
             # Planner models emit service names in loose forms ("Zoho CRM",
             # "zoho-inventory") — normalize separators/case against the
@@ -2567,6 +2627,12 @@ async def plan_tool_use(
                              recovered=True)
     except Exception:  # noqa: BLE001 — the override is additive
         pass
+
+    # Keyless approved-page mode: gate AFTER every repair/floor so the final
+    # query is exactly the requested approved URL; invented URLs are rejected.
+    plan = _gate_approved_public_page_plan(plan, message)
+    if plan is None:
+        return None
 
     # PLANNING PROVENANCE: the meta rides the plan object to the execution
     # seam (never parsed from logs). setdefault: an executor may have
@@ -11027,6 +11093,257 @@ def exec_canvas_context(canvas: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
+_APPROVED_PAGE_TIMEOUT_SECONDS = 10.0
+_APPROVED_PAGE_MAX_BYTES = 512 * 1024
+
+
+def _approved_page_error_block(url: Optional[str], error: str) -> str:
+    where = f", url={url}" if url else ""
+    return _with_grounding(
+        f"LIVE TOOL RESULTS (web_fetch{where}): page unreadable — "
+        f"{str(error or 'fetch failed')[:200]}"
+    )
+
+
+def _extract_public_page_text(html: str, fallback) -> str:
+    """Prefer visible main/article text on HTML pages, else generic text."""
+    import re
+
+    try:
+        from bs4 import BeautifulSoup
+
+        soup = BeautifulSoup(html, "html.parser")
+    except Exception:  # noqa: BLE001 — use existing generic extractor
+        return fallback(html)
+
+    def _hidden(tag) -> bool:
+        if getattr(tag, "attrs", None) is None:
+            return False
+        if tag.has_attr("hidden"):
+            return True
+        if str(tag.get("aria-hidden", "")).strip().lower() == "true":
+            return True
+        style = tag.get("style") or ""
+        if isinstance(style, (list, tuple)):
+            style = " ".join(style)
+        style = re.sub(r"\s+", "", str(style).lower())
+        return "display:none" in style or "visibility:hidden" in style
+
+    def _visible(tag) -> bool:
+        node = tag
+        while getattr(node, "attrs", None) is not None:
+            if _hidden(node):
+                return False
+            node = node.parent
+        return True
+
+    def _first(selector: str):
+        for candidate in soup.select(selector):
+            if _visible(candidate):
+                return candidate
+        return None
+
+    region = _first("main, [role=main]") or _first("article")
+    if region is None:
+        return fallback(html)
+
+    for tag in list(region.find_all(True)):
+        if getattr(tag, "decomposed", False) or tag.parent is None:
+            continue
+        name = (tag.name or "").lower()
+        role = str(tag.get("role") or "").strip().lower()
+        if (name in {"nav", "script", "style", "noscript", "template", "svg",
+                     "canvas", "iframe", "object", "embed", "form", "button"}
+                or role == "navigation" or _hidden(tag)):
+            tag.decompose()
+
+    for br in region.find_all("br"):
+        br.replace_with("\n")
+    for inline in region.find_all([
+            "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "dfn",
+            "em", "i", "kbd", "mark", "q", "rp", "rt", "ruby", "s", "samp",
+            "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr"]):
+        inline.unwrap()
+    try:
+        region.smooth()
+        raw = region.get_text("\n")
+        text = "\n".join(
+            " ".join(line.split()) for line in raw.splitlines()
+            if line.strip())
+    except Exception:  # noqa: BLE001 — use existing generic extractor
+        return fallback(html)
+    return text or fallback(html)
+
+
+async def _fetch_approved_public_page(url: str) -> Dict[str, Any]:
+    """Direct, credential-free, non-redirecting GET of one approved page."""
+    deadline = time.monotonic() + _APPROVED_PAGE_TIMEOUT_SECONDS
+
+    async def _run() -> Dict[str, Any]:
+        from email.message import Message
+        from urllib.parse import urlsplit
+
+        from core.asset_content_receipt import (
+            _http_get_pinned,
+            resolve_public_addresses,
+        )
+        from integrations.mcp_service import _html_to_text
+
+        try:
+            parsed = urlsplit(url)
+            host = (parsed.hostname or "").rstrip(".").lower()
+            port = parsed.port
+        except ValueError:
+            return {"url": url, "content": "",
+                    "error": "blocked by URL safety validation (invalid URL)"}
+        if (parsed.scheme.lower() != "https" or not host
+                or parsed.username is not None or parsed.password is not None
+                or port not in (None, 443)):
+            return {"url": url, "content": "",
+                    "error": "blocked by URL safety validation (HTTPS default port required)"}
+
+        try:
+            from core.ssrf_guard import validate_url
+
+            verdict = await asyncio.to_thread(validate_url, url)
+            if verdict is False:
+                return {"url": url, "content": "",
+                        "error": "blocked by URL safety validation"}
+        except Exception as exc:  # noqa: BLE001 — explicit failure, never fetch
+            return {"url": url, "content": "",
+                    "error": f"blocked by URL safety validation ({type(exc).__name__})"}
+
+        try:
+            addresses = await asyncio.to_thread(resolve_public_addresses, host)
+        except Exception as exc:  # noqa: BLE001 — explicit failure, never fetch
+            return {"url": url, "content": "",
+                    "error": f"blocked by URL safety validation ({type(exc).__name__})"}
+        if not addresses:
+            return {"url": url, "content": "",
+                    "error": "blocked by URL safety validation (no public addresses)"}
+
+        response = await asyncio.to_thread(
+            _http_get_pinned, url, host, addresses[0],
+            timeout=10.0, max_bytes=524288, deadline=deadline)
+        status = int(getattr(response, "status", 0) or 0)
+        if 300 <= status < 400:
+            return {"url": url, "content": "",
+                    "error": f"HTTP {status} redirect refused"}
+        if status != 200:
+            return {"url": url, "content": "",
+                    "error": f"HTTP {status or 'error'}"}
+        headers = getattr(response, "headers", {}) or {}
+        content_type = str(headers.get("content-type", "") or "")
+        media_type = content_type.split(";", 1)[0].strip().lower()
+        if media_type not in ("text/html", "text/plain"):
+            return {"url": url, "content": "",
+                    "error": f"unsupported content type: {content_type[:80]}"}
+        body = getattr(response, "body", b"") or b""
+        if not isinstance(body, (bytes, bytearray)):
+            return {"url": url, "content": "",
+                    "error": "incomplete response"}
+        body = bytes(body)
+        if len(body) > _APPROVED_PAGE_MAX_BYTES:
+            return {"url": url, "content": "",
+                    "error": "response too large (exceeds 512 KiB limit)"}
+        content_length = headers.get("content-length")
+        if content_length is not None:
+            try:
+                declared_length = int(str(content_length).strip())
+            except (TypeError, ValueError):
+                declared_length = -1
+            if declared_length < 0 or len(body) < declared_length:
+                return {"url": url, "content": "",
+                        "error": "incomplete response"}
+        if not body:
+            return {"url": url, "content": "",
+                    "error": "empty or incomplete response"}
+
+        message = Message()
+        message["content-type"] = content_type
+        encoding = message.get_content_charset() or "utf-8"
+        try:
+            decoded = body.decode(encoding, errors="replace")
+        except LookupError:
+            decoded = body.decode("utf-8", errors="replace")
+        if media_type == "text/plain":
+            text = decoded
+        else:
+            text = _extract_public_page_text(decoded, _html_to_text)
+        if not text:
+            return {"url": url, "content": "",
+                    "error": "no readable text extracted"}
+        return {"url": url, "content": text[:20000],
+                "source": "approved_public_page"}
+
+    try:
+        return await asyncio.wait_for(_run(), _APPROVED_PAGE_TIMEOUT_SECONDS)
+    except Exception as exc:  # noqa: BLE001 — explicit failure, no fallback
+        logger.warning("approved public page fetch failed (%s)", type(exc).__name__)
+        if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+            error = f"timed out ({type(exc).__name__})"
+        else:
+            error = type(exc).__name__
+        return {"url": url, "content": "", "error": error[:200]}
+
+
+_APPROVED_WEB_PAGE_SOURCE = "approved_public_page"
+_APPROVED_WEB_PAGE_EXCERPT_LIMIT = 500
+
+
+def _approved_web_page_receipt(url: str, content: str,
+                               source: Any = _APPROVED_WEB_PAGE_SOURCE,
+                               read_at: Any = None) -> Dict[str, Any]:
+    """Typed receipt for one successful approved public page read only."""
+    import hashlib
+    from datetime import datetime, timezone
+
+    if not isinstance(url, str) or not url:
+        return {}
+    if source != _APPROVED_WEB_PAGE_SOURCE:
+        return {}
+    text = str(content or "").strip()
+    if not text:
+        return {}
+    return {
+        "type": "web_page",
+        "url": url,
+        "source": _APPROVED_WEB_PAGE_SOURCE,
+        "read_at": str(read_at or datetime.now(timezone.utc).isoformat()),
+        "content_hash": hashlib.sha256(
+            text.encode("utf-8")).hexdigest(),
+        "excerpt": text[:_APPROVED_WEB_PAGE_EXCERPT_LIMIT],
+    }
+
+
+def _stamp_approved_web_page_receipt(plan: Any,
+                                     receipt: Dict[str, Any]) -> None:
+    """Store the receipt without disturbing unrelated plan result meta."""
+    if not isinstance(receipt, dict) or not receipt:
+        return
+    meta = getattr(plan, "_result_meta", None)
+    if not isinstance(meta, dict):
+        meta = {}
+        try:
+            plan._result_meta = meta
+        except Exception:  # noqa: BLE001
+            return
+    meta["structured_result"] = receipt
+
+
+def _clear_stale_web_page_receipt(plan: Any) -> None:
+    """Remove only a previously stamped web_page receipt; keep other meta."""
+    meta = getattr(plan, "_result_meta", None)
+    if not isinstance(meta, dict):
+        return
+    sr = meta.get("structured_result")
+    if not isinstance(sr, dict):
+        return
+    kind = sr.get("type") if sr.get("type") is not None else sr.get("kind")
+    if (kind == "web_page"
+            or sr.get("source") == _APPROVED_WEB_PAGE_SOURCE):
+        meta.pop("structured_result", None)
+
 async def execute_tool_plan(
     plan: ToolPlan,
     user_id: Optional[str],
@@ -11127,6 +11444,36 @@ async def execute_tool_plan(
         if service in _MAILBOX_SERVICES:
             return await _mailbox_ingest_block(service, user_id, query, context)
         return await _integration_ingest_block(service, user_id, query, context)
+
+    # KEYLESS APPROVED PUBLIC PAGE: before any query rewrite, re-check the
+    # exact configured URL and read it with a direct, bounded GET only.
+    if service == "web_fetch" and not os.getenv("TAVILY_API_KEY"):
+        from core.approved_public_pages import approved_public_page_urls
+
+        _approved_pages = approved_public_page_urls()
+        if _approved_pages:
+            _clear_stale_web_page_receipt(plan)
+            _target = query if query in _approved_pages else None
+            if not _target:
+                return _approved_page_error_block(
+                    None, "URL is not an approved public page")
+            _res = await _fetch_approved_public_page(_target)
+            _content = str(_res.get("content") or "").strip()
+            _err = str(_res.get("error") or "").strip()
+            if not _content:
+                return _approved_page_error_block(
+                    _target, _err or "no readable text extracted")
+            _receipt = _approved_web_page_receipt(
+                _target, _content, _res.get("source"))
+            if _receipt:
+                _stamp_approved_web_page_receipt(plan, _receipt)
+            else:
+                _clear_stale_web_page_receipt(plan)
+            return _with_grounding(
+                f"LIVE TOOL RESULTS (web_fetch, url={_res.get('url') or _target}) — "
+                f"the actual content of this approved public page; use it to answer:\n"
+                f"{_content[:6000]}"
+            )
 
     if service in ("web_search", "web_fetch"):
         try:
