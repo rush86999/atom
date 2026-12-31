@@ -18,6 +18,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { ConnectedReadPicker } from "./ConnectedReadPicker";
+import { MentorQuestionResearch } from "./MentorQuestionResearch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,6 +49,7 @@ import {
   listAssignmentAgents,
   listAssignments,
   listAssignmentSources,
+  QuestionResearchEvidence,
   reassessAssignment,
   reconcileAssignmentStep,
   recordAssignmentDisposition,
@@ -56,6 +58,7 @@ import {
   recheckAssignmentRead,
   resumeAssignment,
   selectFormulaCandidate,
+  submitQuestionResearch,
   uploadAssignmentSource,
 } from "@/lib/assignment-api";
 
@@ -293,6 +296,35 @@ function requiresAuthorizedTaxTermsHold(gap: any): boolean {
   return Boolean(gap)
     && gap.concept === "quote_tax"
     && gap?.inputs?.requires_authorized_tax_terms === true;
+}
+
+const RESEARCHABLE_QUESTION_KINDS = new Set([
+  "business_decision",
+  "missing_evidence",
+  "external_research",
+]);
+
+function isResearchableQuestionGap(
+  gap: AssignmentDetail["open_gaps"][number],
+): boolean {
+  return typeof gap.kind === "string"
+    && RESEARCHABLE_QUESTION_KINDS.has(gap.kind);
+}
+
+function currentResearchTaskVersion(value: unknown): number | null {
+  return typeof value === "number"
+    && Number.isInteger(value)
+    && value > 0
+    ? value
+    : null;
+}
+
+function latestQuestionResearchEvidence(
+  gap: AssignmentDetail["open_gaps"][number],
+): QuestionResearchEvidence | undefined {
+  const evidence = gap.research_evidence;
+  if (!Array.isArray(evidence) || evidence.length === 0) return undefined;
+  return evidence[evidence.length - 1];
 }
 
 function realSourceColumns(source: AssignmentSource | null): string[] {
@@ -3126,6 +3158,8 @@ export function AssignmentPanel({
   }, []);
 
   const detailRequest = useRef(0);
+  const selectedRunRef = useRef(selected);
+  selectedRunRef.current = selected;
   const refreshDetail = useCallback(async (runId: string) => {
     const request = ++detailRequest.current;
     setDetail((current) => current?.run_id === runId ? current : null);
@@ -3346,6 +3380,37 @@ export function AssignmentPanel({
       setNotice("Formula selected. Review the proof and approve mentor guidance.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const researchQuestion = async (
+    runId: string,
+    questionId: string,
+    expectedTaskVersion: number,
+    query: string,
+    publisherDomain?: string,
+  ): Promise<void> => {
+    const publicQuery = query.trim();
+    if (!publicQuery) return;
+    const trimmedPublisherDomain = publisherDomain?.trim();
+    if (trimmedPublisherDomain) {
+      await submitQuestionResearch(
+        runId,
+        questionId,
+        publicQuery,
+        expectedTaskVersion,
+        trimmedPublisherDomain,
+      );
+    } else {
+      await submitQuestionResearch(
+        runId,
+        questionId,
+        publicQuery,
+        expectedTaskVersion,
+      );
+    }
+    if (selectedRunRef.current === runId) {
+      await refreshDetail(runId);
     }
   };
 
@@ -4622,6 +4687,31 @@ export function AssignmentPanel({
               }
             },
             detail.run_id
+          )
+        }
+      />
+    );
+  };
+  const renderQuestionResearch = (
+    gap: AssignmentDetail["open_gaps"][number],
+  ) => {
+    if (!detail || detail.can_research_questions !== true) return null;
+    if (!isResearchableQuestionGap(gap)) return null;
+    const questionId = String(gap.question_id ?? "");
+    const expectedTaskVersion = currentResearchTaskVersion(detail.task_version);
+    if (!questionId || expectedTaskVersion === null) return null;
+    return (
+      <MentorQuestionResearch
+        key={`${detail.run_id}:${questionId}`}
+        evidence={latestQuestionResearchEvidence(gap)}
+        earlierEvidence={gap.research_evidence?.slice(0, -1)}
+        onSearch={(query, publisherDomain) =>
+          researchQuestion(
+            detail.run_id,
+            questionId,
+            expectedTaskVersion,
+            query,
+            publisherDomain,
           )
         }
       />
@@ -8675,6 +8765,7 @@ export function AssignmentPanel({
             <section className="space-y-3" data-testid="assignment-gaps" aria-labelledby="assignment-gaps-heading">
               <h4 id="assignment-gaps-heading" className="text-lg font-semibold leading-7">Missing information</h4>
               {openGaps.map((gap) => {
+                const researchControl = renderQuestionResearch(gap);
                 if (requiresAuthorizedTaxTermsHold(gap)) {
                   return (
                     <div
@@ -8699,6 +8790,7 @@ export function AssignmentPanel({
                           included, ask your mentor for approved teaching terms.
                         </p>
                       </div>
+                      {researchControl}
                     </div>
                   );
                 }
@@ -8838,6 +8930,7 @@ export function AssignmentPanel({
                           ))}
                         </div>
                       </section>
+                      {researchControl}
                     </div>
                   );
                 }
@@ -9014,6 +9107,7 @@ export function AssignmentPanel({
                         gap,
                       )
                     : null}
+                  {researchControl}
                   <FormulaAnswerInputsDisclosure
                     secondary={linkedFormulaGuidance}
                     questionId={String(gap.question_id)}

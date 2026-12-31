@@ -8175,3 +8175,345 @@ def test_advance_configuration_pause_resumes_without_idle_work_charge(
         item["closed_by"] == "model planning resumed"
         for item in idle_intervals.values())
     assert budget["paused_seconds"] == pytest.approx(4800, abs=1)
+
+
+def test_public_research_attaches_sources_to_the_open_mentor_question(
+        route_env, tmp_path, monkeypatch):
+    from integrations.mcp_service import mcp_service
+
+    world = _formula_candidate_world(route_env, tmp_path, monkeypatch)
+    client = route_env["client"]
+    lifecycle = route_env["lifecycle"]
+    run_id = world["run_id"]
+    question_id = world["question_id"]
+    query = "public manufacturer specifications"
+    calls = []
+
+    async def search(*, query, tenant_id, include_domains, evidence_only):
+        calls.append((query, tenant_id, include_domains, evidence_only))
+        return {"results": [{
+            "url": "https://example.org/specification",
+            "title": "Manufacturer specification",
+            "content": "A public product specification.",
+        }, {
+            "url": "https://example.org.other-domain.net/specification",
+            "title": "Out-of-scope publisher",
+            "content": "This excerpt must be filtered out.",
+        }]}
+
+    monkeypatch.setattr(mcp_service, "web_search", search)
+    detail_url = f"/api/assignments/{run_id}"
+    before = client.get(detail_url).json()
+    assert before["can_research_questions"] is True
+    body = {
+        "public_query": query,
+        "publisher_domain": "example.org",
+        "expected_task_version": lifecycle.get_task(run_id)["task_version"],
+    }
+    route = f"{detail_url}/gaps/{question_id}/research"
+    response = client.post(route, json=body)
+    assert response.status_code == 200, response.text
+    assert len(response.json()["sources"]) == 1
+    assert response.json()["sources"][0]["url"] == "https://example.org/specification"
+    detail = client.get(detail_url).json()
+    gap = next(item for item in detail["open_gaps"] if item["question_id"] == question_id)
+    assert gap["status"] == "open"
+    assert gap["research_evidence"][-1] == response.json()
+    assert client.post(route, json=body).status_code == 409
+    assert len(calls) == 1 and calls[0][0] == query and calls[0][1]
+    assert calls[0][2:] == (["example.org"], True)
+
+
+def _default_scope_research_world(route_env):
+    from api import assignment_routes as routes
+    from core.task_lifecycle import add_unresolved_questions
+
+    runs = GoalRunService(
+        workspace_id="default", tenant_id="default",
+        session_factory=route_env["factory"])
+    goals = GoalService(
+        workspace_id="default", tenant_id="default",
+        session_factory=route_env["factory"])
+    lifecycle = TaskLifecycle(runs, goals)
+    executor = AssignmentExecutor(lifecycle)
+    plan, _formulas = _freight_candidate_plan()
+    plan["workspace_id"] = "default"
+    plan["tenant_id"] = "default"
+    record = executor.create_assignment(
+        f"conv-default-research-{uuid.uuid4().hex[:8]}",
+        plan["objective"],
+        assignment=plan,
+        employee_id="lead-1",
+        workspace_id="default",
+        tenant_id="default",
+    )
+    run_id = record["run_id"]
+    question = routes._quote_freight_question(plan)
+    added = add_unresolved_questions(lifecycle, run_id, [question])
+    assert added and added[0].get("question_id")
+    return run_id, added[0]["question_id"], lifecycle
+
+
+def _add_research_user(
+        route_env, *, user_id, email, role, workspace_id, tenant_id):
+    user = User(
+        id=user_id, email=email, hashed_password="x",
+        first_name="R", last_name="User", role=role, status="active",
+        workspace_id=workspace_id, tenant_id=tenant_id, is_active=True)
+    route_env["db"].add(user)
+    route_env["db"].commit()
+    return user
+
+
+def test_default_bootstrap_admin_can_research_default_run_with_explicit_scope(
+        route_env, monkeypatch):
+    from integrations.mcp_service import mcp_service
+
+    run_id, question_id, lifecycle = _default_scope_research_world(route_env)
+    admin = _add_research_user(
+        route_env, user_id="bootstrap-admin", email="admin@example.com",
+        role="workspace_admin", workspace_id=None, tenant_id=None)
+    route_env["current"]["user"] = admin
+    query = "exact approved public manufacturing standard"
+    calls = []
+
+    async def search(*, query, tenant_id, include_domains, evidence_only):
+        calls.append((query, tenant_id, include_domains, evidence_only))
+        return {"results": [{
+            "url": "https://example.org/default-guide",
+            "title": "Default guide",
+            "content": "A public guide for the default workspace.",
+        }]}
+
+    monkeypatch.setattr(mcp_service, "web_search", search)
+    detail_url = f"/api/assignments/{run_id}"
+    before = lifecycle.get_task(run_id)
+    detail = route_env["client"].get(detail_url)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["can_research_questions"] is True
+    response = route_env["client"].post(
+        f"{detail_url}/gaps/{question_id}/research",
+        json={
+            "public_query": query,
+            "publisher_domain": "example.org",
+            "expected_task_version": before["task_version"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert calls == [(query, "default", ["example.org"], True)]
+    assert response.json()["sources"][0]["url"] == (
+        "https://example.org/default-guide")
+    after = lifecycle.get_task(run_id)
+    assert after["operations"] == before["operations"]
+    assert after["assignment"] == before["assignment"]
+    gap = next(
+        item for item in route_env["client"].get(detail_url).json()[
+            "open_gaps"]
+        if item["question_id"] == question_id)
+    assert gap["status"] == "open"
+    assert gap["research_evidence"][-1] == response.json()
+
+
+def test_unbound_non_bootstrap_cannot_research_default_run(
+        route_env, monkeypatch):
+    from integrations.mcp_service import mcp_service
+
+    run_id, question_id, lifecycle = _default_scope_research_world(route_env)
+    calls = []
+
+    async def search(**kwargs):
+        calls.append(kwargs)
+        raise AssertionError("provider must not be called")
+
+    monkeypatch.setattr(mcp_service, "web_search", search)
+    detail_url = f"/api/assignments/{run_id}"
+    before = lifecycle.get_task(run_id)
+    unbound_users = [
+        _add_research_user(
+            route_env, user_id="unbound-admin",
+            email="unbound-admin@example.com", role="workspace_admin",
+            workspace_id=None, tenant_id=None),
+        _add_research_user(
+            route_env, user_id="partial-admin",
+            email="partial-admin@example.com", role="workspace_admin",
+            workspace_id="default", tenant_id=None),
+    ]
+    for user in unbound_users:
+        route_env["current"]["user"] = user
+        detail = route_env["client"].get(detail_url)
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["can_research_questions"] is False
+        response = route_env["client"].post(
+            f"{detail_url}/gaps/{question_id}/research",
+            json={
+                "public_query": "exact approved public query",
+                "expected_task_version": before["task_version"],
+            },
+        )
+        assert response.status_code == 403, response.text
+        assert response.json()["detail"] == "Assignment scope unavailable"
+    assert calls == []
+    after = lifecycle.get_task(run_id)
+    assert after["task_version"] == before["task_version"]
+    assert after["task_revision"] == before["task_revision"]
+
+
+def test_explicit_nondefault_bootstrap_email_keeps_its_own_scope(
+        route_env, monkeypatch):
+    from integrations.mcp_service import mcp_service
+
+    run_id, question_id, lifecycle = _default_scope_research_world(route_env)
+    explicit = _add_research_user(
+        route_env, user_id="explicit-admin", email="admin@example.com",
+        role="workspace_admin", workspace_id="ws-2", tenant_id="tenant-2")
+    route_env["current"]["user"] = explicit
+    calls = []
+
+    async def search(**kwargs):
+        calls.append(kwargs)
+        raise AssertionError("provider must not be called")
+
+    monkeypatch.setattr(mcp_service, "web_search", search)
+    detail_url = f"/api/assignments/{run_id}"
+    before = lifecycle.get_task(run_id)
+    assert route_env["client"].get(detail_url).status_code == 404
+    response = route_env["client"].post(
+        f"{detail_url}/gaps/{question_id}/research",
+        json={
+            "public_query": "exact approved public query",
+            "expected_task_version": before["task_version"],
+        },
+    )
+    assert response.status_code == 404, response.text
+    assert calls == []
+    after = lifecycle.get_task(run_id)
+    assert after["task_version"] == before["task_version"]
+
+
+def test_public_research_bounds_unicode_sources_and_keeps_urls_exact(
+        route_env, tmp_path, monkeypatch):
+    from integrations.mcp_service import mcp_service
+
+    world = _formula_candidate_world(route_env, tmp_path, monkeypatch)
+    run_id = world["run_id"]
+    question_id = world["question_id"]
+    lifecycle = route_env["lifecycle"]
+    urls = [
+        "https://example.org/" + f"{index}-" + "é" * 1880
+        for index in range(5)
+    ]
+    calls = []
+
+    async def search(*, query, tenant_id, include_domains, evidence_only):
+        calls.append((query, tenant_id, include_domains, evidence_only))
+        return {"results": [{
+            "url": url,
+            "title": f"Unicode guide {index}",
+            "content": "A public excerpt for the reviewer.",
+        } for index, url in enumerate(urls)]}
+
+    monkeypatch.setattr(mcp_service, "web_search", search)
+    detail_url = f"/api/assignments/{run_id}"
+    before = lifecycle.get_task(run_id)
+    query = "exact approved public unicode query"
+    response = route_env["client"].post(
+        f"{detail_url}/gaps/{question_id}/research",
+        json={
+            "public_query": query,
+            "publisher_domain": "example.org",
+            "expected_task_version": before["task_version"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert 1 <= len(body["sources"]) < 5
+    assert [source["url"] for source in body["sources"]] == (
+        urls[:len(body["sources"])])
+    assert calls == [(query, "tenant-1", ["example.org"], True)]
+    detail = route_env["client"].get(detail_url).json()
+    gap = next(
+        item for item in detail["open_gaps"]
+        if item["question_id"] == question_id)
+    saved = gap["research_evidence"][-1]
+    assert saved == body
+    assert [source["url"] for source in saved["sources"]] == (
+        urls[:len(saved["sources"])])
+    assert len(json.dumps(
+        saved, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=True).encode("utf-8")) <= 16 * 1024
+    assert gap["status"] == "open"
+    after = lifecycle.get_task(run_id)
+    assert after["operations"] == before["operations"]
+    assert after["assignment"] == before["assignment"]
+
+
+def test_public_research_evidence_size_is_not_reported_as_stale(
+        route_env, tmp_path, monkeypatch):
+    from core import public_research
+
+    world = _formula_candidate_world(route_env, tmp_path, monkeypatch)
+    run_id = world["run_id"]
+    question_id = world["question_id"]
+    lifecycle = route_env["lifecycle"]
+    before = lifecycle.get_task(run_id)
+    oversized = {
+        "status": "sources_found",
+        "notice": "Review notice.",
+        "sources": [{
+            "url": "https://example.org/" + f"{index}-" + "é" * 1880,
+            "title": "Guide",
+            "publisher_host": "example.org",
+            "excerpt": "Public excerpt.",
+        } for index in range(5)],
+    }
+
+    async def search(*args, **kwargs):
+        return oversized
+
+    monkeypatch.setattr(public_research, "search_public_citations", search)
+    response = route_env["client"].post(
+        f"/api/assignments/{run_id}/gaps/{question_id}/research",
+        json={
+            "public_query": "exact approved public query",
+            "expected_task_version": before["task_version"],
+        },
+    )
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert detail["error"] == "research_evidence_too_large"
+    assert "16 KiB" in detail["message"]
+    assert "changed" not in detail["message"].lower()
+    after = lifecycle.get_task(run_id)
+    assert after["task_version"] == before["task_version"]
+    assert after["task_revision"] == before["task_revision"]
+
+
+def test_public_research_stale_version_conflict_skips_provider(
+        route_env, tmp_path, monkeypatch):
+    from integrations.mcp_service import mcp_service
+
+    world = _formula_candidate_world(route_env, tmp_path, monkeypatch)
+    run_id = world["run_id"]
+    question_id = world["question_id"]
+    lifecycle = route_env["lifecycle"]
+    calls = []
+
+    async def search(**kwargs):
+        calls.append(kwargs)
+        raise AssertionError("provider must not be called")
+
+    monkeypatch.setattr(mcp_service, "web_search", search)
+    before = lifecycle.get_task(run_id)
+    response = route_env["client"].post(
+        f"/api/assignments/{run_id}/gaps/{question_id}/research",
+        json={
+            "public_query": "exact approved public query",
+            "expected_task_version": before["task_version"] - 1,
+        },
+    )
+    assert response.status_code == 409, response.text
+    assert "Refresh the assignment" in response.json()["detail"]
+    assert calls == []
+    after = lifecycle.get_task(run_id)
+    assert after["task_version"] == before["task_version"]
+    assert after["task_revision"] == before["task_revision"]

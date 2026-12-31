@@ -3600,12 +3600,27 @@ class MCPService(IntegrationService):
 
         return value
 
-    async def web_search(self, query: str = None, tenant_id: Optional[str] = None) -> Dict[str, Any]:
+    async def web_search(
+        self,
+        query: str = None,
+        tenant_id: Optional[str] = None,
+        *,
+        evidence_only: bool = False,
+        include_domains: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
         """
         Performs a web search using available search APIs or MCP servers.
         Supports BYOK - checks tenant-specific Tavily key first, then falls back to env var.
+
+        Keyword-only ``evidence_only`` requests a source-grounded Tavily
+        payload (no synthesized answer, published dates, bounded result set)
+        and keeps the query out of logs. ``include_domains`` narrows that
+        search to a caller-validated, bounded domain allowlist.
         """
-        logger.info(f"Performing web search for: {query} (tenant: {tenant_id})")
+        if evidence_only:
+            logger.info(f"Performing evidence-only web search (tenant: {tenant_id})")
+        else:
+            logger.info(f"Performing web search for: {query} (tenant: {tenant_id})")
         
         # Priority 1: Check for tenant-specific BYOK Tavily key
         tavily_api_key = None
@@ -3624,16 +3639,42 @@ class MCPService(IntegrationService):
         
         # If we have a Tavily API key, use it
         if tavily_api_key:
+            unavailable = {
+                "query": query,
+                "results": [],
+                "answer": None,
+                "error": "Web search is temporarily unavailable. Please try again later.",
+            }
             try:
                 async with httpx.AsyncClient() as client:
-                    response = await client.post(
-                        "https://api.tavily.com/search",
-                        json={
+                    if evidence_only:
+                        search_payload = {
+                            "query": query,
+                            "include_answer": False,
+                            "include_published_date": True,
+                            "max_results": 5,
+                        }
+                        if include_domains:
+                            search_payload["include_domains"] = list(include_domains)
+                            search_payload["include_domains_mode"] = "restrict"
+                        request_kwargs = {
+                            "json": search_payload,
+                            "headers": {"Authorization": f"Bearer {tavily_api_key}"},
+                            "timeout": 10.0,
+                        }
+                    else:
+                        search_payload = {
                             "api_key": tavily_api_key,
                             "query": query,
                             "include_answer": True
-                        },
-                        timeout=10.0
+                        }
+                        request_kwargs = {
+                            "json": search_payload,
+                            "timeout": 10.0,
+                        }
+                    response = await client.post(
+                        "https://api.tavily.com/search",
+                        **request_kwargs,
                     )
                     if response.status_code == 200:
                         return response.json()
@@ -3656,7 +3697,16 @@ class MCPService(IntegrationService):
                                 "invalid or expired."
                             ),
                         }
+                    if evidence_only:
+                        logger.error(
+                            "Tavily evidence-only search failed (HTTP %s)",
+                            response.status_code,
+                        )
+                        return unavailable
             except Exception as e:
+                if evidence_only:
+                    logger.error("Tavily evidence-only search failed")
+                    return unavailable
                 logger.error(f"Tavily search failed: {e}")
 
         # No search API key configured - return empty results with error
