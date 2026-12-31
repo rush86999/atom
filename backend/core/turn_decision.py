@@ -467,11 +467,33 @@ _RETURN_ONLY_DRAFT_TEXT_PREFIX_RE = re.compile(
     r"return\s+only\s+the\s+draft\s*$",
     re.IGNORECASE,
 )
+# "Keep this in Chat", "keep the reply in chat" and "respond in chat"
+# name only the DELIVERY channel for an answer. The clause must start at
+# a clause boundary and end at singular "chat" after the preposition "in";
+# the verb/object vocabulary is closed (keep this/it/that, keep the
+# reply/answer/response/output, or reply/respond/answer). Lookups ("find
+# this in chat", "check the chat"), plural/other prepositions, "chat
+# history" and mixed/ambiguous wording remain sources.
+_CHAT_DELIVERY_ONLY_RE = re.compile(
+    r"(?:^|[.!?;:,\n]\s*|\b(?:and|then)\s+|\bplease\s+)"
+    r"(?:please\s+)?(?:then\s+)?"
+    r"(?:"
+    r"keep\s+(?:(?:this|it|that)\b|"
+    r"(?:the\s+)?(?:reply|answer|response|output)\b)\s+in\s+(?:the\s+)?"
+    r"|(?:reply|respond|answer)\s+in\s+(?:the\s+)?"
+    r")(?P<chat>chat)\b"
+    r"(?=\s*(?:[.!?;:,\n]|$|\b(?:and|then|but|please)\b))",
+    re.IGNORECASE,
+)
 
 
 def _requested_sources(message: str) -> List[str]:
     """Source kinds the message explicitly asks to consult."""
     text = message or ""
+    delivery_chat_offsets = {
+        match.start("chat")
+        for match in _CHAT_DELIVERY_ONLY_RE.finditer(text)
+    }
     sources = set()
     for noun in _SOURCE_NOUN_RE.finditer(text):
         noun_text = noun.group(0).lower()
@@ -480,6 +502,9 @@ def _requested_sources(message: str) -> List[str]:
             continue
         if (noun_text == "text"
                 and _RETURN_ONLY_DRAFT_TEXT_PREFIX_RE.search(prefix)):
+            continue
+        if (noun_text in ("chat", "chats")
+                and noun.start() in delivery_chat_offsets):
             continue
         sources.add(noun_text)
     return sorted(sources)
@@ -1312,6 +1337,26 @@ def apply_interpretation_references(
     # an antecedent; the decision is unchanged.
     return decision
 
+
+_COMPOUND_ACTION_VERB_PATTERN = (
+    r"updat(?:e|es|ed|ing)|edit(?:s|ed|ing)?|"
+    r"chang(?:e|es|ed|ing)|set|sets|setting|apply|applies|applied|"
+    r"applying|send|sends|sent|sending|email|emails|emailed|emailing|"
+    r"forward|forwards|forwarded|forwarding|reply|replies|replied|"
+    r"replying|notify|notifies|notified|notifying|creat(?:e|es|ed|ing)|"
+    r"add|adds|added|adding|remov(?:e|es|ed|ing)|"
+    r"delet(?:e|es|ed|ing)|writ(?:e|es|ten|ing)|"
+    r"schedul(?:e|es|ed|ing)|book|books|booked|booking|"
+    r"pay|pays|paid|paying|submit|submits|submitted|submitting|"
+    r"upload|uploads|uploaded|uploading|remember|remembers|remembered|"
+    r"remembering|learn|learns|learned|learning|"
+    r"replac(?:e|es|ed|ing)|correct(?:s|ed|ing)?|fix(?:es|ed|ing)?"
+)
+_COMPOUND_ACTION_VERB_RE = re.compile(
+    r"\b(?:" + _COMPOUND_ACTION_VERB_PATTERN + r"|"
+    r"publish(?:es|ed|ing)?|"
+    r"draft|prepare|compose|rewrite|revise|adjust|insert|append|prepend"
+    r")\b", re.IGNORECASE)
 
 #: Imperative work that makes a turn MORE than a bounded read-only
 #: continuation. A deterministic fast path must never skip planning for a
@@ -2264,16 +2309,130 @@ def extract_request_assignments(
         (int(span[0]), int(span[1]))
         for span in (a.get("span") for a in assignments)
         if isinstance(span, (list, tuple)) and len(span) == 2]
+    negation_re = _re.compile(
+        r"\b(?:do[ \t]+not|don['’]t|must[ \t]+not|never|neither)\b",
+        _re.I)
+    negation_reset_re = _re.compile(
+        r"[!?;:\n]|\.(?=\s|$)|\b(?:but|however|instead|rather|please|"
+        r"then|forget|except|unless|if|when|whenever|while|whereas|"
+        r"although|though|yet|still|also)\b",
+        _re.I)
+    list_connector_re = _re.compile(
+        r"(?:(?:,\s*(?:and|or|nor)?\s*)|\b(?:and|or|nor)\s+)$", _re.I)
+    conjunction_re = _re.compile(r"\b(?:and|or|nor)\b", _re.I)
+    future_conjunction_re = _re.compile(
+        r"(?:,\s*(?:and|or|nor)\b|\b(?:or|nor)\b)", _re.I)
+    # Pre-scan clause boundaries and negative cues ONCE; per-action
+    # negation checks advance cursors instead of rescanning the full prefix.
+    reset_ends = [m.end() for m in negation_reset_re.finditer(text)]
+    negation_cues = list(negation_re.finditer(text))
+    reset_cursor = 0
+    cue_cursor = 0
+    clause_start = 0
+    last_cue_start = -1
+    last_cue_end = -1
+
+    def _sync_negation_context(position: int) -> None:
+        nonlocal reset_cursor, cue_cursor, clause_start
+        nonlocal last_cue_start, last_cue_end
+        while (reset_cursor < len(reset_ends)
+               and reset_ends[reset_cursor] <= position):
+            clause_start = reset_ends[reset_cursor]
+            reset_cursor += 1
+            if last_cue_start >= 0 and last_cue_start < clause_start:
+                last_cue_start = -1
+                last_cue_end = -1
+        while (cue_cursor < len(negation_cues)
+               and negation_cues[cue_cursor].end() <= position):
+            cue = negation_cues[cue_cursor]
+            cue_cursor += 1
+            if cue.start() >= clause_start:
+                last_cue_start = cue.start()
+                last_cue_end = cue.end()
+
+    def _is_negated_action(start: int, end: int) -> bool:
+        _sync_negation_context(start)
+        if last_cue_end < 0:
+            return False
+        between = text[last_cue_end:start]
+        if not between.strip(" \t"):
+            return True
+        # "ever" is unambiguous only when bounded to the cue or a real
+        # connector: "Do not ever send it", "... or ever email ...".
+        ever_re = _re.compile(r"\bever\b[ \t]+", _re.I)
+        if _re.fullmatch(r"[ \t]*\bever\b[ \t]*", between, _re.I):
+            return True
+        # A coordinated prohibition starts with a real action verb right
+        # after its cue ("Do not publish, submit..."), checked with the
+        # compound action-verb grammar. A cue followed by a non-action
+        # ("Do not wait and send it") does not negate the later action.
+        verb_pos = last_cue_end
+        while verb_pos < len(text) and text[verb_pos] in " \t":
+            verb_pos += 1
+        ever = ever_re.match(text, verb_pos)
+        if ever:
+            verb_pos = ever.end()
+        if (verb_pos == last_cue_end
+                or not _COMPOUND_ACTION_VERB_RE.match(text, verb_pos)):
+            return False
+        connector = list_connector_re.search(between)
+        if not connector:
+            # A trailing "ever" may follow a conjunction, never a bare comma.
+            trailing_ever = _re.search(r"\bever\b[ \t]+$", between, _re.I)
+            if trailing_ever:
+                base_connector = list_connector_re.search(
+                    between[:trailing_ever.start()])
+                if (base_connector
+                        and conjunction_re.search(base_connector.group(0))):
+                    connector = base_connector
+        if not connector:
+            return False
+        connector_text = connector.group(0)
+        if conjunction_re.search(connector_text):
+            before = between[:connector.start()]
+            # Repeated "or"/"nor" verbs extend the SAME prohibition
+            # ("Neither send it nor submit the form nor email the
+            # report."). An earlier "and" still leaves the coordination
+            # ambiguous, so keep that target affirmative.
+            if _re.search(r"\b(?:or|nor)\b", connector_text, _re.I):
+                if _re.search(r"\band\b", before, _re.I):
+                    return False
+                return True
+            # A conjunction directly coordinates the action into the
+            # negative list. A comma before "and" is ambiguous after a
+            # single item or after an already-coordinated list (it may
+            # introduce a new imperative), so keep those affirmative.
+            if conjunction_re.search(before):
+                return False
+            if (_re.search(r",\s*and\b", connector_text, _re.I)
+                    and "," not in before):
+                return False
+            return True
+        tail = text[end:]
+        stop = negation_reset_re.search(tail)
+        if stop:
+            tail = tail[:stop.start()]
+        # A bare comma is ambiguous: only explicit later coordination
+        # with an action VERB puts the target in the prohibition list.
+        # "or/nor" followed by an alternative recipient/date/object
+        # ("email the report to Alice or Bob") is not coordination.
+        for future in future_conjunction_re.finditer(tail):
+            pos = future.end()
+            while pos < len(tail) and tail[pos] in " \t":
+                pos += 1
+            ever = ever_re.match(tail, pos)
+            if ever:
+                pos = ever.end()
+            if _COMPOUND_ACTION_VERB_RE.match(tail, pos):
+                return True
+        return False
+
     additional_actions: List[Dict[str, Any]] = []
     for m in _COMPOUND_ACTION_VETO_RE.finditer(text):
         if any(start <= m.start() < end or start < m.end() <= end
                for start, end in occupied):
             continue
-        if _re.search(
-            r"\b(?:do[ \t]+not|don['’]t|must[ \t]+not|never)\b[ \t]*\Z",
-            text[:m.start()],
-            _re.I,
-        ):
+        if _is_negated_action(m.start(), m.end()):
             continue
         clause = text[m.start():]
         stop = _re.search(r"(?:[;\n]|\.(?:\s|$))", clause)

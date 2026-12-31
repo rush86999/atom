@@ -716,3 +716,80 @@ def test_return_only_draft_text_does_not_hide_following_source_nouns():
     assert _requested_sources("Return only the draft text here") == []
     assert _requested_sources(
         "Return only the draft text and emails") == ["emails"]
+
+
+def test_chat_delivery_only_clauses_are_not_requested_sources():
+    """A clause that only routes the reply to chat does not ask to read
+    chat, so it must not displace an accepted web source."""
+    message = (
+        "Read https://example.org/page and show original and proposed "
+        "wording. Keep this in Chat.")
+    for text, expected in (
+            (message, []),
+            ("keep this in chat", []),
+            ("keep it in the chat", []),
+            ("keep that in chat.", []),
+            ("keep the reply in chat", []),
+            ("keep the answer in chat", []),
+            ("keep the response in the chat", []),
+            ("keep the output in chat", []),
+            ("respond in chat", []),
+            ("reply in chat", []),
+            ("answer in the chat", []),
+            ("search my email and respond in chat", ["email"])):
+        sources = _requested_sources(text)
+        assert sources == expected, (text, sources)
+
+    decision = build_turn_decision(
+        message, {"id": "s-chat-delivery"}, session_id="s-chat-delivery")
+    assert "chat" not in decision["references"]["sources"], decision
+
+
+def test_chat_delivery_only_requires_tight_verb_object_and_preposition():
+    """Other verbs, adjectives/possessives, non-delivery nouns, other
+    prepositions and plural chat are not delivery-only clauses."""
+    cases = (
+        ("show this in chat", ["chat"]),
+        ("give the reply in chat", ["chat"]),
+        ("send the answer in chat", ["chat"]),
+        ("message the reply in chat", ["chat", "message"]),
+        ("keep the detailed reply in chat", ["chat"]),
+        ("keep my reply in chat", ["chat"]),
+        ("keep the result in chat", ["chat"]),
+        ("keep the wording in chat", ["chat"]),
+        ("keep the message in chat", ["chat", "message"]),
+        ("keep this inside chat", ["chat"]),
+        ("keep this on chat", ["chat"]),
+        ("keep this to chat", ["chat"]),
+        ("keep this in chats", ["chats"]),
+        ("respond to chat", ["chat"]),
+        ("reply in chats", ["chats"]),
+    )
+    for message, expected in cases:
+        sources = _requested_sources(message)
+        assert sources == expected, (message, sources)
+
+
+def test_chat_lookups_and_ambiguous_chat_mentions_stay_sources():
+    """Real chat lookups, chat history, separate source mentions and
+    mixed or non-assertive wording keep chat as a requested source."""
+    cases = (
+        ("find this in chat", ["chat"]),
+        ("check the chat", ["chat"]),
+        ("keep this in chat history", ["chat"]),
+        ("show me what's in chat", ["chat"]),
+        ("check the chat and respond in chat", ["chat"]),
+        ("find this in chat. Keep this in Chat.", ["chat"]),
+        ("search the chat and keep the reply in chat", ["chat"]),
+        ("keep this in chat history and respond in chat", ["chat"]),
+        ("respond in chat or email", ["chat", "email"]),
+        ("should I respond in chat?", ["chat"]),
+        ("do not keep this in chat", ["chat"]),
+        ("Show my last message in chat", ["chat", "message"]),
+        ("show original and proposed wording in the chat", ["chat"]),
+        ("Please show the original and proposed wording in the chat.",
+         ["chat"]),
+    )
+    for message, expected in cases:
+        sources = _requested_sources(message)
+        assert sources == expected, (message, sources)
