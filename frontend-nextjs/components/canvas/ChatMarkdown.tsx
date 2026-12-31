@@ -15,10 +15,15 @@ import { renderMarkdownSafe } from "@/lib/sanitize";
 export default function ChatMarkdown({ content }: { content: string }) {
     return (
         <div
-            className="prose prose-sm dark:prose-invert max-w-none break-words
-                [&_p]:my-1 [&_p]:break-words [&_ul]:my-1 [&_ol]:my-1 [&_li]:my-0
+            className="prose prose-sm dark:prose-invert w-full min-w-0 max-w-full break-words
+                [&_p]:my-1 [&_p]:break-words [&_p]:[overflow-wrap:anywhere] [&_ul]:my-1 [&_ol]:my-1 [&_li]:my-0
+                [&_li]:break-words [&_li]:[overflow-wrap:anywhere]
                 [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm [&_h1]:my-2 [&_h2]:my-2 [&_h3]:my-1
                 [&_blockquote]:my-1 [&_blockquote]:text-muted-foreground
+                [&_a]:break-words [&_a]:[overflow-wrap:anywhere]
+                [&_pre]:my-2 [&_pre]:max-w-full [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_pre]:[overflow-wrap:anywhere]
+                [&_code]:break-words [&_code]:[overflow-wrap:anywhere]
+                [&_pre_code]:whitespace-pre-wrap [&_pre_code]:break-words [&_pre_code]:[overflow-wrap:anywhere]
                 [&_table]:my-2 [&_table]:text-xs [&_table]:border-collapse
                 [&_table]:block [&_table]:overflow-x-auto [&_table]:max-w-full
                 [&_th]:border [&_th]:border-border [&_th]:bg-muted

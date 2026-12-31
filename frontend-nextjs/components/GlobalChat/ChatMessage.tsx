@@ -193,15 +193,15 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
             // their run was halted (e.g. budget-exceeded) at a glance, rather
             // than reading a normal assistant bubble. role="alert" makes it
             // accessible and queryable in tests.
-            <div className="flex w-full justify-start gap-2 mb-4 group" role="alert" data-testid="chat-error-message">
-                <Avatar className="h-8 w-8">
+            <div className="flex w-full min-w-0 justify-start gap-2 mb-4 group" role="alert" data-testid="chat-error-message">
+                <Avatar className="h-8 w-8 shrink-0">
                     <AvatarFallback className="bg-amber-100 text-amber-700">
                         <AlertTriangle className="h-4 w-4" />
                     </AvatarFallback>
                 </Avatar>
-                <div className="flex flex-col max-w-[80%] items-start">
-                    <Card className="border-amber-200 bg-amber-50 shadow-sm">
-                        <CardContent className="p-3 text-sm whitespace-pre-wrap text-amber-900 break-words [overflow-wrap:anywhere]">
+                <div className="flex flex-col min-w-0 max-w-[80%] items-start">
+                    <Card className="max-w-full min-w-0 border-amber-200 bg-amber-50 shadow-sm">
+                        <CardContent className="p-3 text-sm min-w-0 whitespace-pre-wrap text-amber-900 break-words [overflow-wrap:anywhere]">
                             <Badge variant="outline" className="text-[10px] h-5 mb-2 border-amber-300 text-amber-700">
                                 Error
                             </Badge>
@@ -234,25 +234,25 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
             </div>
         ) : (
         <div
-            className={cn("flex w-full gap-2 mb-4 group", isUser ? "justify-end" : "justify-start")}
+            className={cn("flex w-full min-w-0 gap-2 mb-4 group", isUser ? "justify-end" : "justify-start")}
             data-testid={isUser ? "user-message" : "assistant-message"}
         >
             {!isUser && (
-                <Avatar className="h-8 w-8">
+                <Avatar className="h-8 w-8 shrink-0">
                     <AvatarImage src="/bot-avatar.png" />
                     <AvatarFallback className="bg-primary text-primary-foreground"><Bot className="h-4 w-4" /></AvatarFallback>
                 </Avatar>
             )}
 
-            <div className={cn("flex flex-col max-w-[80%]", isUser ? "items-end" : "items-start")}>
+            <div className={cn("flex flex-col min-w-0 max-w-[80%]", isUser ? "items-end" : "items-start")}>
                 <Card
                     className={cn(
-                        "border-none shadow-sm",
+                        "border-none shadow-sm max-w-full min-w-0",
                         isUser ? "bg-primary text-primary-foreground" : "bg-muted"
                     )}
                     data-testid={isUser ? undefined : AGENT_CHAT.RESPONSE}
                 >
-                    <CardContent className={cn("p-3 text-sm", isUser && "whitespace-pre-wrap")}>
+                    <CardContent className={cn("p-3 text-sm min-w-0 break-words [overflow-wrap:anywhere]", isUser && "whitespace-pre-wrap")}>
                         {message.images && message.images.length > 0 && (
                             <div className="flex gap-2 flex-wrap mb-2">
                                 {message.images.map((img, i) => (
@@ -503,7 +503,7 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
             </div>
 
             {isUser && (
-                <Avatar className="h-8 w-8">
+                <Avatar className="h-8 w-8 shrink-0">
                     <AvatarFallback className="bg-muted"><User className="h-4 w-4" /></AvatarFallback>
                 </Avatar>
             )}
