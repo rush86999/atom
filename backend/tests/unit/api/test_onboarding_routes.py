@@ -876,12 +876,51 @@ class TestFirstCompletedResultProgress:
         }
 
     @staticmethod
+    def _ollama_manager(*entries):
+        """Real core BYOKManager in memory: no disk refresh, no network.
+
+        Each entry is ``(key_id, tenant_id, marker)`` and is stored as a real
+        APIKey encrypted with a throwaway Fernet key, so the actual
+        _find_stored_key/_entry_scope ownership rules are exercised.
+        """
+        from cryptography.fernet import Fernet
+
+        from core.byok_endpoints import APIKey, BYOKManager
+
+        key = Fernet.generate_key()
+        fernet = Fernet(key)
+        manager = BYOKManager.__new__(BYOKManager)
+        manager.api_keys = {}
+        manager.encryption_key = key.decode()
+        manager._ensure_fresh_store = lambda: None
+        manager.decrypt_calls = []
+        for key_id, tenant_id, marker in entries:
+            manager.api_keys[key_id] = APIKey(
+                provider_id="ollama",
+                key_name="default",
+                encrypted_key=fernet.encrypt(marker.encode()).decode(),
+                key_hash=f"hash-{key_id}",
+                created_at=datetime.now(),
+                environment="production",
+                tenant_id=tenant_id,
+            )
+        decrypt_api_key = manager.decrypt_api_key
+
+        def record_decrypt(encrypted_key):
+            manager.decrypt_calls.append(encrypted_key)
+            return decrypt_api_key(encrypted_key)
+
+        manager.decrypt_api_key = record_decrypt
+        return manager
+
+    @staticmethod
     def _install_scoped_handler(
         monkeypatch,
         *,
         clients,
         policy,
         local_routes=None,
+        byok_manager=None,
     ):
         import core.llm_service
 
@@ -903,9 +942,12 @@ class TestFirstCompletedResultProgress:
                         "discover_provider_models": discover_provider_models,
                     }
                 )
+                self.workspace_id = workspace_id
+                self.tenant_id = tenant_id
                 self.clients = clients
                 self.provider_policy = policy
                 self._local_routes = {} if local_routes is None else local_routes
+                self.byok_manager = byok_manager
 
         monkeypatch.setattr(core.llm_service, "BYOKHandler", FakeBYOKHandler)
         for name in (
@@ -1005,6 +1047,284 @@ class TestFirstCompletedResultProgress:
         )
 
         assert configured is False
+
+    @staticmethod
+    def _install_unscoped_handler_service(monkeypatch):
+        """Build the patched handler even when LLMService scope is empty.
+
+        Isolates the saved-marker ownership rule from LLMService's own scope
+        resolution for the unbound/bootstrap cases.
+        """
+        import core.llm_service
+
+        class FakeLLMService:
+            def __init__(self, **kwargs):
+                self._handler = core.llm_service.BYOKHandler(
+                    workspace_id=kwargs.get("workspace_id"),
+                    tenant_id=kwargs.get("tenant_id"),
+                    db_session=kwargs.get("db"),
+                    discover_provider_models=kwargs.get(
+                        "discover_provider_models", True
+                    ),
+                )
+
+        monkeypatch.setattr(core.llm_service, "LLMService", FakeLLMService)
+
+    def test_saved_wizard_ollama_marker_is_counted_for_selected_policy(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        key_id = "tenant_tenant-b_ollama_default_production"
+        manager = self._ollama_manager(
+            (key_id, "tenant-b", "ollama-local-no-key-required")
+        )
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(allowed_providers={"ollama"}),
+            byok_manager=manager,
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is True
+        entry = manager.api_keys[key_id]
+        assert entry.usage_count == 0
+        assert entry.last_used is None
+        assert len(manager.decrypt_calls) == 1
+
+    def test_saved_wizard_ollama_marker_is_counted_for_exact_chat_route(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        manager = self._ollama_manager(
+            (
+                "tenant_tenant-b_ollama_default_production",
+                "tenant-b",
+                "ollama-local-no-key-required",
+            )
+        )
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(
+                allowed_providers={"ollama"},
+                allowed_routes={("ollama", "llama3.2:3b")},
+            ),
+            byok_manager=manager,
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is True
+        assert len(manager.decrypt_calls) == 1
+
+    def test_missing_wizard_ollama_marker_does_not_count_bare_client(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        manager = self._ollama_manager()
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(allowed_providers={"ollama"}),
+            byok_manager=manager,
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+        assert manager.decrypt_calls == []
+
+    def test_wizard_ollama_marker_for_wrong_tenant_is_not_counted(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        manager = self._ollama_manager(
+            (
+                "tenant_tenant-a_ollama_default_production",
+                "tenant-a",
+                "ollama-local-no-key-required",
+            )
+        )
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(allowed_providers={"ollama"}),
+            byok_manager=manager,
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+        assert manager.decrypt_calls == []
+
+    def test_global_ollama_marker_is_not_counted_for_explicit_tenant(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        manager = self._ollama_manager(
+            ("ollama_default_production", None, "ollama-local-no-key-required")
+        )
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(allowed_providers={"ollama"}),
+            byok_manager=manager,
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+        assert manager.decrypt_calls == []
+
+    def test_lookup_returning_other_scope_entry_fails_closed_without_decrypt(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        # The tenant-b id shape makes _find_stored_key return this object,
+        # while its recorded owner is tenant-a: _entry_scope must veto it.
+        manager = self._ollama_manager(
+            (
+                "tenant_tenant-b_ollama_default_production",
+                "tenant-a",
+                "ollama-local-no-key-required",
+            )
+        )
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(allowed_providers={"ollama"}),
+            byok_manager=manager,
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+        assert manager.decrypt_calls == []
+
+    def test_ordinary_unbound_user_is_refused_for_saved_ollama_marker(
+        self, mock_db, monkeypatch
+    ):
+        manager = self._ollama_manager(
+            ("ollama_default_production", None, "ollama-local-no-key-required"),
+            (
+                "tenant_default_ollama_default_production",
+                "default",
+                "ollama-local-no-key-required",
+            ),
+        )
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(allowed_providers={"ollama"}),
+            byok_manager=manager,
+        )
+        self._install_unscoped_handler_service(monkeypatch)
+        user = MagicMock(spec=User)
+        user.id = "user-unbound"
+        user.email = "ordinary@example.com"
+        user.tenant_id = None
+        user.workspace_id = None
+
+        assert onboarding_routes._provider_configured(mock_db, user) is False
+        assert manager.decrypt_calls == []
+
+    def test_bootstrap_default_owned_ollama_marker_is_counted(
+        self, mock_db, monkeypatch
+    ):
+        from core.models import UserRole
+
+        key_id = "tenant_default_ollama_default_production"
+        manager = self._ollama_manager(
+            (key_id, "default", "ollama-local-no-key-required")
+        )
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(allowed_providers={"ollama"}),
+            byok_manager=manager,
+        )
+        self._install_unscoped_handler_service(monkeypatch)
+        user = MagicMock(spec=User)
+        user.id = "user-bootstrap"
+        user.email = "admin@example.com"
+        user.tenant_id = None
+        user.workspace_id = None
+        user.role = UserRole.WORKSPACE_ADMIN
+
+        assert onboarding_routes._provider_configured(mock_db, user) is True
+        entry = manager.api_keys[key_id]
+        assert entry.usage_count == 0
+        assert entry.last_used is None
+        assert len(manager.decrypt_calls) == 1
+
+    def test_wizard_ollama_marker_requires_allowed_ollama_policy(
+        self, client, mock_db, mock_user, monkeypatch
+    ):
+        manager = self._ollama_manager(
+            (
+                "tenant_tenant-b_ollama_default_production",
+                "tenant-b",
+                "ollama-local-no-key-required",
+            )
+        )
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(allowed_providers={"openai"}),
+            byok_manager=manager,
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+        assert manager.decrypt_calls == []
+
+    @pytest.mark.parametrize(
+        "allowed_routes",
+        [
+            frozenset(),
+            {("ollama", "")},
+            {("ollama", "  ")},
+            {("ollama", "nomic-embed-text")},
+            {("openai", "gpt-4o")},
+        ],
+    )
+    def test_wizard_ollama_marker_requires_eligible_ollama_exact_route(
+        self, client, mock_db, mock_user, monkeypatch, allowed_routes
+    ):
+        manager = self._ollama_manager(
+            (
+                "tenant_tenant-b_ollama_default_production",
+                "tenant-b",
+                "ollama-local-no-key-required",
+            )
+        )
+        self._install_scoped_handler(
+            monkeypatch,
+            clients={"ollama": object()},
+            policy=self._scoped_policy(
+                allowed_providers={"ollama"},
+                allowed_routes=allowed_routes,
+            ),
+            byok_manager=manager,
+        )
+
+        configured = self._provider_configured_signal(
+            client, mock_db, mock_user, monkeypatch
+        )
+
+        assert configured is False
+        assert manager.decrypt_calls == []
 
     def test_non_chat_lux_client_is_not_counted(
         self, client, mock_db, mock_user, monkeypatch

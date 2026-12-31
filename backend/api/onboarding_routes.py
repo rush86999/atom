@@ -350,9 +350,46 @@ async def get_onboarding_progress(
 # Non-chat clients are never evidence that a chat provider is configured.
 _NON_CHAT_PROVIDER_IDS = frozenset({"lux"})
 # BYOKHandler creates a placeholder Ollama client even without local config;
-# only an explicit local route can attest Ollama.
+# only an explicit local route or the saved wizard marker can attest Ollama.
 _PLACEHOLDER_CLIENT_IDS = frozenset({"ollama"})
 _NON_CHAT_CLIENT_IDS = _NON_CHAT_PROVIDER_IDS | _PLACEHOLDER_CLIENT_IDS
+# The standard onboarding wizard stores this tenant-owned marker instead of
+# registering a local provider.
+_OLLAMA_KEY_PROVIDER = "ollama"
+_OLLAMA_KEY_NAME = "default"
+_OLLAMA_KEY_ENVIRONMENT = "production"
+_OLLAMA_NO_KEY_MARKER = "ollama-local-no-key-required"
+
+
+def _owned_ollama_marker(manager, tenant_id: str) -> Optional[str]:
+    """Decrypt the exact wizard marker only when ``tenant_id`` owns the entry.
+
+    ``_find_stored_key`` may fall back to a global or other-scope candidate, so
+    ownership is re-proved against the manager's live entry map before any
+    decryption. Read-only: no usage counters are touched.
+    """
+    entry = manager._find_stored_key(
+        _OLLAMA_KEY_PROVIDER,
+        _OLLAMA_KEY_NAME,
+        _OLLAMA_KEY_ENVIRONMENT,
+        tenant_id=tenant_id,
+    )
+    if entry is None or not isinstance(manager.api_keys, dict):
+        return None
+    key_id = next(
+        (
+            candidate_id
+            for candidate_id, stored in manager.api_keys.items()
+            if stored is entry
+        ),
+        None,
+    )
+    if key_id is None or manager._entry_scope(key_id, entry) != tenant_id:
+        return None
+    try:
+        return manager.decrypt_api_key(entry.encrypted_key)
+    except Exception:
+        return None
 
 
 def _provider_configured(db: Optional[Session], current_user: Optional[User]) -> bool:
@@ -369,11 +406,13 @@ def _provider_configured(db: Optional[Session], current_user: Optional[User]) ->
         from core.chat_model_eligibility import is_known_non_chat_model_id
         from core.llm.provider_policy import ProviderPolicy
         from core.llm_service import LLMService
+        from core.personal_scope import resolve_execution_scope
 
+        execution_scope = resolve_execution_scope(current_user)
         service = LLMService(
             db=db,
-            workspace_id=getattr(current_user, "workspace_id", None),
-            tenant_id=getattr(current_user, "tenant_id", None),
+            workspace_id=execution_scope.get("workspace_id"),
+            tenant_id=execution_scope.get("tenant_id"),
             discover_provider_models=False,
         )
         handler = getattr(service, "_handler", None)
@@ -406,6 +445,41 @@ def _provider_configured(db: Optional[Session], current_user: Optional[User]) ->
                 ):
                     configured.add(provider_id.strip())
 
+        exact_routes = policy.allowed_routes
+
+        def _policy_allows_chat_provider(provider_id: str) -> bool:
+            if exact_routes is None:
+                return bool(policy.allows(provider_id, None))
+            for route in exact_routes:
+                if not isinstance(route, (tuple, list)) or len(route) != 2:
+                    continue
+                route_provider, model_id = route
+                if not isinstance(route_provider, str):
+                    continue
+                if route_provider.strip() != provider_id:
+                    continue
+                if not _is_chat_model_id(model_id):
+                    continue
+                if policy.allows(provider_id, model_id):
+                    return True
+            return False
+
+        # The standard onboarding wizard saves a tenant-owned Ollama marker
+        # (default/production) without creating a local registration. The bare
+        # placeholder client above never attests it; only the exact resolved
+        # tenant's saved marker plus an eligible scoped Ollama chat policy does.
+        if _policy_allows_chat_provider(_OLLAMA_KEY_PROVIDER):
+            effective_tenant = execution_scope.get("tenant_id")
+            if isinstance(effective_tenant, str) and effective_tenant.strip():
+                manager = handler.byok_manager
+                if (
+                    manager is not None
+                    and _owned_ollama_marker(
+                        manager, effective_tenant.strip()
+                    ) == _OLLAMA_NO_KEY_MARKER
+                ):
+                    return True
+
         # Hosted providers: provider-level policy works when no exact route
         # allowlist exists. With one, policy.allows(provider, None) denies every
         # route, so match allowed exact (provider, chat model) pairs against
@@ -415,25 +489,11 @@ def _provider_configured(db: Optional[Session], current_user: Optional[User]) ->
             if provider_id not in _NON_CHAT_CLIENT_IDS
             and not provider_id.startswith("local_")
         }
-        exact_routes = getattr(policy, "allowed_routes", None)
-        if exact_routes is None:
-            for provider_id in hosted:
-                if policy.allows(provider_id, None):
-                    return True
-        else:
-            for route in exact_routes:
-                if not isinstance(route, (tuple, list)) or len(route) != 2:
-                    continue
-                provider_id, model_id = route
-                if not isinstance(provider_id, str):
-                    continue
-                provider_id = provider_id.strip()
-                if provider_id not in hosted:
-                    continue
-                if not _is_chat_model_id(model_id):
-                    continue
-                if policy.allows(provider_id, model_id):
-                    return True
+        if any(
+            _policy_allows_chat_provider(provider_id)
+            for provider_id in hosted
+        ):
+            return True
 
         # Registered local routes: runtime dispatch attributes a route to its
         # provider_key and gates on that exact identity. _local_routes maps
