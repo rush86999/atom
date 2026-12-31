@@ -231,6 +231,8 @@ def _prose_and_tables(reply: str) -> List[tuple]:
 _ATX_HEADING_RE = re.compile(r"^[ \t]{0,3}#{1,6}(?:[ \t]+|$)")
 _LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+|$)")
 _BLOCKQUOTE_RE = re.compile(r"^[ \t]{0,3}>")
+_BLOCKQUOTE_PREFIX_RE = re.compile(r"^[ \t]*(?:>[ \t]?)*")
+_SETEXT_UNDERLINE_RE = re.compile(r"^[ \t]{0,3}(?:=+|-+)[ \t]*$")
 
 
 def _markdown_line_kind(line: str) -> str:
@@ -249,10 +251,12 @@ def _markdown_line_kind(line: str) -> str:
 def _markdown_blocks(text: str) -> List[tuple]:
     """Split prose into structural Markdown blocks, preserving every byte.
 
-    A heading, list item, or quoted line begins its own block, and a blank
-    line closes the current block. Ordinary continuation lines stay with
-    the paragraph or list item they wrap, so soft-wrapped prose remains one
-    detection unit rather than becoming separate claims per newline.
+    An ATX or Setext heading, list item, or quoted paragraph begins its own
+    block, and a blank line closes the current block. Consecutive quoted
+    lines form one wrapped block (sentences are still split independently
+    within it), and ordinary continuation lines stay with the paragraph or
+    list item they wrap, so soft-wrapped prose remains one detection unit
+    rather than becoming separate claims per newline.
     """
     blocks: List[tuple] = []
     current_kind: Optional[str] = None
@@ -265,8 +269,19 @@ def _markdown_blocks(text: str) -> List[tuple]:
             current_kind = None
             current_lines = []
 
-    for line in text.splitlines(keepends=True):
+    lines = text.splitlines(keepends=True)
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
         kind = _markdown_line_kind(line)
+        if (kind == "text" and i < len(lines)
+                and _SETEXT_UNDERLINE_RE.match(
+                    lines[i].rstrip("\r\n"))):
+            flush()
+            blocks.append(("heading", line + lines[i]))
+            i += 1
+            continue
         if kind == "blank":
             flush()
             if blocks and blocks[-1][0] == "blank":
@@ -277,6 +292,9 @@ def _markdown_blocks(text: str) -> List[tuple]:
         if kind == "heading":
             flush()
             blocks.append(("heading", line))
+            continue
+        if kind == "blockquote" and current_kind == "blockquote":
+            current_lines.append(line)
             continue
         if kind in ("list_item", "blockquote"):
             flush()
@@ -579,7 +597,12 @@ def strip_uncovered_absence_claims(reply: str, tool_block: str) -> str:
                 prefix, core, suffix = _split_sentence_decoration(raw)
                 if not core.strip():
                     continue
-                if uncovered_absence_claims(core, tool_block):
+                if kind == "blockquote":
+                    quote_prefix = _BLOCKQUOTE_PREFIX_RE.match(raw).group(0)
+                    candidate = quote_prefix + core
+                else:
+                    candidate = core
+                if uncovered_absence_claims(candidate, tool_block):
                     parts[i] = prefix + _SCOPED_LIMITATION + suffix
                     changed = True
             out.append("".join(parts))

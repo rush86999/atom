@@ -511,3 +511,40 @@ def test_strip_rewrites_each_unpunctuated_list_item_claim():
         f"- {_SCOPED_LIMITATION}",
     ]
     assert uncovered_absence_claims(out, "") == []
+
+
+def test_wrapped_blockquote_claim_combines_lines_without_bypassing_guard():
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+    )
+
+    reply = "> No emails from Example Supplier\n> were found."
+    assert universal_absence_claims(reply) == [reply]
+    assert uncovered_absence_claims(reply, "") == [reply]
+    out = strip_uncovered_absence_claims(reply, "")
+    assert out == f"> {_SCOPED_LIMITATION}"
+    assert uncovered_absence_claims(out, "") == []
+
+    two = ("> No emails from Example Supplier were found.\n"
+           "> No matching records exist.")
+    assert len(universal_absence_claims(two)) == 2
+    assert strip_uncovered_absence_claims(two, "") == (
+        f"> {_SCOPED_LIMITATION}\n> {_SCOPED_LIMITATION}")
+
+
+def test_strip_keeps_setext_heading_as_a_separate_block():
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+    )
+
+    reply = "Results\n=======\nNo matching records"
+    assert universal_absence_claims(reply) == ["No matching records"]
+    out = strip_uncovered_absence_claims(reply, "")
+    assert out == f"Results\n=======\n{_SCOPED_LIMITATION}"
+    assert uncovered_absence_claims(out, "") == []
+
+    dashed = "Results\n-------\nNo matching records"
+    assert strip_uncovered_absence_claims(dashed, "") == (
+        f"Results\n-------\n{_SCOPED_LIMITATION}")
