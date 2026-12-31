@@ -235,6 +235,7 @@ _HEADING_LINE_RE = re.compile(r"^\s{0,3}#{1,6}(?:\s|$)")
 _LIST_ITEM_LINE_RE = re.compile(r"^\s*(?:[-+*•]|\d{1,9}[.)])\s+")
 _BLOCKQUOTE_LINE_RE = re.compile(r"^\s*>")
 _BLOCKQUOTE_BLANK_RE = re.compile(r"^\s*>\s*$")
+_BLOCKQUOTE_PREFIX_RE = re.compile(r"^(?:[ \t]*>[ \t]?)+")
 _RULE_LINE_RE = re.compile(
     r"^\s{0,3}(?:(?:([-*_])(?:\s*\1){2,})|(?:=+))\s*$")
 _SETEXT_UNDERLINE_RE = re.compile(r"^\s{0,3}(?:=+|-+)\s*$")
@@ -242,9 +243,9 @@ _SETEXT_UNDERLINE_RE = re.compile(r"^\s{0,3}(?:=+|-+)\s*$")
 #: sentence's prose is rewritten (a bullet stays a bullet, a quote a quote).
 _BLOCK_PREFIX_RE = re.compile(
     r"^(?P<prefix>"
-    r"[ \t]{0,3}#{1,6}[ \t]+"
-    r"|[ \t]*(?:[-+*•]|\d{1,9}[.)])[ \t]+"
-    r"|(?:[ \t]*>[ \t]?)+"
+    r"(?:(?:[ \t]*>[ \t]?)+)?"
+    r"(?:[ \t]{0,3}#{1,6}[ \t]+"
+    r"|[ \t]*(?:[-+*•]|\d{1,9}[.)])[ \t]+)?"
     r")")
 
 
@@ -291,28 +292,53 @@ def _is_complete_status_item(body: str) -> bool:
     return _STATUS_VALUE_RE.fullmatch(value) is not None
 
 
+def _quote_line_leaves_paragraph_open(body: str) -> bool:
+    """True when an explicitly quoted line leaves a paragraph open.
+
+    Markdown lazy continuation lets an unmarked following line continue that
+    paragraph inside the blockquote, even after a completed sentence. A quoted
+    heading, rule or fully formed checklist/status item is closed on its own
+    line, so a following unmarked line starts an independent block instead.
+    """
+    content = _BLOCKQUOTE_PREFIX_RE.sub("", body, count=1).strip()
+    if not content:
+        return False
+    if _HEADING_LINE_RE.match(content):
+        return False
+    if _SETEXT_UNDERLINE_RE.match(content) or _RULE_LINE_RE.match(content):
+        return False
+    if _LIST_ITEM_LINE_RE.match(content):
+        return not _is_complete_status_item(content)
+    return True
+
+
 def _prose_sentence_spans(segment: str) -> List[tuple]:
     """Return ``(start, end)`` spans of prose sentences in ``segment``.
 
     Blocks are split on blank lines, headings, list items, blockquote
     boundaries and horizontal rules; lines INSIDE a paragraph, list item or
-    blockquote are allowed to wrap into one sentence. Offsets index the
-    original ``segment`` so callers can rebuild it byte-for-byte around any
-    rewritten sentence.
+    blockquote are allowed to wrap into one sentence. Unmarked lines lazily
+    continuing an open quoted paragraph stay in that quote block, while
+    unmarked blocks after a closed quote/header/list start independently.
+    Offsets index the original ``segment`` so callers can rebuild it
+    byte-for-byte around any rewritten sentence.
     """
     lines = segment.splitlines(keepends=True)
     blocks: List[tuple] = []
     current_start: Optional[int] = None
     current_end: Optional[int] = None
     current_kind: Optional[str] = None
+    quote_paragraph_open = False
     offset = 0
 
     def close_block() -> None:
         nonlocal current_start, current_end, current_kind
+        nonlocal quote_paragraph_open
         if (current_start is not None and current_end is not None
                 and current_end > current_start):
             blocks.append((current_start, current_end))
         current_start = current_end = current_kind = None
+        quote_paragraph_open = False
 
     for line in lines:
         body = line.rstrip("\r\n")
@@ -336,6 +362,7 @@ def _prose_sentence_spans(segment: str) -> List[tuple]:
             if current_kind != "quote":
                 close_block()
                 current_start, current_kind = offset, "quote"
+            quote_paragraph_open = _quote_line_leaves_paragraph_open(body)
             current_end = line_end
         elif current_kind == "complete_list":
             if body[:1].isspace():
@@ -345,6 +372,8 @@ def _prose_sentence_spans(segment: str) -> List[tuple]:
                 close_block()
                 current_start, current_end, current_kind = (
                     offset, line_end, "paragraph")
+        elif current_kind == "quote" and quote_paragraph_open:
+            current_end = line_end
         elif current_kind in ("paragraph", "list"):
             current_end = line_end
         else:

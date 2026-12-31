@@ -615,3 +615,64 @@ def test_multiline_quote_and_table_formatting_survives_rewrite():
         "No file with that name\nexists in the system."]
     assert strip_uncovered_absence_claims(wrapped, "") == (
         f"{_SCOPED_LIMITATION}\n\nKeep this line.")
+
+
+def test_lazy_blockquote_continuation_detected_rewritten_with_adjacent_blocks():
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+    )
+
+    lazy_claim = "> No file with that name\nexists in the system."
+    reply = (
+        "## Current draft\n\n"
+        "- **Sent:** No\n\n"
+        "> No file with that name\n"
+        "exists in the system.\n\n"
+        "An adjacent independent paragraph.\n\n"
+        "- **Forwarded:** No\n"
+        "No file with that name exists in the system."
+    )
+    assert universal_absence_claims(reply) == [
+        lazy_claim,
+        "No file with that name exists in the system.",
+    ]
+    assert uncovered_absence_claims(reply, "") == [
+        lazy_claim,
+        "No file with that name exists in the system.",
+    ]
+    out = strip_uncovered_absence_claims(reply, "")
+    assert out == (
+        "## Current draft\n\n"
+        "- **Sent:** No\n\n"
+        f"> {_SCOPED_LIMITATION}\n\n"
+        "An adjacent independent paragraph.\n\n"
+        "- **Forwarded:** No\n"
+        f"{_SCOPED_LIMITATION}"
+    )
+
+
+def test_lazy_blockquote_continuation_after_completed_sentence_and_closed_blocks():
+    from core.absence_guard import (
+        _SCOPED_LIMITATION,
+        strip_uncovered_absence_claims,
+    )
+
+    continued = (
+        "> No file with that name exists in the system.\n"
+        "This lazy line stays in the quoted paragraph."
+    )
+    assert universal_absence_claims(continued) == [
+        "> No file with that name exists in the system."]
+    assert strip_uncovered_absence_claims(continued, "") == (
+        f"> {_SCOPED_LIMITATION}\n"
+        "This lazy line stays in the quoted paragraph.")
+
+    # A quoted heading or completed status item cannot lazily absorb an
+    # unmarked following claim: that claim is an independent paragraph.
+    claim = "No file with that name exists in the system."
+    for prefix in ("> # Current draft\n", "> - **Sent:** No\n"):
+        reply = prefix + claim
+        assert universal_absence_claims(reply) == [claim]
+        assert strip_uncovered_absence_claims(reply, "") == (
+            prefix + _SCOPED_LIMITATION)
