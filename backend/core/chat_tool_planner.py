@@ -11105,11 +11105,100 @@ def _approved_page_error_block(url: Optional[str], error: str) -> str:
     )
 
 
+def _extract_public_page_text(html: str, fallback) -> str:
+    """Prefer visible main/article text on HTML pages, else generic text."""
+    import re
+
+    try:
+        from bs4 import BeautifulSoup
+
+        soup = BeautifulSoup(html, "html.parser")
+    except Exception:  # noqa: BLE001 — use existing generic extractor
+        return fallback(html)
+
+    def _hidden(tag) -> bool:
+        if getattr(tag, "attrs", None) is None:
+            return False
+        if tag.has_attr("hidden"):
+            return True
+        if str(tag.get("aria-hidden", "")).strip().lower() == "true":
+            return True
+        style = tag.get("style") or ""
+        if isinstance(style, (list, tuple)):
+            style = " ".join(style)
+        style = re.sub(r"\s+", "", str(style).lower())
+        return "display:none" in style or "visibility:hidden" in style
+
+    def _visible(tag) -> bool:
+        node = tag
+        while getattr(node, "attrs", None) is not None:
+            if _hidden(node):
+                return False
+            node = node.parent
+        return True
+
+    def _first(selector: str):
+        for candidate in soup.select(selector):
+            if _visible(candidate):
+                return candidate
+        return None
+
+    region = _first("main, [role=main]") or _first("article")
+    if region is None:
+        return fallback(html)
+
+    for tag in list(region.find_all(True)):
+        if getattr(tag, "decomposed", False) or tag.parent is None:
+            continue
+        name = (tag.name or "").lower()
+        role = str(tag.get("role") or "").strip().lower()
+        if (name in {"nav", "script", "style", "noscript", "template", "svg",
+                     "canvas", "iframe", "object", "embed", "form", "button"}
+                or role == "navigation" or _hidden(tag)):
+            tag.decompose()
+
+    for br in region.find_all("br"):
+        br.replace_with("\n")
+    for inline in region.find_all([
+            "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "dfn",
+            "em", "i", "kbd", "mark", "q", "rp", "rt", "ruby", "s", "samp",
+            "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr"]):
+        inline.unwrap()
+    try:
+        region.smooth()
+        raw = region.get_text("\n")
+        text = "\n".join(
+            " ".join(line.split()) for line in raw.splitlines()
+            if line.strip())
+    except Exception:  # noqa: BLE001 — use existing generic extractor
+        return fallback(html)
+    return text or fallback(html)
+
+
 async def _fetch_approved_public_page(url: str) -> Dict[str, Any]:
     """Direct, credential-free, non-redirecting GET of one approved page."""
     async def _run() -> Dict[str, Any]:
-        import httpx
+        from email.message import Message
+        from urllib.parse import urlsplit
+
+        from core.asset_content_receipt import (
+            _http_get_pinned,
+            resolve_public_addresses,
+        )
         from integrations.mcp_service import _html_to_text
+
+        try:
+            parsed = urlsplit(url)
+            host = (parsed.hostname or "").rstrip(".").lower()
+            port = parsed.port
+        except ValueError:
+            return {"url": url, "content": "",
+                    "error": "blocked by URL safety validation (invalid URL)"}
+        if (parsed.scheme.lower() != "https" or not host
+                or parsed.username is not None or parsed.password is not None
+                or port not in (None, 443)):
+            return {"url": url, "content": "",
+                    "error": "blocked by URL safety validation (HTTPS default port required)"}
 
         try:
             from core.ssrf_guard import validate_url
@@ -11121,53 +11210,69 @@ async def _fetch_approved_public_page(url: str) -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 — explicit failure, never fetch
             return {"url": url, "content": "",
                     "error": f"blocked by URL safety validation ({type(exc).__name__})"}
-        async with httpx.AsyncClient(
-            follow_redirects=False,
-            trust_env=False,
-            timeout=httpx.Timeout(_APPROVED_PAGE_TIMEOUT_SECONDS),
-            headers={"User-Agent": "Mozilla/5.0 (compatible; AtomAgent/1.0)"},
-        ) as client:
-            async with client.stream("GET", url) as response:
-                status = int(getattr(response, "status_code", 0) or 0)
-                if 300 <= status < 400:
-                    return {"url": url, "content": "",
-                            "error": f"HTTP {status} redirect refused"}
-                if status < 200 or status >= 300:
-                    return {"url": url, "content": "",
-                            "error": f"HTTP {status or 'error'}"}
-                headers = getattr(response, "headers", {}) or {}
-                content_type = str(headers.get("content-type", "") or "")
-                media_type = content_type.split(";", 1)[0].strip().lower()
-                if media_type not in ("text/html", "text/plain"):
-                    return {"url": url, "content": "",
-                            "error": f"unsupported content type: {content_type[:80]}"}
-                raw = bytearray()
-                try:
-                    async for chunk in response.aiter_bytes():
-                        if not isinstance(chunk, (bytes, bytearray)):
-                            return {"url": url, "content": "",
-                                    "error": "incomplete response"}
-                        if len(raw) + len(chunk) > _APPROVED_PAGE_MAX_BYTES:
-                            return {"url": url, "content": "",
-                                    "error": "response too large (exceeds 512 KiB limit)"}
-                        raw.extend(chunk)
-                except Exception as exc:  # noqa: BLE001 — explicit failure, no fallback
-                    return {"url": url, "content": "",
-                            "error": f"incomplete response ({type(exc).__name__})"}
-                if not raw:
-                    return {"url": url, "content": "",
-                            "error": "empty or incomplete response"}
-                encoding = getattr(response, "encoding", None) or "utf-8"
-                try:
-                    html = bytes(raw).decode(encoding, errors="replace")
-                except LookupError:
-                    html = bytes(raw).decode("utf-8", errors="replace")
-                text = _html_to_text(html)
-                if not text:
-                    return {"url": url, "content": "",
-                            "error": "no readable text extracted"}
-                return {"url": url, "content": text[:20000],
-                        "source": "approved_public_page"}
+
+        try:
+            addresses = await asyncio.to_thread(resolve_public_addresses, host)
+        except Exception as exc:  # noqa: BLE001 — explicit failure, never fetch
+            return {"url": url, "content": "",
+                    "error": f"blocked by URL safety validation ({type(exc).__name__})"}
+        if not addresses:
+            return {"url": url, "content": "",
+                    "error": "blocked by URL safety validation (no public addresses)"}
+
+        response = await asyncio.to_thread(
+            _http_get_pinned, url, host, addresses[0],
+            timeout=10.0, max_bytes=524288)
+        status = int(getattr(response, "status", 0) or 0)
+        if 300 <= status < 400:
+            return {"url": url, "content": "",
+                    "error": f"HTTP {status} redirect refused"}
+        if status != 200:
+            return {"url": url, "content": "",
+                    "error": f"HTTP {status or 'error'}"}
+        headers = getattr(response, "headers", {}) or {}
+        content_type = str(headers.get("content-type", "") or "")
+        media_type = content_type.split(";", 1)[0].strip().lower()
+        if media_type not in ("text/html", "text/plain"):
+            return {"url": url, "content": "",
+                    "error": f"unsupported content type: {content_type[:80]}"}
+        body = getattr(response, "body", b"") or b""
+        if not isinstance(body, (bytes, bytearray)):
+            return {"url": url, "content": "",
+                    "error": "incomplete response"}
+        body = bytes(body)
+        if len(body) > _APPROVED_PAGE_MAX_BYTES:
+            return {"url": url, "content": "",
+                    "error": "response too large (exceeds 512 KiB limit)"}
+        content_length = headers.get("content-length")
+        if content_length is not None:
+            try:
+                declared_length = int(str(content_length).strip())
+            except (TypeError, ValueError):
+                declared_length = -1
+            if declared_length < 0 or len(body) < declared_length:
+                return {"url": url, "content": "",
+                        "error": "incomplete response"}
+        if not body:
+            return {"url": url, "content": "",
+                    "error": "empty or incomplete response"}
+
+        message = Message()
+        message["content-type"] = content_type
+        encoding = message.get_content_charset() or "utf-8"
+        try:
+            decoded = body.decode(encoding, errors="replace")
+        except LookupError:
+            decoded = body.decode("utf-8", errors="replace")
+        if media_type == "text/plain":
+            text = decoded
+        else:
+            text = _extract_public_page_text(decoded, _html_to_text)
+        if not text:
+            return {"url": url, "content": "",
+                    "error": "no readable text extracted"}
+        return {"url": url, "content": text[:20000],
+                "source": "approved_public_page"}
 
     try:
         return await asyncio.wait_for(_run(), _APPROVED_PAGE_TIMEOUT_SECONDS)
@@ -11179,6 +11284,63 @@ async def _fetch_approved_public_page(url: str) -> Dict[str, Any]:
             error = type(exc).__name__
         return {"url": url, "content": "", "error": error[:200]}
 
+
+_APPROVED_WEB_PAGE_SOURCE = "approved_public_page"
+_APPROVED_WEB_PAGE_EXCERPT_LIMIT = 500
+
+
+def _approved_web_page_receipt(url: str, content: str,
+                               source: Any = _APPROVED_WEB_PAGE_SOURCE,
+                               read_at: Any = None) -> Dict[str, Any]:
+    """Typed receipt for one successful approved public page read only."""
+    import hashlib
+    from datetime import datetime, timezone
+
+    if not isinstance(url, str) or not url:
+        return {}
+    if source != _APPROVED_WEB_PAGE_SOURCE:
+        return {}
+    text = str(content or "").strip()
+    if not text:
+        return {}
+    return {
+        "type": "web_page",
+        "url": url,
+        "source": _APPROVED_WEB_PAGE_SOURCE,
+        "read_at": str(read_at or datetime.now(timezone.utc).isoformat()),
+        "content_hash": hashlib.sha256(
+            text.encode("utf-8")).hexdigest(),
+        "excerpt": text[:_APPROVED_WEB_PAGE_EXCERPT_LIMIT],
+    }
+
+
+def _stamp_approved_web_page_receipt(plan: Any,
+                                     receipt: Dict[str, Any]) -> None:
+    """Store the receipt without disturbing unrelated plan result meta."""
+    if not isinstance(receipt, dict) or not receipt:
+        return
+    meta = getattr(plan, "_result_meta", None)
+    if not isinstance(meta, dict):
+        meta = {}
+        try:
+            plan._result_meta = meta
+        except Exception:  # noqa: BLE001
+            return
+    meta["structured_result"] = receipt
+
+
+def _clear_stale_web_page_receipt(plan: Any) -> None:
+    """Remove only a previously stamped web_page receipt; keep other meta."""
+    meta = getattr(plan, "_result_meta", None)
+    if not isinstance(meta, dict):
+        return
+    sr = meta.get("structured_result")
+    if not isinstance(sr, dict):
+        return
+    kind = sr.get("type") if sr.get("type") is not None else sr.get("kind")
+    if (kind == "web_page"
+            or sr.get("source") == _APPROVED_WEB_PAGE_SOURCE):
+        meta.pop("structured_result", None)
 
 async def execute_tool_plan(
     plan: ToolPlan,
@@ -11288,6 +11450,7 @@ async def execute_tool_plan(
 
         _approved_pages = approved_public_page_urls()
         if _approved_pages:
+            _clear_stale_web_page_receipt(plan)
             _target = query if query in _approved_pages else None
             if not _target:
                 return _approved_page_error_block(
@@ -11298,6 +11461,12 @@ async def execute_tool_plan(
             if not _content:
                 return _approved_page_error_block(
                     _target, _err or "no readable text extracted")
+            _receipt = _approved_web_page_receipt(
+                _target, _content, _res.get("source"))
+            if _receipt:
+                _stamp_approved_web_page_receipt(plan, _receipt)
+            else:
+                _clear_stale_web_page_receipt(plan)
             return _with_grounding(
                 f"LIVE TOOL RESULTS (web_fetch, url={_res.get('url') or _target}) — "
                 f"the actual content of this approved public page; use it to answer:\n"

@@ -4042,6 +4042,91 @@ def _findings_from_structured_result(
     return [f for f in out if f["value"]]
 
 
+_WEB_PAGE_RECEIPT_TYPE = "web_page"
+_WEB_PAGE_APPROVED_SOURCE = "approved_public_page"
+_WEB_PAGE_EXCERPT_LIMIT = 500
+
+
+def _web_page_receipt_valid(receipt: Any) -> bool:
+    """A web_page receipt is typed, bounded, UTC-timed and complete."""
+    if not isinstance(receipt, dict) or not receipt:
+        return False
+    if receipt.get("type") != _WEB_PAGE_RECEIPT_TYPE:
+        return False
+    url = receipt.get("url")
+    if not isinstance(url, str) or not url:
+        return False
+    if receipt.get("source") != _WEB_PAGE_APPROVED_SOURCE:
+        return False
+    excerpt = receipt.get("excerpt")
+    if not isinstance(excerpt, str) or not excerpt.strip():
+        return False
+    if len(excerpt) > _WEB_PAGE_EXCERPT_LIMIT:
+        return False
+    content_hash = receipt.get("content_hash")
+    if not isinstance(content_hash, str):
+        return False
+    import re
+    if re.fullmatch(r"[0-9a-f]{64}", content_hash) is None:
+        return False
+    read_at = receipt.get("read_at")
+    if not isinstance(read_at, str) or not read_at:
+        return False
+    try:
+        from datetime import datetime, timedelta
+        parsed = datetime.fromisoformat(read_at.replace("Z", "+00:00"))
+        if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+            return False
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
+def _valid_web_page_receipt(plan: Any, meta: Any) -> Dict[str, Any]:
+    """Require web_fetch, exact query/source match and a valid receipt."""
+    if str(getattr(plan, "service", "") or "") != "web_fetch":
+        return {}
+    if not isinstance(meta, dict):
+        return {}
+    receipt = meta.get("structured_result")
+    if not _web_page_receipt_valid(receipt):
+        return {}
+    query = getattr(plan, "query", None)
+    if query is None and isinstance(plan, dict):
+        query = plan.get("query")
+    if not isinstance(query, str) or query != receipt.get("url"):
+        return {}
+    return receipt
+
+
+def _web_page_evidence_ref(receipt: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "kind": _WEB_PAGE_RECEIPT_TYPE,
+        "resource_id": receipt["url"],
+        "content_hash": receipt["content_hash"],
+        "source": receipt["source"],
+    }
+
+
+def _findings_from_web_page_receipt(receipt: Any) -> List[Dict[str, Any]]:
+    """One actual excerpt finding from a valid web_page receipt only."""
+    if not _web_page_receipt_valid(receipt):
+        return []
+    url = receipt["url"]
+    excerpt = receipt["excerpt"]
+    return [{
+        "type": "web_page_excerpt",
+        "kind": _WEB_PAGE_RECEIPT_TYPE,
+        "item": url,
+        "field": "excerpt",
+        "value": excerpt,
+        "source": url,
+        "url": url,
+        "content_hash": receipt["content_hash"],
+        "ingested_at": receipt["read_at"],
+    }]
+
+
 def _findings_from_datasets_receipt(
         receipt: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Typed findings from a datasets sweep receipt (owner correction
@@ -4086,6 +4171,19 @@ def _findings_from_datasets_receipt(
     except Exception:  # noqa: BLE001 — findings are additive
         return []
     return out
+
+
+def _findings_from_receipt(receipt: Any) -> List[Dict[str, Any]]:
+    """Combine spreadsheet and public-page findings for one receipt."""
+    if not isinstance(receipt, dict):
+        return []
+    findings = _findings_from_datasets_receipt(receipt)
+    web_findings = _findings_from_web_page_receipt(
+        receipt.get("web_page"))
+    if web_findings and len(findings) >= 12:
+        findings = findings[:11]
+    findings.extend(web_findings)
+    return findings[:12]
 
 
 def _search_execution_receipt(
@@ -4139,11 +4237,22 @@ def _search_execution_receipt(
                 if v and str(k) not in vt_covered:
                     vt_covered[str(k)] = [str(d) for d in v]
     structured = {}
+    _plan_service = str(getattr(plan, "service", "") or "")
+    _web_page = _valid_web_page_receipt(plan, meta)
     for k in ("structured_result", "workbook_read", "storage_read",
               "file_read"):
         v = meta.get(k)
-        if isinstance(v, dict) and v:
-            structured[k] = v
+        if not (isinstance(v, dict) and v):
+            continue
+        if k == "structured_result":
+            if _plan_service == "web_fetch":
+                if not _web_page:
+                    continue
+            elif (v.get("type") == _WEB_PAGE_RECEIPT_TYPE
+                  or v.get("kind") == _WEB_PAGE_RECEIPT_TYPE
+                  or v.get("source") == _WEB_PAGE_APPROVED_SOURCE):
+                continue
+        structured[k] = v
     # DOCUMENTS EXECUTION RECEIPT (pristine-J2 false-search finding,
     # 2026-10-12): an executed documents.* action records HOW MANY hits
     # it returned and WHERE. Hits are row evidence; a zero-match executed
@@ -4209,6 +4318,33 @@ def _search_execution_receipt(
             str((t or {}).get("item") or "")
             for t in (_sr.get("targets") or [])
             if isinstance(t, dict) and (t or {}).get("item")]
+    receipt_record = {
+        "structured_keys": sorted(structured),
+        "searched_threads": len(threads),
+        "source_observations": len(observations),
+        "read_outcomes": len(reads),
+        "datasets_search": ds if isinstance(ds, dict) else {},
+        "value_trace_coverage": vt_covered,
+        "value_trace_items": len(vt),
+        # COVERAGE (reviewer, round 35): items the receipt actually
+        # names — the caller compares against the RESOLVED set;
+        # retrieval alone does not mean the requested items were seen.
+        "coverage_items": sorted(set(_sr_targets)),
+        # DOCUMENTS EXECUTION RECEIPT (pristine-J2 finding): the
+        # executed documents action's own record — how many hits and
+        # where — rides the settled receipt, so the durable outcome
+        # holds the search's facts, not a query-word echo.
+        "documents_read": _docs if _docs else {},
+        # INVENTORY RECEIPT PAYLOAD (owner work order 2026-10-11):
+        # the stock obligation's settlement carries the ACTUAL
+        # inventory data — or the precise access error — so the
+        # durable record holds the receipt, not a query-word echo.
+        "zoho_inventory": inventory if isinstance(inventory, dict)
+        else {},
+        "zoho_inventory_error": (inventory_error or None),
+    }
+    if _web_page:
+        receipt_record["web_page"] = _web_page
     return {
         "dispatched": dispatched,
         "retrieved": retrieved,
@@ -4219,31 +4355,7 @@ def _search_execution_receipt(
         # settle stamped inventory_receipt=null on a search_succeeded).
         "zoho_inventory": inventory if isinstance(inventory, dict) else {},
         "zoho_inventory_error": (inventory_error or None),
-        "receipt": {
-            "structured_keys": sorted(structured),
-            "searched_threads": len(threads),
-            "source_observations": len(observations),
-            "read_outcomes": len(reads),
-            "datasets_search": ds if isinstance(ds, dict) else {},
-            "value_trace_coverage": vt_covered,
-            "value_trace_items": len(vt),
-            # COVERAGE (reviewer, round 35): items the receipt actually
-            # names — the caller compares against the RESOLVED set;
-            # retrieval alone does not mean the requested items were seen.
-            "coverage_items": sorted(set(_sr_targets)),
-            # DOCUMENTS EXECUTION RECEIPT (pristine-J2 finding): the
-            # executed documents action's own record — how many hits and
-            # where — rides the settled receipt, so the durable outcome
-            # holds the search's facts, not a query-word echo.
-            "documents_read": _docs if _docs else {},
-            # INVENTORY RECEIPT PAYLOAD (owner work order 2026-10-11):
-            # the stock obligation's settlement carries the ACTUAL
-            # inventory data — or the precise access error — so the
-            # durable record holds the receipt, not a query-word echo.
-            "zoho_inventory": inventory if isinstance(inventory, dict)
-            else {},
-            "zoho_inventory_error": (inventory_error or None),
-        },
+        "receipt": receipt_record,
     }
 
 
@@ -4332,6 +4444,7 @@ def _planner_receipt_rows(plan: Any,
             + int(rc.get("source_observations") or 0)
             + int(rc.get("read_outcomes") or 0)
             + int((rc.get("datasets_search") or {}).get("hits") or 0)
+            + (1 if rc.get("web_page") else 0)
             + len(rc.get("coverage_items") or []))
         _exec_error = (receipt.get("zoho_inventory_error")
                        or meta.get("zoho_error") or "")
@@ -4380,6 +4493,11 @@ def _planner_receipt_rows(plan: Any,
                     invoked and receipt["bounded_absence"]),
             }],
         })
+        _web_page = rc.get("web_page") or {}
+        if (service == "web_fetch"
+                and _web_page_receipt_valid(_web_page)):
+            rows[-1]["evidence_refs"].append(
+                _web_page_evidence_ref(_web_page))
     return rows
 
 
@@ -19059,6 +19177,17 @@ class ChatOrchestrator:
             if intent_analysis is None:
                 if _legacy_allowed:
                     intent_analysis = await self._analyze_intent(message, session)
+                    if (
+                        not _canvas_action_bypassed
+                        and not _collab_route_req.get("required")
+                    ):
+                        intent_analysis = self._grounded_search_fallback_intent(
+                            intent_analysis,
+                            _tool_plan_task,
+                            _td_decision,
+                            _shared_tool,
+                            ai_response,
+                        )
                 else:
                     # Cheap, LLM-free classification: the envelope needs a valid
                     # intent, and an NLU completion is exactly the kind of work
@@ -25444,9 +25573,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                     _ms_structured = (
                                         _ms_receipt.get("zoho_inventory")
                                         or None) or None
-                                _ms_findings = (
-                                    _findings_from_datasets_receipt(
-                                        _ms_receipt.get("receipt") or {}))
+                                _ms_findings = _findings_from_receipt(
+                                    _ms_receipt.get("receipt") or {})
                                 logger.info(
                                     "[settle-probe] primary: receipt_keys=%s "
                                     "ds_keys=%s hits_count=%d findings=%d",
@@ -35733,6 +35861,60 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         except Exception as e:
             logger.warning(f"canvas action proposal creation failed: {e}")
             return None
+
+    def _grounded_search_fallback_intent(
+        self, intent_analysis: Any, tool_plan_task: Any, td_decision: Any,
+        shared_tool: Any, ai_response: Any,
+    ) -> Any:
+        """Recover only the grounded web-search route from an UNKNOWN NLU."""
+        if not isinstance(intent_analysis, dict) or getattr(intent_analysis.get("command_type"), "value", None) != "unknown":
+            return intent_analysis
+        if not all(isinstance(v, dict) for v in (td_decision, shared_tool, ai_response)):
+            return intent_analysis
+        if any(ai_response.get(k) for k in ("busy", "error", "review_required")):
+            return intent_analysis
+        actions = td_decision.get("requested_actions")
+        if not isinstance(actions, list) or not actions or any(
+            not isinstance(a, dict) or a.get("kind") not in ("conversation", "research")
+            for a in actions
+        ):
+            return intent_analysis
+        if tool_plan_task is None:
+            return intent_analysis
+        try:
+            if not tool_plan_task.done():
+                return intent_analysis
+            plan = tool_plan_task.result()
+        except (asyncio.CancelledError, Exception):
+            return intent_analysis
+        if isinstance(plan, dict) or not isinstance(getattr(plan, "intent", None), str):
+            return intent_analysis
+        if plan.intent != "search" or getattr(plan, "suggested_intent", None) is not None:
+            return intent_analysis
+        try:
+            receipt = _valid_web_page_receipt(plan, getattr(plan, "_result_meta", None))
+        except Exception:
+            return intent_analysis
+        if not isinstance(receipt, dict) or not isinstance(receipt.get("url"), str) or not receipt["url"]:
+            return intent_analysis
+        url = receipt["url"]
+        executed_block = shared_tool.get("executed_tool_block")
+        if not isinstance(executed_block, str) or url not in executed_block:
+            return intent_analysis
+        content = ai_response.get("content")
+        try:
+            final_text = _validated_final_text(content) if isinstance(content, str) else None
+        except Exception:
+            return intent_analysis
+        if not isinstance(final_text, str) or url not in final_text:
+            return intent_analysis
+        result = dict(intent_analysis)
+        result.update(
+            primary_intent=ChatIntent.SEARCH_REQUEST,
+            command_type="search",
+            source="grounded_web_page_receipt",
+        )
+        return result
 
     def _intent_from_tool_plan(self, plan: Any) -> Optional[Dict[str, Any]]:
         """Routing consolidation (2026-09-09): the tool planner's structured

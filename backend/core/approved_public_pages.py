@@ -25,6 +25,12 @@ def _is_public_https_page_url(url: object) -> bool:
         return False
     if parsed.scheme.lower() != "https" or not parsed.netloc:
         return False
+    try:
+        port = parsed.port
+    except ValueError:
+        return False
+    if port not in (None, 443):
+        return False
     if not parsed.hostname:
         return False
     if parsed.username is not None or parsed.password is not None:
@@ -67,14 +73,32 @@ _URL_RE = re.compile(r"https?://[^\s\"'<>`]+", re.IGNORECASE)
 _TRAILING = ".,;:!?)]}"
 
 
-def urls_in_text(text: str) -> List[str]:
-    """HTTP(S) URL tokens found in text, trailing punctuation stripped."""
-    return [
-        token for token in (
-            m.group(0).rstrip(_TRAILING)
-            for m in _URL_RE.finditer(text or "")
-        ) if token
-    ]
+def urls_in_text(
+    text: str,
+    urls: Optional[Sequence[str]] = None,
+) -> List[str]:
+    """HTTP(S) URL tokens found in text, preserving exact configured URLs.
+
+    Configured addresses are matched before surrounding punctuation is
+    stripped, so URL-final ``)`` or ``.`` survives sentence/markdown wrappers.
+    Longer paths and different URLs are still left as-is (and rejected).
+    """
+    configured = tuple(urls) if urls is not None else approved_public_page_urls()
+    by_length = sorted(configured, key=len, reverse=True)
+    found: List[str] = []
+    for match in _URL_RE.finditer(text or ""):
+        token = match.group(0)
+        for url in by_length:
+            if token.startswith(url) and all(
+                ch in _TRAILING for ch in token[len(url):]
+            ):
+                found.append(url)
+                break
+        else:
+            token = token.rstrip(_TRAILING)
+            if token:
+                found.append(token)
+    return found
 
 
 def requested_approved_public_page_url(
@@ -86,7 +110,7 @@ def requested_approved_public_page_url(
     if not message or not configured:
         return None
     approved = set(configured)
-    for token in urls_in_text(message):
+    for token in urls_in_text(message, configured):
         if token in approved:
             return token
     return None
