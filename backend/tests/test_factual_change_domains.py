@@ -132,6 +132,17 @@ def test_repeated_nor_and_or_prohibitions_exclude_all_verbs():
         assert result["additional_actions"] == [], text
 
 
+def test_ever_modifier_excludes_cue_and_connector_prohibitions():
+    from core.turn_decision import extract_request_assignments
+    for text in (
+        "Do not ever send it.",
+        "Never submit a form or ever email the report.",
+        "Do not publish, submit a form, or ever send it.",
+    ):
+        result = extract_request_assignments(text)
+        assert result["additional_actions"] == [], text
+
+
 def test_comma_then_email_with_alternative_tail_remains_obligation():
     from core.turn_decision import extract_request_assignments
     cases = (

@@ -2354,7 +2354,13 @@ def extract_request_assignments(
         _sync_negation_context(start)
         if last_cue_end < 0:
             return False
-        if not text[last_cue_end:start].strip(" \t"):
+        between = text[last_cue_end:start]
+        if not between.strip(" \t"):
+            return True
+        # "ever" is unambiguous only when bounded to the cue or a real
+        # connector: "Do not ever send it", "... or ever email ...".
+        ever_re = _re.compile(r"\bever\b[ \t]+", _re.I)
+        if _re.fullmatch(r"[ \t]*\bever\b[ \t]*", between, _re.I):
             return True
         # A coordinated prohibition starts with a real action verb right
         # after its cue ("Do not publish, submit..."), checked with the
@@ -2363,11 +2369,22 @@ def extract_request_assignments(
         verb_pos = last_cue_end
         while verb_pos < len(text) and text[verb_pos] in " \t":
             verb_pos += 1
+        ever = ever_re.match(text, verb_pos)
+        if ever:
+            verb_pos = ever.end()
         if (verb_pos == last_cue_end
                 or not _COMPOUND_ACTION_VERB_RE.match(text, verb_pos)):
             return False
-        between = text[last_cue_end:start]
         connector = list_connector_re.search(between)
+        if not connector:
+            # A trailing "ever" may follow a conjunction, never a bare comma.
+            trailing_ever = _re.search(r"\bever\b[ \t]+$", between, _re.I)
+            if trailing_ever:
+                base_connector = list_connector_re.search(
+                    between[:trailing_ever.start()])
+                if (base_connector
+                        and conjunction_re.search(base_connector.group(0))):
+                    connector = base_connector
         if not connector:
             return False
         connector_text = connector.group(0)
@@ -2403,6 +2420,9 @@ def extract_request_assignments(
             pos = future.end()
             while pos < len(tail) and tail[pos] in " \t":
                 pos += 1
+            ever = ever_re.match(tail, pos)
+            if ever:
+                pos = ever.end()
             if _COMPOUND_ACTION_VERB_RE.match(tail, pos):
                 return True
         return False
