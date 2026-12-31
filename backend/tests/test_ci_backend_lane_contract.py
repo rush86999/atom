@@ -3,8 +3,9 @@
 The immutable pre-parallel baseline and additive ledgers stay the source of
 truth.  ``ci_backend_layout_v2.json`` only models where those same step
 dictionaries live now: every step is registered exactly once, each lane keeps
-the relative order of its cohort, shared-DB lineages (S1/S2) stay in one lane,
-and the required aggregate waits for every lane with ``always()``.
+the relative order of its cohort, only the named event step changes shared-DB
+lineage owner, and the required aggregate waits for every lane with
+``always()``.
 """
 from collections import Counter
 import copy
@@ -26,6 +27,10 @@ CORE_EXTRA = Path(__file__).parent / "fixtures/ci_backend_core_extra.json"
 LAYOUT = Path(__file__).parent / "fixtures/ci_backend_layout_v2.json"
 
 PRESERVATION_STEP = "Run backend lane preservation contract"
+AUTHORIZED_SPLIT_STEP = (
+    "Run reserved workflow event owner and pending-dispatch controls")
+AUTHORIZED_SPLIT_FROM = "backend-core"
+AUTHORIZED_SPLIT_TO = "backend-core-balanced"
 
 # The four lanes of the original, already-landed split keep their 5^4 status
 # matrix as the baseline control set (see the parametrization below).
@@ -99,6 +104,53 @@ def _lineage_owners(jobs):
                 continue
             owners.setdefault(_db_lineage(step), set()).add(lane)
     return {lineage: sorted(lanes) for lineage, lanes in owners.items()}
+
+
+def _lineage_ownership_violations(jobs, spec=None):
+    """The exact S1 split is authorized; every other shared step stays put."""
+    spec = spec or layout()
+    violations = []
+
+    justification = spec["split_justification"]
+    splits = justification.get("S1", [])
+    if set(justification) != {"S1"} or len(splits) != 1:
+        violations.append("split justification must list exactly one S1 split")
+    else:
+        split = splits[0]
+        if (split.get("step"), split.get("from"), split.get("to")) != (
+                AUTHORIZED_SPLIT_STEP,
+                AUTHORIZED_SPLIT_FROM,
+                AUTHORIZED_SPLIT_TO):
+            violations.append(
+                "S1 split does not match the authorized step, from, and to")
+        if not (split.get("reason") or "").strip():
+            violations.append("S1 split justification has no written reason")
+
+    for lane in spec["lanes"]:
+        if not lane.startswith("backend-core") or lane not in jobs:
+            continue
+        for step in _test_steps(jobs, lane):
+            if step.get("name") == PRESERVATION_STEP:
+                continue
+            lineage = _db_lineage(step)
+            if lineage not in ("S1", "S2"):
+                continue
+            expected_lane = (
+                AUTHORIZED_SPLIT_TO
+                if (lineage, step.get("name"))
+                == ("S1", AUTHORIZED_SPLIT_STEP)
+                else AUTHORIZED_SPLIT_FROM
+            )
+            if lane != expected_lane:
+                violations.append(
+                    f"{lineage} step {step.get('name')!r} moved to {lane}")
+
+    owners = _lineage_owners(jobs)
+    for lineage, declared in spec["lineage_owners"].items():
+        if owners.get(lineage, []) != sorted(declared):
+            violations.append(
+                f"{lineage} lineages moved to {owners.get(lineage, [])}")
+    return violations
 
 
 def _is_subsequence(names, reference):
@@ -187,17 +239,19 @@ def _layout_violations(jobs):
                 map(canonical, expected)):
             violations.append(f"{lane}: fixed lane content changed")
 
-    # Relative order: each lane is a subsequence of the original lane order,
-    # the union is exactly that order's membership, and the extra shards join
-    # back into the already-declared extra-lane order.
+    # Relative order: each lane's steps are a subsequence of the ordered
+    # original partition, the union is exactly that order's membership, and
+    # the extra shards join back into the already-declared extra-lane order.
     order_reference = spec["order_reference"]
     for required_lane in CORE_SHARDS + EXTRA_SHARDS:
         if required_lane not in lanes:
             violations.append(f"missing declared shard: {required_lane}")
     for lane in CORE_SHARDS:
         reference = order_reference["backend-core"]
-        if lane in lanes and not _is_subsequence(lanes[lane], reference):
-            violations.append(f"{lane}: original core relative order changed")
+        if lane in lanes:
+            if not _is_subsequence(lanes[lane], reference):
+                violations.append(
+                    f"{lane}: original core relative order changed")
     core_members = Counter(
         name for lane in CORE_SHARDS if lane in lanes
         for name in lanes[lane])
@@ -212,18 +266,9 @@ def _layout_violations(jobs):
     if extra_joined != _load(CORE_EXTRA)["step_names"]:
         violations.append("extra shard concatenation changed the extra ledger")
 
-    # Shared lineages: S1 and S2 may each have exactly one owner unless a
-    # written split justification exists.  This is what stops a future author
-    # from scattering test_ci.db / test_integration.db residue and calling it
-    # parallelism.
-    owners = _lineage_owners(jobs)
-    for lineage, declared in spec["lineage_owners"].items():
-        if owners.get(lineage, []) != sorted(declared):
-            if not spec.get("split_justification"):
-                violations.append(
-                    f"{lineage} lineages moved to {owners.get(lineage, [])}")
-    if not owners.get("S1") or not owners.get("S2"):
-        violations.append("shared lineage classification found no S1/S2 steps")
+    # Shared lineages: only the exact authorized S1 split may move, every
+    # other S1/S2 step stays in backend-core, and aggregate owners match layout.
+    violations.extend(_lineage_ownership_violations(jobs, spec))
 
     # Mini-app runtime boundary and its real-process restart stay adjacent in
     # whichever lane carries them.
@@ -352,10 +397,14 @@ def test_every_existing_backend_command_environment_and_setup_is_preserved():
     assert any(step.get("name") == PRESERVATION_STEP
                for step in jobs["backend-core"]["steps"])
 
-    # Shared-resource cohort: test_ci.db stays in original backend-core; all
-    # extra and balanced lanes may carry only isolated DB steps.
+    # Shared-resource cohort: test_ci.db stays in original backend-core except
+    # for the exact authorized one-step S1 split in balanced; all extra lanes
+    # and isolated may carry only isolated DB steps.
     assert _shared_db_steps(extra_actual) == []
-    assert _shared_db_steps(balanced_actual) == []
+    assert _shared_db_steps(isolated_actual) == []
+    assert [step.get("name") for step in _shared_db_steps(balanced_actual)] == [
+        AUTHORIZED_SPLIT_STEP]
+    assert AUTHORIZED_SPLIT_STEP not in _names(core_actual)
     assert len(_shared_db_steps(core_actual)) >= 1
     names = _names(core_actual + isolated_actual + balanced_actual)
     first_mini = "Run mini-app runtime-boundary journey (MINI-03 fail-closed joins)"
@@ -367,10 +416,16 @@ def test_every_existing_backend_command_environment_and_setup_is_preserved():
 
 
 def test_lineage_ownership_is_single_lane():
-    owners = _lineage_owners(workflow())
-    assert owners["S1"] == ["backend-core"]
+    jobs = workflow()
+    owners = _lineage_owners(jobs)
+    assert owners["S1"] == ["backend-core", "backend-core-balanced"]
     assert owners["S2"] == ["backend-core"]
     assert owners["T"] and owners["U"]
+    assert [step.get("name") for step in _shared_db_steps(
+        _test_steps(jobs, "backend-core-balanced"))] == [AUTHORIZED_SPLIT_STEP]
+    assert AUTHORIZED_SPLIT_STEP not in _names(_shared_db_steps(
+        _test_steps(jobs, "backend-core")))
+    assert _lineage_ownership_violations(jobs) == []
 
 
 def test_partition_negative_controls():
@@ -441,8 +496,22 @@ def test_layout_negative_controls_reject_coverage_or_ownership_changes():
         and step.get("name") != PRESERVATION_STEP)
     split["backend-core"]["steps"].remove(shared_step)
     split["backend-core-isolated"]["steps"].append(shared_step)
-    assert _lineage_owners(split)["S1"] == ["backend-core", "backend-core-isolated"]
+    assert _lineage_owners(split)["S1"] == [
+        "backend-core", "backend-core-balanced", "backend-core-isolated"]
+    assert _lineage_ownership_violations(split)
     assert _layout_violations(split)
+
+    other_shared = copy.deepcopy(base)
+    other_shared_step = next(
+        step for step in other_shared["backend-core"]["steps"][3:]
+        if _db_lineage(step) == "S1"
+        and step.get("name") not in (PRESERVATION_STEP, AUTHORIZED_SPLIT_STEP))
+    other_shared["backend-core"]["steps"].remove(other_shared_step)
+    other_shared["backend-core-balanced"]["steps"].insert(3, other_shared_step)
+    assert _lineage_owners(other_shared)["S1"] == [
+        "backend-core", "backend-core-balanced"]
+    assert _lineage_ownership_violations(other_shared)
+    assert _layout_violations(other_shared)
 
     reordered = copy.deepcopy(base)
     steps = reordered["backend-core-extra"]["steps"]

@@ -15,7 +15,6 @@
       "Run utility-target regression controls",
       "Run goal-write authority regression controls",
       "Run automatic source-answer continuation controls",
-      "Run reserved workflow event owner and pending-dispatch controls",
       "Run evidence manifest Git-ref controls",
       "Run real MCP governance-budget controls",
       "Run local backup/restore contract",
@@ -64,6 +63,7 @@
     "backend-core-balanced": [
       "Run workflow model qualification controls",
       "Run procurement source selection controls",
+      "Run reserved workflow event owner and pending-dispatch controls",
       "Run verified assignment source observation controls",
       "Run reviewed lesson correction conversation learning controls",
       "Run never-autonomous task boundary controls",
@@ -297,11 +297,21 @@
   },
   "lineage_owners": {
     "S1": [
-      "backend-core"
+      "backend-core",
+      "backend-core-balanced"
     ],
     "S2": [
       "backend-core"
     ]
   },
-  "split_justification": {}
+  "split_justification": {
+    "S1": [
+      {
+        "step": "Run reserved workflow event owner and pending-dispatch controls",
+        "from": "backend-core",
+        "to": "backend-core-balanced",
+        "reason": "sqlite:///test_ci.db is relative, so the same path resolves to a fresh scratch file on each GitHub runner. Moving only this intact step to backend-core-balanced, immediately after Run procurement source selection controls and before Run verified assignment source observation controls, preserves its original relative order."
+      }
+    ]
+  }
 }
