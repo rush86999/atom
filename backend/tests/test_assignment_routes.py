@@ -8517,3 +8517,42 @@ def test_public_research_stale_version_conflict_skips_provider(
     after = lifecycle.get_task(run_id)
     assert after["task_version"] == before["task_version"]
     assert after["task_revision"] == before["task_revision"]
+def test_public_research_assignment_start_exposes_exact_query_for_review(
+    route_env, monkeypatch,
+):
+    from unittest.mock import AsyncMock
+    from integrations.mcp_service import mcp_service
+
+    url = "https://example.org/service"
+    search = AsyncMock(return_value={"results": [{
+        "url": url, "title": "Service reference", "content": "Published service procedure.",
+    }]})
+    monkeypatch.setattr(mcp_service, "web_search", search)
+    agent_id = _teaching_agent(
+        route_env, "Public evidence employee", "Arial", "reviewer")
+    query = "Synthetic vendor service manual"
+    response = route_env["client"].post("/api/assignments", json={
+        "objective": "Find the published service manual",
+        "agent_id": agent_id,
+        "authorized_actions": ["retrieve"],
+        "public_search": {"query": query, "publisher_domain": "example.org"},
+    })
+    assert response.status_code == 200, response.text
+    result = response.json()["assignment"]
+    assignment = result["assignment"]
+    step = next(step for step in assignment["steps"] if step["step_id"] == "public-search")
+    assert step["status"] == "awaiting_approval"
+    assert step["public_search_preview"] == {
+        "query": query, "publisher_domain": "example.org",
+    }
+    search.assert_not_awaited()
+    approved = route_env["client"].post(
+        f"/api/assignments/{result['run_id']}/approve/public-search",
+        json={"note": "Approve the synthetic public query"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+    assert approved.json()["assignment"]["assignment"]["status"] == "completed"
+    assert search.await_count == 1
+    assert search.await_args.kwargs["query"] == query
+    assert search.await_args.kwargs["include_domains"] == ["example.org"]

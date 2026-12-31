@@ -14,10 +14,12 @@ steps.
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from core.assignment_executor import default_adapter_registry
 import core.assignment_quote  # noqa: F401,E402  (registers quote.calculate)
+from core.public_research import validate_literal_public_search_arguments
+from core.public_search_plan import build_public_search_step
 import core.quote_rows  # noqa: F401,E402  (registers quote.lines_from_rows)
 from core.quote_rows import (
     price_date_columns,
@@ -137,6 +139,103 @@ def _action_steps(
 
 class AssignmentPlanError(TaskLifecycleError):
     """The proposed assignment plan is not executable as declared."""
+
+
+_PUBLIC_CITATIONS_MODE = "public_citations"
+_PUBLIC_SEARCH_APPROVAL_PURPOSE = (
+    "Run a public search for public citation candidates."
+)
+
+
+def _normalized_public_search_arguments(raw: Any) -> Dict[str, Any]:
+    if not isinstance(raw, Mapping):
+        raise AssignmentPlanError("public_search must be an object")
+    allowed = {"query", "publisher_domain", "publisher"}
+    if any(key not in allowed for key in raw):
+        raise AssignmentPlanError("public_search contains unsupported fields")
+    if "publisher" in raw:
+        if "publisher_domain" in raw:
+            raise AssignmentPlanError(
+                "public_search must not supply both publisher and "
+                "publisher_domain")
+        raw = {
+            **{key: value for key, value in raw.items() if key != "publisher"},
+            "publisher_domain": raw["publisher"],
+        }
+    try:
+        query, domain = validate_literal_public_search_arguments(raw)
+    except ValueError as exc:
+        raise AssignmentPlanError(str(exc)) from None
+    return {"query": query, "publisher_domain": domain}
+
+
+def _is_public_citations_mode_step(step: Any) -> bool:
+    if not isinstance(step, Mapping):
+        return False
+    inputs = step.get("inputs")
+    return isinstance(inputs, Mapping) and inputs.get("mode") == (
+        _PUBLIC_CITATIONS_MODE)
+
+
+def _is_canonical_public_citation_step(step: Any) -> bool:
+    if not isinstance(step, Mapping):
+        return False
+    if step.get("adapter") != "external.research":
+        return False
+    if step.get("operation_type") != "retrieve":
+        return False
+    if step.get("effect") != "read_only":
+        return False
+    if step.get("standing_authorization"):
+        return False
+    approval = step.get("approval")
+    if not isinstance(approval, Mapping):
+        return False
+    if approval.get("required") is not True:
+        return False
+    if str(approval.get("purpose") or "") != _PUBLIC_SEARCH_APPROVAL_PURPOSE:
+        return False
+    inputs = step.get("inputs")
+    if not isinstance(inputs, Mapping):
+        return False
+    if set(inputs) != {"mode", "arguments"}:
+        return False
+    if inputs.get("mode") != _PUBLIC_CITATIONS_MODE:
+        return False
+    arguments = inputs.get("arguments")
+    if not isinstance(arguments, Mapping):
+        return False
+    if any(key not in {"query", "publisher_domain"} for key in arguments):
+        return False
+    try:
+        query, domain = validate_literal_public_search_arguments(arguments)
+    except ValueError:
+        return False
+    if arguments.get("query") != query:
+        return False
+    if arguments.get("publisher_domain") != domain:
+        return False
+    return True
+
+
+def _only_canonical_public_citations(assignment: Any) -> bool:
+    steps = assignment.get("steps") or []
+    research_ids = {
+        step["step_id"] for step in steps
+        if _is_canonical_public_citation_step(step)
+    }
+    return bool(research_ids) and all(
+        step["step_id"] in research_ids
+        or (
+            step.get("adapter") == "artifact.document"
+            and step.get("operation_type") == "present"
+            and step.get("effect") == "local"
+            and not step.get("standing_authorization")
+            and bool(step.get("depends_on"))
+            and set(step["depends_on"]) <= research_ids
+        )
+        for step in steps
+    )
 
 
 def _bounded(value: Any, limit: int) -> str:
@@ -796,6 +895,7 @@ def plan_assignment(
     calculation: Optional[Dict[str, Any]] = None,
     outbound: Optional[Dict[str, Any]] = None,
     actions: Optional[Sequence[Dict[str, Any]]] = None,
+    public_search: Optional[Dict[str, Any]] = None,
     wait: Optional[Dict[str, Any]] = None,
     teaching_snapshot: Optional[Dict[str, Any]] = None,
     authorized_actions: Optional[Sequence[str]] = None,
@@ -990,6 +1090,23 @@ def plan_assignment(
             requires=list(item.get("requires") or []),
         ))
         read_ids.append(step_id)
+    public_steps: List[Dict[str, Any]] = []
+    public_ids: List[str] = []
+    if public_search is not None:
+        normalized_public_search = _normalized_public_search_arguments(
+            public_search)
+        try:
+            public_step = build_public_search_step(
+                "public-search",
+                normalized_public_search,
+                authorized_actions=list(authorized_actions or []),
+            )
+        except PermissionError as exc:
+            raise AssignmentPlanError(str(exc)) from None
+        except ValueError as exc:
+            raise AssignmentPlanError(str(exc)) from None
+        public_steps.append(public_step)
+        public_ids.append(public_step["step_id"])
     wait_step: Optional[str] = None
     wait_steps: List[Dict[str, Any]] = []
     if wait:
@@ -1175,7 +1292,7 @@ def plan_assignment(
 
     deliverable_steps: List[Dict[str, Any]] = []
     deliverable_records: List[Dict[str, Any]] = []
-    base_deps = (source_ids + read_ids
+    base_deps = (source_ids + read_ids + public_ids
                  + ([wait_step] if wait_step else [])
                  + ([calc_step] if calc_step else []))
 
@@ -1249,7 +1366,8 @@ def plan_assignment(
         ))
 
     if proposed_steps is not None:
-        steps = [dict(step) for step in proposed_steps]
+        steps = ([dict(step) for step in proposed_steps]
+                 + [dict(step) for step in public_steps])
         # A proposed plan must not rename or expand the accepted objective's
         # scope; validate below against the registered catalog.
         source_steps = []
@@ -1259,8 +1377,8 @@ def plan_assignment(
         action_steps = []
         send_steps = []
     else:
-        steps = (read_steps + source_steps + wait_steps + calc_steps
-                 + deliverable_steps + action_steps + send_steps)
+        steps = (read_steps + source_steps + public_steps + wait_steps
+                 + calc_steps + deliverable_steps + action_steps + send_steps)
 
     if standing_authority and "outbound" in (
             standing_authority.get("actions") or []):
@@ -1397,11 +1515,18 @@ def validate_proposed_plan(
     if not assignment.get("workspace_id"):
         raise AssignmentPlanError(
             "the assignment must carry an explicit workspace scope")
+    for step in assignment.get("steps") or []:
+        if (_is_public_citations_mode_step(step)
+                and not _is_canonical_public_citation_step(step)):
+            raise AssignmentPlanError(
+                f"step {step.get('step_id')} public_citations mode requires "
+                "a canonical approval-required contract")
     if not assignment.get("sources"):
         from core.task_lifecycle import normalize_initial_questions
         questions = normalize_initial_questions(assignment.get("initial_questions") or [])
         if assignment.get("steps"):
-            if not _only_authorized_connected_reads(assignment):
+            if not (_only_authorized_connected_reads(assignment)
+                    or _only_canonical_public_citations(assignment)):
                 raise AssignmentPlanError(
                     "the assignment must identify at least one authorized source")
         elif not questions:

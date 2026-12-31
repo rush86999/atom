@@ -6111,6 +6111,39 @@ test("employee can retain an initial source question without inventing a source"
   await waitFor(() => expect(readLaunchIntent(launchScope)).toBeNull());
 });
 
+test.each([false, true])(
+  "employee public research can explicitly request a Word brief (brief: %s)",
+  async (brief) => {
+    (listAssignmentSources as jest.Mock).mockResolvedValue([]);
+    (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+      const result = launchResult(request);
+      result.data.launch_kind = "employee_objective";
+      return result;
+    });
+    const user = userEvent.setup();
+    render(<AssignmentPanel />);
+    await user.type(screen.getByTestId("assignment-objective-input"), "Find the published replacement procedure");
+    await user.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+    await user.click(await screen.findByRole("checkbox", { name: /start with public research/i }));
+    const deliverable = screen.getByRole("combobox", { name: "Deliverable kind" });
+    expect(within(deliverable).queryByRole("option", { name: "Email draft" })).not.toBeInTheDocument();
+    if (brief) {
+      await user.selectOptions(deliverable, "research_brief");
+      await user.type(screen.getByRole("textbox", { name: /publisher domain/i }), "EXAMPLE.ORG");
+    }
+    await user.click(screen.getByTestId("assignment-start-button"));
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalledTimes(1));
+    const [path, body, options] = (apiClient.post as jest.Mock).mock.calls[0];
+    expect(path).toBe("/api/assignments/from-objective");
+    expect(body).toMatchObject({ request_public_terms: true, sources: [], idempotency_key: expect.stringMatching(/^assignment:/) });
+    expect(body.requested_output).toBe(brief ? "research_brief" : "document");
+    expect(body.public_search_publisher_domain).toBe(brief ? "example.org" : undefined);
+    expect(body.source_scope).toBeUndefined();
+    expect(options.retry).toBe(false);
+  },
+);
+
+
 
 test("an inbox link opens and focuses the exact question", async () => {
   (listAssignments as jest.Mock).mockResolvedValue([
@@ -15743,26 +15776,138 @@ test("mentor sees retained citations in place after the latest research attempt 
     question: "Which public guide applies?",
     kind: "business_decision",
     concept: "source_research",
-    research_evidence: [{
-      status: "sources_found",
-      sources: [{
-        url: "https://example.org/guide",
-        title: "Earlier public guide",
-        publisher_host: "example.org",
-        excerpt: "The earlier evidence still applies to the review.",
-      }],
-    }, { status: "unavailable", sources: [] }],
+    research_evidence: [
+      {
+        status: "sources_found",
+        attached_at: "2026-02-03T09:15:00Z",
+        sources: [{
+          url: "https://example.org/guide",
+          title: "Earlier public guide",
+          publisher_host: "example.org",
+          excerpt: "The earlier evidence still applies to the review.",
+          published_date: "2025-01-20",
+        }],
+      },
+      {
+        status: "sources_found",
+        attached_at: "2026-03-12T16:40:00Z",
+        sources: [{
+          url: "https://example.org/revision",
+          title: "Newer earlier guide",
+          publisher_host: "example.org",
+          excerpt: "The newer evidence also applies to the review.",
+          published_date: "2025-11-05",
+        }, {
+          url: "https://example.org/companion",
+          title: "Companion guide",
+          publisher_host: "example.org",
+          excerpt: "A companion source from the same attempt.",
+          published_date: "2025-11-06",
+        }],
+      },
+      {
+        status: "unavailable",
+        attached_at: "2026-04-10T08:45:00.123456+00:00",
+        sources: [],
+      },
+    ],
   }];
   (getAssignment as jest.Mock).mockResolvedValue(detail);
 
   render(<AssignmentPanel linkedRunId="run-1" />);
   fireEvent.click(await screen.findByText("Research with sources", { exact: true }));
   expect(await screen.findByText(/Public research is unavailable/)).toBeVisible();
+
+  const unavailable = screen.getByText(/Public research is unavailable/);
+  expect(unavailable).toHaveTextContent(/check earlier evidence/i);
+  expect(unavailable).toHaveTextContent(/ask an administrator to check Tavily if this persists/i);
+  expect(within(unavailable).getByText("Saved 2026-04-10 08:45 UTC"))
+    .toHaveAttribute("datetime", "2026-04-10T08:45:00.123456+00:00");
+  expect(within(unavailable).queryByText(/try again|retry/i)).toBeNull();
+
+  const advisory = screen.getByText(/excerpts may disagree\. check the original sources before deciding\./i);
+  expect(advisory).toBeVisible();
+  expect(advisory).toHaveTextContent(/Excerpts may disagree\. Check the original sources before deciding\./);
+
   const earlier = screen.getByText("Earlier sources", { exact: true }).closest("details");
   expect(earlier).not.toHaveAttribute("open");
   earlier!.open = true;
   expect(within(earlier!).getByRole("link", { name: "Earlier public guide" }))
     .toHaveAttribute("href", "https://example.org/guide");
+
+  expect(within(earlier!).getAllByRole("link").map((link) => link.textContent)).toEqual([
+    "Newer earlier guide",
+    "Companion guide",
+    "Earlier public guide",
+  ]);
+  expect(within(earlier!).getByText("Saved 2026-03-12 16:40 UTC"))
+    .toHaveAttribute("datetime", "2026-03-12T16:40:00Z");
+  expect(within(earlier!).getByText("Saved 2026-02-03 09:15 UTC"))
+    .toHaveAttribute("datetime", "2026-02-03T09:15:00Z");
+  expect(within(earlier!).getByText("2025-11-05", { selector: "time" }))
+    .toHaveAttribute("datetime", "2025-11-05");
+  expect(within(earlier!).getByText("2025-01-20", { selector: "time" }))
+    .toHaveAttribute("datetime", "2025-01-20");
+  expect(within(earlier!).getByText("2025-11-05", { selector: "time" }).parentElement)
+    .toHaveTextContent(/Published/);
+  expect(within(earlier!).getByText("2025-01-20", { selector: "time" }).parentElement)
+    .toHaveTextContent(/Published/);
+
+  expect(screen.queryByText(/Searching public sources/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Search" })).toBeDisabled();
+  expect(getAssignment).toHaveBeenCalledTimes(1);
   expect(resolveAssignmentGap).not.toHaveBeenCalled();
   expect(approveFormulaGuidance).not.toHaveBeenCalled();
+  expect(submitQuestionResearch).not.toHaveBeenCalled();
+});
+
+test("shows the reviewed public query beside the existing approval action", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  const step = scoped.assignment.steps.find(
+    (item: { status: string }) => item.status === "awaiting_approval",
+  );
+  step.public_search_preview = {
+    query: "Synthetic warranty terms for Model B",
+    publisher_domain: "example.org",
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const preview = await screen.findByRole("region", { name: "Public search preview" });
+  expect(within(preview).getByText(step.public_search_preview.query)).toBeVisible();
+  expect(within(preview).getByText("example.org")).toBeVisible();
+  expect(within(preview).getByText(/Approving sends these search terms/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Approve this payload" })).toBeVisible();
+  expect(approveAssignmentStep).not.toHaveBeenCalled();
+});
+
+test("lets a reviewer inspect retained public citations without leaving the assignment", async () => {
+  const scoped = JSON.parse(JSON.stringify(detail));
+  scoped.assignment.steps.push({
+    step_id: "completed-research",
+    title: "Public search for citations",
+    status: "applied",
+    adapter: "external.research",
+    public_search_evidence: {
+      status: "sources_found",
+      sources: [{
+        title: "Published service guide",
+        url: "https://example.org/guide",
+        publisher_host: "example.org",
+        excerpt: "The calibration procedure applies to model B.",
+        published_date: "2026-10-06",
+      }],
+    },
+  });
+  (getAssignment as jest.Mock).mockResolvedValue(scoped);
+
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const disclosure = (await screen.findByText(/Read sources/)).closest("details")!;
+  expect(disclosure).not.toHaveAttribute("open");
+  disclosure.open = true;
+  expect(within(disclosure).getByRole("link", { name: "Published service guide" }))
+    .toHaveAttribute("href", "https://example.org/guide");
+  expect(within(disclosure).getByText("2026-10-06")).toBeVisible();
+  expect(within(disclosure).getByText(/calibration procedure applies/)).toBeVisible();
+  expect(approveAssignmentStep).not.toHaveBeenCalled();
 });

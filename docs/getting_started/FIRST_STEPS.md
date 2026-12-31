@@ -59,6 +59,28 @@ If a decision depends on a rule, such as a minimum score, try the
 [Canvas exercise](canvas-rules.md) and inspect **Why?** before accepting
 the result.
 
+### Research a public reference
+
+In **Assignments**, enter an objective such as finding the published
+maintenance manual for a product. Select **Let the employee decide the next
+supported work**. With no data source, connected read, or discovery scope
+selected, check **Start with public research**. To limit results to a
+publisher, enter its public domain, such as `example.org`. Choose **Research brief
+(Word)** if you want a document containing the approved search's citations
+and excerpts, then start the assignment.
+
+Answer the employee's question with public search terms. Open the approval
+request and check the exact query before approving it. The approved query
+goes to Tavily. Keep customer names, private workbook values, and credentials
+out of the terms. A deployment administrator can configure the Tavily key
+with `TAVILY_API_KEY`. This research step does not require an LLM.
+
+Under **Completed work**, expand **Read sources** to see each citation and
+excerpt. Prefer the original publisher and check the page's version and
+applicability before using it in a decision. If two sources disagree, retain
+both and ask a mentor which applies. A missing provider or usable source
+leaves an open question for the assignment.
+
 ## 2. Pick an LLM provider
 
 Start with the [sample workspace](quick-start.md) if you want to check

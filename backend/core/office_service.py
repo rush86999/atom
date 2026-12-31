@@ -656,6 +656,7 @@ class WordManager:
         sources: Optional[List[str]] = None,
         format_spec: Optional[Dict[str, Any]] = None,
         literal_evidence: bool = False,
+        literal_public_sources: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Create a REAL .docx from a markdown draft.
 
@@ -682,6 +683,8 @@ class WordManager:
         literal_text: Optional[str] = None
         expected_literal_paragraphs: List[str] = []
         source_list = [str(item) for item in (sources or []) if str(item).strip()]
+        public_sources = list(literal_public_sources or [])
+        public_heading = "Public sources for review"
         if literal_mode:
             literal_text = str(markdown if markdown is not None else "")
             # Word represents line boundaries as breaks; normalize CRLF so
@@ -691,6 +694,8 @@ class WordManager:
                 expected_literal_paragraphs.append(str(title))
             if literal_text:
                 expected_literal_paragraphs.append(literal_text)
+            if public_sources:
+                expected_literal_paragraphs.extend([public_heading, *public_sources])
             if source_list:
                 expected_literal_paragraphs.append("Sources")
                 expected_literal_paragraphs.extend(dict.fromkeys(source_list))
@@ -718,6 +723,9 @@ class WordManager:
                 taught_markdown, teaching_findings = apply_document_teaching(
                     markdown, format_spec)
                 markdown = taught_markdown
+                if public_sources:
+                    teaching_findings.extend(find_prohibited_terms(
+                        "\n".join([public_heading, *public_sources]), format_spec))
             if any(
                 item.get("code") == "prohibited_internal_information"
                 for item in teaching_findings
@@ -832,6 +840,10 @@ class WordManager:
                     text = str(payload or "").strip()
                     if text:
                         document.add_paragraph(text)
+            if public_sources:
+                document.add_heading(public_heading, level=2)
+                for citation in public_sources:
+                    document.add_paragraph().add_run(citation)
             has_sources_heading = any(
                 kind == "heading" and str(payload[1]).strip().lower() in ("source", "sources")
                 for kind, payload in blocks

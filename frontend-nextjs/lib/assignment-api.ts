@@ -123,6 +123,8 @@ export interface AssignmentStep {
   waiting: Record<string, unknown>;
   verified_reply_source_bound?: boolean;
   approval_request: Record<string, unknown>;
+  public_search_preview?: { query: string; publisher_domain: string | null };
+  public_search_evidence?: QuestionResearchEvidence;
   standing_authority_receipt?: Record<string, any>;
   disposition?: AssignmentDisposition | null;
   failure: Record<string, unknown>;
@@ -177,6 +179,7 @@ export interface ModelReviewRecord {
 
 export interface QuestionResearchEvidence {
   status: "sources_found" | "no_results" | "unavailable";
+  attached_at?: string;
   sources: {
     url: string;
     title: string;
