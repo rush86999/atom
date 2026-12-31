@@ -764,6 +764,39 @@ describe('useChatInterface — turn binding', () => {
       ).toBe(false);
     });
 
+    it('handleStop before React commits a queued token leaves no leaked draft', async () => {
+      const { result } = mountChat();
+      await startPendingTurn(result);
+
+      let stopPromise!: Promise<void>;
+      // Queue the token's React update and stop before that batch commits.
+      await act(async () => {
+        bridge.listeners.forEach((h) => h(token('exec-stop-queued', 'leaked draft')));
+        stopPromise = result.current.handleStop();
+      });
+      await act(async () => { await stopPromise; });
+
+      expect(result.current.isProcessing).toBe(false);
+      expect(findByExecution(result, 'exec-stop-queued')).toBeUndefined();
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'assistant' && String(m.content).includes('leaked draft'),
+        ),
+      ).toBe(false);
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'system' && m.content === '🚫 Agent execution stopped by user.',
+        ),
+      ).toBe(true);
+
+      emitBurst([
+        token('exec-stop-queued', ' late'),
+        tokenDone('exec-stop-queued', 'leaked draft late'),
+      ]);
+      expect(findByExecution(result, 'exec-stop-queued')).toBeUndefined();
+      expect(result.current.isProcessing).toBe(false);
+    });
+
     it('a legacy streaming:complete while the POST is pending cannot unlock or append an answer', async () => {
       const { result } = mountChat();
       const resolvePost = await startPendingTurn(result);
@@ -1050,7 +1083,7 @@ describe('useChatInterface — turn binding', () => {
     });
   });
 
-  describe('120-second safety timeout', () => {
+  describe('shared 300-second request deadline', () => {
     afterEach(() => {
       jest.useRealTimers();
     });
@@ -1086,6 +1119,45 @@ describe('useChatInterface — turn binding', () => {
       return { resolvePost, rejectPost };
     };
 
+    it('accepts a valid response after 150 seconds without timing out', async () => {
+      jest.useFakeTimers();
+      const { result } = await mountSettledChat();
+      const { resolvePost } = await startPendingTurn(result);
+      const postCall = mockPost.mock.calls.find(([url]) => url === '/api/chat/message');
+      expect(postCall?.[2]?.timeout).toBe(300000);
+
+      emitBurst([
+        token('exec-slow', 'slow '),
+        tokenDone('exec-slow', 'slow answer'),
+      ]);
+      act(() => { jest.advanceTimersByTime(150000); });
+
+      expect(result.current.isProcessing).toBe(true);
+      expect(result.current.statusMessage).toBe('Checking answer...');
+      expect(findByExecution(result, 'exec-slow')?.pending).toBe(true);
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'error' && /timed out/i.test(String(m.content)),
+        ),
+      ).toBe(false);
+
+      await act(async () => {
+        resolvePost({ data: { success: true, message: 'slow answer', session_id: SESSION } });
+        for (let i = 0; i < 10; i += 1) await Promise.resolve();
+      });
+
+      expect(result.current.isProcessing).toBe(false);
+      expect(result.current.statusMessage).not.toBe('Checking answer...');
+      const settled = findByExecution(result, 'exec-slow');
+      expect(settled?.content).toBe('slow answer');
+      expect(settled?.pending).not.toBe(true);
+      expect(
+        result.current.messages.some(
+          (m: any) => m.type === 'error' && /timed out/i.test(String(m.content)),
+        ),
+      ).toBe(false);
+    });
+
     it('discards an unconfirmed streamed draft, shows an incomplete notice, and rejects late frames and results', async () => {
       jest.useFakeTimers();
       const { result } = await mountSettledChat();
@@ -1103,7 +1175,7 @@ describe('useChatInterface — turn binding', () => {
       expect(result.current.statusMessage).toBe('Checking answer...');
       expect(findByExecution(result, 'exec-timeout')?.pending).toBe(true);
 
-      act(() => { jest.advanceTimersByTime(120000); });
+      act(() => { jest.advanceTimersByTime(300000); });
 
       // The draft was never confirmed saved: it is gone, not silently finalized.
       expect(result.current.isProcessing).toBe(false);
@@ -1121,6 +1193,8 @@ describe('useChatInterface — turn binding', () => {
       );
       expect(notice).toBeDefined();
       expect(notice.content).toMatch(/incomplete/i);
+      expect(notice.content).toMatch(/300 seconds/i);
+      expect(notice.content).not.toMatch(/120 seconds/i);
       expect(notice.content).toMatch(/history/i);
       expect(notice.content).toMatch(/retry/i);
       expect(findByExecution(result, 'exec-timeout-earlier')?.content).toBe('confirmed earlier answer');
@@ -1158,7 +1232,7 @@ describe('useChatInterface — turn binding', () => {
         tokenDone('exec-timeout-reject', 'provisional draft'),
       ]);
 
-      act(() => { jest.advanceTimersByTime(120000); });
+      act(() => { jest.advanceTimersByTime(300000); });
       expect(result.current.messages.filter((m: any) => m.type === 'error')).toHaveLength(1);
 
       await act(async () => {

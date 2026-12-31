@@ -42,6 +42,9 @@ type TurnBoundMessage = ChatMessageData & {
 
 const CHECKING_ANSWER_STATUS = "Checking answer...";
 const DEFAULT_STATUS_MESSAGE = "Agent is thinking...";
+/** Hard client deadline for one /api/chat/message turn. The abort timer, the
+ * request timeout, and the timeout notice all share this single value. */
+const CHAT_REQUEST_TIMEOUT_MS = 300000;
 
 /** Stable, turn-unique bubble id. Keying on the EXECUTION (not the session)
  * is what lets two turns coexist: a session-keyed id is reused across turns,
@@ -420,7 +423,8 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             const requestId = (typeof crypto !== "undefined" && crypto.randomUUID
                 ? crypto.randomUUID()
                 : `req_${Date.now()}_${Math.random().toString(36).slice(2)}`);
-            // Safety-net: reset isProcessing after 120s if no response/stream-complete.
+            // Safety-net: reset isProcessing after the shared request deadline
+            // if no response/stream-complete.
             if (processingTimeoutRef.current) clearTimeout(processingTimeoutRef.current);
             processingTimeoutRef.current = setTimeout(() => {
                 if (_sendSeqRef.current !== sendSeq) return;
@@ -453,10 +457,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 setMessages(prev => [...prev, {
                     id: `incomplete-timeout-${timedOutExecution || sendSeq}`,
                     type: "error",
-                    content: "Response incomplete (timeout): this request timed out after 120 seconds before the answer could be confirmed as saved. Check chat history before you retry.",
+                    content: `Response incomplete (timeout): this request timed out after ${CHAT_REQUEST_TIMEOUT_MS / 1000} seconds before the answer could be confirmed as saved. Check chat history before you retry.`,
                     timestamp: new Date(),
                 }]);
-            }, 120000);
+            }, CHAT_REQUEST_TIMEOUT_MS);
 
             const response = await apiClient.post("/api/chat/message", {
                 message: effectiveInput,
@@ -486,10 +490,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             }, {
                 signal: abortControllerRef.current.signal,
                 // Local 8B assessment turns (selection + grounded review +
-                // guards) can exceed the old 120 s client bound. The backend's
+                // guards) can exceed a short client bound. The backend's
                 // ATOM_CHAT_TURN_BUDGET_SECONDS remains the hard stop; give the
                 // served boundary room to receive the validated result.
-                timeout: 300000,
+                timeout: CHAT_REQUEST_TIMEOUT_MS,
                 // @ts-ignore
                 retry: false
             }) as any;
@@ -607,7 +611,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
 
             // Turn-budget exhausted: the backend bounded this turn's reply
             // generation and answered with a structured failure instead of
-            // letting the request run past this client's 120s timeout. Render
+            // letting the request run past the shared client timeout. Render
             // it as a retryable error bubble — do NOT fall through to the
             // success path, which would show an empty reply.
             if (data && data.error_code === "turn_budget_exceeded") {
@@ -1130,20 +1134,25 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             // a frame flushed after it must not resurrect the bubble.
             if (_discardedExecutionsRef.current.has(action.execution)) return;
             // A draft that streamed for THIS panel's still-unconfirmed turn is
-            // not a finished answer until the HTTP POST converges on it.
-            const isLocalPendingDraft = () => (
-                _awaitingAuthoritativeRef.current
-                && turn.localExecution() === action.execution
-            );
+            // not a finished answer until the HTTP POST converges on it. Capture
+            // that at frame arrival: a Stop/timeout in the same batch clears the
+            // ref before the queued React updater runs.
+            const pendingWhenArrived = _awaitingAuthoritativeRef.current
+                && turn.localExecution() === action.execution;
             const markLocalPending = (next: TurnBoundMessage[]) => {
-                if (!isLocalPendingDraft()) return next;
+                if (!pendingWhenArrived) return next;
                 const id = streamBubbleId(action.execution);
                 return next.map(m => (m.id === id ? { ...m, pending: true } : m));
             };
+            const applyFrameUnlessDiscarded = (
+                apply: (prev: TurnBoundMessage[]) => TurnBoundMessage[],
+            ) => (prev: TurnBoundMessage[]) => {
+                if (_discardedExecutionsRef.current.has(action.execution)) return prev;
+                return markLocalPending(apply(prev));
+            };
             if (action.kind === "token") {
-                setMessages(prev => markLocalPending(
-                    turn.applyTokenFrame(prev, action.execution, action.delta, action.agentId),
-                ));
+                setMessages(applyFrameUnlessDiscarded(prev =>
+                    turn.applyTokenFrame(prev, action.execution, action.delta, action.agentId)));
                 return;
             }
             // The reserved busy frame is a retryable terminal error, not an
@@ -1153,26 +1162,28 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 const busyExecutionId = action.execution;
                 const busyMessageId =
                     `model-busy-${busyExecutionId || Date.now()}`;
-                setMessages(prev => [
-                    ...prev.filter(m => !(
-                        (m.type === "assistant"
-                         && !!busyExecutionId
-                         && m.id === streamBubbleId(busyExecutionId))
-                        || (m.type === "error" && m.id === busyMessageId)
-                    )),
-                    {
-                        id: busyMessageId,
-                        type: "error",
-                        content: BUSY_STREAM_ERROR_TEXT,
-                        errorCode: "model_busy",
-                        timestamp: new Date(),
-                    },
-                ]);
+                setMessages(prev => {
+                    if (_discardedExecutionsRef.current.has(action.execution)) return prev;
+                    return [
+                        ...prev.filter(m => !(
+                            (m.type === "assistant"
+                             && !!busyExecutionId
+                             && m.id === streamBubbleId(busyExecutionId))
+                            || (m.type === "error" && m.id === busyMessageId)
+                        )),
+                        {
+                            id: busyMessageId,
+                            type: "error",
+                            content: BUSY_STREAM_ERROR_TEXT,
+                            errorCode: "model_busy",
+                            timestamp: new Date(),
+                        },
+                    ];
+                });
                 return;
             }
-            setMessages(prev => markLocalPending(
-                turn.applyDoneFrame(prev, action.execution, action.content),
-            ));
+            setMessages(applyFrameUnlessDiscarded(prev =>
+                turn.applyDoneFrame(prev, action.execution, action.content)));
         },
         onReasoningStep: (rawStep, execution, agentId) => {
             // A late step must not open a fresh assistant bubble for a turn the
