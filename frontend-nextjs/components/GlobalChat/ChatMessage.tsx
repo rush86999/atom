@@ -203,14 +203,14 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
             // accessible and queryable in tests.
             <div className="flex w-full min-w-0 justify-start gap-2 mb-4 group" role="alert" data-testid="chat-error-message">
                 <Avatar className="h-8 w-8 shrink-0">
-                    <AvatarFallback className="bg-amber-100 text-amber-700">
+                    <AvatarFallback className="bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-200">
                         <AlertTriangle className="h-4 w-4" />
                     </AvatarFallback>
                 </Avatar>
                 <div className="flex flex-col min-w-0 max-w-[80%] items-start">
-                    <Card className="max-w-full min-w-0 border-amber-200 bg-amber-50 shadow-sm">
-                        <CardContent className="p-3 text-sm min-w-0 whitespace-pre-wrap text-amber-900 break-words [overflow-wrap:anywhere]">
-                            <Badge variant="outline" className="text-[10px] h-5 mb-2 border-amber-300 text-amber-700">
+                    <Card className="max-w-full min-w-0 border-amber-200 bg-amber-50 shadow-sm dark:border-amber-800 dark:bg-amber-950">
+                        <CardContent className="p-3 text-sm min-w-0 whitespace-pre-wrap text-amber-900 break-words [overflow-wrap:anywhere] dark:text-amber-100">
+                            <Badge variant="outline" className="text-[10px] h-5 mb-2 border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-200">
                                 Error
                             </Badge>
                             {message.errorCode === 'turn_objective_not_met' ? (
@@ -219,7 +219,7 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                                     <div className="mb-2 break-words [overflow-wrap:anywhere]">
                                         Do not rely on this answer yet. Check the source and decision rules, then retry.
                                     </div>
-                                    <div className="border-t border-amber-200 pt-2 mt-2 break-words [overflow-wrap:anywhere]">
+                                    <div className="border-t border-amber-200 pt-2 mt-2 break-words [overflow-wrap:anywhere] dark:border-amber-800">
                                         {message.content}
                                     </div>
                                 </>
@@ -227,9 +227,9 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                                 <>
                                     <div className="font-bold mb-1">Result unconfirmed</div>
                                     <div className="mb-2 break-words [overflow-wrap:anywhere]">
-                                        Check the destination before retrying to avoid a duplicate.
+                                        I could not verify the result. If you requested a change, check the destination before retrying to avoid a duplicate.
                                     </div>
-                                    <div className="border-t border-amber-200 pt-2 mt-2 break-words [overflow-wrap:anywhere]">
+                                    <div className="border-t border-amber-200 pt-2 mt-2 break-words [overflow-wrap:anywhere] dark:border-amber-800">
                                         {message.content}
                                     </div>
                                 </>
@@ -260,7 +260,7 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                     )}
                     data-testid={isUser ? undefined : AGENT_CHAT.RESPONSE}
                 >
-                    <CardContent className={cn("p-3 text-sm min-w-0 break-words [overflow-wrap:anywhere]", isUser && "whitespace-pre-wrap")}>
+                    <CardContent className={cn("p-3 text-base leading-relaxed min-w-0 break-words [overflow-wrap:anywhere]", isUser && "whitespace-pre-wrap")}>
                         {message.images && message.images.length > 0 && (
                             <div className="flex gap-2 flex-wrap mb-2">
                                 {message.images.map((img, i) => (
@@ -285,7 +285,7 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                                         rawText={message.content}
                                     />
                                 ) : (
-                                    <ChatMarkdown content={message.content} />
+                                    <ChatMarkdown content={message.content} readable />
                                 )}
                             </>
                         )}

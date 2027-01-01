@@ -89,6 +89,21 @@ def _presentation_record_from_meta(
 
 logger = logging.getLogger(__name__)
 
+SCHEDULE_REVIEW_INTENT = "schedule_review"
+SCHEDULE_REVIEW_ASSISTANT_TEXT = (
+    "Review request recorded. No workflow was executed."
+)
+
+
+class _TrustedScheduleReviewResponse(dict):
+    """Marker carrier for responses authored by the internal review writer.
+
+    Plain dicts built from request context or model output are deliberately
+    NOT instances of this class, so ``_update_session`` can persist the typed
+    ``schedule_review_request`` marker only from the explicit trusted path.
+    """
+
+
 _EMAIL_ADDRESS_RE = re.compile(
     r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 
@@ -4138,6 +4153,230 @@ def _findings_from_web_page_receipt(receipt: Any) -> List[Dict[str, Any]]:
     }]
 
 
+_WEB_SEARCH_RECEIPT_TYPE = "web_search"
+_WEB_SEARCH_SOURCE = "web_search"
+_WEB_SEARCH_SOURCES = frozenset({
+    "web_search", "web_search_results", "web_search_result",
+    "tavily", "tavily_web_search",
+})
+_WEB_SEARCH_EXCERPT_LIMIT = 500
+_WEB_SEARCH_MAX_RESULTS = 5
+_WEB_SEARCH_FORBIDDEN_KEYS = frozenset({
+    "query", "body", "content", "raw_body", "headers", "cookie", "cookies",
+    "authorization", "token", "api_key", "private", "error", "errors",
+    "error_message", "fault",
+})
+_WEB_SEARCH_PRIVATE_QUERY_KEYS = frozenset({
+    "token", "access_token", "refresh_token", "id_token", "auth",
+    "auth_token", "authorization", "bearer", "jwt", "api_key", "apikey",
+    "key", "secret", "client_secret", "password", "passwd", "pwd",
+    "session", "session_id", "sessionid", "sid", "sig", "signature",
+    "credential", "credentials", "private", "private_key", "user",
+    "username", "user_id", "userid", "email", "account", "account_id",
+    "accountid", "client_id", "customer", "customer_id", "phone", "code",
+    "otp", "pass",
+})
+
+
+def _web_search_private_query_name(name: Any) -> bool:
+    key = str(name or "").strip().lower().rstrip("[]")
+    if not key:
+        return False
+    if key in _WEB_SEARCH_PRIVATE_QUERY_KEYS:
+        return True
+    if any(part in key for part in (
+            "token", "secret", "password", "passwd", "passcode",
+            "credential", "signature", "private", "session",
+            "api_key", "apikey", "api-key", "access_key")):
+        return True
+    return key in ("x-api-key", "x_api_key")
+
+
+def _web_search_has_error(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    for key in ("error", "errors", "error_message", "fault"):
+        if key in payload and payload.get(key) not in (None, "", [], {}):
+            return True
+    if payload.get("ok") is False:
+        return True
+    return str(payload.get("status") or "").strip().lower() in (
+        "error", "failed", "failure")
+
+
+def _web_search_public_url(url: Any, *, strip_query: bool = False) -> str:
+    if not isinstance(url, str):
+        return ""
+    candidate = url.strip()
+    if not candidate or any(ch.isspace() or ord(ch) < 32 for ch in candidate):
+        return ""
+    try:
+        from urllib.parse import parse_qsl, urlsplit, urlunsplit
+
+        parsed = urlsplit(candidate)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            return ""
+        if (parsed.username is not None or parsed.password is not None
+                or "@" in parsed.netloc):
+            return ""
+        if not parsed.hostname:
+            return ""
+        params = list(parse_qsl(
+            parsed.query, keep_blank_values=True))
+        if parsed.fragment and "=" in parsed.fragment:
+            params.extend(parse_qsl(
+                parsed.fragment, keep_blank_values=True))
+        for name, _value in params:
+            if _web_search_private_query_name(name):
+                return ""
+        if strip_query:
+            return urlunsplit((
+                parsed.scheme, parsed.netloc, parsed.path, "", ""))
+    except Exception:  # noqa: BLE001
+        return ""
+    return candidate
+
+
+def _web_search_durable_url(url: Any) -> str:
+    """Durable refs keep only scheme/host/path (never query or fragment)."""
+    return _web_search_public_url(url, strip_query=True)
+
+
+def _web_search_result_url_valid(url: Any) -> bool:
+    return bool(_web_search_public_url(url))
+
+
+def _web_search_result_entry_valid(entry: Any) -> bool:
+    if not isinstance(entry, dict) or not entry:
+        return False
+    if _WEB_SEARCH_FORBIDDEN_KEYS & {str(k).lower() for k in entry}:
+        return False
+    if _web_search_has_error(entry):
+        return False
+    if not _web_search_result_url_valid(entry.get("url")):
+        return False
+    excerpt = entry.get("excerpt")
+    if not isinstance(excerpt, str) or not excerpt.strip():
+        return False
+    if len(excerpt) > _WEB_SEARCH_EXCERPT_LIMIT:
+        return False
+    content_hash = entry.get("content_hash")
+    if not isinstance(content_hash, str):
+        return False
+    import re
+    if re.fullmatch(r"[0-9a-f]{64}", content_hash) is None:
+        return False
+    return True
+
+
+def _web_search_receipt_entries(receipt: Any) -> List[Dict[str, Any]]:
+    """The result entries a valid web_search receipt carries."""
+    if not isinstance(receipt, dict):
+        return []
+    results = receipt.get("results")
+    if isinstance(results, list) and results:
+        return [r for r in results if isinstance(r, dict)]
+    return [{
+        "url": receipt.get("url"),
+        "content_hash": receipt.get("content_hash"),
+        "excerpt": receipt.get("excerpt"),
+    }]
+
+
+def _web_search_receipt_valid(receipt: Any) -> bool:
+    """A web_search receipt is typed, scoped, bounded, UTC-timed and clean."""
+    if not isinstance(receipt, dict) or not receipt:
+        return False
+    if receipt.get("type") != _WEB_SEARCH_RECEIPT_TYPE:
+        return False
+    if receipt.get("source") not in _WEB_SEARCH_SOURCES:
+        return False
+    if _WEB_SEARCH_FORBIDDEN_KEYS & {str(k).lower() for k in receipt}:
+        return False
+    if _web_search_has_error(receipt):
+        return False
+    results = receipt.get("results")
+    if results is not None:
+        if not isinstance(results, list) or not results:
+            return False
+        if len(results) > _WEB_SEARCH_MAX_RESULTS:
+            return False
+        if not all(_web_search_result_entry_valid(r) for r in results):
+            return False
+        first = results[0]
+        if (receipt.get("url") != first.get("url")
+                or receipt.get("content_hash") != first.get("content_hash")
+                or receipt.get("excerpt") != first.get("excerpt")):
+            return False
+    elif not _web_search_result_entry_valid(receipt):
+        return False
+    read_at = receipt.get("read_at")
+    if not isinstance(read_at, str) or not read_at:
+        return False
+    try:
+        from datetime import datetime, timedelta
+        parsed = datetime.fromisoformat(read_at.replace("Z", "+00:00"))
+        if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
+            return False
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
+def _valid_web_search_receipt(plan: Any, meta: Any) -> Dict[str, Any]:
+    """Require web_search service and its own valid typed receipt."""
+    if str(getattr(plan, "service", "") or "") != "web_search":
+        return {}
+    if not isinstance(meta, dict):
+        return {}
+    receipt = meta.get("structured_result")
+    if not _web_search_receipt_valid(receipt):
+        return {}
+    return receipt
+
+
+def _web_search_evidence_ref(receipt: Dict[str, Any]) -> Dict[str, Any]:
+    entries = _web_search_receipt_entries(receipt)
+    first = entries[0] if entries else {}
+    return {
+        "kind": _WEB_SEARCH_RECEIPT_TYPE,
+        "resource_id": _web_search_durable_url(first.get("url")),
+        "content_hash": first.get("content_hash"),
+        "source": receipt.get("source"),
+    }
+
+
+def _web_search_evidence_refs(receipt: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [{
+        "kind": _WEB_SEARCH_RECEIPT_TYPE,
+        "resource_id": _web_search_durable_url(entry.get("url")),
+        "content_hash": entry.get("content_hash"),
+        "source": receipt.get("source"),
+    } for entry in _web_search_receipt_entries(receipt)]
+
+
+def _findings_from_web_search_receipt(receipt: Any) -> List[Dict[str, Any]]:
+    """Bounded excerpt findings from a valid web_search receipt only."""
+    if not _web_search_receipt_valid(receipt):
+        return []
+    read_at = receipt["read_at"]
+    out: List[Dict[str, Any]] = []
+    for entry in _web_search_receipt_entries(receipt)[:12]:
+        url = _web_search_durable_url(entry["url"])
+        out.append({
+            "type": "web_search_excerpt",
+            "kind": _WEB_SEARCH_RECEIPT_TYPE,
+            "item": url,
+            "field": "excerpt",
+            "value": entry["excerpt"],
+            "source": url,
+            "url": url,
+            "content_hash": entry["content_hash"],
+            "ingested_at": read_at,
+        })
+    return out
+
+
 def _findings_from_datasets_receipt(
         receipt: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Typed findings from a datasets sweep receipt (owner correction
@@ -4185,15 +4424,18 @@ def _findings_from_datasets_receipt(
 
 
 def _findings_from_receipt(receipt: Any) -> List[Dict[str, Any]]:
-    """Combine spreadsheet and public-page findings for one receipt."""
+    """Combine spreadsheet, public-page and web-search findings."""
     if not isinstance(receipt, dict):
         return []
     findings = _findings_from_datasets_receipt(receipt)
     web_findings = _findings_from_web_page_receipt(
         receipt.get("web_page"))
+    search_findings = _findings_from_web_search_receipt(
+        receipt.get("web_search"))
     if web_findings and len(findings) >= 12:
         findings = findings[:11]
     findings.extend(web_findings)
+    findings.extend(search_findings)
     return findings[:12]
 
 
@@ -4250,6 +4492,7 @@ def _search_execution_receipt(
     structured = {}
     _plan_service = str(getattr(plan, "service", "") or "")
     _web_page = _valid_web_page_receipt(plan, meta)
+    _web_search = _valid_web_search_receipt(plan, meta)
     for k in ("structured_result", "workbook_read", "storage_read",
               "file_read"):
         v = meta.get(k)
@@ -4259,9 +4502,15 @@ def _search_execution_receipt(
             if _plan_service == "web_fetch":
                 if not _web_page:
                     continue
+            elif _plan_service == "web_search":
+                if not _web_search:
+                    continue
             elif (v.get("type") == _WEB_PAGE_RECEIPT_TYPE
                   or v.get("kind") == _WEB_PAGE_RECEIPT_TYPE
-                  or v.get("source") == _WEB_PAGE_APPROVED_SOURCE):
+                  or v.get("source") == _WEB_PAGE_APPROVED_SOURCE
+                  or v.get("type") == _WEB_SEARCH_RECEIPT_TYPE
+                  or v.get("kind") == _WEB_SEARCH_RECEIPT_TYPE
+                  or v.get("source") in _WEB_SEARCH_SOURCES):
                 continue
         structured[k] = v
     # DOCUMENTS EXECUTION RECEIPT (pristine-J2 false-search finding,
@@ -4356,6 +4605,8 @@ def _search_execution_receipt(
     }
     if _web_page:
         receipt_record["web_page"] = _web_page
+    if _web_search:
+        receipt_record["web_search"] = _web_search
     return {
         "dispatched": dispatched,
         "retrieved": retrieved,
@@ -4450,12 +4701,17 @@ def _planner_receipt_rows(plan: Any,
         receipt = _search_execution_receipt(plan, block)
         invoked = bool(receipt["dispatched"])
         rc = receipt.get("receipt") or {}
+        _ws_receipt = rc.get("web_search") or {}
+        _ws_entries = (
+            _web_search_receipt_entries(_ws_receipt)
+            if _web_search_receipt_valid(_ws_receipt) else [])
         evidence_items = (
             int(rc.get("searched_threads") or 0)
             + int(rc.get("source_observations") or 0)
             + int(rc.get("read_outcomes") or 0)
             + int((rc.get("datasets_search") or {}).get("hits") or 0)
             + (1 if rc.get("web_page") else 0)
+            + len(_ws_entries)
             + len(rc.get("coverage_items") or []))
         _exec_error = (receipt.get("zoho_inventory_error")
                        or meta.get("zoho_error") or "")
@@ -4499,7 +4755,9 @@ def _planner_receipt_rows(plan: Any,
                 "coverage_items": len(rc.get("coverage_items") or []),
                 # THIS row's verdict: a bounded absence requires an
                 # actual dispatch — an empty-shaped (undispatched) meta
-                # never claims one.
+                # never claims one. Provider snippets are NOT a complete
+                # scoped search: never stamp coverage complete/match_count
+                # from returned web_search entries alone.
                 "bounded_absence": bool(
                     invoked and receipt["bounded_absence"]),
             }],
@@ -4509,6 +4767,9 @@ def _planner_receipt_rows(plan: Any,
                 and _web_page_receipt_valid(_web_page)):
             rows[-1]["evidence_refs"].append(
                 _web_page_evidence_ref(_web_page))
+        if (service == "web_search" and _ws_entries):
+            rows[-1]["evidence_refs"].extend(
+                _web_search_evidence_refs(_ws_receipt))
     return rows
 
 
@@ -6280,6 +6541,30 @@ def _operation_outcome(op: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+_WEB_DELIVERY_FINDING_MARKERS = frozenset({
+    "web_search", "web_search_excerpt",
+    "web_page", "web_page_excerpt",
+})
+
+
+def _is_web_search_excerpt_finding(finding: Any) -> bool:
+    """Search/page excerpt findings are delivery CLAIMS, not proof.
+
+    A web_search/web_fetch receipt's excerpt findings can be stored on a
+    lifecycle operation, but an excerpt alone never proves the final
+    answer delivered a cited result. Web delivery is validated by the
+    grounded exact-URL citation carrier; ordinary operation evidence
+    (workbook values, datasets rows, inventory, ...) keeps its existing
+    value-bearing semantics.
+    """
+    if not isinstance(finding, dict):
+        return False
+    ftype = str(finding.get("type") or "").strip().lower()
+    kind = str(finding.get("kind") or "").strip().lower()
+    return (ftype in _WEB_DELIVERY_FINDING_MARKERS
+            or kind in _WEB_DELIVERY_FINDING_MARKERS)
+
+
 def _operation_has_values(op: Dict[str, Any]) -> bool:
     """Does this operation actually carry REQUESTED VALUES?
 
@@ -6290,13 +6575,18 @@ def _operation_has_values(op: Dict[str, Any]) -> bool:
     finding 2: stored findings/match maps must not certify delivery).
     Only value-bearing entries count: a findings entry with a value
     field, or an items map whose entries are value-shaped dicts.
+    Web search/page excerpt findings are excluded: they require the
+    grounded cited-answer delivery check, while every other operation's
+    ordinary verified evidence still counts.
     """
     execr = op.get("execution")
     if not isinstance(execr, dict):
         return False
     findings = execr.get("findings")
     if isinstance(findings, list) and any(
-            isinstance(f, dict) and f for f in findings):
+            isinstance(f, dict) and f
+            and not _is_web_search_excerpt_finding(f)
+            for f in findings):
         return True
     items = execr.get("items")
     if isinstance(items, dict):
@@ -7220,6 +7510,42 @@ def _first_tool_source_label(tool_block: Optional[str]) -> str:
     return str(match.group(1)).strip() if match else ""
 
 
+_GROUNDED_SEARCH_DELIVERY_SOURCES = frozenset({
+    "grounded_web_search_receipt", "grounded_web_page_receipt",
+})
+
+
+def _grounded_search_delivery_evidence(
+        session: Any, execution_id: Any) -> Dict[str, Any]:
+    """THIS execution's grounded final-answer evidence, if any.
+
+    Written only by _grounded_search_fallback_intent after the validated
+    final answer explicitly cited the exact retrieved URL within the
+    accepted pure research/conversation task scope. Identity-bound and
+    query-free: durable URLs never carry query strings."""
+    if not isinstance(session, dict) or not execution_id:
+        return {}
+    evidence = session.get(
+        f"_grounded_search_delivery_{execution_id}")
+    if not isinstance(evidence, dict) or not evidence:
+        return {}
+    if str(evidence.get("execution_id") or "") != str(execution_id):
+        return {}
+    if evidence.get("source") not in _GROUNDED_SEARCH_DELIVERY_SOURCES:
+        return {}
+    if evidence.get("delivery") != "validated_final_text":
+        return {}
+    if _web_search_durable_url(evidence.get("url")) != evidence.get("url"):
+        return {}
+    if not _web_search_durable_url(evidence.get("url")):
+        return {}
+    content_hash = evidence.get("content_hash")
+    if not isinstance(content_hash, str) or re.fullmatch(
+            r"[0-9a-f]{64}", content_hash) is None:
+        return {}
+    return evidence
+
+
 def _fallback_turn_outcome(
     session: Any,
     execution_id: Any,
@@ -7299,6 +7625,7 @@ def _fallback_turn_outcome(
             extra_execution_ids or ()) if e}
         ev = _turn_evidence_set(record, execution_id, extra_ids=_extra)
         this_ops = ev["operations"]
+        all_operations = ev.get("all_operations") or []
         deliveries = ev["deliveries"]
         work_turn = bool(this_ops or deliveries)
         # PLANNER DISPATCH IS WORK (ordering-repair follow-through): a
@@ -7312,6 +7639,10 @@ def _fallback_turn_outcome(
                 f"_planner_tool_receipts_{execution_id}")
             if isinstance(_dispatch_rows, list) and _dispatch_rows:
                 work_turn = True
+        _grounded_delivery = _grounded_search_delivery_evidence(
+            session, execution_id)
+        if _grounded_delivery:
+            work_turn = True
 
         # 2. RECORDED FAILURE — this turn's operations only.
         recorded_failure = False
@@ -7364,18 +7695,28 @@ def _fallback_turn_outcome(
             or any(_operation_carries_verified_complete_search(op)
                    for op in this_ops)
             or _execution_verified_complete_search(execution_id))
-        # ORDERING REPAIR (peer round-11 finding at 2eb46a8b9): the
-        # recorded-outcome resolution runs BEFORE the execution row's
-        # task_outcome settles, so an executed, complete, scoped
-        # zero-match search resolved to unconfirmed. The planner's own
-        # receipts for THIS execution are stamped at dispatch (session,
-        # keyed by execution id) and are identity-bound — they carry the
-        # completed search at resolution time.
+        # GROUNDED WEB-SEARCH DELIVERY: provider
+        # snippets / planner rows alone never complete a turn. Completion
+        # from web_search requires the existing grounded-intent evidence:
+        # a validated final answer that explicitly cites the exact
+        # retrieved URL inside this execution's requested scope. That
+        # evidence is recorded per execution by
+        # _grounded_search_fallback_intent; rows without it stay
+        # unconfirmed (or partial via existing obligations).
         if not validated and isinstance(session, dict) and execution_id:
             _planner_rows = session.get(
                 f"_planner_tool_receipts_{execution_id}")
-            if _receipts_carry_verified_complete_search(_planner_rows):
-                validated = True
+            if isinstance(_planner_rows, list):
+                _non_web_rows = [
+                    row for row in _planner_rows
+                    if isinstance(row, dict)
+                    and str(row.get("tool") or row.get("service") or "")
+                    not in ("web_search", "web_fetch")
+                ]
+                if _receipts_carry_verified_complete_search(_non_web_rows):
+                    validated = True
+        if not validated and _grounded_delivery:
+            validated = True
         # COMPARISON DELIVERY (verifier steps 3-4): an executed read-only
         # comparison for THIS execution — recorded by its producer on the
         # execution-keyed session carrier with COVERED outcomes — is the
@@ -9970,9 +10311,12 @@ class ChatOrchestrator:
                         response["_recorded_outcome"].get("execution_ids")
                         or [])}
                 and response["_recorded_outcome"].get("delivered") is True
-                and _receipts_carry_verified_complete_search(
-                    session.get(f"_planner_tool_receipts_{execution_id}")
-                    if isinstance(session, dict) else None)
+                and (
+                    _receipts_carry_verified_complete_search(
+                        session.get(f"_planner_tool_receipts_{execution_id}")
+                        if isinstance(session, dict) else None)
+                    or bool(_grounded_search_delivery_evidence(
+                        session, execution_id)))
                 # ONE REQUEST-BOUND SETTLEMENT DECISION (owner work order
                 # 2026-10-19): a completed search proves useful execution,
                 # not completion of a comparison. Only a request-bound
@@ -19191,22 +19535,30 @@ class ChatOrchestrator:
             if intent_analysis is None:
                 if _legacy_allowed:
                     intent_analysis = await self._analyze_intent(message, session)
-                    if (
-                        not _canvas_action_bypassed
-                        and not _collab_route_req.get("required")
-                    ):
-                        intent_analysis = self._grounded_search_fallback_intent(
-                            intent_analysis,
-                            _tool_plan_task,
-                            _td_decision,
-                            _shared_tool,
-                            ai_response,
-                        )
                 else:
                     # Cheap, LLM-free classification: the envelope needs a valid
                     # intent, and an NLU completion is exactly the kind of work
                     # this gate exists to skip.
                     intent_analysis = self._fallback_intent_analysis(message)
+            # CITED-ANSWER SEARCH DELIVERY (review): the grounded
+            # exact-URL delivery check is independent of unknown-intent
+            # recovery. Recognized NLU search intent and the planner's
+            # suggested search intent take the SAME check (including
+            # when the task lifecycle is disabled), recording the
+            # execution-bound carrier that the outcome resolver consumes.
+            if (
+                not _canvas_action_bypassed
+                and not _collab_route_req.get("required")
+            ):
+                intent_analysis = self._grounded_search_fallback_intent(
+                    intent_analysis,
+                    _tool_plan_task,
+                    _td_decision,
+                    _shared_tool,
+                    ai_response,
+                    session=session,
+                    execution_id=_execution_id,
+                )
 
             # Check for cancellation between steps.
             if self._is_cancelled(session_id):
@@ -19296,6 +19648,23 @@ class ChatOrchestrator:
                 (main_message, ai_response, used_model, used_provider,
                  _agent_done) = self._initial_turn_carrier(
                     ai_response, feature_responses)
+                # FINAL-ANSWER BINDING (review): the early grounded pass
+                # validated the fast reply before the carrier selected an
+                # agent reply or interruption. Rebind cited-answer evidence
+                # to the chosen validated text; a replacement without the
+                # exact citation invalidates the prior stamp.
+                if (
+                    not _canvas_action_bypassed
+                    and not _collab_route_req.get("required")
+                ):
+                    self._revalidate_grounded_search_delivery(
+                        _tool_plan_task,
+                        _td_decision,
+                        _shared_tool,
+                        ai_response,
+                        session=session,
+                        execution_id=_execution_id,
+                    )
                 _incoming_model_busy = bool(
                     _agent_done is None
                     and (
@@ -19745,6 +20114,23 @@ class ChatOrchestrator:
                         )
             except Exception as _file_err:
                 logger.debug(f"file-mention canvas hook failed: {_file_err}")
+
+            # FINAL-ANSWER BINDING (review): honesty gates after the carrier
+            # may also replace the answer text. Clear and revalidate the
+            # grounded citation stamp against the text actually shipped.
+            if (
+                not _canvas_action_bypassed
+                and not _collab_route_req.get("required")
+            ):
+                self._revalidate_grounded_search_delivery(
+                    _tool_plan_task,
+                    _td_decision,
+                    _shared_tool,
+                    ai_response,
+                    session=session,
+                    execution_id=_execution_id,
+                    final_text=main_message,
+                )
 
             # Build combined data from feature responses
             combined_data = {}
@@ -35877,57 +36263,286 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
             logger.warning(f"canvas action proposal creation failed: {e}")
             return None
 
-    def _grounded_search_fallback_intent(
-        self, intent_analysis: Any, tool_plan_task: Any, td_decision: Any,
-        shared_tool: Any, ai_response: Any,
-    ) -> Any:
-        """Recover only the grounded web-search route from an UNKNOWN NLU."""
-        if not isinstance(intent_analysis, dict) or getattr(intent_analysis.get("command_type"), "value", None) != "unknown":
-            return intent_analysis
-        if not all(isinstance(v, dict) for v in (td_decision, shared_tool, ai_response)):
-            return intent_analysis
-        if any(ai_response.get(k) for k in ("busy", "error", "review_required")):
-            return intent_analysis
+    @staticmethod
+    def _grounded_search_scope_allows_task(td_decision: Any) -> bool:
+        """Only a pure, resolved research/conversation task may be promoted."""
+        if not isinstance(td_decision, dict):
+            return False
+        for key in ("origin", "scope_change", "status", "resolution"):
+            if str(td_decision.get(key) or "").strip().lower() == "unresolved":
+                return False
+        if td_decision.get("unresolved") or td_decision.get("ambiguous"):
+            return False
+        references = td_decision.get("references")
+        if isinstance(references, dict):
+            for ref in references.values():
+                if isinstance(ref, dict) and str(
+                        ref.get("state") or "").strip().lower() in (
+                            "unresolved", "ambiguous"):
+                    return False
         actions = td_decision.get("requested_actions")
-        if not isinstance(actions, list) or not actions or any(
-            not isinstance(a, dict) or a.get("kind") not in ("conversation", "research")
-            for a in actions
-        ):
-            return intent_analysis
+        if not isinstance(actions, list) or not actions:
+            return False
+        kinds = []
+        for action in actions:
+            if not isinstance(action, dict):
+                return False
+            kind = str(action.get("kind") or "").strip().lower()
+            if kind not in ("conversation", "research"):
+                return False
+            if action.get("unresolved") or action.get("ambiguous"):
+                return False
+            if str(action.get("authorization") or "").strip().lower() in (
+                    "denied", "rejected", "unresolved"):
+                return False
+            kinds.append(kind)
+        # At least one research/conversation action is required; any
+        # write/send/action kind above already refused promotion.
+        return bool(kinds)
+
+    @staticmethod
+    def _grounded_search_url_cited(text: Any, url: Any) -> bool:
+        """Exact URL citation, never a prefix/lookalike substring."""
+        if not isinstance(text, str) or not isinstance(url, str) or not url:
+            return False
+        escaped = re.escape(url)
+        before = r"(?<![A-Za-z0-9._~:/?#@!$&'*+,;=%-])"
+        after = r"(?![A-Za-z0-9_~:/?#@!$&'*+,;=%-]|\.[A-Za-z0-9])"
+        try:
+            return re.search(before + escaped + after, text) is not None
+        except re.error:
+            return False
+
+    @staticmethod
+    def _grounded_search_citation_evidence(
+        tool_plan_task: Any, td_decision: Any, shared_tool: Any,
+        ai_response: Any,
+    ) -> Optional[Dict[str, Any]]:
+        """Exact-URL cited-answer delivery evidence for this turn.
+
+        Pure check over the executed planner receipt and the validated
+        final answer: the search/page receipt must be typed and valid,
+        both the executed block and the delivered answer must cite the
+        same exact URL, and the accepted task scope must allow pure
+        research/conversation work. Returns the carrier fields or None.
+        Independent of intent classification (recognized, suggested, or
+        unknown) and of whether the task lifecycle is enabled.
+        """
+        if not all(isinstance(v, dict) for v in (
+                td_decision, shared_tool, ai_response)):
+            return None
+        if ai_response.get("success") is False:
+            return None
+        if any(ai_response.get(k) for k in ("busy", "error", "review_required")):
+            return None
+        if not ChatOrchestrator._grounded_search_scope_allows_task(
+                td_decision):
+            return None
         if tool_plan_task is None:
-            return intent_analysis
+            return None
         try:
             if not tool_plan_task.done():
-                return intent_analysis
+                return None
             plan = tool_plan_task.result()
         except (asyncio.CancelledError, Exception):
-            return intent_analysis
-        if isinstance(plan, dict) or not isinstance(getattr(plan, "intent", None), str):
-            return intent_analysis
-        if plan.intent != "search" or getattr(plan, "suggested_intent", None) is not None:
-            return intent_analysis
+            return None
+        if isinstance(plan, dict) or not isinstance(
+                getattr(plan, "intent", None), str):
+            return None
+        if plan.intent != "search":
+            return None
         try:
-            receipt = _valid_web_page_receipt(plan, getattr(plan, "_result_meta", None))
+            plan_meta = getattr(plan, "_result_meta", None)
+            page_receipt = _valid_web_page_receipt(plan, plan_meta)
+            search_receipt = _valid_web_search_receipt(plan, plan_meta)
         except Exception:
-            return intent_analysis
-        if not isinstance(receipt, dict) or not isinstance(receipt.get("url"), str) or not receipt["url"]:
-            return intent_analysis
-        url = receipt["url"]
+            return None
+        if isinstance(page_receipt, dict) and isinstance(
+                page_receipt.get("url"), str) and page_receipt["url"]:
+            receipt = page_receipt
+            urls = [page_receipt["url"]]
+            source_label = "grounded_web_page_receipt"
+        elif isinstance(search_receipt, dict):
+            receipt = search_receipt
+            urls = [
+                str(entry.get("url") or "")
+                for entry in _web_search_receipt_entries(receipt)
+                if str(entry.get("url") or "")
+            ]
+            source_label = "grounded_web_search_receipt"
+        else:
+            return None
+        if not urls:
+            return None
         executed_block = shared_tool.get("executed_tool_block")
-        if not isinstance(executed_block, str) or url not in executed_block:
-            return intent_analysis
+        if not isinstance(executed_block, str):
+            return None
         content = ai_response.get("content")
         try:
-            final_text = _validated_final_text(content) if isinstance(content, str) else None
+            final_text = _validated_final_text(content) if isinstance(
+                content, str) else None
         except Exception:
+            return None
+        if not isinstance(final_text, str):
+            return None
+        cited_url = ""
+        for url in urls:
+            if (ChatOrchestrator._grounded_search_url_cited(
+                    executed_block, url)
+                    and ChatOrchestrator._grounded_search_url_cited(
+                        final_text, url)):
+                cited_url = url
+                break
+        if not cited_url:
+            return None
+        if source_label == "grounded_web_search_receipt":
+            cited_hash = next(
+                (str(entry.get("content_hash") or "")
+                 for entry in _web_search_receipt_entries(receipt)
+                 if str(entry.get("url") or "") == cited_url),
+                "",
+            )
+        else:
+            cited_hash = str(receipt.get("content_hash") or "")
+        durable_url = _web_search_durable_url(cited_url)
+        if not durable_url:
+            return None
+        return {
+            "source": source_label,
+            "url": durable_url,
+            "content_hash": cited_hash,
+            "delivery": "validated_final_text",
+        }
+
+    @staticmethod
+    def _clear_grounded_search_delivery(
+        session: Any, execution_id: Any,
+    ) -> None:
+        """Remove any prior cited-answer stamp for THIS execution."""
+        if not isinstance(session, dict) or not execution_id:
+            return
+        try:
+            session.pop(
+                f"_grounded_search_delivery_{execution_id}", None)
+        except Exception:  # noqa: BLE001 — hygiene only
+            pass
+
+    @staticmethod
+    def _record_grounded_search_delivery(
+        session: Any, execution_id: Any, evidence: Any,
+    ) -> bool:
+        """Bind validated cited-answer evidence to THIS execution."""
+        if (not isinstance(session, dict) or not execution_id
+                or not isinstance(evidence, dict)):
+            return False
+        source = evidence.get("source")
+        if source not in _GROUNDED_SEARCH_DELIVERY_SOURCES:
+            return False
+        url = evidence.get("url")
+        if not isinstance(url, str) or not url:
+            return False
+        if _web_search_durable_url(url) != url:
+            return False
+        content_hash = evidence.get("content_hash")
+        if not isinstance(content_hash, str) or re.fullmatch(
+                r"[0-9a-f]{64}", content_hash) is None:
+            return False
+        if evidence.get("delivery") != "validated_final_text":
+            return False
+        session[f"_grounded_search_delivery_{execution_id}"] = {
+            "source": source,
+            "execution_id": str(execution_id),
+            "url": url,
+            "content_hash": content_hash,
+            "delivery": "validated_final_text",
+        }
+        return True
+
+    @staticmethod
+    def _grounded_search_intent_value(intent_analysis: Any) -> str:
+        command_type = (intent_analysis.get("command_type")
+                        if isinstance(intent_analysis, dict) else None)
+        value = getattr(command_type, "value", command_type)
+        return str(value or "").strip().lower()
+
+    def _revalidate_grounded_search_delivery(
+        self, tool_plan_task: Any, td_decision: Any, shared_tool: Any,
+        ai_response: Any, *, session: Any = None, execution_id: Any = None,
+        final_text: Any = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Bind cited-answer evidence to the FINAL chosen validated text.
+
+        The early grounded-intent pass can validate the fast reply before
+        ``_initial_turn_carrier`` selects a fleet reply or interruption and
+        before later honesty gates may replace it. Clear any earlier stamp
+        and record only evidence for the text actually delivered.
+        """
+        ChatOrchestrator._clear_grounded_search_delivery(
+            session, execution_id)
+        if (not isinstance(session, dict) or not execution_id
+                or not isinstance(ai_response, dict)):
+            return None
+        candidate = ai_response
+        if final_text is not None:
+            candidate = dict(ai_response)
+            candidate["content"] = final_text
+        evidence = ChatOrchestrator._grounded_search_citation_evidence(
+            tool_plan_task, td_decision, shared_tool, candidate)
+        if not evidence:
+            return None
+        try:
+            recorded = ChatOrchestrator._record_grounded_search_delivery(
+                session, execution_id, evidence)
+        except Exception:  # noqa: BLE001 — evidence stamp is best-effort
+            recorded = False
+        return evidence if recorded else None
+
+    def _grounded_search_fallback_intent(
+        self, intent_analysis: Any, tool_plan_task: Any, td_decision: Any,
+        shared_tool: Any, ai_response: Any, *, session: Any = None,
+        execution_id: Any = None,
+    ) -> Any:
+        """Record cited web-search delivery and recover an unknown NLU.
+
+        The cited-answer delivery check runs for EVERY intent shape
+        (recognized search, planner-suggested search, or unknown NLU)
+        and regardless of lifecycle availability; only the intent
+        promotion below is limited to an unknown NLU.
+        """
+        ChatOrchestrator._clear_grounded_search_delivery(
+            session, execution_id)
+        if not isinstance(intent_analysis, dict):
             return intent_analysis
-        if not isinstance(final_text, str) or url not in final_text:
+        evidence = ChatOrchestrator._grounded_search_citation_evidence(
+            tool_plan_task, td_decision, shared_tool, ai_response)
+        if not evidence:
             return intent_analysis
+        try:
+            ChatOrchestrator._record_grounded_search_delivery(
+                session, execution_id, evidence)
+        except Exception:  # noqa: BLE001 — evidence stamp is best-effort
+            pass
+        if ChatOrchestrator._grounded_search_intent_value(
+                intent_analysis) != "unknown":
+            return intent_analysis
+        # Unknown NLU: promote only when the planner did not suggest a
+        # DIFFERENT recognized intent. A suggested search intent (or no
+        # suggestion) still recovers the search route.
+        try:
+            plan = tool_plan_task.result() if tool_plan_task is not None else None
+        except Exception:
+            plan = None
+        suggested = str(
+            getattr(plan, "suggested_intent", None) or "").strip().lower()
+        if suggested and suggested != "search":
+            mapped = _TOOL_PLAN_INTENT_MAP.get(suggested)
+            if mapped is None or mapped[0] is not ChatIntent.SEARCH_REQUEST:
+                return intent_analysis
         result = dict(intent_analysis)
         result.update(
             primary_intent=ChatIntent.SEARCH_REQUEST,
             command_type="search",
-            source="grounded_web_page_receipt",
+            source=evidence["source"],
         )
         return result
 
@@ -40129,6 +40744,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         # exist from a previous app run — load them back so the LLM sees the
         # full conversation, not just the turns after this restart.
         self._hydrate_session_history(session_id, self.conversation_sessions[session_id])
+        _persisted = None
         try:
             _persisted = self.session_manager.get_session(session_id) if self.session_manager else None
             _metadata = (_persisted or {}).get("metadata") or {}
@@ -40141,19 +40757,35 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                 self.conversation_sessions[session_id][
                     "_pending_teaching_clarification"] = _teaching_pending
         except Exception:
-            pass
+            _persisted = None
         # Persist the session row so it survives restarts and appears in the
-        # session list sidebar.
-        try:
-            if self.session_manager:
-                self.session_manager.create_session(
-                    user_id=str(user_id),
-                    session_id=session_id,
-                    channel_id=channel_id,
-                    thread_id=thread_id,
-                )
-        except Exception as e:
-            logger.debug(f"Could not persist ChatSession row (non-fatal): {e}")
+        # session list sidebar. A cold-cache session that was hydrated from an
+        # existing durable row must not be inserted again (that raises a SQL
+        # UNIQUE violation and falls back to the legacy file store): confirm
+        # the row idempotently ONLY when the durable row belongs to the same
+        # non-empty user_id. Otherwise keep the original direct create path
+        # (including its legacy file-store/placeholder fallback).
+        _durable_user_id = (_persisted or {}).get("user_id")
+        if (
+            _persisted
+            and _durable_user_id
+            and user_id
+            and str(_durable_user_id) == str(user_id)
+        ):
+            self._ensure_session_row(
+                session_id, self.conversation_sessions[session_id],
+                channel_id, thread_id)
+        else:
+            try:
+                if self.session_manager:
+                    self.session_manager.create_session(
+                        user_id=str(user_id),
+                        session_id=session_id,
+                        channel_id=channel_id,
+                        thread_id=thread_id,
+                    )
+            except Exception as e:
+                logger.debug(f"Could not persist ChatSession row (non-fatal): {e}")
         return self.conversation_sessions[session_id]
 
     def _ensure_session_row(
@@ -40189,7 +40821,60 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         except Exception as e:
             logger.debug(f"ChatSession row backfill skipped for {session_id}: {e}")
 
+    def record_schedule_review_turn(
+        self, session: Dict, message: str
+    ) -> Optional[str]:
+        """Explicit internal, non-executing schedule-review transcript writer.
+
+        This is the only producer of the typed ``schedule_review_request``
+        marker. It records the user prompt and fixed neutral assistant text
+        through ``_update_session`` and returns the durable assistant-row id,
+        or ``None`` when the durable write did not land.
+        """
+        response = _TrustedScheduleReviewResponse({
+            "success": True,
+            "message": SCHEDULE_REVIEW_ASSISTANT_TEXT,
+            "intent": SCHEDULE_REVIEW_INTENT,
+            "confidence": 1.0,
+            "data": {"schedule_review_request": message},
+            "metadata": {"schedule_review_request": message},
+            "suggested_actions": [],
+            "requires_confirmation": False,
+            "next_steps": [],
+        })
+        durable_id = self._update_session(
+            session,
+            message,
+            response,
+            {"primary_intent": SCHEDULE_REVIEW_INTENT, "confidence": 1.0},
+        )
+        if not durable_id:
+            try:
+                history = session.get("history") if isinstance(session, dict) else None
+                if history and history[-1].get("response") is response:
+                    history.pop()
+            except Exception:
+                pass
+            return None
+        return durable_id
+
     def _update_session(self, session: Dict, message: str, response, intent: Dict):
+        _trusted_schedule_review = (
+            isinstance(response, _TrustedScheduleReviewResponse)
+            and isinstance(response.get("metadata"), dict)
+            and isinstance(response["metadata"].get("schedule_review_request"), str)
+            and response["metadata"].get("schedule_review_request") == message
+        )
+        if isinstance(response, dict) and not _trusted_schedule_review:
+            # An arbitrary model reply / request-context echo must never emit
+            # the review marker, in memory or in durable SQL metadata.
+            for _marker_container_key in ("data", "metadata"):
+                _marker_container = response.get(_marker_container_key)
+                if (isinstance(_marker_container, dict)
+                        and "schedule_review_request" in _marker_container):
+                    _clean_container = dict(_marker_container)
+                    _clean_container.pop("schedule_review_request", None)
+                    response[_marker_container_key] = _clean_container
         # TURN-DECISION SHADOW (2026-09-30 consolidation, directive
         # step 2): one structured decision per turn, composed from the
         # same gates that routed it — recorded for evaluation; NOTHING
@@ -40365,6 +41050,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         _asst_msg_id = str(_uuid_msg.uuid4())
                         _msg_meta: Dict[str, Any] = {}
                         _msg_meta["assistant_message_id"] = _asst_msg_id
+                        if _trusted_schedule_review:
+                            _msg_meta["schedule_review_request"] = message
                         if document_sources:
                             _msg_meta["document_sources"] = document_sources
                         _turn_execution_id = (

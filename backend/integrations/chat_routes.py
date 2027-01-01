@@ -16,7 +16,11 @@ from pydantic import BaseModel, Field
 
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 
-from integrations.chat_orchestrator import ChatOrchestrator
+from integrations.chat_orchestrator import (
+    ChatOrchestrator,
+    SCHEDULE_REVIEW_ASSISTANT_TEXT,
+    SCHEDULE_REVIEW_INTENT,
+)
 from core.auth import get_current_user
 from core.chat_fork_write_service import (
     fork_chat_session as _fork_chat_session_decision,
@@ -399,6 +403,358 @@ async def _teach_command_response(
     )
 
 
+def _normalize_request_attachments(request: "ChatMessageRequest") -> None:
+    """Fold top-level attachments into the canonical context.attachments shape."""
+    attachments = getattr(request, "attachments", None)
+    if attachments is None:
+        return
+    context = request.context if isinstance(request.context, dict) else {}
+    existing = context.get("attachments")
+    if existing is not None:
+        if existing != attachments:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "conflicting attachments: request.attachments and "
+                    "context.attachments were both provided with different values"
+                ),
+            )
+        return
+    request.context = {**context, "attachments": attachments}
+
+
+def _strip_untrusted_schedule_review_marker(response: Any) -> Any:
+    """Remove review metadata unless produced by the trusted internal path.
+
+    Schedule-review responses are returned directly by that branch, so the
+    ordinary model-reply path must never relay the marker or durable message
+    identity copied from request context or invented by a model.
+    """
+    if not isinstance(response, dict):
+        return response
+    review_keys = (
+        "schedule_review_request",
+        "schedule_review_message_id",
+    )
+    for key in ("data", "metadata"):
+        container = response.get(key)
+        if isinstance(container, dict) and any(
+            field in container for field in review_keys
+        ):
+            cleaned = dict(container)
+            for field in review_keys:
+                cleaned.pop(field, None)
+            response[key] = cleaned
+    return response
+
+
+_SCHEDULE_REVIEW_MEDIA_DETAIL = (
+    "Schedule review is a text-only review turn; media and "
+    "attachments are not supported."
+)
+_SCHEDULE_REVIEW_DURABLE_DETAIL = (
+    "Schedule review could not be confirmed as recorded durably; "
+    "the save outcome is uncertain, so check chat history before "
+    "retrying."
+)
+_SCHEDULE_REVIEW_FAILED_CODE = "schedule_review_failed"
+_SCHEDULE_REVIEW_SAFE_DETAILS = frozenset({
+    _SCHEDULE_REVIEW_MEDIA_DETAIL,
+    _SCHEDULE_REVIEW_DURABLE_DETAIL,
+    "Access denied",
+    "Chat history is temporarily unavailable; retry.",
+})
+
+
+def _schedule_review_default_error_detail(status_code: int) -> str:
+    if status_code == 400:
+        return "Schedule review request was rejected."
+    if status_code == 403:
+        return "Access denied"
+    if status_code == 404:
+        return "Schedule review session was not found."
+    if status_code == 503:
+        return (
+            "Schedule review is temporarily unavailable; retry with a new "
+            "request ID."
+        )
+    return "Schedule review failed."
+
+
+def _schedule_review_failure_status_and_detail(
+    error: HTTPException,
+) -> tuple[int, str]:
+    """Return a validated status and a safe, persistable detail string.
+
+    Never persist ``str(error)`` or an arbitrary exception detail: only the
+    fixed review messages this module itself raises are eligible for exact
+    preservation; anything else is replaced by a status-appropriate generic.
+    """
+    try:
+        status_code = int(getattr(error, "status_code", 0) or 0)
+    except (TypeError, ValueError):
+        status_code = 503
+    if not 400 <= status_code <= 599:
+        status_code = 503
+    raw_detail = getattr(error, "detail", None)
+    if (
+        isinstance(raw_detail, str)
+        and raw_detail in _SCHEDULE_REVIEW_SAFE_DETAILS
+    ):
+        return status_code, raw_detail
+    return status_code, _schedule_review_default_error_detail(status_code)
+
+
+def _complete_schedule_review_failure(
+    db: _Session,
+    treq: Any,
+    error: HTTPException,
+    *,
+    session_id: Optional[str],
+) -> None:
+    """Pin a terminal non-success for a failed keyed review-only turn.
+
+    The reservation must not remain in-progress forever. ``transport.complete``
+    marks the key COMPLETED with a failure projection so the same key replays
+    this status/detail without re-execution; a new key is required to recover.
+    """
+    if not treq:
+        return
+    try:
+        record, _tenant = treq
+        status_code, safe_detail = _schedule_review_failure_status_and_detail(
+            error
+        )
+        from core import chat_transport as _transport
+
+        _transport.complete(
+            db,
+            record,
+            finalized={
+                "success": False,
+                "message": safe_detail,
+                "session_id": session_id or "",
+                "intent": SCHEDULE_REVIEW_INTENT,
+                "confidence": 0.0,
+                "suggested_actions": [],
+                "requires_confirmation": False,
+                "next_steps": [],
+                "timestamp": datetime.utcnow().isoformat(),
+                "error_code": _SCHEDULE_REVIEW_FAILED_CODE,
+                "failure_reason": str(status_code),
+                "outcome": "failed",
+            },
+        )
+    except Exception as complete_error:  # noqa: BLE001 — never mask original
+        logger.warning(
+            "schedule review failure pin skipped (%s)",
+            type(complete_error).__name__,
+        )
+
+
+async def _schedule_review_response(
+    *,
+    request: "ChatMessageRequest",
+    db: _Session,
+    current_user: User,
+    active_user_id: str,
+    session_id: Optional[str],
+) -> "ChatMessageResponse":
+    """Non-executing, review-only chat turn.
+
+    Uses the same durable ownership gate as chat reads, refuses media, and
+    records the prompt plus fixed neutral assistant text through the
+    orchestrator's explicit trusted review writer. Never dispatches teach,
+    training recall, workflows, or a model call.
+    """
+    import uuid as _uuid
+
+    context = request.context if isinstance(request.context, dict) else {}
+    resolved_session_id = session_id or str(_uuid.uuid4())
+
+    if session_id:
+        read_decision = _authorize_chat_read(session_id, current_user, db=db)
+        known_session = chat_orchestrator.conversation_sessions.get(session_id)
+        if known_session is not None:
+            if read_decision.get("source") == "no_durable_session":
+                if not _ensure_session_access(known_session, current_user):
+                    raise HTTPException(status_code=403, detail="Access denied")
+            else:
+                _sync_session_owner_from_read(
+                    known_session, current_user, read_decision
+                )
+
+    if _request_has_media_or_attachments(request):
+        raise HTTPException(
+            status_code=400,
+            detail=_SCHEDULE_REVIEW_MEDIA_DETAIL,
+        )
+
+    session_context = {
+        **context,
+        "agent_id": getattr(request, "agent_id", None) or context.get("agent_id"),
+    }
+    try:
+        session = chat_orchestrator._get_or_create_session(
+            active_user_id, resolved_session_id, session_context
+        )
+        if isinstance(session, dict):
+            resolved_session_id = str(
+                session.get("id")
+                or session.get("session_id")
+                or resolved_session_id
+            )
+        durable_id = chat_orchestrator.record_schedule_review_turn(
+            session, request.message
+        )
+    except HTTPException:
+        raise
+    except Exception as record_err:  # noqa: BLE001 — honest unavailability
+        logger.warning(
+            "Schedule review durable record failed for session %s: %s",
+            resolved_session_id, type(record_err).__name__,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=_SCHEDULE_REVIEW_DURABLE_DETAIL,
+        ) from record_err
+
+    if not durable_id:
+        raise HTTPException(
+            status_code=503,
+            detail=_SCHEDULE_REVIEW_DURABLE_DETAIL,
+        )
+
+    return ChatMessageResponse(
+        success=True,
+        message=SCHEDULE_REVIEW_ASSISTANT_TEXT,
+        session_id=resolved_session_id,
+        intent=SCHEDULE_REVIEW_INTENT,
+        confidence=1.0,
+        suggested_actions=[],
+        requires_confirmation=False,
+        next_steps=[],
+        timestamp=datetime.utcnow().isoformat(),
+        metadata={
+            "schedule_review_request": request.message,
+            "schedule_review_message_id": str(durable_id),
+        },
+    )
+
+
+def _request_has_media_or_attachments(request: "ChatMessageRequest") -> bool:
+    """Whether a turn carries non-text input the recall lookup must not handle."""
+    if request.images or getattr(request, "attachments", None):
+        return True
+    context = request.context if isinstance(request.context, dict) else {}
+    return any(
+        context.get(key)
+        for key in (
+            "images", "attachments", "attachment", "files",
+            "documents", "attached_files", "uploads",
+        )
+    )
+
+
+_EXPLICIT_FORMULA_ONLY_RE = re.compile(
+    r"\b(?:formula|formulae|formulas)\b", re.IGNORECASE,
+)
+
+
+def _recall_notice_status(notice: Any) -> Optional[str]:
+    if not isinstance(notice, dict):
+        return None
+    metadata = notice.get("metadata")
+    if not isinstance(metadata, dict):
+        return None
+    status = metadata.get("status")
+    return status if isinstance(status, str) else None
+
+
+async def _training_recall_response(
+    *,
+    request: "ChatMessageRequest",
+    db: _Session,
+    current_user: User,
+    active_user_id: str,
+    session_id: Optional[str],
+    context_with_agent: Dict[str, Any],
+    canvas_id: Optional[str],
+    agent_id: Optional[str],
+    recall: Dict[str, Any],
+) -> "ChatMessageResponse":
+    """Deterministic reply for an approved-training recall match.
+
+    The lookup is synchronous and read-only. The answer is delivered as-is
+    (no model fallback, no image processing, no training credit), and the
+    turn is recorded and canvas-bound through the same helpers as /teach.
+    Session writes respect the durable/ownership gates: a foreign session
+    is never adopted or overwritten.
+    """
+    import uuid as _uuid
+
+    resolved_session_id = session_id or str(_uuid.uuid4())
+
+    if session_id:
+        read_decision = _authorize_chat_read(session_id, current_user, db=db)
+        known_session = chat_orchestrator.conversation_sessions.get(session_id)
+        if known_session is not None:
+            if read_decision.get("source") == "no_durable_session":
+                if not _ensure_session_access(known_session, current_user):
+                    raise HTTPException(status_code=403, detail="Access denied")
+            else:
+                _sync_session_owner_from_read(known_session, current_user, read_decision)
+
+    try:
+        session = chat_orchestrator._get_or_create_session(
+            active_user_id, resolved_session_id, context_with_agent
+        )
+        if isinstance(session, dict):
+            resolved_session_id = str(
+                session.get("id")
+                or session.get("session_id")
+                or resolved_session_id
+            )
+        chat_orchestrator._update_session(
+            session,
+            request.message,
+            {
+                "success": True,
+                "message": recall.get("message", ""),
+                "data": {"training_recall": recall},
+            },
+            {"primary_intent": "training_recall", "confidence": 1.0},
+        )
+    except Exception as record_err:  # noqa: BLE001
+        logger.debug(f"training-recall session record skipped: {record_err}")
+
+    try:
+        _bind_canvas_chat_session(
+            canvas_id=canvas_id,
+            canvas_type=(request.context or {}).get("canvas_type") or "generic",
+            user_id=active_user_id,
+            tenant_id=getattr(current_user, "tenant_id", None),
+            agent_id=agent_id,
+            session_id=resolved_session_id,
+            operation_id=request.request_id,
+        )
+    except Exception as bind_err:  # noqa: BLE001
+        logger.debug(f"training-recall canvas bind skipped: {bind_err}")
+
+    return ChatMessageResponse(
+        success=True,
+        message=recall.get("message", ""),
+        session_id=resolved_session_id,
+        intent="training_recall",
+        confidence=1.0,
+        suggested_actions=[],
+        requires_confirmation=False,
+        next_steps=[],
+        timestamp=datetime.utcnow().isoformat(),
+        metadata={"training_recall": recall},
+    )
+
+
 def _persist_session_rebind(session_id: str, user_id: str) -> bool:
     """Durably re-point a reclaimed legacy session at its new owner.
 
@@ -593,6 +949,9 @@ class ChatMessageRequest(BaseModel):
     images: Optional[List[str]] = Field(
         None,
         description="User-submitted images (data URLs, max 2 × 6MB) — routed to vision-capable models",
+    )
+    attachments: Optional[List[Any]] = Field(
+        None, description="User-submitted attachments — routed to the model"
     )
     context: Optional[Dict[str, Any]] = Field(None, description="Additional context data")
     agent_id: Optional[str] = Field(None, description="Explicit agent selection — session-linked agent chats record graduation episodes")
@@ -799,6 +1158,20 @@ async def get_chat_memory(
         raise HTTPException(status_code=500, detail="Failed to retrieve chat memory")
 
 
+def _sql_history_timestamp(value: Any) -> Optional[str]:
+    """Serialize a durable SQL timestamp with an explicit UTC offset.
+
+    SQLite strips tzinfo even though ChatMessage.created_at is written with
+    datetime.now(timezone.utc), so a naive readback is still UTC and must not
+    be reinterpreted as browser-local time. Aware values keep their instant.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=timezone.utc).isoformat()
+    return value.isoformat()
+
+
 @router.get("/history/{session_id}")
 async def get_chat_history(
     session_id: str,
@@ -868,7 +1241,7 @@ async def get_chat_history(
                         "role": row.role,
                         "message": row.content if row.role == "user" else None,
                         "response": {"message": row.content} if row.role == "assistant" else None,
-                        "timestamp": row.created_at.isoformat() if row.created_at else None,
+                        "timestamp": _sql_history_timestamp(row.created_at),
                     }
                     # MACHINE STATUS ON HISTORY RELOAD: the persisted
                     # success/error_code/outcome ride the history entry,
@@ -894,10 +1267,23 @@ async def get_chat_history(
                                    "model", "provider"):
                             if _meta.get(_k) is not None:
                                 _entry[_k] = _meta[_k]
+                    _assistant_response_meta: Dict[str, Any] = {}
                     if row.role == "assistant" and _meta.get("document_sources"):
-                        _entry["response"]["metadata"] = {
-                            "document_sources": _meta["document_sources"],
-                        }
+                        _assistant_response_meta["document_sources"] = (
+                            _meta["document_sources"]
+                        )
+                    if (row.role == "assistant"
+                            and isinstance(
+                                _meta.get("schedule_review_request"), str)):
+                        _assistant_response_meta["schedule_review_request"] = (
+                            _meta["schedule_review_request"]
+                        )
+                        if row.id:
+                            _assistant_response_meta[
+                                "schedule_review_message_id"
+                            ] = str(row.id)
+                    if _assistant_response_meta:
+                        _entry["response"]["metadata"] = _assistant_response_meta
                     # Surface the persisted chain-of-thought so reloading a
                     # session re-renders the "Reasoning Process" drawer (the
                     # trace route only covers agent-tool steps, not CoT).
@@ -1142,6 +1528,166 @@ async def get_session_task_record(
         raise HTTPException(status_code=500, detail="Failed to retrieve task record")
 
 
+_SESSION_DISPLAY_TITLE_MAX_CHARS = 60
+_SESSION_TITLE_WHITESPACE = (
+    " \t\n\r\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+    "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+)
+
+
+def _nonblank_session_title(value: Any) -> Optional[str]:
+    """Return an existing title unchanged when it carries visible text."""
+    if value is None:
+        return None
+    text = value if isinstance(value, str) else str(value)
+    if not text.strip():
+        return None
+    return text
+
+
+def _session_display_title_from_question(content: Any) -> Optional[str]:
+    """Derive a compact display title from a user question only."""
+    if content is None:
+        return None
+    normalized = " ".join(str(content).split())
+    if not normalized:
+        return None
+    return normalized[:_SESSION_DISPLAY_TITLE_MAX_CHARS].rstrip()
+
+
+def _enrich_session_list_for_read(
+    sessions: Dict[str, Any], current_user: User
+) -> Dict[str, Any]:
+    """Enrich copies of returned durable sessions from scoped SQL aggregates.
+
+    Only sessions already present in the authorized list are considered. The
+    owner is matched exactly against ``ChatSession.user_id``; the tenant scope
+    is ``ChatMessage.tenant_id`` (``ChatSession`` has no tenant column). Session
+    cache entries are never mutated; the returned mapping contains shallow
+    copies for enriched durable sessions with their actual scoped message count
+    and a separate display title (durable custom title first, otherwise the
+    first nonblank user question). A null/blank durable title is reported as
+    null and never falls back to a stale cached title. Non-durable legacy
+    records are returned unchanged, preserving their legacy title. No
+    transcript is read back into the list.
+    """
+    if not sessions or current_user is None:
+        return sessions
+    from sqlalchemy import func
+    from core.database import get_db_session
+    from core.models import ChatMessage, ChatSession
+
+    key_by_session_id = {
+        str(session_id): session_id for session_id in sessions
+    }
+    session_ids = list(key_by_session_id)
+    if not session_ids:
+        return sessions
+    owner_id = str(current_user.id)
+    tenant_id = getattr(current_user, "tenant_id", None) or "default"
+
+    with get_db_session() as read_db:
+        stats = (
+            read_db.query(
+                ChatSession.id.label("session_id"),
+                ChatSession.title.label("stored_title"),
+                func.count(ChatMessage.id).label("actual_message_count"),
+            )
+            .outerjoin(
+                ChatMessage,
+                (ChatMessage.conversation_id == ChatSession.id)
+                & (ChatMessage.tenant_id == tenant_id),
+            )
+            .filter(
+                ChatSession.id.in_(session_ids),
+                ChatSession.user_id == owner_id,
+            )
+            .group_by(ChatSession.id, ChatSession.title)
+            .all()
+        )
+
+        copies: Dict[str, Dict[str, Any]] = {}
+        missing_title_ids: list = []
+        for row in stats:
+            session_id = str(row.session_id)
+            key = key_by_session_id.get(session_id)
+            if key is None:
+                continue
+            original = sessions.get(key)
+            if not isinstance(original, dict):
+                continue
+            copy = dict(original)
+            copy["message_count"] = int(row.actual_message_count or 0)
+            durable_title = _nonblank_session_title(row.stored_title)
+            # The durable row is authoritative for a durable session: a stale
+            # cached title must never replace a null/blank SQL title, and the
+            # cache entry itself is never mutated.
+            copy["title"] = durable_title
+            if durable_title is not None:
+                copy["display_title"] = durable_title
+            else:
+                copy["display_title"] = None
+                missing_title_ids.append(session_id)
+            copies[key] = copy
+
+        if missing_title_ids:
+            ranked_questions = (
+                read_db.query(
+                    ChatMessage.conversation_id.label("conversation_id"),
+                    ChatMessage.content.label("content"),
+                    func.row_number()
+                    .over(
+                        partition_by=ChatMessage.conversation_id,
+                        order_by=(
+                            ChatMessage.created_at.asc(),
+                            ChatMessage.id.asc(),
+                        ),
+                    )
+                    .label("row_num"),
+                )
+                .select_from(ChatMessage)
+                .join(
+                    ChatSession,
+                    ChatMessage.conversation_id == ChatSession.id,
+                )
+                .filter(
+                    ChatSession.id.in_(missing_title_ids),
+                    ChatSession.user_id == owner_id,
+                    ChatMessage.tenant_id == tenant_id,
+                    ChatMessage.role == "user",
+                    ChatMessage.content.isnot(None),
+                    func.trim(
+                        ChatMessage.content, _SESSION_TITLE_WHITESPACE
+                    ) != "",
+                )
+                .subquery()
+            )
+            question_rows = (
+                read_db.query(
+                    ranked_questions.c.conversation_id,
+                    ranked_questions.c.content,
+                )
+                .filter(ranked_questions.c.row_num == 1)
+                .all()
+            )
+            derived_titles: Dict[str, str] = {}
+            for row in question_rows:
+                session_id = str(row.conversation_id)
+                title = _session_display_title_from_question(row.content)
+                if title:
+                    derived_titles[session_id] = title
+            for key, copy in copies.items():
+                session_id = str(key)
+                if session_id in derived_titles:
+                    copy["display_title"] = derived_titles[session_id]
+
+    if not copies:
+        return sessions
+    enriched = dict(sessions)
+    enriched.update(copies)
+    return enriched
+
+
 def _filter_session_list_for_read(
     sessions: Dict[str, Any], current_user: User
 ) -> Dict[str, Any]:
@@ -1187,6 +1733,8 @@ async def get_user_sessions(
 
         user_sessions = chat_orchestrator.get_user_sessions(str(current_user.id))
         user_sessions = _filter_session_list_for_read(
+            user_sessions or {}, current_user)
+        user_sessions = _enrich_session_list_for_read(
             user_sessions or {}, current_user)
         return {
             "user_id": str(current_user.id),
@@ -1561,7 +2109,7 @@ async def get_session_details(
              # session even if the manager projection is unavailable.
              session = {
                  "id": session_id,
-                 "title": read_decision.get("durable_title") or "New Chat",
+                 "title": read_decision.get("durable_title"),
                  "created_at": read_decision.get("durable_created_at"),
                  "user_id": str(current_user.id),
              }
@@ -1578,10 +2126,20 @@ async def get_session_details(
         else:
             _sync_session_owner_from_read(session, current_user, read_decision)
 
+        # The durable title is authoritative for a durable session, even when
+        # null/blank; a cached title is only the real title of a legacy
+        # session that has no durable row.
+        if read_decision.get("durable_session"):
+            raw_title = read_decision.get("durable_title")
+        else:
+            raw_title = session.get("title")
+        actual_title = _nonblank_session_title(raw_title)
+
         return {
             "success": True,
             "session_id": session.get("id") or session.get("session_id") or session_id,
-            "title": session.get("title") or "New Chat",
+            "title": actual_title or "New Chat",
+            "title_is_default": actual_title is None,
             "created_at": session.get("created_at") or datetime.now().isoformat(),
             "user_id": session.get("user_id") or str(current_user.id)
         }
@@ -2122,7 +2680,9 @@ def _mark_replay_pin(response_obj: Any, marker: Dict[str, Any]) -> None:
 
 
 def _complete_transport_request(db: _Session, treq: Any,
-                                response_obj: Any) -> bool:
+                                response_obj: Any, *,
+                                assistant_message_id: Optional[str] = None
+                                ) -> bool:
     """Persist keyed-transport completion with the finalized response.
 
     Returns whether the pin became durable. The ANSWER is always delivered
@@ -2131,6 +2691,10 @@ def _complete_transport_request(db: _Session, treq: Any,
     durable replay protection. On failure the response is marked so the
     client knows a retry cannot be served from the pin, and the record is
     annotated for an operator.
+
+    ``assistant_message_id`` is an explicit optional override for callers
+    that already hold the trusted durable row id (the review writer); all
+    other callers keep resolving the row id from the live execution.
 
     A failed pin never causes the turn to run again: the reservation stays
     unfinished, and an unfinished reservation answers in-progress rather
@@ -2147,11 +2711,16 @@ def _complete_transport_request(db: _Session, treq: Any,
             dumped = dict(response_obj or {})
         from core import chat_transport as _transport
 
+        pinned_message_id = (
+            assistant_message_id
+            if assistant_message_id is not None
+            else _turn_message_id(
+                dumped.get("session_id"), dumped.get("execution_id"))
+        )
         _transport.complete(
             db, record,
             execution_id=dumped.get("execution_id"),
-            assistant_message_id=_turn_message_id(
-                dumped.get("session_id"), dumped.get("execution_id")),
+            assistant_message_id=pinned_message_id,
             finalized=dumped)
         _mark_replay_pin(response_obj, {"status": "pinned",
                                         "durable": True})
@@ -2226,6 +2795,10 @@ async def send_chat_message(
         if session_id == "new":
             session_id = None
 
+        # Normalize top-level attachments before hashing/serializing the
+        # idempotency payload and before dispatching context to the model.
+        _normalize_request_attachments(request)
+
         # Keyed transport idempotency (Stripe-style): reserve BEFORE any
         # execution. Same ID + same payload replays the stored finalized
         # response; same ID + different payload conflicts; same ID while
@@ -2260,6 +2833,54 @@ async def send_chat_message(
                         status_code=500,
                         detail={"error": "idempotent_replay_unavailable",
                                 "request_id": str(_req_id)})
+                _replay_ctx = (
+                    request.context if isinstance(request.context, dict) else {}
+                )
+                if (
+                    _replay_ctx.get("schedule_review") is True
+                    and _stored.get("success") is False
+                    and _stored.get("intent") == SCHEDULE_REVIEW_INTENT
+                    and _stored.get("error_code") == _SCHEDULE_REVIEW_FAILED_CODE
+                ):
+                    # A terminal review-only failure replays as the same
+                    # error status/detail -- never as success and never by
+                    # executing the review again. The key is spent; recovery
+                    # requires a fresh request ID.
+                    try:
+                        _failure_status = int(_stored.get("failure_reason"))
+                    except (TypeError, ValueError):
+                        _failure_status = 503
+                    if not 400 <= _failure_status <= 599:
+                        _failure_status = 503
+                    _failure_detail = _stored.get("message")
+                    if not isinstance(_failure_detail, str) or not _failure_detail:
+                        _failure_detail = _schedule_review_default_error_detail(
+                            _failure_status
+                        )
+                    raise HTTPException(
+                        status_code=_failure_status,
+                        detail=_failure_detail,
+                    )
+                if (
+                    _replay_ctx.get("schedule_review") is True
+                    and _stored.get("success") is True
+                    and _stored.get("intent") == SCHEDULE_REVIEW_INTENT
+                    and not _request_has_media_or_attachments(request)
+                ):
+                    _replay_metadata = {
+                        "schedule_review_request": request.message,
+                    }
+                    _pinned_message_id = getattr(
+                        _record, "assistant_message_id", None
+                    )
+                    if _pinned_message_id:
+                        _replay_metadata["schedule_review_message_id"] = str(
+                            _pinned_message_id
+                        )
+                    _stored = {
+                        **_stored,
+                        "metadata": _replay_metadata,
+                    }
                 try:
                     from core.invocation_events import (
                         record as _record_event,
@@ -2311,6 +2932,40 @@ async def send_chat_message(
                                       "a different payload; mint a new ID "
                                       "for a new turn."})
             _treq = (_record, _tenant)
+
+        # Explicit review-only turn: strict boolean opt-in from request
+        # context, handled before teach/recall/model dispatch with no workflow
+        # execution and no LLM call.
+        _schedule_review_ctx = (
+            request.context if isinstance(request.context, dict) else None
+        )
+        if (_schedule_review_ctx is not None
+                and _schedule_review_ctx.get("schedule_review") is True):
+            try:
+                _review_response = await _schedule_review_response(
+                    request=request,
+                    db=db,
+                    current_user=current_user,
+                    active_user_id=active_user_id,
+                    session_id=session_id,
+                )
+            except HTTPException as _review_error:
+                _complete_schedule_review_failure(
+                    db,
+                    _treq,
+                    _review_error,
+                    session_id=session_id,
+                )
+                raise
+            _complete_transport_request(
+                db,
+                _treq,
+                _review_response,
+                assistant_message_id=_review_response.metadata.get(
+                    "schedule_review_message_id"
+                ),
+            )
+            return _review_response
 
         # Parse optional x-atom-* routing override headers.
         try:
@@ -2451,6 +3106,158 @@ async def send_chat_message(
                     lesson=_teach_lesson,
                 )
 
+            # Approved-training recall: deterministic, read-only lookup. It is
+            # unrelated unless the supplied lookup returns a result; on a match
+            # it answers before suggestions/model. Image and attachment turns
+            # always go to the model instead.
+            _recall_notice: Optional[Dict[str, Any]] = None
+            if not _request_has_media_or_attachments(request):
+                try:
+                    import core.chat_training_recall as _recall_service
+                except Exception as import_err:  # noqa: BLE001 — absent lookup is a no-op
+                    logger.debug(f"training-recall import skipped: {import_err}")
+                    _recall_service = None
+                _recall_training = getattr(_recall_service, "recall_training", None)
+                if callable(_recall_training):
+                    try:
+                        _recall_notice = _recall_training(
+                            db,
+                            user=current_user,
+                            agent_id=_effective_agent_id,
+                            message=request.message,
+                        )
+                    except Exception as recall_err:  # noqa: BLE001 — never 500 chat
+                        logger.error(
+                            "Approved training recall failed: %s",
+                            type(recall_err).__name__,
+                        )
+                        _recognized = False
+                        _is_recall_request = getattr(
+                            _recall_service, "is_training_recall_request", None
+                        )
+                        if callable(_is_recall_request):
+                            try:
+                                _recognized = bool(
+                                    _is_recall_request(request.message)
+                                )
+                            except Exception as classify_err:  # noqa: BLE001
+                                logger.debug(
+                                    "training-recall recognition skipped: %s",
+                                    classify_err,
+                                )
+                        if _recognized:
+                            _recall_notice = {
+                                "message": (
+                                    "Approved training recall is unavailable right "
+                                    "now; no training answer was retrieved."
+                                ),
+                                "metadata": {
+                                    "status": "unavailable",
+                                    "lesson_id": None,
+                                    "agent_id": _effective_agent_id,
+                                    "revision": None,
+                                },
+                            }
+
+                _formula_outcome = _recall_notice is not None
+                _formula_missed = (
+                    _recall_notice is None
+                    or _recall_notice_status(_recall_notice)
+                    in ("unavailable", "clarification")
+                )
+                _explicit_formula_only = bool(
+                    _EXPLICIT_FORMULA_ONLY_RE.search(
+                        str(getattr(request, "message", "") or "")
+                    )
+                )
+                if _formula_missed and not (
+                    _formula_outcome and _explicit_formula_only
+                ):
+                    # Ordinary lessons: a separate read-only lookup that runs
+                    # after formula recall missed this text-only turn.  An
+                    # actual ordinary match (or conflict) wins over the miss;
+                    # otherwise the original formula outcome is kept.  A
+                    # recognized lookup failure is answered honestly here,
+                    # never handed to the reply model or lesson suggestions.
+                    try:
+                        import core.chat_lesson_lookup as _lesson_service
+                    except Exception as lesson_import_err:  # noqa: BLE001
+                        logger.debug(
+                            "ordinary-lesson import skipped: %s",
+                            lesson_import_err,
+                        )
+                        _lesson_service = None
+                    _lookup_lesson = getattr(
+                        _lesson_service, "lookup_lesson", None
+                    )
+                    _ordinary_notice: Optional[Dict[str, Any]] = None
+                    if callable(_lookup_lesson):
+                        try:
+                            _ordinary_notice = _lookup_lesson(
+                                db,
+                                user=current_user,
+                                agent_id=_effective_agent_id,
+                                message=request.message,
+                            )
+                        except Exception as lesson_err:  # noqa: BLE001
+                            logger.error(
+                                "Ordinary lesson lookup failed: %s",
+                                type(lesson_err).__name__,
+                            )
+                            _ordinary_notice = None
+                        if not isinstance(_ordinary_notice, dict):
+                            _ordinary_notice = None
+                        if _ordinary_notice is None:
+                            _ordinary_recognized = False
+                            _is_lesson_lookup = getattr(
+                                _lesson_service, "is_lesson_lookup", None
+                            )
+                            if callable(_is_lesson_lookup):
+                                try:
+                                    _ordinary_recognized = bool(
+                                        _is_lesson_lookup(request.message)
+                                    )
+                                except Exception as classify_err:  # noqa: BLE001
+                                    logger.debug(
+                                        "ordinary-lesson recognition skipped: %s",
+                                        classify_err,
+                                    )
+                            if _ordinary_recognized:
+                                _ordinary_notice = {
+                                    "message": (
+                                        "Ordinary lesson lookup is unavailable "
+                                        "right now; no lesson answer was "
+                                        "retrieved."
+                                    ),
+                                    "metadata": {
+                                        "status": "unavailable",
+                                        "lesson_id": None,
+                                        "agent_id": _effective_agent_id,
+                                        "revision": None,
+                                    },
+                                }
+                    if (
+                        _ordinary_notice is not None
+                        and _recall_notice_status(_ordinary_notice)
+                        != "unavailable"
+                    ) or not _formula_outcome:
+                        _recall_notice = _ordinary_notice
+
+            if _recall_notice is not None:
+                _recall_response = await _training_recall_response(
+                    request=request,
+                    db=db,
+                    current_user=current_user,
+                    active_user_id=active_user_id,
+                    session_id=session_id,
+                    context_with_agent=context_with_agent,
+                    canvas_id=_teaching_canvas_id,
+                    agent_id=_effective_agent_id,
+                    recall=_recall_notice,
+                )
+                _complete_transport_request(db, _treq, _recall_response)
+                return _recall_response
+
             # Detected cue → confirm-first suggestion attached to the reply.
             _teaching_suggestion: Optional[Dict[str, Any]] = None
             try:
@@ -2499,6 +3306,7 @@ async def send_chat_message(
                 routing_overrides=routing_overrides or None,
                 images=_images,
             )
+            response = _strip_untrusted_schedule_review_marker(response)
 
             # Riding the reply, not replacing it: a detected cue attaches the
             # confirm-first lesson card to whichever leg answered (LLM reply,

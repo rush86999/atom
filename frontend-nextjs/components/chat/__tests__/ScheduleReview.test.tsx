@@ -884,6 +884,172 @@ describe("ScheduleReview", () => {
     expect(mockGet).toHaveBeenCalledTimes(3);
   });
 
+  test("changes workflow after an existing match while preserving timing edits and never writing", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport, invoiceChaser]))
+      .mockResolvedValueOnce(wrap({ job_id: activeJob.job_id }))
+      .mockResolvedValueOnce(wrap(activeJob))
+      .mockResolvedValueOnce(wrap({ job_id: null }));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+
+    fireEvent.change(screen.getByLabelText("Weekday"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "11:45" } });
+    fireEvent.change(screen.getByLabelText("Time zone"), {
+      target: { value: "Europe/London" },
+    });
+    expect(mockGet).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(3);
+
+    fireEvent.click(screen.getByRole("button", { name: /change workflow/i }));
+
+    expect(screen.getByTestId("schedule-review-form")).toBeTruthy();
+    const nextSelect = screen.getByLabelText("Workflow") as HTMLSelectElement;
+    expect(nextSelect.value).toBe("");
+    expect((screen.getByLabelText("Weekday") as HTMLSelectElement).value).toBe("2");
+    expect((screen.getByLabelText("Time") as HTMLInputElement).value).toBe("11:45");
+    expect((screen.getByLabelText("Time zone") as HTMLInputElement).value).toBe(
+      "Europe/London",
+    );
+    expect(screen.queryByTestId("schedule-review-status")).toBeNull();
+    expect(screen.queryByTestId("schedule-job-id")).toBeNull();
+    expect(screen.queryByText("Active")).toBeNull();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(mockGet).toHaveBeenCalledTimes(3);
+
+    // Returning to review must not automatically re-check or recreate anything.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(mockPost).not.toHaveBeenCalled();
+
+    fireEvent.change(nextSelect, { target: { value: invoiceChaser.id } });
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      4,
+      `/api/v1/workflows/workflows/${invoiceChaser.id}/schedule/weekly-match?day_of_week=2&hour=11&minute=45&timezone=Europe%2FLondon`,
+      expect.objectContaining({ retry: false }),
+    );
+    await waitForConfirmEnabled();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("schedule-job-id")).toBeNull();
+  });
+
+  test("ignores a stale status reply after changing workflow from an existing match", async () => {
+    const staleStatus = deferred<{ data: unknown }>();
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport, invoiceChaser]))
+      .mockResolvedValueOnce(wrap({ job_id: activeJob.job_id }))
+      .mockReturnValueOnce(staleStatus.promise);
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
+    expect(screen.getByText(/Verifying status with the scheduler/i)).toBeTruthy();
+
+    const change = screen.getByRole("button", {
+      name: /change workflow/i,
+    }) as HTMLButtonElement;
+    expect(change.disabled).toBe(false);
+    fireEvent.click(change);
+
+    expect(screen.getByTestId("schedule-review-form")).toBeTruthy();
+    expect(screen.queryByTestId("schedule-review-status")).toBeNull();
+    expect(screen.queryByTestId("schedule-job-id")).toBeNull();
+
+    staleStatus.resolve(wrap(activeJob));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(screen.getByTestId("schedule-review-form")).toBeTruthy();
+    expect(screen.queryByText("Active")).toBeNull();
+    expect(screen.queryByText("Paused")).toBeNull();
+    expect(screen.queryByTestId("schedule-job-id")).toBeNull();
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("ignores a stale history reply after changing workflow and clearing the job", async () => {
+    const oldHistory = deferred<{ data: unknown }>();
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: pausedJob.job_id }))
+      .mockResolvedValueOnce(wrap(pausedJob))
+      .mockReturnValueOnce(oldHistory.promise);
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    expect(await screen.findByText("Paused")).toBeTruthy();
+
+    const audit = screen.getByTestId("schedule-audit-details") as HTMLDetailsElement;
+    fireEvent.click(within(audit).getByText("Audit details"));
+    await waitFor(() => expect(audit.open).toBe(true));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+    expect(screen.getByText("Loading job history…")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /change workflow/i }));
+    expect(screen.getByTestId("schedule-review-form")).toBeTruthy();
+    expect(screen.queryByTestId("schedule-job-id")).toBeNull();
+    expect(screen.queryByText("Loading job history…")).toBeNull();
+
+    oldHistory.resolve(
+      wrap({
+        events: [
+          { action: "created", actor_id: "stale-actor", at: "2027-01-04T14:00:00.000Z" },
+        ],
+        truncated: false,
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(screen.queryByText("stale-actor")).toBeNull();
+    expect(screen.queryAllByTestId("schedule-history-event")).toHaveLength(0);
+    expect(screen.queryByTestId("schedule-job-id")).toBeNull();
+    expect(mockGet).toHaveBeenCalledTimes(4);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("does not allow changing workflow while a pause mutation is pending", async () => {
+    const pause = deferred<{ data: unknown }>();
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: activeJob.job_id }))
+      .mockResolvedValueOnce(wrap(activeJob))
+      .mockResolvedValueOnce(wrap(pausedJob));
+    mockPost.mockReturnValueOnce(pause.promise);
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    expect(await screen.findByText("Active")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /pause schedule/i }));
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+
+    const change = screen.getByRole("button", {
+      name: /change workflow/i,
+    }) as HTMLButtonElement;
+    expect(change.disabled).toBe(true);
+    fireEvent.click(change);
+    expect(screen.queryByTestId("schedule-review-form")).toBeNull();
+    expect(screen.getByTestId("schedule-review-status")).toBeTruthy();
+
+    pause.resolve(wrap({ success: true }));
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /change workflow/i }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect(mockPost).toHaveBeenCalledTimes(1);
+  });
+
   test("resets the existing-schedule check whenever workflow, weekday, time, or timezone changes", async () => {
     mockGet
       .mockResolvedValueOnce(wrap([weeklyReport, invoiceChaser]))

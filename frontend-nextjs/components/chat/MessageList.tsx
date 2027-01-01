@@ -13,6 +13,42 @@ interface BackgroundRunState {
     since: number;
 }
 
+type MessageRenderIdentity = ChatMessageData & {
+    failureIdentity?: {
+        sessionId?: string;
+        executionId?: string;
+        errorType?: string;
+    };
+    sessionId?: string;
+};
+
+const identityString = (value: unknown): string | null =>
+    typeof value === "string" && value.length > 0 ? value : null;
+
+/** Stable React identity for a rendered bubble. A server turn's execution
+ * identity survives temporary-id -> persisted-id adoption, while the saved
+ * message id stays untouched on the message for actions (feedback, fork,
+ * regenerate, linked schedule review). Type/session/failure fields keep
+ * user/assistant rows, sessions, and retries in separate namespaces. */
+export const messageRenderKey = (message: ChatMessageData): string => {
+    const carrier = message as MessageRenderIdentity;
+    const failure = carrier.failureIdentity;
+    const executionId = identityString(carrier.executionId)
+        ?? identityString(failure?.executionId);
+    const sessionId = identityString(carrier.sessionId)
+        ?? identityString(failure?.sessionId);
+    if (executionId) {
+        return JSON.stringify([
+            "turn",
+            carrier.type,
+            sessionId,
+            executionId,
+            identityString(failure?.errorType),
+        ]) as string;
+    }
+    return JSON.stringify(["message", carrier.type, sessionId, carrier.id]) as string;
+};
+
 interface MessageListProps {
     messages: ChatMessageData[];
     currentStreamId: string | null;
@@ -80,17 +116,26 @@ export const MessageList: React.FC<MessageListProps> = ({
             data-testid="message-list"
         >
             <div className="space-y-4 w-full min-w-0 max-w-3xl mx-auto">
-                {Array.isArray(messages) && messages.map((msg) => (
-                    <ChatMessage
-                        key={msg.id}
-                        message={msg}
-                        onActionClick={handleActionClick}
-                        onFeedback={handleFeedback}
-                        onRegenerate={handleRegenerate}
-                        onFork={handleForkFromHere}
-                        onOpenInCanvas={handleOpenInCanvas}
-                    />
-                ))}
+                {Array.isArray(messages) && (() => {
+                    const seen = new Map<string, number>();
+                    return messages.map((msg) => {
+                        const baseKey = messageRenderKey(msg);
+                        const occurrence = seen.get(baseKey) ?? 0;
+                        seen.set(baseKey, occurrence + 1);
+                        const key = occurrence === 0 ? baseKey : `${baseKey}\u0000${occurrence}`;
+                        return (
+                            <ChatMessage
+                                key={key}
+                                message={msg}
+                                onActionClick={handleActionClick}
+                                onFeedback={handleFeedback}
+                                onRegenerate={handleRegenerate}
+                                onFork={handleForkFromHere}
+                                onOpenInCanvas={handleOpenInCanvas}
+                            />
+                        );
+                    });
+                })()}
 
                 {/* Show streaming message */}
                 {currentStreamId && streamingContent.get(currentStreamId) && (
@@ -104,7 +149,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                         </div>
                         <div className="min-w-0 flex-1 space-y-2 overflow-hidden">
                             <div className="font-semibold text-sm">Atom Assistant</div>
-                            <ChatMarkdown content={streamingContent.get(currentStreamId) || ""} />
+                            <ChatMarkdown content={streamingContent.get(currentStreamId) || ""} readable />
                         </div>
                     </div>
                 )}

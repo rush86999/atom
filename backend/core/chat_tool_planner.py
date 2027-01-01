@@ -11409,6 +11409,193 @@ async def _fetch_approved_public_page(url: str) -> Dict[str, Any]:
 
 _APPROVED_WEB_PAGE_SOURCE = "approved_public_page"
 _APPROVED_WEB_PAGE_EXCERPT_LIMIT = 500
+_WEB_SEARCH_RECEIPT_TYPE = "web_search"
+_WEB_SEARCH_SOURCE = "web_search"
+_WEB_SEARCH_SOURCES = frozenset({
+    "web_search", "web_search_results", "web_search_result",
+    "tavily", "tavily_web_search",
+})
+_WEB_SEARCH_EXCERPT_LIMIT = 500
+_WEB_SEARCH_MAX_RESULTS = 5
+_WEB_SEARCH_FORBIDDEN_KEYS = frozenset({
+    "query", "body", "content", "raw_body", "headers", "cookie", "cookies",
+    "authorization", "token", "api_key", "private", "error", "errors",
+    "error_message", "fault",
+})
+_WEB_SEARCH_PRIVATE_QUERY_KEYS = frozenset({
+    "token", "access_token", "refresh_token", "id_token", "auth",
+    "auth_token", "authorization", "bearer", "jwt", "api_key", "apikey",
+    "key", "secret", "client_secret", "password", "passwd", "pwd",
+    "session", "session_id", "sessionid", "sid", "sig", "signature",
+    "credential", "credentials", "private", "private_key", "user",
+    "username", "user_id", "userid", "email", "account", "account_id",
+    "accountid", "client_id", "customer", "customer_id", "phone", "code",
+    "otp", "pass",
+})
+
+
+def _web_search_private_query_name(name: Any) -> bool:
+    key = str(name or "").strip().lower().rstrip("[]")
+    if not key:
+        return False
+    if key in _WEB_SEARCH_PRIVATE_QUERY_KEYS:
+        return True
+    if any(part in key for part in (
+            "token", "secret", "password", "passwd", "passcode",
+            "credential", "signature", "private", "session",
+            "api_key", "apikey", "api-key", "access_key")):
+        return True
+    return key in ("x-api-key", "x_api_key")
+
+
+def _web_search_has_error(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    for key in ("error", "errors", "error_message", "fault"):
+        if key in payload and payload.get(key) not in (None, "", [], {}):
+            return True
+    if payload.get("ok") is False:
+        return True
+    return str(payload.get("status") or "").strip().lower() in (
+        "error", "failed", "failure")
+
+
+def _web_search_public_url(url: Any, *, strip_query: bool = False) -> str:
+    """A clean public result URL; rejects credentials/private parameters."""
+    if not isinstance(url, str):
+        return ""
+    candidate = url.strip()
+    if not candidate or any(ch.isspace() or ord(ch) < 32 for ch in candidate):
+        return ""
+    try:
+        from urllib.parse import parse_qsl, urlsplit, urlunsplit
+
+        parsed = urlsplit(candidate)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            return ""
+        if (parsed.username is not None or parsed.password is not None
+                or "@" in parsed.netloc):
+            return ""
+        if not parsed.hostname:
+            return ""
+        params = list(parse_qsl(
+            parsed.query, keep_blank_values=True))
+        if parsed.fragment and "=" in parsed.fragment:
+            params.extend(parse_qsl(
+                parsed.fragment, keep_blank_values=True))
+        for name, _value in params:
+            if _web_search_private_query_name(name):
+                return ""
+        if strip_query:
+            return urlunsplit((
+                parsed.scheme, parsed.netloc, parsed.path, "", ""))
+    except Exception:  # noqa: BLE001 — malformed URL is not evidence
+        return ""
+    return candidate
+
+
+def _web_search_result_url(url: Any) -> str:
+    """An actual public result URL, never a bare query or relative token."""
+    return _web_search_public_url(url)
+
+
+def _web_search_receipt(subject: Any = None, content: Any = None,
+                        source: Any = _WEB_SEARCH_SOURCE,
+                        read_at: Any = None, *, url: Any = None,
+                        results: Any = None) -> Dict[str, Any]:
+    """Typed receipt for successful web_search RESULTS only.
+
+    Accepts a result list/provider payload, one result dict, or a single
+    (url, content) pair. The receipt carries the actual result URL and
+    bounded text support (excerpt + hash); it never carries the query,
+    the full body, or transport/private fields.
+    """
+    import hashlib
+    from datetime import datetime, timezone
+
+    if source not in _WEB_SEARCH_SOURCES:
+        return {}
+    if url is not None:
+        subject = url
+    elif results is not None:
+        subject = results
+    if isinstance(subject, str):
+        pool = [{"url": subject, "content": content}]
+    elif isinstance(subject, dict):
+        if _web_search_has_error(subject):
+            return {}
+        if "results" in subject:
+            pool = subject.get("results") or []
+        else:
+            pool = [subject]
+    elif isinstance(subject, (list, tuple)):
+        pool = list(subject)
+    else:
+        return {}
+    entries: List[Dict[str, str]] = []
+    seen = set()
+    for item in pool if isinstance(pool, list) else []:
+        if not isinstance(item, dict) or _web_search_has_error(item):
+            continue
+        url = _web_search_result_url(item.get("url"))
+        text = str(item.get("content") or "").strip()
+        if not url or not text or url in seen:
+            continue
+        seen.add(url)
+        entries.append({
+            "url": url,
+            "content_hash": hashlib.sha256(
+                text.encode("utf-8")).hexdigest(),
+            "excerpt": text[:_WEB_SEARCH_EXCERPT_LIMIT],
+        })
+        if len(entries) >= _WEB_SEARCH_MAX_RESULTS:
+            break
+    if not entries:
+        return {}
+    first = entries[0]
+    receipt: Dict[str, Any] = {
+        "type": _WEB_SEARCH_RECEIPT_TYPE,
+        "url": first["url"],
+        "source": source,
+        "read_at": str(read_at or datetime.now(timezone.utc).isoformat()),
+        "content_hash": first["content_hash"],
+        "excerpt": first["excerpt"],
+    }
+    if len(entries) > 1:
+        receipt["results"] = entries
+    return receipt
+
+
+def _stamp_web_search_receipt(plan: Any,
+                              receipt: Dict[str, Any]) -> None:
+    """Store a web_search receipt without disturbing unrelated result meta."""
+    if not isinstance(receipt, dict) or not receipt:
+        return
+    if (receipt.get("type") != _WEB_SEARCH_RECEIPT_TYPE
+            or receipt.get("source") not in _WEB_SEARCH_SOURCES):
+        return
+    meta = getattr(plan, "_result_meta", None)
+    if not isinstance(meta, dict):
+        meta = {}
+        try:
+            plan._result_meta = meta
+        except Exception:  # noqa: BLE001
+            return
+    meta["structured_result"] = receipt
+
+
+def _clear_stale_web_search_receipt(plan: Any) -> None:
+    """Remove only a previously stamped web_search receipt; keep other meta."""
+    meta = getattr(plan, "_result_meta", None)
+    if not isinstance(meta, dict):
+        return
+    sr = meta.get("structured_result")
+    if not isinstance(sr, dict):
+        return
+    kind = sr.get("type") if sr.get("type") is not None else sr.get("kind")
+    if (kind == _WEB_SEARCH_RECEIPT_TYPE
+            or sr.get("source") in _WEB_SEARCH_SOURCES):
+        meta.pop("structured_result", None)
 
 
 def _approved_web_page_receipt(url: str, content: str,
@@ -11650,10 +11837,24 @@ async def execute_tool_plan(
                 logger.debug(f"GraphRAG context skipped: {graph_err}")
 
             if service == "web_search":
+                _clear_stale_web_search_receipt(plan)
                 res = await _mcp.web_search(query, tenant_id)
-                err = str(res.get("error") or "").strip()
-                answer = str(res.get("answer") or "").strip()
-                results = res.get("results") or []
+                if not isinstance(res, dict):
+                    res = {}
+                if _web_search_has_error(res):
+                    err = str(
+                        res.get("error") or res.get("error_message")
+                        or res.get("fault") or res.get("status")
+                        or "provider reported failure"
+                    ).strip()
+                    answer = ""
+                    results = []
+                else:
+                    err = str(res.get("error") or "").strip()
+                    answer = str(res.get("answer") or "").strip()
+                    results = res.get("results") or []
+                    if not isinstance(results, list):
+                        results = []
                 if err or not (answer or results):
                     # Search unavailable (no/invalid key) or empty — but the
                     # query names a site. The site's own /search page knows
@@ -11669,6 +11870,11 @@ async def execute_tool_plan(
                     return _with_grounding(
                         f"LIVE TOOL RESULTS (web_search, query='{query}'): unavailable — {err[:200]}"
                     )
+                _ws_receipt = _web_search_receipt(results)
+                if _ws_receipt:
+                    _stamp_web_search_receipt(plan, _ws_receipt)
+                else:
+                    _clear_stale_web_search_receipt(plan)
                 lines = []
                 if answer:
                     lines.append(f"Summary: {answer[:800]}")

@@ -2106,6 +2106,7 @@ async def propose_adaptation(
             strict_pin=strict_pin_forced,
             qualification_authority=(
                 qualification_authority if provider_model else None),
+            employee_planning=True,
         )
         try:
             if remaining is None:
