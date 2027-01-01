@@ -26,7 +26,7 @@
  *     arrival order, exactly as `useWebSocket` does.
  * A consumer therefore has to choose the lossless path deliberately.
  */
-import { useCallback, useState } from 'react';
+import { StrictMode, createElement, useCallback, useState } from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useChatInterface } from '../useChatInterface';
 
@@ -1946,6 +1946,95 @@ describe('useChatInterface — turn binding', () => {
       expect(userPrompts(result)).toEqual(['B question']);
       expect(assistantAnswers(result)).toEqual(['B saved answer']);
       expect(result.current.isProcessing).toBe(false);
+    });
+
+    it('does not restore old messages or warn when a regenerate is aborted by a genuine session switch', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/session-a')) {
+          return Promise.resolve(historyResponse(durableTurn(
+            'a-user-row',
+            'a-assistant-row',
+            'A question',
+            'A answer',
+            'exec-a-durable',
+          )));
+        }
+        if (url.includes('/api/chat/history/session-b')) {
+          return Promise.resolve(historyResponse(durableTurn(
+            'b-user-row',
+            'b-assistant-row',
+            'B question',
+            'B answer',
+            'exec-b-durable',
+          )));
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountDynamicChat('session-a');
+      await waitFor(() => expect(assistantAnswers(result)).toEqual(['A answer']));
+
+      let rejectPost!: (e: any) => void;
+      const pendingPost = new Promise<any>((_res, rej) => { rejectPost = rej; });
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') return pendingPost;
+        return Promise.resolve({ data: { success: true } });
+      });
+
+      let regenerate!: Promise<void>;
+      act(() => { regenerate = result.current.handleRegenerate('a-assistant-row'); });
+      await waitFor(() => expect(mockPost).toHaveBeenCalledWith(
+        '/api/chat/message', expect.anything(), expect.anything(),
+      ));
+
+      await act(async () => { result.current.setSessionId('session-b'); });
+      await waitFor(() => expect(assistantAnswers(result)).toEqual(['B answer']));
+
+      await act(async () => {
+        rejectPost(new Error('aborted by session switch'));
+        await regenerate;
+      });
+
+      expect(userPrompts(result)).toEqual(['B question']);
+      expect(assistantAnswers(result)).toEqual(['B answer']);
+      expect(result.current.messages.some(
+        (m: any) => m.content === 'A question' || m.content === 'A answer',
+      )).toBe(false);
+      expect(mockToastFn).not.toHaveBeenCalledWith(expect.objectContaining({
+        title: 'Regenerate failed',
+      }));
+    });
+  });
+
+  describe('agent greeting', () => {
+    it('shows the agent greeting under StrictMode effect replay after cleanup cancels the first fetch', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/agents/agent-greet')) {
+          return Promise.resolve({
+            status: 200,
+            data: { display_name: 'Ada', category: 'Research' },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = renderHook(
+        () => useChatInterface({ sessionId: null, initialAgentId: 'agent-greet' }),
+        { wrapper: ({ children }) => createElement(StrictMode, null, children) },
+      );
+
+      await waitFor(() => expect(result.current.messages).toEqual([
+        expect.objectContaining({
+          id: 'welcome',
+          content: "Hello! I'm Ada, your Research hire. How can I help you today?",
+        }),
+      ]));
     });
   });
 });

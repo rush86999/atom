@@ -208,6 +208,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     const _awaitingAuthoritativeRef = useRef(false);
     // Per-send generation so an old request's finally cannot unlock a newer turn.
     const _sendSeqRef = useRef(0);
+    // Monotonic counter for genuine conversation switches. A regenerate
+    // started in a previous conversation must not restore its exchange or
+    // warn after the switch.
+    const _sessionSwitchSeqRef = useRef(0);
     // Session id this panel itself announced (stream adoption or HTTP result).
     // Its echo back through the sessionId prop is adoption, not a session switch.
     const _announcedSessionRef = useRef<string | null>(null);
@@ -1152,6 +1156,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         while (userIdx >= 0 && messages[userIdx].type !== 'user') userIdx -= 1;
         if (userIdx < 0) return;
         const originalPrompt = messages[userIdx].content;
+        const switchSeq = _sessionSwitchSeqRef.current;
 
         // Record an implicit negative signal for the response being regenerated
         // (the user asked for a different answer = the previous one wasn't good).
@@ -1168,6 +1173,9 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         } catch {
             // Non-fatal — the regenerate still proceeds.
         }
+        // A genuine switch during the feedback call means this exchange is no
+        // longer on screen; do not mutate or re-send into the new conversation.
+        if (_sessionSwitchSeqRef.current !== switchSeq) return;
 
         // Remove everything from the user message onward (the old exchange)
         // and re-send the original prompt to get a fresh response. Save the
@@ -1179,6 +1187,9 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         // so the user doesn't lose their conversation.
         const ok = await handleSend(originalPrompt);
         if (!ok) {
+            // The switch also aborted the POST: its failure belongs to the old
+            // conversation, so never restore stale messages or warn here.
+            if (_sessionSwitchSeqRef.current !== switchSeq) return;
             setMessages(originalMessages);
             toast({
                 title: "Regenerate failed",
@@ -1306,6 +1317,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
 
         // Genuine session switch (or initial mount): an in-flight turn from the
         // previous conversation must not append to the newly selected one.
+        _sessionSwitchSeqRef.current += 1;
         _sendSeqRef.current += 1;
         _awaitingAuthoritativeRef.current = false;
         if (processingTimeoutRef.current) {
@@ -1343,38 +1355,41 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 }
             ]);
             setSessionTitle("New Chat");
-            // Chatting WITH a hire: greet as that employee, not the generic
-            // platform assistant. Falls back to the generic welcome if the
-            // agent can't be fetched.
-            if (initialAgentId) {
-                let cancelled = false;
-                import('../../lib/api-client').then(({ apiClient }) => {
-                    apiClient.get(`/api/agents/${initialAgentId}`, {
-                        timeout: 5000,
-                        // @ts-ignore
-                        retry: false
-                    })
-                        .then((resp: any) => {
-                            if (cancelled) return;
-                            const a = resp?.data?.data ?? resp?.data;
-                            const name = a?.display_name || a?.name;
-                            if (!name) return;
-                            const role = a?.category ? `${a.category} ` : "";
-                            setMessages([
-                                {
-                                    id: "welcome",
-                                    type: "assistant",
-                                    content: `Hello! I'm ${name}, your ${role}hire. How can I help you today?`,
-                                    timestamp: new Date(),
-                                }
-                            ]);
-                        })
-                        .catch(() => { /* keep generic welcome */ });
-                });
-                return () => { cancelled = true; };
-            }
         }
     }, [sessionId, initialAgentId, loadSessionHistory]);
+
+    // Chatting WITH a hire: greet as that employee, not the generic platform
+    // assistant. Kept in its own effect so StrictMode's mount → cleanup →
+    // replay cancels the first fetch and still issues the second, without
+    // bypassing the session-switch guard above.
+    useEffect(() => {
+        if (resolveSession(sessionId) || !initialAgentId) return;
+        let cancelled = false;
+        import('../../lib/api-client').then(({ apiClient }) => {
+            apiClient.get(`/api/agents/${initialAgentId}`, {
+                timeout: 5000,
+                // @ts-ignore
+                retry: false
+            })
+                .then((resp: any) => {
+                    if (cancelled) return;
+                    const a = resp?.data?.data ?? resp?.data;
+                    const name = a?.display_name || a?.name;
+                    if (!name) return;
+                    const role = a?.category ? `${a.category} ` : "";
+                    setMessages([
+                        {
+                            id: "welcome",
+                            type: "assistant",
+                            content: `Hello! I'm ${name}, your ${role}hire. How can I help you today?`,
+                            timestamp: new Date(),
+                        }
+                    ]);
+                })
+                .catch(() => { /* keep generic welcome */ });
+        });
+        return () => { cancelled = true; };
+    }, [sessionId, initialAgentId]);
 
     const loadSessionHistoryRef = useRef<((sid: string) => Promise<void>) | null>(null);
     const toastRef = useRef(toast);
