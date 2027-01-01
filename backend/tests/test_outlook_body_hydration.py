@@ -293,3 +293,177 @@ def test_exact_subject_miss_does_not_open_or_ingest_other_mail():
         assert expected_status in result
         fetch_body.assert_not_awaited()
         broad.assert_not_awaited()
+
+
+def test_unquoted_exact_subject_equality_request_asks_for_quoted_subject_before_search():
+    from unittest.mock import AsyncMock
+    from integrations.outlook_service import outlook_service
+
+    graph = AsyncMock()
+    search = AsyncMock()
+    fetch_body = AsyncMock()
+    ingest = AsyncMock()
+    with (
+        patch.object(outlook_service, "_make_graph_request", graph),
+        patch.object(outlook_service, "search_emails", search),
+        patch.object(outlook_service, "get_email_by_id", fetch_body),
+        patch.object(planner, "_ingested_mailbox_lines", ingest),
+        patch.object(planner, "_mailbox_ingest_core", ingest),
+        patch.object(planner, "_memory_search_block", ingest),
+    ):
+        result = asyncio.run(execute_tool_plan(
+            ToolPlan(use_tool=True, service="outlook", intent="search", query="Fixture 27"),
+            "synthetic-user",
+            context={
+                "message": (
+                    "Search only for exact subject equality with Fixture 27. Report the count."
+                ),
+            },
+        ))
+
+    graph.assert_not_awaited()
+    search.assert_not_awaited()
+    fetch_body.assert_not_awaited()
+    ingest.assert_not_awaited()
+    assert "exact subject equality" in result.lower()
+    assert "quotes" in result.lower()
+    assert "matches=" not in result
+
+
+def test_exact_subject_request_after_unrelated_negation_fails_closed_before_search():
+    from unittest.mock import AsyncMock
+    from integrations.outlook_service import outlook_service
+
+    graph = AsyncMock()
+    search = AsyncMock()
+    fetch_body = AsyncMock()
+    ingest = AsyncMock()
+    with (
+        patch.object(outlook_service, "_make_graph_request", graph),
+        patch.object(outlook_service, "search_emails", search),
+        patch.object(outlook_service, "get_email_by_id", fetch_body),
+        patch.object(planner, "_ingested_mailbox_lines", ingest),
+        patch.object(planner, "_mailbox_ingest_core", ingest),
+        patch.object(planner, "_memory_search_block", ingest),
+    ):
+        result = asyncio.run(execute_tool_plan(
+            ToolPlan(use_tool=True, service="outlook", intent="search", query="Fixture 27"),
+            "synthetic-user",
+            context={
+                "message": (
+                    "Do not broaden the search; use exact subject equality with Fixture 27."
+                ),
+            },
+        ))
+
+    graph.assert_not_awaited()
+    search.assert_not_awaited()
+    fetch_body.assert_not_awaited()
+    ingest.assert_not_awaited()
+    assert "exact subject equality" in result.lower()
+    assert "quotes" in result.lower()
+    assert "matches=" not in result
+
+
+def test_unquoted_subject_starting_with_unknown_asks_before_search():
+    from unittest.mock import AsyncMock
+    from integrations.outlook_service import outlook_service
+
+    graph = AsyncMock()
+    search = AsyncMock()
+    fetch_body = AsyncMock()
+    ingest = AsyncMock()
+    with (
+        patch.object(outlook_service, "_make_graph_request", graph),
+        patch.object(outlook_service, "search_emails", search),
+        patch.object(outlook_service, "get_email_by_id", fetch_body),
+        patch.object(planner, "_ingested_mailbox_lines", ingest),
+        patch.object(planner, "_mailbox_ingest_core", ingest),
+        patch.object(planner, "_memory_search_block", ingest),
+    ):
+        result = asyncio.run(execute_tool_plan(
+            ToolPlan(use_tool=True, service="outlook", intent="search", query="Fixture 27"),
+            "synthetic-user",
+            context={
+                "message": (
+                    "Read the email with exact subject Unknown invoice. Do not search broadly."
+                ),
+            },
+        ))
+
+    graph.assert_not_awaited()
+    search.assert_not_awaited()
+    fetch_body.assert_not_awaited()
+    ingest.assert_not_awaited()
+    assert "exact subject equality" in result.lower()
+    assert "quotes" in result.lower()
+    assert "matches=" not in result
+
+
+def test_multiple_quoted_exact_subjects_ask_for_one_subject_before_search():
+    from unittest.mock import AsyncMock
+    from integrations.outlook_service import outlook_service
+
+    graph = AsyncMock()
+    search = AsyncMock()
+    fetch_body = AsyncMock()
+    ingest = AsyncMock()
+    with (
+        patch.object(outlook_service, "_make_graph_request", graph),
+        patch.object(outlook_service, "search_emails", search),
+        patch.object(outlook_service, "get_email_by_id", fetch_body),
+        patch.object(planner, "_ingested_mailbox_lines", ingest),
+        patch.object(planner, "_mailbox_ingest_core", ingest),
+        patch.object(planner, "_memory_search_block", ingest),
+    ):
+        result = asyncio.run(execute_tool_plan(
+            ToolPlan(use_tool=True, service="outlook", intent="search", query="Fixture"),
+            "synthetic-user",
+            context={
+                "message": (
+                    'Search exact subject "Fixture 26" or exact subject '
+                    '“Fixture 27”. Report the count.'
+                ),
+            },
+        ))
+
+    graph.assert_not_awaited()
+    search.assert_not_awaited()
+    fetch_body.assert_not_awaited()
+    ingest.assert_not_awaited()
+    assert "multiple" in result.lower()
+    assert "quotes" in result.lower()
+    assert "matches=" not in result
+
+
+def test_unknown_exact_subject_allows_requested_keyword_search():
+    from unittest.mock import AsyncMock
+    from integrations.outlook_service import outlook_service
+
+    for message in (
+        "I don’t know the exact subject; search for Fixture 27.",
+        "Exact subject unknown; search for Fixture 27.",
+        "The exact subject is unknown. Search for Fixture 27.",
+        "The exact subject is unknown, so search for Fixture 27.",
+        "The exact subject is unknown so search for Fixture 27.",
+        "The exact subject is unknown — search for Fixture 27.",
+        "The exact subject is unknown: search for Fixture 27.",
+    ):
+        with (
+            patch.object(outlook_service, "search_emails", AsyncMock(return_value=[])) as search,
+            patch.object(outlook_service, "search_emails_by_exact_subject", AsyncMock()) as exact,
+            patch.object(outlook_service, "get_email_by_id", AsyncMock()) as fetch_body,
+            patch.object(planner, "_ingested_mailbox_lines", return_value=[]),
+            patch.object(planner, "_mailbox_ingest_core", AsyncMock(return_value=None)),
+            patch.object(planner, "_memory_search_block", AsyncMock(return_value="")),
+        ):
+            result = asyncio.run(execute_tool_plan(
+                ToolPlan(use_tool=True, service="outlook", intent="search", query="Fixture 27"),
+                "synthetic-user",
+                context={"message": message},
+            ))
+
+        search.assert_awaited()
+        exact.assert_not_awaited()
+        fetch_body.assert_not_awaited()
+        assert "please provide the exact subject" not in (result or "").lower()
