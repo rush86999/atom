@@ -9,6 +9,7 @@ import { getOpenCanvasChatContext } from "@/hooks/useCanvasStateRegistration";
 import { chatTurnTouchedCanvas, syncCanvasFromStore } from "@/lib/canvasSync";
 import { useTurnStream } from "@/hooks/chat/useTurnStream";
 import { explicitPartialOutcome } from "@/hooks/chat/partialOutcome";
+import { resolveSession } from "@/hooks/chat/turnBinding";
 
 interface UseChatInterfaceProps {
     sessionId: string | null;
@@ -42,6 +43,10 @@ type TurnBoundMessage = ChatMessageData & {
     /** Exact identity of a persisted failure, so its synthetic POST bubble and
      * durable history row converge in either arrival order. */
     failureIdentity?: FailureIdentity;
+    /** This panel's own optimistic user prompt (not yet confirmed by history). */
+    localOptimistic?: boolean;
+    /** Answer text confirmed by this panel's authoritative HTTP response. */
+    authoritative?: boolean;
 };
 
 type FailureIdentity = {
@@ -126,7 +131,10 @@ const resolvedAssistant = (messages: TurnBoundMessage[], execution: string) =>
 
 const mergeSavedAssistant = (saved: TurnBoundMessage, live: TurnBoundMessage): TurnBoundMessage => ({
     ...saved,
-    actions: live.actions ?? saved.actions,
+    // The durable saved answer wins over a differing live/HTTP body so the
+    // panel matches what a reload reads from history.
+    ...(live.authoritative ? { authoritative: true } : {}),
+    actions: saved.actions?.length ? saved.actions : live.actions,
     model: live.model ?? saved.model,
     provider: live.provider ?? saved.provider,
     memoryContext: live.memoryContext ?? saved.memoryContext,
@@ -200,6 +208,19 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     const _awaitingAuthoritativeRef = useRef(false);
     // Per-send generation so an old request's finally cannot unlock a newer turn.
     const _sendSeqRef = useRef(0);
+    // Session id this panel itself announced (stream adoption or HTTP result).
+    // Its echo back through the sessionId prop is adoption, not a session switch.
+    const _announcedSessionRef = useRef<string | null>(null);
+    // Last session/agent pair the mount/switch effect actually handled. Keeps
+    // rerenders with an unstable callback identity from re-running the switch.
+    const _sessionEffectKeyRef = useRef<{ sessionId: string | null; initialAgentId?: string | null } | null>(null);
+    // Monotonic per-history-request guard so a late response from an old
+    // session (or an older refresh) cannot overwrite the current transcript.
+    const _historyRequestSeqRef = useRef(0);
+    // Same guard for the title fetch, which has its own request lifetime.
+    const _titleRequestSeqRef = useRef(0);
+    const turnRef = useRef<{ localExecution: () => string | null } | null>(null);
+    const sessionIdRef = useRef(sessionId);
 
     // Turn ownership (which execution this panel's POST is waiting on, which
     // session it is showing, how many frames it declined to bind) lives in
@@ -244,10 +265,24 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             : prev);
     }, []);
 
-    const loadSessionHistory = useCallback(async (sid: string) => {
+    const announceSession = useCallback((sid: string) => {
+        if (onSessionCreated && sid && sid !== "new" && sid !== "unknown") {
+            _announcedSessionRef.current = sid;
+        }
+        onSessionCreated?.(sid);
+    }, [onSessionCreated]);
+
+    const loadSessionHistory = useCallback(async (sid: string, opts?: { silent?: boolean; selfAdoption?: boolean }) => {
+        const requestSeq = ++_historyRequestSeqRef.current;
+        const silent = opts?.silent === true;
+        const isSelfAdoption = opts?.selfAdoption === true;
+        const isCurrent = () => _historyRequestSeqRef.current === requestSeq
+            && resolveSession(sessionIdRef.current) === resolveSession(sid);
         try {
-            setIsProcessing(true);
-            setStatusMessage("Loading history...");
+            if (!silent) {
+                setIsProcessing(true);
+                setStatusMessage("Loading history...");
+            }
             const { apiClient } = await import('../../lib/api-client');
             let response: any;
             try {
@@ -257,6 +292,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     retry: false
                 });
             } catch (error: any) {
+                if (!isCurrent()) return;
                 // The backend tolerates most history failures (200 + empty)
                 // so this catch only runs on transport/403/5xx.
                 console.error("Failed to load history:", error);
@@ -278,10 +314,22 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 return;
             }
 
+            if (!isCurrent()) return;
             if (response && response.status === 200) {
                 const data = response.data || {};
                 if (data.messages && Array.isArray(data.messages)) {
                     const chatMessages: TurnBoundMessage[] = [];
+                    // Executions whose durable USER prompt is present in history.
+                    // Used to replace, not duplicate, this panel's optimistic prompt.
+                    const savedPromptExecutions = new Set<string>();
+                    // On self adoption the live transcript already holds this
+                    // panel's turn(s). History can only be merged into it through
+                    // a reliable identity (execution id); never by matching text.
+                    // If any saved turn cannot be paired that way, skip the merge
+                    // entirely and keep the live transcript, which already has no
+                    // duplicates.
+                    let pendingPrompt = false;
+                    let skipSelfAdoptionMerge = false;
 
                     data.messages.forEach((historyItem: any, idx: number) => {
                         const responseObject = historyItem.response && typeof historyItem.response === 'object'
@@ -302,10 +350,29 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                             errorType: errorCode,
                         } : undefined;
 
+                        const assistantContent = historyItem.response?.message || historyItem.response;
+                        const hasAssistantContent = !!assistantContent && (
+                            typeof assistantContent === 'string'
+                            || (typeof assistantContent === 'object' && !!assistantContent.message)
+                        );
+
+                        if (isSelfAdoption && hasAssistantContent && !executionId) {
+                            skipSelfAdoptionMerge = true;
+                        }
+                        if (isSelfAdoption && hasAssistantContent && executionId
+                            && !pendingPrompt && !historyItem.message) {
+                            // A saved answer without its own saved prompt would
+                            // be prepended ahead of the live prompt it belongs to.
+                            skipSelfAdoptionMerge = true;
+                        }
+
                         // Prefer the durable backend message id (needed by
                         // fork-from-here); fall back to a positional id for
                         // legacy payloads that don't carry one.
                         if (historyItem.message) {
+                            if (isSelfAdoption && pendingPrompt) {
+                                skipSelfAdoptionMerge = true;
+                            }
                             chatMessages.push({
                                 id: historyItem.id || `msg_user_${idx}`,
                                 type: "user",
@@ -313,9 +380,19 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 timestamp: new Date(historyItem.timestamp || Date.now()),
                                 actions: [],
                             });
+                            if (executionId) savedPromptExecutions.add(executionId);
+                            // A split user row is paired with the next row's
+                            // reply; a combined legacy row already has one.
+                            pendingPrompt = !hasAssistantContent;
                         }
 
-                        const assistantContent = historyItem.response?.message || historyItem.response;
+                        if (hasAssistantContent) {
+                            if (executionId && pendingPrompt) {
+                                savedPromptExecutions.add(executionId);
+                            }
+                            pendingPrompt = false;
+                        }
+
                         const assistantActions = historyItem.response?.suggested_actions || historyItem.response?.metadata?.actions || [];
                         // Guarded: only the saved turn's response.metadata may
                         // supply document links; malformed/missing data is
@@ -364,34 +441,92 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                             });
                         }
                     });
+                    if (isSelfAdoption && pendingPrompt) {
+                        skipSelfAdoptionMerge = true;
+                    }
 
-                    // MERGE, don't replace: history is fetched asynchronously —
-                    // if the user already sent a message while it was loading,
-                    // that optimistic message (ids are Date.now() strings,
-                    // never `msg_*_${idx}`) must survive the history landing,
-                    // otherwise sends during history load silently vanish.
-                    const historyFailureIdentities = chatMessages
-                        .map((m) => m.failureIdentity)
-                        .filter((identity): identity is FailureIdentity => !!identity);
-                    const historyAnswerExecutions = new Set(chatMessages
-                        .filter((m) => m.type === "assistant" && m.executionId)
-                        .map((m) => m.executionId));
-                    const historyIds = new Set(chatMessages.map((m) => m.id));
-                    setMessages((prev) => [
-                        ...chatMessages.map(saved => {
-                            const live = saved.type === "assistant" && saved.executionId
-                                ? resolvedAssistant(prev, saved.executionId) : undefined;
-                            return live ? mergeSavedAssistant(saved, live) : saved;
-                        }),
-                        ...prev.filter((m) => !historyIds.has(m.id)
-                            && !(m.type === "assistant" && m.executionId
-                                && historyAnswerExecutions.has(m.executionId))
-                            && !historyFailureIdentities.some((identity) =>
-                                sameFailureIdentity(m.failureIdentity, identity))),
-                    ]);
+                    // A saved turn without a reliable identity cannot safely
+                    // replace anything in the live transcript.
+                    if (!(isSelfAdoption && skipSelfAdoptionMerge)) {
+                        // MERGE, don't replace: history is fetched asynchronously —
+                        // if the user already sent a message while it was loading,
+                        // that optimistic message (ids are Date.now() strings,
+                        // never `msg_*_${idx}`) must survive the history landing,
+                        // otherwise sends during history load silently vanish.
+                        const historyFailureIdentities = chatMessages
+                            .map((m) => m.failureIdentity)
+                            .filter((identity): identity is FailureIdentity => !!identity);
+                        const historyReplyExecutions = new Set(chatMessages
+                            .filter((m) => (m.type === "assistant" || m.type === "error") && m.executionId)
+                            .map((m) => m.executionId));
+                        const historyIds = new Set(chatMessages.map((m) => m.id));
+                        setMessages((prev) => {
+                            const localExecution = turnRef.current?.localExecution() ?? null;
+                            if (isSelfAdoption) {
+                                const savedExecutionIds = new Set([
+                                    ...savedPromptExecutions,
+                                    ...historyReplyExecutions,
+                                ]);
+                                if (savedExecutionIds.size > 0) {
+                                    const attributable = prev.some((m) =>
+                                        (m.type === "assistant" && !!m.executionId
+                                            && savedExecutionIds.has(m.executionId))
+                                        || (m.type === "error" && !!m.failureIdentity?.executionId
+                                            && savedExecutionIds.has(m.failureIdentity.executionId)))
+                                        || (!!localExecution && savedExecutionIds.has(localExecution));
+                                    if (!attributable) return prev;
+                                }
+                            }
+                            // A durable history row for a turn this panel also shows
+                            // optimistically has two identities for its prompt (the
+                            // durable id and this panel's local id). Keep the durable
+                            // prompt and drop the optimistic duplicate, pairing by the
+                            // reply execution (assistant or failure) rather than text.
+                            const localPromptIdsToDrop = new Set<string>();
+                            const dropPromptBefore = (index: number) => {
+                                for (let j = index - 1; j >= 0; j -= 1) {
+                                    const candidate = prev[j];
+                                    if (candidate.type === "user") {
+                                        if (candidate.localOptimistic) localPromptIdsToDrop.add(candidate.id);
+                                        return;
+                                    }
+                                }
+                            };
+                            prev.forEach((m, index) => {
+                                const execution = m.executionId
+                                    || (m.type === "error" ? m.failureIdentity?.executionId : undefined);
+                                if (!execution || !savedPromptExecutions.has(execution)) return;
+                                dropPromptBefore(index);
+                            });
+                            if (localExecution && savedPromptExecutions.has(localExecution)
+                                && !prev.some((m) => m.executionId === localExecution
+                                    || m.failureIdentity?.executionId === localExecution)) {
+                                dropPromptBefore(prev.length);
+                            }
+                            return [
+                                ...chatMessages.map(saved => {
+                                    if (saved.type !== "assistant" || !saved.executionId) return saved;
+                                    const live = prev.find(m => m.type === "assistant"
+                                            && m.executionId === saved.executionId && m.authoritative)
+                                        ?? resolvedAssistant(prev, saved.executionId);
+                                    return live ? mergeSavedAssistant(saved, live) : saved;
+                                }),
+                                ...prev.filter((m) => !historyIds.has(m.id)
+                                    && !localPromptIdsToDrop.has(m.id)
+                                    && !((m.type === "assistant" || m.type === "error")
+                                        && !!m.executionId
+                                        && historyReplyExecutions.has(m.executionId))
+                                    && !(m.type === "error" && !!m.failureIdentity?.executionId
+                                        && historyReplyExecutions.has(m.failureIdentity.executionId))
+                                    && !historyFailureIdentities.some((identity) =>
+                                        sameFailureIdentity(m.failureIdentity, identity))),
+                            ];
+                        });
+                    }
                 }
             }
         } catch (error: any) {
+            if (!isCurrent()) return;
             console.error("Failed to load history:", error);
             if (error?.response?.status === 403) {
                 // 403 = this session id belongs to another account (a stale id
@@ -409,7 +544,9 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 variant: "warning",
             });
         } finally {
-            setIsProcessing(false);
+            if (!silent && isCurrent() && !_awaitingAuthoritativeRef.current) {
+                setIsProcessing(false);
+            }
         }
     }, [onSessionCreated, toast]);
 
@@ -452,12 +589,13 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         // Clear any prior provider-error banner before attempting another send.
         setProviderError(null);
 
-        const userMsg: ChatMessageData = {
+        const userMsg: TurnBoundMessage = {
             id: Date.now().toString(),
             type: "user",
             content: effectiveInput,
             timestamp: new Date(),
             images,
+            localOptimistic: true,
         } as any;
 
         const sendSeq = ++_sendSeqRef.current;
@@ -582,7 +720,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     processingTimeoutRef.current = null;
                 }
                 if (data.session_id && data.session_id !== "unknown") {
-                    onSessionCreated?.(data.session_id);
+                    announceSession(data.session_id);
                 }
                 const busyExecutionId = data.execution_id;
                 // Prefer the execution this panel actually bound its stream to;
@@ -658,7 +796,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 // so propagate the real session id — otherwise a reload loses
                 // the conversation entirely.
                 if (data.session_id && data.session_id !== "unknown") {
-                    onSessionCreated?.(data.session_id);
+                    announceSession(data.session_id);
                 }
                 const refusalPrefix = noSuitableModel
                     ? "no-suitable-configured-model"
@@ -683,7 +821,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     processingTimeoutRef.current = null;
                 }
                 if (data.session_id && data.session_id !== "unknown") {
-                    onSessionCreated?.(data.session_id);
+                    announceSession(data.session_id);
                 }
                 discardPendingDraft(turn.localExecution());
                 setMessages(prev => [...prev, {
@@ -706,7 +844,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     processingTimeoutRef.current = null;
                 }
                 if (data.session_id && data.session_id !== "unknown") {
-                    onSessionCreated?.(data.session_id);
+                    announceSession(data.session_id);
                 }
                 discardPendingDraft(turn.localExecution());
                 setMessages(prev => [...prev, {
@@ -738,7 +876,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     processingTimeoutRef.current = null;
                 }
                 if (data.session_id && data.session_id !== "unknown") {
-                    onSessionCreated?.(data.session_id);
+                    announceSession(data.session_id);
                 }
                 // The draft on screen is keyed by the execution this panel's own
                 // POST bound to. The response may omit that id or echo a
@@ -797,7 +935,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
 
             if (data.success && data.message) {
                 if (data.session_id && data.session_id !== sessionId && data.session_id !== "new") {
-                    onSessionCreated?.(data.session_id);
+                    announceSession(data.session_id);
                 }
 
                 // A forked background run: bind the pending indicator to
@@ -839,6 +977,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     type: "assistant",
                     content: data.message,
                     timestamp: new Date(),
+                    authoritative: true,
                     actions: data.metadata?.actions || data.suggested_actions || [],
                     model: data.model,
                     provider: data.provider,
@@ -872,11 +1011,12 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     // A session-history request can already contain the saved
                     // reply even while this POST is settling. Its assistant
                     // row carries the same execution and the durable ID.
-                    const saved = executionId ? resolvedAssistant(prev, executionId) : undefined;
-                    if (saved && executionId) {
+                    const savedExecutionId = executionId || turn.localExecution() || undefined;
+                    const saved = savedExecutionId ? resolvedAssistant(prev, savedExecutionId) : undefined;
+                    if (saved && savedExecutionId) {
                         const confirmed = mergeSavedAssistant(saved, agentMsg);
                         return prev.filter(m => m.type !== "assistant"
-                            || m.id !== streamBubbleId(executionId))
+                            || m.id !== streamBubbleId(savedExecutionId))
                             .map(m => m === saved ? confirmed : m);
                     }
                     return turn.converge(prev, {
@@ -894,6 +1034,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         // The HTTP response is the authoritative result: the
                         // streamed draft is no longer pending.
                         pending: false,
+                        authoritative: true,
                     }) ?? [...prev, agentMsg];
                 });
                 // Mark this generation as REST-fulfilled so the WebSocket
@@ -1123,27 +1264,76 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     }, [initialAgentId]);
 
     useEffect(() => {
-        if (sessionId && sessionId !== "new") {
-            // BUG-106: Clear messages immediately so the previous session's
-            // conversation doesn't flash during the async history fetch.
-            setMessages([]);
-            setIsProcessing(false);
-            // A background run bound to the OLD session must not leak into
-            // this one.
-            setBackgroundRun(null);
-            loadSessionHistory(sessionId);
+        const last = _sessionEffectKeyRef.current;
+        if (last && last.sessionId === sessionId && last.initialAgentId === initialAgentId) {
+            return;
+        }
+        _sessionEffectKeyRef.current = { sessionId, initialAgentId };
+        sessionIdRef.current = sessionId;
+        _historyRequestSeqRef.current += 1;
+        const titleRequestSeq = ++_titleRequestSeqRef.current;
+        const realSession = resolveSession(sessionId);
+        const announcedSession = _announcedSessionRef.current;
+        _announcedSessionRef.current = null;
+
+        const fetchTitle = (sid: string) => {
+            const isCurrentTitle = () => _titleRequestSeqRef.current === titleRequestSeq
+                && resolveSession(sessionIdRef.current) === resolveSession(sid);
             import('../../lib/api-client').then(({ apiClient }) => {
-                apiClient.get(`/api/chat/sessions/${sessionId}?user_id=${getCurrentUserId()}`, {
+                if (!isCurrentTitle()) return;
+                apiClient.get(`/api/chat/sessions/${sid}?user_id=${getCurrentUserId()}`, {
                     timeout: 5000,
                     // @ts-ignore
                     retry: false
                 })
                     .then((resp: any) => {
+                        if (!isCurrentTitle()) return;
                         const data = resp.data || resp;
                         if (data.title) setSessionTitle(data.title);
                     }).catch((e: any) => console.log("Bg fetch title error", e));
             });
+        };
+
+        if (realSession && announcedSession === realSession) {
+            // The sessionId prop is the echo of the session THIS panel just
+            // created/adopted for its own turn. Keep the optimistic prompt,
+            // streamed draft and processing lock; refresh history silently so
+            // its merge converges with (never clears) that turn.
+            loadSessionHistory(realSession, { silent: true, selfAdoption: true });
+            fetchTitle(realSession);
+            return;
+        }
+
+        // Genuine session switch (or initial mount): an in-flight turn from the
+        // previous conversation must not append to the newly selected one.
+        _sendSeqRef.current += 1;
+        _awaitingAuthoritativeRef.current = false;
+        if (processingTimeoutRef.current) {
+            clearTimeout(processingTimeoutRef.current);
+            processingTimeoutRef.current = null;
+        }
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort();
+            abortControllerRef.current = null;
+        }
+        _pendingStepsRef.current = [];
+
+        if (realSession) {
+            // BUG-106: Clear messages immediately so the previous session's
+            // conversation doesn't flash during the async history fetch.
+            setMessages([]);
+            setIsProcessing(false);
+            // Do not keep showing the previous conversation's title while the
+            // new session's title is loading (or if that request is rejected).
+            setSessionTitle("Current Session");
+            // A background run bound to the OLD session must not leak into
+            // this one.
+            setBackgroundRun(null);
+            loadSessionHistory(realSession);
+            fetchTitle(realSession);
         } else {
+            setIsProcessing(false);
+            setBackgroundRun(null);
             setMessages([
                 {
                     id: "welcome",
@@ -1188,7 +1378,6 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
 
     const loadSessionHistoryRef = useRef<((sid: string) => Promise<void>) | null>(null);
     const toastRef = useRef(toast);
-    const sessionIdRef = useRef(sessionId);
     const _pendingStepsRef2 = _pendingStepsRef;
     useEffect(() => {
         loadSessionHistoryRef.current = loadSessionHistory;
@@ -1202,7 +1391,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     const turn = useTurnStream<TurnBoundMessage>({
         sessionId,
         isBusy: isProcessing,
-        onSessionAdopted: (sid) => { onSessionCreated?.(sid); },
+        onSessionAdopted: (sid) => { announceSession(sid); },
         onContinuation: (msg) => {
             // A background turn continuation landed (an edit finished after the
             // interactive turn ended): refresh history so the late assistant
@@ -1410,6 +1599,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         },
     });
 
+    turnRef.current = turn;
     // The socket this surface uses is the one useTurnStream opened. Taking it
     // from there is what keeps /chat at one socket per panel.
     const { isConnected, streamingContent, subscribe } = turn.socket;

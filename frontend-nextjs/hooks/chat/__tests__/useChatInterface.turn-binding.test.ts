@@ -26,6 +26,7 @@
  *     arrival order, exactly as `useWebSocket` does.
  * A consumer therefore has to choose the lossless path deliberately.
  */
+import { useCallback, useState } from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useChatInterface } from '../useChatInterface';
 
@@ -1572,6 +1573,379 @@ describe('useChatInterface — turn binding', () => {
       expect(result.current.messages.filter((m: any) => m.type === 'error')).toHaveLength(1);
       expect(result.current.isProcessing).toBe(false);
       expect(findByExecution(result, 'exec-timeout-reject')).toBeUndefined();
+    });
+  });
+
+  describe('new session adoption and genuine session switches', () => {
+    const WELCOME_ID = 'welcome';
+    const PROVISIONAL_ANSWER = 'Provisional streamed draft';
+    const FINAL_ANSWER = 'Final confirmed answer';
+
+    /** A parent that applies onSessionCreated back into the sessionId prop. */
+    const mountDynamicChat = (initialSessionId: string | null) =>
+      renderHook(() => {
+        const [sessionId, setSessionId] = useState<string | null>(initialSessionId);
+        const onSessionCreated = useCallback((next: string) => setSessionId(next), []);
+        const chat = useChatInterface({
+          sessionId,
+          initialAgentId: null,
+          onSessionCreated,
+        });
+        return { ...chat, sessionId, setSessionId };
+      });
+
+    const startPendingPost = async (result: { current: any }, prompt: string) => {
+      await act(async () => { result.current.setInput(prompt); });
+      let resolvePost!: (v: any) => void;
+      const pendingPost = new Promise<any>((res) => { resolvePost = res; });
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') return pendingPost;
+        return Promise.resolve({ data: { success: true } });
+      });
+      act(() => { void result.current.handleSend(); });
+      await waitFor(() => expect(mockPost).toHaveBeenCalledWith(
+        '/api/chat/message', expect.anything(), expect.anything(),
+      ));
+      return (data: any) => resolvePost(data);
+    };
+
+    /** Real history shape: one user row (no execution id) and one assistant
+     * row carrying the response and execution id, with distinct row ids. */
+    const durableTurn = (
+      userId: string,
+      assistantId: string,
+      prompt: string,
+      answer: string,
+      executionId: string,
+    ) => [
+      { id: userId, role: 'user', message: prompt },
+      {
+        id: assistantId,
+        role: 'assistant',
+        execution_id: executionId,
+        response: { message: answer, success: true },
+      },
+    ];
+
+    const historyResponse = (messages: any[]) => ({
+      status: 200,
+      data: { messages },
+    });
+
+    const userPrompts = (result: { current: any }) =>
+      result.current.messages
+        .filter((m: any) => m.type === 'user')
+        .map((m: any) => m.content);
+
+    const assistantAnswers = (result: { current: any }) =>
+      result.current.messages
+        .filter((m: any) => m.type === 'assistant' && m.id !== WELCOME_ID)
+        .map((m: any) => m.content);
+
+    it('keeps one prompt and one final answer across streamed first-turn adoption and history reload', async () => {
+      const prompt = 'First question';
+      const executionId = 'exec-adopt';
+      const durableRows = durableTurn(
+        'history-user-first',
+        'history-assistant-first',
+        prompt,
+        FINAL_ANSWER,
+        executionId,
+      );
+      let resolveAdoptionHistory!: (v: any) => void;
+      const adoptionHistory = new Promise<any>((res) => { resolveAdoptionHistory = res; });
+      let serveReload = false;
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return serveReload
+            ? Promise.resolve(historyResponse(durableRows))
+            : adoptionHistory;
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'First chat' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result, unmount } = mountDynamicChat('new');
+      const resolvePost = await startPendingPost(result, prompt);
+
+      // The stream's first frame adopts the real session; the parent echoes it
+      // back as a sessionId prop change while the turn is still in flight.
+      emit(token(executionId, 'Provisional ', 'real-session'));
+      await waitFor(() => expect(result.current.sessionId).toBe('real-session'));
+
+      expect(userPrompts(result)).toEqual([prompt]);
+      expect(assistantAnswers(result)).toEqual(['Provisional ']);
+      expect(result.current.isProcessing).toBe(true);
+
+      emitBurst([
+        token(executionId, 'streamed ', 'real-session'),
+        token(executionId, 'draft', 'real-session'),
+        tokenDone(executionId, PROVISIONAL_ANSWER, 'real-session'),
+      ]);
+      expect(findByExecution(result, executionId)?.content).toBe(PROVISIONAL_ANSWER);
+
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: true,
+            message: FINAL_ANSWER,
+            session_id: 'real-session',
+            execution_id: executionId,
+            suggested_actions: ['Review sources'],
+          },
+        });
+      });
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+
+      // Deliver the adopted session's two-row history whenever (or whether) it
+      // was requested; message integrity must not depend on a refetch.
+      await act(async () => {
+        resolveAdoptionHistory(historyResponse(durableRows));
+        await Promise.resolve();
+        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(userPrompts(result)).toEqual([prompt]);
+      expect(assistantAnswers(result)).toEqual([FINAL_ANSWER]);
+      expect(result.current.messages.filter((m: any) => m.type === 'user')).toHaveLength(1);
+      expect(result.current.messages.filter(
+        (m: any) => m.type === 'assistant' && m.id !== WELCOME_ID,
+      )).toHaveLength(1);
+      expect(result.current.messages.some(
+        (m: any) => typeof m.content === 'string' && m.content.includes(PROVISIONAL_ANSWER),
+      )).toBe(false);
+      expect(result.current.isProcessing).toBe(false);
+
+      // The live turn's suggested actions survive durable history catching up
+      // with the same final text, even though history does not persist them.
+      const liveAnswer = result.current.messages.find(
+        (m: any) => m.type === 'assistant' && m.content === FINAL_ANSWER,
+      );
+      expect(liveAnswer?.actions).toEqual(['Review sources']);
+
+      // Reopen the adopted conversation from persisted history.
+      unmount();
+      serveReload = true;
+      const reloaded = mountDynamicChat('real-session');
+      await waitFor(() => expect(assistantAnswers(reloaded.result)).toEqual([FINAL_ANSWER]));
+
+      expect(userPrompts(reloaded.result)).toEqual([prompt]);
+      expect(assistantAnswers(reloaded.result)).toEqual([FINAL_ANSWER]);
+      expect(reloaded.result.current.messages.some(
+        (m: any) => typeof m.content === 'string' && m.content.includes(PROVISIONAL_ANSWER),
+      )).toBe(false);
+    });
+
+    it('keeps one prompt and one answer when the first send is REST-only without an execution id or stream', async () => {
+      const prompt = 'REST only question';
+      const durableRows = durableTurn(
+        'history-user-rest',
+        'history-assistant-rest',
+        prompt,
+        FINAL_ANSWER,
+        'exec-rest-durable',
+      );
+      let resolveAdoptionHistory!: (v: any) => void;
+      const adoptionHistory = new Promise<any>((res) => { resolveAdoptionHistory = res; });
+      let serveReload = false;
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return serveReload
+            ? Promise.resolve(historyResponse(durableRows))
+            : adoptionHistory;
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'REST chat' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result, unmount } = mountDynamicChat('new');
+      const resolvePost = await startPendingPost(result, prompt);
+
+      // No token frames: adoption and the answer come from the REST POST alone,
+      // whose successful response carries no execution id.
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: true,
+            message: FINAL_ANSWER,
+            session_id: 'rest-session',
+          },
+        });
+      });
+      await waitFor(() => expect(result.current.sessionId).toBe('rest-session'));
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+
+      expect(userPrompts(result)).toEqual([prompt]);
+      expect(assistantAnswers(result)).toEqual([FINAL_ANSWER]);
+
+      await act(async () => {
+        resolveAdoptionHistory(historyResponse(durableRows));
+        await Promise.resolve();
+        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(userPrompts(result)).toEqual([prompt]);
+      expect(assistantAnswers(result)).toEqual([FINAL_ANSWER]);
+      expect(result.current.messages.filter((m: any) => m.type === 'user')).toHaveLength(1);
+      expect(result.current.messages.filter(
+        (m: any) => m.type === 'assistant' && m.id !== WELCOME_ID,
+      )).toHaveLength(1);
+
+      unmount();
+      serveReload = true;
+      const reloaded = mountDynamicChat('rest-session');
+      await waitFor(() => expect(assistantAnswers(reloaded.result)).toEqual([FINAL_ANSWER]));
+
+      expect(userPrompts(reloaded.result)).toEqual([prompt]);
+      expect(assistantAnswers(reloaded.result)).toEqual([FINAL_ANSWER]);
+    });
+
+    it('still clears and reloads history on a genuine switch after adoption', async () => {
+      const adoptedPrompt = 'Adopted question';
+      const adoptedExecution = 'exec-adopt-switch';
+      const otherPrompt = 'Other question';
+      const otherAnswer = 'Other saved answer';
+      let resolveAdoptedHistory!: (v: any) => void;
+      const adoptedHistory = new Promise<any>((res) => { resolveAdoptedHistory = res; });
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/other-session')) {
+          return Promise.resolve(historyResponse(durableTurn(
+            'other-user-row',
+            'other-assistant-row',
+            otherPrompt,
+            otherAnswer,
+            'exec-other-durable',
+          )));
+        }
+        if (url.includes('/api/chat/history/')) return adoptedHistory;
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountDynamicChat('new');
+      const resolvePost = await startPendingPost(result, adoptedPrompt);
+      emit(token(adoptedExecution, 'Provisional ', 'adopted-session'));
+      await waitFor(() => expect(result.current.sessionId).toBe('adopted-session'));
+      emit(tokenDone(adoptedExecution, PROVISIONAL_ANSWER, 'adopted-session'));
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: true,
+            message: FINAL_ANSWER,
+            session_id: 'adopted-session',
+            execution_id: adoptedExecution,
+          },
+        });
+      });
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+      expect(userPrompts(result)).toEqual([adoptedPrompt]);
+      expect(assistantAnswers(result)).toEqual([FINAL_ANSWER]);
+
+      await act(async () => { result.current.setSessionId('other-session'); });
+      await waitFor(() => expect(assistantAnswers(result)).toEqual([otherAnswer]));
+
+      expect(userPrompts(result)).toEqual([otherPrompt]);
+      expect(assistantAnswers(result)).toEqual([otherAnswer]);
+      expect(result.current.messages.some(
+        (m: any) => typeof m.content === 'string' && (
+          m.content.includes(adoptedPrompt)
+          || m.content.includes(FINAL_ANSWER)
+          || m.content.includes(PROVISIONAL_ANSWER)
+        ),
+      )).toBe(false);
+      expect(result.current.isProcessing).toBe(false);
+
+      // Neither a late adopted-session history response nor a late frame for
+      // the old conversation can re-enter the newly selected one.
+      await act(async () => {
+        resolveAdoptedHistory(historyResponse(durableTurn(
+          'adopted-user-row',
+          'adopted-assistant-row',
+          adoptedPrompt,
+          FINAL_ANSWER,
+          adoptedExecution,
+        )));
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      emit(tokenDone(adoptedExecution, 'Adopted answer late', 'adopted-session'));
+      expect(userPrompts(result)).toEqual([otherPrompt]);
+      expect(assistantAnswers(result)).toEqual([otherAnswer]);
+      expect(result.current.messages.some(
+        (m: any) => m.content === 'Adopted answer late',
+      )).toBe(false);
+    });
+
+    it('invalidates a pending turn from the previous session on a genuine switch', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/session-a')) {
+          return Promise.resolve(historyResponse(durableTurn(
+            'a-earlier-user',
+            'a-earlier-assistant',
+            'Earlier A question',
+            'Earlier A answer',
+            'exec-a-earlier',
+          )));
+        }
+        if (url.includes('/api/chat/history/session-b')) {
+          return Promise.resolve(historyResponse(durableTurn(
+            'b-user-row',
+            'b-assistant-row',
+            'B question',
+            'B saved answer',
+            'exec-b-durable',
+          )));
+        }
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve(historyResponse([]));
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountDynamicChat('session-a');
+      await waitFor(() => expect(assistantAnswers(result)).toEqual(['Earlier A answer']));
+
+      const resolvePost = await startPendingPost(result, 'Question on A');
+      emit(token('exec-old', 'A draft', 'session-a'));
+      expect(findByExecution(result, 'exec-old')?.content).toBe('A draft');
+      expect(userPrompts(result)).toEqual(['Earlier A question', 'Question on A']);
+
+      await act(async () => { result.current.setSessionId('session-b'); });
+      await waitFor(() => expect(assistantAnswers(result)).toEqual(['B saved answer']));
+      expect(userPrompts(result)).toEqual(['B question']);
+
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: true,
+            message: 'Leaked A answer',
+            session_id: 'session-a',
+            execution_id: 'exec-old',
+          },
+        });
+        await Promise.resolve();
+      });
+      expect(result.current.messages.some(
+        (m: any) => m.content === 'Question on A'
+          || m.content === 'Leaked A answer'
+          || m.content === 'A draft'
+          || m.content === 'Earlier A question'
+          || m.content === 'Earlier A answer',
+      )).toBe(false);
+      expect(userPrompts(result)).toEqual(['B question']);
+      expect(assistantAnswers(result)).toEqual(['B saved answer']);
+      expect(result.current.isProcessing).toBe(false);
     });
   });
 });
