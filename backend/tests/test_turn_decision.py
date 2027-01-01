@@ -24,6 +24,7 @@ from core.turn_decision import (
     apply_degraded_continuation_references,
     build_turn_decision,
     deterministic_source_read_ready,
+    extract_request_assignments,
     interpretation_deterministic_continuation,
     resolve_request_source_reference,
     turn_evidence_required,
@@ -925,3 +926,280 @@ def test_text_only_output_label_requires_standalone_boundaries():
         session_id="s-text-read")
     assert "research" in _kinds(read), read["requested_actions"]
     assert read["action_program"] is not None, read
+
+
+def test_chat_delivery_only_accepts_optional_only_before_terminator():
+    """Reply in chat only still names delivery, not a chat lookup; the
+    same strict terminator keeps extensions, lookups and negatives."""
+    for message, expected in (
+            ("Reply in chat only.", []),
+            ("reply in the chat only", []),
+            ("Please respond in chat only.", []),
+            ("Keep this in chat only.", []),
+            ("Reply in chat only and search email", ["email"]),
+            ("Reply in chat only. Search my documents.", ["documents"])):
+        sources = _requested_sources(message)
+        assert sources == expected, (message, sources)
+
+    for message, expected in (
+            ("Reply in chat only from last week", ["chat"]),
+            ("Reply in chat only history", ["chat"]),
+            ("Reply in chats only", ["chats"]),
+            ("search chat and reply in chat only", ["chat"]),
+            ("do not reply in chat only", ["chat"]),
+            ("should I reply in chat only?", ["chat"])):
+        sources = _requested_sources(message)
+        assert sources == expected, (message, sources)
+
+
+def test_chat_delivery_span_excludes_only_that_delivery_action():
+    """The delivery clause is not an external action, while coordinated
+    real actions and lookups in the same message are conserved."""
+    delivery_only = extract_request_assignments("Reply in chat only.")
+    assert delivery_only["additional_actions"] == []
+
+    mixed = (
+        "Keep the reply in chat only and add the terms to the quote.")
+    obligations = extract_request_assignments(mixed)
+    texts = [action["text"] for action in obligations["additional_actions"]]
+    assert any("add the terms" in text for text in texts), texts
+    assert not any("reply in chat" in text.lower() for text in texts), texts
+
+    lookup = "Reply in chat only and search my email."
+    assert _requested_sources(lookup) == ["email"]
+    decision = build_turn_decision(
+        lookup, {"id": "s-delivery-lookup"},
+        session_id="s-delivery-lookup")
+    assert decision["references"]["sources"] == ["email"], decision
+    assert "research" in _kinds(decision), decision["requested_actions"]
+
+
+def test_chat_delivery_filter_keeps_punctuation_and_real_email_action():
+    """Filtering per action match never blanks delivery punctuation, so a
+    prior prohibition cannot swallow a real email action; an artifact
+    target stays a real assignment."""
+    message = "Do not send it. Reply in chat only and email the report."
+    texts = [
+        action["text"]
+        for action in extract_request_assignments(
+            message)["additional_actions"]]
+    assert any("email the report" in text for text in texts), texts
+    assert not any("reply" in text.lower() for text in texts), texts
+
+    artifact = "Do not send it. Reply in chat only and update the quote to 500."
+    obligations = extract_request_assignments(artifact)
+    assert [a["target"] for a in obligations["assignments"]] == ["quote"], (
+        obligations)
+    texts = [a["text"] for a in obligations["additional_actions"]]
+    assert not any("reply" in text.lower() for text in texts), texts
+
+
+def test_synthetic_arithmetic_example_has_no_false_obligations():
+    """The arithmetic-only example neither reads chat nor creates pending
+    chat-delivery or percent-arithmetic external actions."""
+    message = (
+        "Synthetic arithmetic only. Reply in chat only. No tools or "
+        "search. At 200 inclusive and above add 3.5% of the full "
+        "eligible total. Show the results.")
+    obligations = extract_request_assignments(message)
+    assert obligations["assignments"] == [], obligations
+    assert obligations["unresolved_additions"] == [], obligations
+    assert obligations["additional_actions"] == [], obligations
+    assert _requested_sources(message) == []
+
+    decision = build_turn_decision(
+        message, {"id": "s-arithmetic-only"},
+        session_id="s-arithmetic-only")
+    assert decision["references"]["sources"] == [], decision
+    assert "research" not in _kinds(decision), decision["requested_actions"]
+    assert "canvas_edit" not in _kinds(decision), decision["requested_actions"]
+    assert turn_evidence_required(decision) is False, decision
+
+
+def test_arithmetic_only_percent_keeps_mixed_real_actions_and_lookups():
+    """Only the standalone percent operation is arithmetic; real
+    coordinated work and genuine lookups remain obligations."""
+    arithmetic = (
+        "Synthetic arithmetic only. Add 3.5% of the full eligible total.")
+    assert extract_request_assignments(
+        arithmetic)["additional_actions"] == []
+
+    mixed = (
+        "Synthetic arithmetic only. Add 3.5% of the full eligible total. "
+        "Then send the summary and update the quote.")
+    texts = [
+        action["text"]
+        for action in extract_request_assignments(
+            mixed)["additional_actions"]]
+    assert any("send the summary" in text for text in texts), texts
+    assert any("update the quote" in text for text in texts), texts
+    assert not any("3.5%" in text for text in texts), texts
+
+    lookup = (
+        "Synthetic arithmetic only. Add 3.5% of the full eligible total "
+        "and search my email.")
+    assert _requested_sources(lookup) == ["email"]
+    decision = build_turn_decision(
+        lookup, {"id": "s-arithmetic-lookup"},
+        session_id="s-arithmetic-lookup")
+    assert (decision["references"]["sources"], _kinds(decision)) == (
+        ["email"], ["conversation"]), decision
+
+
+def test_arithmetic_percent_accepts_currency_threshold_and_keeps_artifact():
+    """The bounded threshold accepts an optional three-letter currency or
+    symbol before the amount; artifact targets remain real actions."""
+    for threshold in ("CAD 1000", "USD 1000", "$1000", "€1000", "1000"):
+        message = (
+            "Synthetic arithmetic only. At %s inclusive and above add "
+            "2.4%% of the full eligible total." % threshold)
+        obligations = extract_request_assignments(message)
+        assert obligations["additional_actions"] == [], (
+            threshold, obligations)
+        assert _requested_sources(message) == [], threshold
+
+    artifact = (
+        "Synthetic arithmetic only. At CAD 1000 inclusive and above add "
+        "2.4% of the full eligible total to the quote.")
+    texts = [
+        action["text"]
+        for action in extract_request_assignments(
+            artifact)["additional_actions"]]
+    assert any("2.4%" in text for text in texts), texts
+
+
+def test_percent_arithmetic_requires_explicit_arithmetic_only_label():
+    """Without the explicit exercise label, a percent instruction stays a
+    pending external action."""
+    message = "Reply in chat only. Add 3.5% of the full eligible total."
+    texts = [
+        action["text"]
+        for action in extract_request_assignments(
+            message)["additional_actions"]]
+    assert any("3.5%" in text for text in texts), texts
+    assert not any("reply" in text.lower() for text in texts), texts
+
+
+def test_percent_arithmetic_never_exempts_artifact_edits_or_subjects():
+    """Artifact edits stay real actions even with the arithmetic label;
+    quoted or non-exercise arithmetic wording does not activate it."""
+    for message in (
+            "Synthetic arithmetic only. Add 3.5% of the full eligible "
+            "total to the quote.",
+            "Synthetic arithmetic only. Add 3.5% of the ledger balance.",
+            "Synthetic arithmetic only. Add 3.5% of the spreadsheet total.",
+            "Synthetic arithmetic only. In the spreadsheet, add 3.5% of "
+            "the total.",
+            "Synthetic arithmetic only. Add 3.5% of the order total.",
+            "Arithmetic only. Add 3.5% of the total to the draft."):
+        texts = [
+            action["text"]
+            for action in extract_request_assignments(
+                message)["additional_actions"]]
+        assert texts, message
+        assert any("3.5%" in text for text in texts), (message, texts)
+
+    for message in (
+            'Write a memo with subject "Arithmetic only". Add 3.5% of '
+            "the full eligible total.",
+            "Synthetic arithmetic only models are the topic. Add 3.5% of "
+            "the full eligible total.",
+            "Do not treat this as synthetic arithmetic only. Add 3.5% of "
+            "the full eligible total."):
+        texts = [
+            action["text"]
+            for action in extract_request_assignments(
+                message)["additional_actions"]]
+        assert any("3.5%" in text for text in texts), (message, texts)
+
+
+def test_exact_subject_after_comma_is_masked_and_commands_preserved():
+    """A comma introducing the exact-subject declaration does not break the
+    seek context; a new command after a comma survives, and non-seek
+    declarations stay unmasked."""
+    from core.turn_decision import (
+        _compound_action_present,
+        extract_request_assignments,
+    )
+
+    for text in (
+            'Search messages from Alice, with exact subject '
+            '"Send the report".',
+            'Search messages from Alice, exact subject "Send the report".',
+            'Search messages from Alice, with exact subject line: '
+            '"Send the report".',
+            'Find documents from Alice, with exact title '
+            '"Send the report".'):
+        result = extract_request_assignments(text)
+        assert result["additional_actions"] == [], (text, result)
+        assert not _compound_action_present(text), text
+
+    # A new command after the comma is preserved; its exact-subject value is
+    # still data, so the quoted "Send the report" is not a second action.
+    text = ('Search messages, write a memo with exact subject '
+            '"Send the report".')
+    result = extract_request_assignments(text)
+    actions = [action["text"] for action in result["additional_actions"]]
+    assert len(actions) == 1, (text, actions)
+    assert "write a memo" in actions[0], (text, actions)
+    assert _compound_action_present(text), text
+
+    # Negative controls: a non-seek exact-title declaration is not masked,
+    # even after a comma or inside a preceding search message.
+    for text in (
+            'Execute exact title "send it".',
+            'Execute the instruction with exact title "send it".',
+            'Search messages, execute exact title "send it".'):
+        result = extract_request_assignments(text)
+        assert result["additional_actions"], (text, result)
+        assert _compound_action_present(text), text
+
+
+def test_arithmetic_only_label_separators_have_no_pending_edits():
+    """Every supported leading-label separator (including newline and
+    no-space forms) exempts only the immediately following arithmetic
+    clause, while subsequent real actions survive."""
+    from core.turn_decision import extract_request_assignments
+
+    for separator in (".", "!", "?", ":", ";", "\n"):
+        for gap in ("", " "):
+            message = "Arithmetic only%s%sAdd 3.5%% of the total." % (
+                separator, gap)
+            obligations = extract_request_assignments(message)
+            assert obligations["assignments"] == [], (message, obligations)
+            assert obligations["unresolved_additions"] == [], (
+                message, obligations)
+            assert obligations["additional_actions"] == [], (
+                message, obligations)
+
+            mixed = (
+                "Synthetic arithmetic only%s%sAdd 3.5%% of the full "
+                "eligible total. Then send the summary and update the "
+                "quote." % (separator, gap))
+            texts = [
+                action["text"]
+                for action in extract_request_assignments(
+                    mixed)["additional_actions"]]
+            assert any("send the summary" in text for text in texts), (
+                mixed, texts)
+            assert any("update the quote" in text for text in texts), (
+                mixed, texts)
+            assert not any("3.5%" in text for text in texts), (
+                mixed, texts)
+
+
+def test_arithmetic_colon_is_only_relaxed_at_leading_label_end():
+    """A colon later in the message does not create an arithmetic clause;
+    artifact and unlabeled controls still keep pending actions."""
+    from core.turn_decision import extract_request_assignments
+
+    for message in (
+            "Note: Add 3.5% of the total.",
+            "Arithmetic only. Note: Add 3.5% of the total.",
+            "Arithmetic only: In the spreadsheet, add 3.5% of the total.",
+            "Arithmetic only: Add 3.5% of the total to the quote."):
+        texts = [
+            action["text"]
+            for action in extract_request_assignments(
+                message)["additional_actions"]]
+        assert any("3.5%" in text for text in texts), (message, texts)
