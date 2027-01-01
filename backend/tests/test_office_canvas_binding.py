@@ -487,3 +487,102 @@ def test_office_draft_word_prose_preserves_urls_tables_and_code(office_root):
             assert not paragraph.style.name.startswith("Heading")
             assert paragraph.style.name != "List Bullet"
             assert all(not run.bold for run in paragraph.runs)
+
+
+def test_chat_word_prose_preserves_inline_code_asterisks_and_bold(office_root):
+    import docx
+
+    from core.office_service import OfficeService
+
+    target = office_root / "inline-code.docx"
+    markdown = (
+        "# Inline code\n\n"
+        "Use **`**kwargs`** and **`**options`** with **real bold**.\n\n"
+        "Pass `**kwargs` and `**options` literally.\n"
+    )
+    result = OfficeService().word.create_from_markdown(
+        str(target), markdown, chat_prose=True
+    )
+    assert result["success"] is True
+    document = docx.Document(str(target))
+
+    bold_runs = next(
+        p for p in document.paragraphs if p.text.startswith("Use ")
+    )
+    assert [(run.text, bool(run.bold)) for run in bold_runs.runs] == [
+        ("Use ", False),
+        ("**kwargs", True),
+        (" and ", False),
+        ("**options", True),
+        (" with ", False),
+        ("real bold", True),
+        (".", False),
+    ]
+
+    literal = next(
+        p for p in document.paragraphs if p.text.startswith("Pass ")
+    )
+    assert [(run.text, bool(run.bold)) for run in literal.runs] == [
+        ("Pass **kwargs and **options literally.", False),
+    ]
+
+
+def test_chat_word_prose_fence_requires_matching_char_length_and_no_trailing(
+    office_root,
+):
+    import docx
+
+    from core.office_service import OfficeService
+
+    target = office_root / "fences.docx"
+    markdown = (
+        "# Fences\n\n"
+        "````python\n"
+        "```\n"
+        "~~~\n"
+        "````not-a-close\n"
+        "still code\n"
+        "````\n\n"
+        "After **bold** text.\n"
+    )
+    result = OfficeService().word.create_from_markdown(
+        str(target), markdown, chat_prose=True
+    )
+    assert result["success"] is True
+    document = docx.Document(str(target))
+
+    assert [p.text for p in document.paragraphs if p.text in (
+        "```", "~~~", "````not-a-close", "still code"
+    )] == ["```", "~~~", "````not-a-close", "still code"]
+    after = next(
+        p for p in document.paragraphs if p.text.startswith("After ")
+    )
+    assert [(run.text, bool(run.bold)) for run in after.runs] == [
+        ("After ", False),
+        ("bold", True),
+        (" text.", False),
+    ]
+
+
+def test_chat_word_prose_caps_heading_title_but_keeps_full_heading(office_root):
+    import docx
+
+    from core.office_service import OfficeService
+
+    long_heading = "Repair " + ("checklist " * 40) + "end"
+    assert len(long_heading) > 255
+    target = office_root / "long-heading.docx"
+    markdown = f"# {long_heading}\n\nBody text.\n"
+    result = OfficeService().word.create_from_markdown(
+        str(target), markdown, chat_prose=True
+    )
+    assert result["success"] is True
+    document = docx.Document(str(target))
+
+    headings = [
+        p.text for p in document.paragraphs
+        if p.style.name.startswith("Heading") or p.style.name == "Title"
+    ]
+    assert headings == [long_heading]
+    assert document.core_properties.title == long_heading[:255]
+    assert len(document.core_properties.title) <= 255

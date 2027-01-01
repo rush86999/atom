@@ -7476,8 +7476,7 @@ _EDITORIAL_REVIEW_NOUN_RE = re.compile(
     r"\b(?:(?:a|an|the|this|that|some|separate|closing|final|short|brief|"
     r"additional)\s+){0,4}"
     r"(?:internal|editorial)\s+review\s+"
-    r"(?:note|notes|comment|comments|section|sections|box|boxes|checklist|"
-    r"checklists)\b",
+    r"(?:note|notes|comment|comments|section|sections|box|boxes)\b",
     re.IGNORECASE,
 )
 

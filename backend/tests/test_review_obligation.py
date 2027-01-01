@@ -327,6 +327,18 @@ def test_editorial_draft_never_hides_real_review_or_table_request():
         assert review_requested(None, message) is True
 
 
+def test_internal_review_checklist_request_is_a_review():
+    assert review_requested(
+        None,
+        "Complete the internal review checklist against policy, then draft a "
+        "summary.",
+    ) is True
+    assert review_requested(
+        None,
+        "Finish the editorial review checklist and then draft a summary.",
+    ) is True
+
+
 def test_editorial_draft_confirmation_and_pending_review_are_mixed_safely():
     pending_review = {
         "status": "pending",
