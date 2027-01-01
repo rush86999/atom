@@ -1,8 +1,10 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import importlib
+import inspect
 import logging
 import os
 from typing import Any, Dict, List, Optional
+from apscheduler.jobstores.base import JobLookupError
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -15,6 +17,19 @@ from core.scheduler_store import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class ScheduleControlError(Exception):
+    """A persisted schedule control request cannot be truthfully fulfilled."""
+
+    def __init__(self, code: str, message: str, status_code: int = 409):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+_SCHEDULE_SCOPE_KEYS = ("tenant_id", "workspace_id", "user_id")
 
 
 class WorkflowScheduler:
@@ -528,6 +543,215 @@ class WorkflowScheduler:
         except Exception as e:
             logger.error(f"Error removing job {job_id}: {e}")
 
+    def _require_started_scheduler(self) -> None:
+        require_scheduler_store_ready()
+        if not getattr(self.scheduler, "running", False):
+            raise ScheduleControlError(
+                "scheduler_not_running",
+                "The scheduler must be started before schedule state can be "
+                "read or changed.",
+                503,
+            )
+
+    @staticmethod
+    def _plain_callback(value: Any) -> Any:
+        if isinstance(value, staticmethod):
+            value = value.__func__
+        return getattr(value, "__func__", value)
+
+    def _is_workflow_callback(self, callback: Any) -> bool:
+        actual = self._plain_callback(callback)
+        if actual is None:
+            return False
+        candidates = []
+        raw_class_callback = inspect.getattr_static(
+            type(self), "_execute_job", None)
+        if raw_class_callback is not None:
+            candidates.append(self._plain_callback(raw_class_callback))
+        if _DEFAULT_WORKFLOW_JOB_CALLBACK is not None:
+            candidates.append(_DEFAULT_WORKFLOW_JOB_CALLBACK)
+        instance_callback = getattr(self, "__dict__", {}).get("_execute_job")
+        if instance_callback is not None:
+            candidates.append(self._plain_callback(instance_callback))
+        return any(
+            candidate is actual for candidate in candidates
+            if candidate is not None)
+
+    def _load_controlled_job(
+        self,
+        job_id: str,
+        workflow_id: str,
+        expected_scope: Optional[Dict[str, str]] = None,
+    ):
+        """Load and validate one existing recurring, scoped workflow job."""
+        self._require_started_scheduler()
+        if not isinstance(job_id, str) or not job_id.strip():
+            raise ScheduleControlError(
+                "schedule_not_found", "Schedule not found", 404)
+        try:
+            job = self.scheduler.get_job(job_id)
+        except JobLookupError:
+            job = None
+        if job is None or str(job.id).startswith("system_"):
+            raise ScheduleControlError(
+                "schedule_not_found", "Schedule not found", 404)
+
+        try:
+            callback = job.func
+        except Exception:
+            callback = None
+        if not self._is_workflow_callback(callback):
+            raise ScheduleControlError(
+                "schedule_not_eligible",
+                "Schedule is not a workflow schedule", 404)
+
+        trigger = getattr(job, "trigger", None)
+        if trigger is None or isinstance(trigger, DateTrigger):
+            raise ScheduleControlError(
+                "schedule_not_recurring",
+                "Schedule is not a recurring workflow schedule", 404)
+
+        args = getattr(job, "args", None)
+        if not isinstance(args, (list, tuple)) or len(args) not in (2, 3):
+            raise ScheduleControlError(
+                "schedule_not_eligible",
+                "Schedule is not a scoped workflow schedule", 404)
+        job_workflow_id, input_data = args[0], args[1]
+        authorized = args[2] if len(args) == 3 else False
+        if (not isinstance(job_workflow_id, str)
+                or job_workflow_id != workflow_id):
+            raise ScheduleControlError(
+                "schedule_not_found", "Schedule not found", 404)
+        if type(authorized) is not bool or not isinstance(input_data, dict):
+            raise ScheduleControlError(
+                "schedule_not_eligible",
+                "Schedule is not a scoped workflow schedule", 404)
+
+        from core.workflow_engine import frozen_execution_scope
+
+        scope = frozen_execution_scope(input_data)
+        if (not isinstance(scope, dict)
+                or set(scope.keys()) != set(_SCHEDULE_SCOPE_KEYS)
+                or any(
+                    not isinstance(scope.get(key), str)
+                    or not scope.get(key, "").strip()
+                    for key in _SCHEDULE_SCOPE_KEYS)):
+            raise ScheduleControlError(
+                "schedule_unscoped",
+                "Schedule has no complete frozen caller scope", 404)
+        if expected_scope is not None and scope != expected_scope:
+            raise ScheduleControlError(
+                "schedule_scope_mismatch", "Schedule not found", 404)
+        return job, dict(scope), input_data, authorized
+
+    @staticmethod
+    def _schedule_readback(job) -> Dict[str, Any]:
+        next_run = getattr(job, "next_run_time", None)
+        args = getattr(job, "args", None)
+        workflow_id = None
+        if (isinstance(args, (list, tuple)) and args
+                and isinstance(args[0], str)):
+            workflow_id = args[0]
+        return {
+            "job_id": job.id,
+            "workflow_id": workflow_id,
+            "state": "paused" if next_run is None else "active",
+            "next_run_time": (
+                next_run.isoformat() if next_run is not None else None),
+        }
+
+    def inspect_workflow_schedule_control(
+        self, job_id: str, workflow_id: str,
+    ) -> Dict[str, Any]:
+        """Read back an eligible job plus internal admission metadata."""
+        job, scope, input_data, authorized = self._load_controlled_job(
+            job_id, workflow_id)
+        readback = self._schedule_readback(job)
+        readback.update(
+            scope=scope, input_data=input_data, authorized=authorized)
+        return readback
+
+    def get_workflow_schedule(
+        self, job_id: str, workflow_id: str,
+    ) -> Dict[str, Any]:
+        """Read back the persisted state of one eligible workflow schedule."""
+        job, _, _, _ = self._load_controlled_job(job_id, workflow_id)
+        return self._schedule_readback(job)
+
+    def pause_workflow_schedule(
+        self,
+        job_id: str,
+        workflow_id: str,
+        expected_scope: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        """Pause an eligible workflow job in place and confirm persisted state."""
+        job, _, _, _ = self._load_controlled_job(
+            job_id, workflow_id, expected_scope)
+        if getattr(job, "next_run_time", None) is not None:
+            try:
+                self.scheduler.pause_job(job_id)
+            except JobLookupError as exc:
+                raise ScheduleControlError(
+                    "schedule_not_found", "Schedule not found", 404) from exc
+        confirmed, _, _, _ = self._load_controlled_job(
+            job_id, workflow_id, expected_scope)
+        if getattr(confirmed, "next_run_time", None) is not None:
+            raise ScheduleControlError(
+                "schedule_state_unconfirmed",
+                "Pause was not persisted; schedule state was not reported.",
+                409,
+            )
+        return self._schedule_readback(confirmed)
+
+    def resume_workflow_schedule(
+        self,
+        job_id: str,
+        workflow_id: str,
+        expected_scope: Optional[Dict[str, str]] = None,
+    ) -> Dict[str, Any]:
+        """Resume an eligible paused job at its next future run, in place."""
+        job, _, _, _ = self._load_controlled_job(
+            job_id, workflow_id, expected_scope)
+        if getattr(job, "next_run_time", None) is not None:
+            return self._schedule_readback(job)
+
+        now = datetime.now(
+            getattr(self.scheduler, "timezone", None) or timezone.utc)
+        try:
+            future = job.trigger.get_next_fire_time(None, now)
+        except Exception as exc:
+            raise ScheduleControlError(
+                "schedule_no_future_run",
+                "Schedule has no future run time; it remains paused.",
+                409,
+            ) from exc
+        try:
+            no_future = future is None or future < now
+        except TypeError:
+            no_future = future is None
+        if no_future:
+            raise ScheduleControlError(
+                "schedule_no_future_run",
+                "Schedule has no future run time; it remains paused.",
+                409,
+            )
+        try:
+            self.scheduler.resume_job(job_id)
+        except JobLookupError as exc:
+            raise ScheduleControlError(
+                "schedule_not_found", "Schedule not found", 404) from exc
+
+        confirmed, _, _, _ = self._load_controlled_job(
+            job_id, workflow_id, expected_scope)
+        next_run = getattr(confirmed, "next_run_time", None)
+        if next_run is None:
+            raise ScheduleControlError(
+                "schedule_state_unconfirmed",
+                "Resume was not persisted; schedule remains paused.",
+                409,
+            )
+        return self._schedule_readback(confirmed)
+
     def list_jobs(self) -> List[Dict[str, Any]]:
         """List all scheduled jobs.
 
@@ -552,6 +776,10 @@ class WorkflowScheduler:
                 "trigger": str(job.trigger)
             })
         return jobs
+
+
+_DEFAULT_WORKFLOW_JOB_CALLBACK = WorkflowScheduler._plain_callback(
+    WorkflowScheduler.__dict__.get("_execute_job"))
 
 
 # ========================================================================

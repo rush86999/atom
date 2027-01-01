@@ -1,0 +1,349 @@
+"""Persisted pause/resume and readback for recurring workflow jobs.
+
+The real ``WorkflowScheduler`` and its SQLite jobstore are used. Only the job
+callback is a harmless local counter, so no workflow or network effect runs.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from apscheduler.triggers.cron import CronTrigger
+from fastapi import HTTPException
+
+import ai.workflow_scheduler as scheduler_module
+from ai.workflow_scheduler import ScheduleControlError, WorkflowScheduler
+from core import workflow_endpoints as endpoints
+from core.workflow_engine import freeze_execution_scope
+
+
+FIRED: list[str] = []
+
+
+async def _counted_fire(workflow_id, input_data=None, authorized=False):
+    FIRED.append(str(workflow_id))
+
+
+async def _other_fire(workflow_id, input_data=None, authorized=False):
+    FIRED.append("other:" + str(workflow_id))
+
+
+@pytest.fixture(autouse=True)
+def _clear_fired():
+    FIRED.clear()
+    yield
+    FIRED.clear()
+
+
+def _user(
+    user_id: str = "u1",
+    tenant_id: str = "t1",
+    workspace_id: str = "w1",
+):
+    return SimpleNamespace(
+        id=user_id,
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        is_active=True,
+        status="active",
+    )
+
+
+def _scoped_input(user, **extra):
+    return freeze_execution_scope(
+        extra,
+        workspace_id=user.workspace_id,
+        tenant_id=user.tenant_id,
+        user_id=user.id,
+    )
+
+
+def _make_scheduler(db_path, monkeypatch) -> WorkflowScheduler:
+    monkeypatch.setattr(
+        WorkflowScheduler, "_execute_job", staticmethod(_counted_fire))
+    scheduler = WorkflowScheduler(db_url=f"sqlite:///{db_path}")
+    scheduler.reschedule_system_pipelines = lambda: None
+    scheduler.start()
+    return scheduler
+
+
+def _wire_endpoints(monkeypatch, scheduler):
+    monkeypatch.setattr(
+        scheduler_module, "workflow_scheduler", scheduler)
+    monkeypatch.setattr(
+        endpoints,
+        "resolve_execution_scope",
+        lambda user: {
+            "tenant_id": user.tenant_id,
+            "workspace_id": user.workspace_id,
+            "user_id": user.id,
+        },
+    )
+
+
+def _interval_job(scheduler, workflow_id, user, *, authorized=False):
+    return scheduler.schedule_workflow(
+        workflow_id,
+        "interval",
+        {"minutes": 60},
+        input_data=_scoped_input(user, message="hello"),
+        authorized=authorized,
+    )
+
+
+async def _fake_admission(monkeypatch, *, critical=False):
+    calls = []
+
+    async def admit(workflow_id, schedule_config, user, db):
+        calls.append((workflow_id, schedule_config))
+        return {"workflow": {"id": workflow_id}, "critical": critical}
+
+    monkeypatch.setattr(endpoints, "_admit_workflow_schedule", admit)
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_pause_resume_readback_and_persisted_state(
+        tmp_path, monkeypatch):
+    db_path = tmp_path / "controls.db"
+    user = _user()
+    first = _make_scheduler(db_path, monkeypatch)
+    _wire_endpoints(monkeypatch, first)
+    try:
+        job_id = _interval_job(first, "wf-control", user)
+        original = first.scheduler.get_job(job_id)
+        assert original is not None and original.next_run_time is not None
+        expected_next = original.next_run_time.isoformat()
+
+        readback = await endpoints.get_workflow_schedule_state(
+            "wf-control", job_id, user)
+        assert readback == {
+            "job_id": job_id,
+            "workflow_id": "wf-control",
+            "state": "active",
+            "next_run_time": expected_next,
+        }
+
+        paused = await endpoints.pause_workflow_schedule(
+            "wf-control", job_id, user)
+        assert paused == {
+            "job_id": job_id,
+            "workflow_id": "wf-control",
+            "state": "paused",
+            "next_run_time": None,
+        }
+        assert first.scheduler.get_job(job_id).next_run_time is None
+        # Idempotent pause reports the same persisted state and keeps the job.
+        assert await endpoints.pause_workflow_schedule(
+            "wf-control", job_id, user) == paused
+        assert first.scheduler.get_job(job_id) is not None
+
+        first.shutdown()
+        first = None
+
+        second = _make_scheduler(db_path, monkeypatch)
+        _wire_endpoints(monkeypatch, second)
+        try:
+            # Persisted paused state is read back after a scheduler restart.
+            assert await endpoints.get_workflow_schedule_state(
+                "wf-control", job_id, user) == paused
+
+            calls = await _fake_admission(monkeypatch, critical=False)
+            resumed = await endpoints.resume_workflow_schedule(
+                "wf-control", job_id, user, None)
+            assert calls and calls[0][0] == "wf-control"
+            assert resumed["job_id"] == job_id
+            assert resumed["workflow_id"] == "wf-control"
+            assert resumed["state"] == "active"
+            assert resumed["next_run_time"] is not None
+            actual = second.scheduler.get_job(job_id)
+            assert actual.id == job_id
+            assert actual.next_run_time.isoformat() == resumed["next_run_time"]
+            assert seconds_from_now(resumed["next_run_time"]) > 0
+            # Idempotent resume does not shift the persisted next run.
+            assert await endpoints.resume_workflow_schedule(
+                "wf-control", job_id, user, None) == resumed
+        finally:
+            second.shutdown()
+    finally:
+        if first is not None:
+            first.shutdown()
+
+
+def seconds_from_now(value: str) -> float:
+    return (
+        datetime.fromisoformat(value) - datetime.now(timezone.utc)
+    ).total_seconds()
+
+
+@pytest.mark.asyncio
+async def test_wrong_scope_and_workflow_do_not_change_state(
+        tmp_path, monkeypatch):
+    user = _user()
+    scheduler = _make_scheduler(tmp_path / "scope.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        job_id = _interval_job(scheduler, "wf-scope", user)
+        before = scheduler.scheduler.get_job(job_id).next_run_time
+
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.pause_workflow_schedule(
+                "wf-scope", job_id, _user(user_id="u2"))
+        assert exc.value.status_code == 404
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_workflow_schedule_state(
+                "wf-scope", job_id, _user(tenant_id="t2"))
+        assert exc.value.status_code == 404
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.pause_workflow_schedule(
+                "wf-other", job_id, user)
+        assert exc.value.status_code == 404
+
+        assert scheduler.scheduler.get_job(job_id).next_run_time == before
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_system_oneshot_callback_unscoped_and_missing_jobs_rejected(
+        tmp_path, monkeypatch):
+    user = _user()
+    scheduler = _make_scheduler(tmp_path / "invalid.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        cron = CronTrigger.from_crontab("0 0 1 1 *")
+        scoped = _scoped_input(user)
+
+        scheduler.scheduler.add_job(
+            _counted_fire, cron,
+            args=["wf-system", scoped, False],
+            id="system_sales_ingestion", replace_existing=True)
+        scheduler.scheduler.add_job(
+            _other_fire, cron,
+            args=["wf-callback", scoped, False],
+            id="job_wf-callback_1", replace_existing=True)
+        one_shot = scheduler.schedule_workflow(
+            "wf-once", "date",
+            {"run_date": datetime.now(timezone.utc) + timedelta(hours=1)},
+            input_data=scoped,
+        )
+        unscoped = scheduler.schedule_workflow(
+            "wf-legacy", "interval", {"minutes": 60}, input_data={})
+        scheduler.schedule_workflow_interval(
+            "job_wf-legacy_none", "wf-legacy-none", 60)
+
+        invalid = [
+            ("wf-system", "system_sales_ingestion"),
+            ("wf-callback", "job_wf-callback_1"),
+            ("wf-once", one_shot),
+            ("wf-legacy", unscoped),
+            ("wf-legacy-none", "job_wf-legacy_none"),
+            ("wf-missing", "job_missing"),
+        ]
+        for workflow_id, job_id in invalid:
+            with pytest.raises(ScheduleControlError) as exc:
+                scheduler.inspect_workflow_schedule_control(
+                    job_id, workflow_id)
+            assert exc.value.status_code == 404
+            with pytest.raises(ScheduleControlError) as exc:
+                scheduler.pause_workflow_schedule(
+                    job_id, workflow_id, expected_scope=None)
+            assert exc.value.status_code == 404
+        for job_id in ("system_sales_ingestion", "job_wf-callback_1",
+                       one_shot, unscoped, "job_wf-legacy_none"):
+            assert scheduler.scheduler.get_job(job_id) is not None
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_futureless_resume_is_refused_without_deletion(
+        tmp_path, monkeypatch):
+    user = _user()
+    scheduler = _make_scheduler(tmp_path / "futureless.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        job_id = "job_wf-futureless_1"
+        trigger = CronTrigger(
+            year=2000, month=1, day=1, hour=0, minute=0,
+            timezone=timezone.utc)
+        scheduler.scheduler.add_job(
+            WorkflowScheduler._execute_job, trigger,
+            args=["wf-futureless", _scoped_input(user), False],
+            id=job_id, replace_existing=True)
+        assert scheduler.scheduler.get_job(job_id) is not None
+        assert scheduler.scheduler.get_job(job_id).next_run_time is None
+        await _fake_admission(monkeypatch, critical=False)
+
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.resume_workflow_schedule(
+                "wf-futureless", job_id, user, None)
+        assert exc.value.status_code == 409
+        remaining = scheduler.scheduler.get_job(job_id)
+        assert remaining is not None
+        assert remaining.next_run_time is None
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_resume_rechecks_captured_authorized_critical_permission(
+        tmp_path, monkeypatch):
+    user = _user()
+    scheduler = _make_scheduler(tmp_path / "critical.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        job_id = _interval_job(
+            scheduler, "wf-critical", user, authorized=True)
+        paused = await endpoints.pause_workflow_schedule(
+            "wf-critical", job_id, user)
+        assert paused["state"] == "paused"
+
+        await _fake_admission(monkeypatch, critical=True)
+        monkeypatch.setattr(
+            endpoints.RBACService, "check_permission",
+            lambda actor, permission: False)
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.resume_workflow_schedule(
+                "wf-critical", job_id, user, None)
+        assert exc.value.status_code == 403
+        assert scheduler.scheduler.get_job(job_id).next_run_time is None
+        assert scheduler.scheduler.get_job(job_id) is not None
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_resume_admission_failure_leaves_job_paused(
+        tmp_path, monkeypatch):
+    user = _user()
+    scheduler = _make_scheduler(tmp_path / "admission.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        job_id = _interval_job(scheduler, "wf-denied", user)
+        await endpoints.pause_workflow_schedule("wf-denied", job_id, user)
+
+        async def deny(workflow_id, schedule_config, user, db):
+            raise HTTPException(status_code=403, detail="denied")
+
+        monkeypatch.setattr(endpoints, "_admit_workflow_schedule", deny)
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.resume_workflow_schedule(
+                "wf-denied", job_id, user, None)
+        assert exc.value.status_code == 403
+        remaining = scheduler.scheduler.get_job(job_id)
+        assert remaining is not None and remaining.next_run_time is None
+    finally:
+        scheduler.shutdown()
+
+
+def test_unstarted_scheduler_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        WorkflowScheduler, "_execute_job", staticmethod(_counted_fire))
+    monkeypatch.setattr(
+        scheduler_module, "require_scheduler_store_ready", lambda: None)
+    scheduler = WorkflowScheduler(db_url=f"sqlite:///{tmp_path / 'stopped.db'}")
+    with pytest.raises(ScheduleControlError) as exc:
+        scheduler.get_workflow_schedule("job_missing", "wf-stopped")
+    assert exc.value.status_code == 503

@@ -5037,23 +5037,13 @@ async def export_execution_result(
 
 # Scheduling Endpoints
 
-@router.post("/workflows/{workflow_id}/schedule")
-async def schedule_workflow(
-    workflow_id: str, 
-    schedule_config: Dict[str, Any] = Body(...),
-    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
-    db: Session = Depends(get_db),
-):
-    """
-    Schedule a workflow execution.
-    
-    schedule_config should contain:
-    - trigger_type: 'cron', 'interval', or 'date'
-    - trigger_config: Dict with trigger params (e.g. {'minutes': 30} for interval)
-    - input_data: Optional input data
-    """
-    from ai.workflow_scheduler import workflow_scheduler
-
+async def _admit_workflow_schedule(
+    workflow_id: str,
+    schedule_config: Dict[str, Any],
+    user: User,
+    db: Session,
+) -> Dict[str, Any]:
+    """Shared schedule admission used by create and resume."""
     # R67: scheduling defers execution with no per-run auth — gate critical
     # MCP steps up front so members cannot queue terminal workflows.
     workflow = _find_visible_workflow(workflow_id, user)
@@ -5065,6 +5055,7 @@ async def schedule_workflow(
         workflow = _load_template_definition(workflow_id, user, db)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
+    critical = False
     if _is_canonical_generated_workflow(workflow):
         from core.workflow_blueprint_service import load_blueprint, project_qualified_classifier_graph
         scope = _caller_scope(user)
@@ -5081,7 +5072,10 @@ async def schedule_workflow(
                 "error": "definition_changed",
                 "message": "re-deploy the changed design before scheduling",
             })
-        await require_workflow_executor(user, list(view.get("steps") or []))
+        steps = list(view.get("steps") or [])
+        await require_workflow_executor(user, steps)
+        from core.workflow_security import has_critical_step
+        critical = bool(has_critical_step(steps))
         try:
             graph = project_qualified_classifier_graph(view)
         except ValueError as exc:
@@ -5099,7 +5093,15 @@ async def schedule_workflow(
                 })
     else:
         # Node-based definitions: resolve nodes → steps before gating.
-        await require_workflow_executor(user, _resolve_workflow_steps(workflow))
+        steps = _resolve_workflow_steps(workflow)
+        await require_workflow_executor(user, steps)
+        from core.workflow_security import (
+            has_critical_automation_nodes,
+            has_critical_definition,
+        )
+        critical = bool(
+            has_critical_definition(workflow)
+            or has_critical_automation_nodes(workflow))
 
     # Truthful admission for catalog templates: the deferred fire dispatches
     # strictly by service/action. Refuse unsupported/missing bindings here —
@@ -5118,6 +5120,55 @@ async def schedule_workflow(
         if blockers:
             raise HTTPException(
                 status_code=422, detail=blockers_detail(blockers))
+    return {"workflow": workflow, "critical": critical}
+
+
+def _caller_frozen_scope(user: User) -> Dict[str, str]:
+    from core.workflow_engine import freeze_execution_scope, frozen_execution_scope
+    scope = resolve_execution_scope(user)
+    frozen = freeze_execution_scope(
+        {},
+        workspace_id=scope["workspace_id"],
+        tenant_id=scope["tenant_id"],
+        user_id=scope["user_id"],
+    )
+    return frozen_execution_scope(frozen)
+
+
+def _schedule_control_public(info: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "job_id": info["job_id"],
+        "workflow_id": info["workflow_id"],
+        "state": info["state"],
+        "next_run_time": info["next_run_time"],
+    }
+
+
+def _schedule_control_http_error(exc: Any) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail={
+        "error": exc.code,
+        "message": exc.message,
+    })
+
+
+@router.post("/workflows/{workflow_id}/schedule")
+async def schedule_workflow(
+    workflow_id: str,
+    schedule_config: Dict[str, Any] = Body(...),
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+    db: Session = Depends(get_db),
+):
+    """
+    Schedule a workflow execution.
+
+    schedule_config should contain:
+    - trigger_type: 'cron', 'interval', or 'date'
+    - trigger_config: Dict with trigger params (e.g. {'minutes': 30} for interval)
+    - input_data: Optional input data
+    """
+    from ai.workflow_scheduler import workflow_scheduler
+
+    await _admit_workflow_schedule(workflow_id, schedule_config, user, db)
 
     try:
         trigger_type = schedule_config.get('trigger_type')
@@ -5164,6 +5215,92 @@ async def schedule_workflow(
     except Exception as e:
         logger.error(f"Scheduling failed: {e}")
         raise HTTPException(status_code=500, detail="Internal error")
+
+@router.get("/workflows/{workflow_id}/schedule/{job_id}")
+async def get_workflow_schedule_state(
+    workflow_id: str,
+    job_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+):
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+
+    try:
+        info = workflow_scheduler.inspect_workflow_schedule_control(
+            job_id, workflow_id)
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    if info["scope"] != _caller_frozen_scope(user):
+        raise HTTPException(status_code=404, detail="Schedule not found")
+    return _schedule_control_public(info)
+
+
+@router.post("/workflows/{workflow_id}/schedule/{job_id}/pause")
+async def pause_workflow_schedule(
+    workflow_id: str,
+    job_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+):
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+
+    scope = _caller_frozen_scope(user)
+    try:
+        info = workflow_scheduler.inspect_workflow_schedule_control(
+            job_id, workflow_id)
+        if info["scope"] != scope:
+            raise HTTPException(status_code=404, detail="Schedule not found")
+        result = workflow_scheduler.pause_workflow_schedule(
+            job_id, workflow_id, expected_scope=scope)
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    return _schedule_control_public(result)
+
+
+@router.post("/workflows/{workflow_id}/schedule/{job_id}/resume")
+async def resume_workflow_schedule(
+    workflow_id: str,
+    job_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+    db: Session = Depends(get_db),
+):
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+
+    scope = _caller_frozen_scope(user)
+    try:
+        info = workflow_scheduler.inspect_workflow_schedule_control(
+            job_id, workflow_id)
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    if info["scope"] != scope:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+
+    admission = await _admit_workflow_schedule(
+        workflow_id, {"input_data": info["input_data"]}, user, db)
+    if (info["authorized"] and admission.get("critical")
+            and not RBACService.check_permission(
+                user, Permission.WORKFLOW_MANAGE)):
+        raise HTTPException(
+            status_code=403,
+            detail="WORKFLOW_MANAGE is required to resume this critical schedule",
+        )
+    try:
+        result = workflow_scheduler.resume_workflow_schedule(
+            job_id, workflow_id, expected_scope=scope)
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    return _schedule_control_public(result)
+
 
 @router.delete("/workflows/{workflow_id}/schedule/{job_id}")
 async def unschedule_workflow(
