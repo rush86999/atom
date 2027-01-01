@@ -424,19 +424,26 @@ def _normalize_request_attachments(request: "ChatMessageRequest") -> None:
 
 
 def _strip_untrusted_schedule_review_marker(response: Any) -> Any:
-    """Remove a review marker unless produced by the trusted internal path.
+    """Remove review metadata unless produced by the trusted internal path.
 
     Schedule-review responses are returned directly by that branch, so the
-    ordinary model-reply path must never relay a marker copied from request
-    context or invented by a model.
+    ordinary model-reply path must never relay the marker or durable message
+    identity copied from request context or invented by a model.
     """
     if not isinstance(response, dict):
         return response
+    review_keys = (
+        "schedule_review_request",
+        "schedule_review_message_id",
+    )
     for key in ("data", "metadata"):
         container = response.get(key)
-        if isinstance(container, dict) and "schedule_review_request" in container:
+        if isinstance(container, dict) and any(
+            field in container for field in review_keys
+        ):
             cleaned = dict(container)
-            cleaned.pop("schedule_review_request", None)
+            for field in review_keys:
+                cleaned.pop(field, None)
             response[key] = cleaned
     return response
 
@@ -628,7 +635,10 @@ async def _schedule_review_response(
         requires_confirmation=False,
         next_steps=[],
         timestamp=datetime.utcnow().isoformat(),
-        metadata={"schedule_review_request": request.message},
+        metadata={
+            "schedule_review_request": request.message,
+            "schedule_review_message_id": str(durable_id),
+        },
     )
 
 
@@ -1239,6 +1249,10 @@ async def get_chat_history(
                         _assistant_response_meta["schedule_review_request"] = (
                             _meta["schedule_review_request"]
                         )
+                        if row.id:
+                            _assistant_response_meta[
+                                "schedule_review_message_id"
+                            ] = str(row.id)
                     if _assistant_response_meta:
                         _entry["response"]["metadata"] = _assistant_response_meta
                     # Surface the persisted chain-of-thought so reloading a
@@ -2465,7 +2479,9 @@ def _mark_replay_pin(response_obj: Any, marker: Dict[str, Any]) -> None:
 
 
 def _complete_transport_request(db: _Session, treq: Any,
-                                response_obj: Any) -> bool:
+                                response_obj: Any, *,
+                                assistant_message_id: Optional[str] = None
+                                ) -> bool:
     """Persist keyed-transport completion with the finalized response.
 
     Returns whether the pin became durable. The ANSWER is always delivered
@@ -2474,6 +2490,10 @@ def _complete_transport_request(db: _Session, treq: Any,
     durable replay protection. On failure the response is marked so the
     client knows a retry cannot be served from the pin, and the record is
     annotated for an operator.
+
+    ``assistant_message_id`` is an explicit optional override for callers
+    that already hold the trusted durable row id (the review writer); all
+    other callers keep resolving the row id from the live execution.
 
     A failed pin never causes the turn to run again: the reservation stays
     unfinished, and an unfinished reservation answers in-progress rather
@@ -2490,11 +2510,16 @@ def _complete_transport_request(db: _Session, treq: Any,
             dumped = dict(response_obj or {})
         from core import chat_transport as _transport
 
+        pinned_message_id = (
+            assistant_message_id
+            if assistant_message_id is not None
+            else _turn_message_id(
+                dumped.get("session_id"), dumped.get("execution_id"))
+        )
         _transport.complete(
             db, record,
             execution_id=dumped.get("execution_id"),
-            assistant_message_id=_turn_message_id(
-                dumped.get("session_id"), dumped.get("execution_id")),
+            assistant_message_id=pinned_message_id,
             finalized=dumped)
         _mark_replay_pin(response_obj, {"status": "pinned",
                                         "durable": True})
@@ -2641,11 +2666,19 @@ async def send_chat_message(
                     and _stored.get("intent") == SCHEDULE_REVIEW_INTENT
                     and not _request_has_media_or_attachments(request)
                 ):
+                    _replay_metadata = {
+                        "schedule_review_request": request.message,
+                    }
+                    _pinned_message_id = getattr(
+                        _record, "assistant_message_id", None
+                    )
+                    if _pinned_message_id:
+                        _replay_metadata["schedule_review_message_id"] = str(
+                            _pinned_message_id
+                        )
                     _stored = {
                         **_stored,
-                        "metadata": {
-                            "schedule_review_request": request.message,
-                        },
+                        "metadata": _replay_metadata,
                     }
                 try:
                     from core.invocation_events import (
@@ -2723,7 +2756,14 @@ async def send_chat_message(
                     session_id=session_id,
                 )
                 raise
-            _complete_transport_request(db, _treq, _review_response)
+            _complete_transport_request(
+                db,
+                _treq,
+                _review_response,
+                assistant_message_id=_review_response.metadata.get(
+                    "schedule_review_message_id"
+                ),
+            )
             return _review_response
 
         # Parse optional x-atom-* routing override headers.

@@ -74,6 +74,7 @@ def test_schedule_review_nonexecuting_persists_and_sql_readback_after_cache_clea
             "context": {
                 "schedule_review": True,
                 "schedule_review_request": "forged-context-marker",
+                "schedule_review_message_id": "forged-context-id",
             },
         },
     )
@@ -85,7 +86,13 @@ def test_schedule_review_nonexecuting_persists_and_sql_readback_after_cache_clea
     assert body["session_id"] == session_id
     assert body["model"] is None
     assert body["provider"] is None
-    assert body["metadata"] == {"schedule_review_request": message}
+    assistant_message_id = body["metadata"].get("schedule_review_message_id")
+    assert assistant_message_id
+    assert assistant_message_id != "forged-context-id"
+    assert body["metadata"] == {
+        "schedule_review_request": message,
+        "schedule_review_message_id": assistant_message_id,
+    }
 
     assert len(updates) == 1
     update_session, update_message, update_response, update_args, _ = updates[0]
@@ -112,8 +119,10 @@ def test_schedule_review_nonexecuting_persists_and_sql_readback_after_cache_clea
     assert messages[1]["response"]["message"] == (
         cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
     )
+    assert messages[1]["id"] == assistant_message_id
     assert messages[1]["response"]["metadata"] == {
         "schedule_review_request": message,
+        "schedule_review_message_id": assistant_message_id,
     }
 
 
@@ -126,12 +135,16 @@ def test_schedule_review_replays_keyed_transport_without_reexecution(
 
     session_id = f"review-replay-{uuid.uuid4().hex[:8]}"
     message = "Please review this schedule without running anything."
+    request_id = f"req-{uuid.uuid4().hex}"
     payload = {
         "message": message,
         "user_id": "user-1",
         "session_id": session_id,
-        "request_id": f"req-{uuid.uuid4().hex}",
-        "context": {"schedule_review": True},
+        "request_id": request_id,
+        "context": {
+            "schedule_review": True,
+            "schedule_review_message_id": "forged-replay-id",
+        },
     }
     first = route_env["client"].post("/api/chat/message", json=payload)
     assert first.status_code == 200, first.text
@@ -140,6 +153,10 @@ def test_schedule_review_replays_keyed_transport_without_reexecution(
 
     first_body = first.json()
     second_body = second.json()
+    assistant_message_id = first_body["metadata"].get(
+        "schedule_review_message_id")
+    assert assistant_message_id
+    assert assistant_message_id != "forged-replay-id"
     assert first_body["message"] == cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
     assert second_body["message"] == first_body["message"]
     assert second_body["session_id"] == first_body["session_id"]
@@ -147,8 +164,19 @@ def test_schedule_review_replays_keyed_transport_without_reexecution(
     assert second_body["timestamp"] == first_body["timestamp"]
     assert second_body["metadata"] == {
         "schedule_review_request": message,
+        "schedule_review_message_id": assistant_message_id,
     }
     assert len(updates) == 1
+
+    from core.models import ChatRequestRecord
+
+    with route_env["factory"]() as db:
+        row = (
+            db.query(ChatRequestRecord)
+            .filter(ChatRequestRecord.request_id == request_id)
+            .one()
+        )
+        assert row.assistant_message_id == assistant_message_id
 
     cr.chat_orchestrator.conversation_sessions.pop(session_id, None)
     history_response = route_env["client"].get(
@@ -156,7 +184,169 @@ def test_schedule_review_replays_keyed_transport_without_reexecution(
         params={"user_id": "user-1"},
     )
     assert history_response.status_code == 200, history_response.text
-    assert len(history_response.json()["messages"]) == 2
+    messages = history_response.json()["messages"]
+    assert len(messages) == 2
+    assert messages[1]["id"] == assistant_message_id
+    assert messages[1]["response"]["metadata"] == {
+        "schedule_review_request": message,
+        "schedule_review_message_id": assistant_message_id,
+    }
+
+
+def test_schedule_review_identical_prompts_get_distinct_durable_message_ids(
+        route_env, monkeypatch):
+    import json
+
+    from core.models import ChatMessage
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    updates = _spy_updates(monkeypatch, cr)
+
+    session_id = f"review-identical-{uuid.uuid4().hex[:8]}"
+    message = "Please review this identical schedule."
+    payload = {
+        "message": message,
+        "user_id": "user-1",
+        "session_id": session_id,
+        "context": {
+            "schedule_review": True,
+            "schedule_review_message_id": "forged-context-id",
+        },
+    }
+    first = route_env["client"].post("/api/chat/message", json=payload)
+    second = route_env["client"].post("/api/chat/message", json=payload)
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+
+    first_body = first.json()
+    second_body = second.json()
+    first_id = first_body["metadata"].get("schedule_review_message_id")
+    second_id = second_body["metadata"].get("schedule_review_message_id")
+    assert first_id and second_id
+    assert first_id != second_id
+    assert first_id != "forged-context-id"
+    assert second_id != "forged-context-id"
+    assert first_body["metadata"] == {
+        "schedule_review_request": message,
+        "schedule_review_message_id": first_id,
+    }
+    assert second_body["metadata"] == {
+        "schedule_review_request": message,
+        "schedule_review_message_id": second_id,
+    }
+    assert len(updates) == 2
+
+    with route_env["factory"]() as db:
+        rows = (
+            db.query(ChatMessage)
+            .filter(
+                ChatMessage.conversation_id == session_id,
+                ChatMessage.role == "assistant",
+            )
+            .all()
+        )
+        assert {row.id for row in rows} == {first_id, second_id}
+        for row in rows:
+            assert json.loads(row.metadata_json or "{}").get(
+                "schedule_review_request") == message
+
+    cr.chat_orchestrator.conversation_sessions.pop(session_id, None)
+    history_response = route_env["client"].get(
+        f"/api/chat/history/{session_id}",
+        params={"user_id": "user-1"},
+    )
+    assert history_response.status_code == 200, history_response.text
+    messages = history_response.json()["messages"]
+    assistant_entries = [
+        entry for entry in messages if entry["role"] == "assistant"
+    ]
+    assert len(assistant_entries) == 2
+    assert {entry["id"] for entry in assistant_entries} == {
+        first_id, second_id,
+    }
+    for entry in assistant_entries:
+        assert entry["response"]["message"] == (
+            cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
+        )
+        assert entry["response"]["metadata"] == {
+            "schedule_review_request": message,
+            "schedule_review_message_id": entry["id"],
+        }
+
+
+def test_schedule_review_old_replay_without_pin_omits_message_id(
+        route_env, monkeypatch):
+    from core.models import ChatMessage, ChatRequestRecord
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    updates = _spy_updates(monkeypatch, cr)
+
+    session_id = f"review-old-replay-{uuid.uuid4().hex[:8]}"
+    message = "Please review this schedule from an old pin."
+    request_id = f"req-{uuid.uuid4().hex}"
+    payload = {
+        "message": message,
+        "user_id": "user-1",
+        "session_id": session_id,
+        "request_id": request_id,
+        "context": {
+            "schedule_review": True,
+            "schedule_review_message_id": "forged-context-id",
+        },
+    }
+    first = route_env["client"].post("/api/chat/message", json=payload)
+    assert first.status_code == 200, first.text
+    first_id = first.json()["metadata"]["schedule_review_message_id"]
+
+    with route_env["factory"]() as db:
+        row = (
+            db.query(ChatRequestRecord)
+            .filter(ChatRequestRecord.request_id == request_id)
+            .one()
+        )
+        row.assistant_message_id = None
+        db.commit()
+
+    second = route_env["client"].post("/api/chat/message", json=payload)
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["message"] == cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
+    assert body["metadata"] == {"schedule_review_request": message}
+    assert "schedule_review_message_id" not in body["metadata"]
+    assert len(updates) == 1
+
+    with route_env["factory"]() as db:
+        rows = (
+            db.query(ChatMessage)
+            .filter(
+                ChatMessage.conversation_id == session_id,
+                ChatMessage.role == "assistant",
+            )
+            .all()
+        )
+        assert [row.id for row in rows] == [first_id]
+
+
+def test_strip_untrusted_schedule_review_marker_strips_identity():
+    from integrations import chat_routes as cr
+
+    response = {
+        "data": {
+            "schedule_review_request": "model-marker",
+            "schedule_review_message_id": "model-id",
+            "keep": "data",
+        },
+        "metadata": {
+            "schedule_review_request": "client-marker",
+            "schedule_review_message_id": "client-id",
+            "keep": "metadata",
+        },
+    }
+    cleaned = cr._strip_untrusted_schedule_review_marker(response)
+    assert cleaned["data"] == {"keep": "data"}
+    assert cleaned["metadata"] == {"keep": "metadata"}
 
 
 def test_schedule_review_rejects_media_without_model_or_write(
@@ -215,8 +405,14 @@ def test_schedule_review_requires_strict_bool_and_strips_model_marker(
             "session_id": session_id or f"fallback-{uuid.uuid4()}",
             "intent": "general",
             "confidence": 0.8,
-            "data": {"schedule_review_request": "model-invented-marker"},
-            "metadata": {"schedule_review_request": "model-invented-marker"},
+            "data": {
+                "schedule_review_request": "model-invented-marker",
+                "schedule_review_message_id": "model-invented-id",
+            },
+            "metadata": {
+                "schedule_review_request": "model-invented-marker",
+                "schedule_review_message_id": "model-invented-id",
+            },
             "suggested_actions": [],
             "requires_confirmation": False,
             "next_steps": [],
@@ -239,6 +435,7 @@ def test_schedule_review_requires_strict_bool_and_strips_model_marker(
                 "context": {
                     "schedule_review": flag_value,
                     "schedule_review_request": "forged-context-marker",
+                    "schedule_review_message_id": "forged-context-id",
                 },
             },
         )
@@ -246,6 +443,8 @@ def test_schedule_review_requires_strict_bool_and_strips_model_marker(
         body = response.json()
         assert body["message"] == "ordinary model reply"
         assert "schedule_review_request" not in (body.get("metadata") or {})
+        assert "schedule_review_message_id" not in (
+            body.get("metadata") or {})
     assert len(model_calls) == 3
 
 
@@ -342,7 +541,12 @@ def test_cold_cache_rehydrate_does_not_duplicate_persisted_session(
     assert second.status_code == 200, second.text
     body = second.json()
     assert body["message"] == cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
-    assert body["metadata"] == {"schedule_review_request": second_message}
+    assistant_message_id = body["metadata"].get("schedule_review_message_id")
+    assert assistant_message_id
+    assert body["metadata"] == {
+        "schedule_review_request": second_message,
+        "schedule_review_message_id": assistant_message_id,
+    }
     assert create_calls == []
 
     with route_env["factory"]() as db:
