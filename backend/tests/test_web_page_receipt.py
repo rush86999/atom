@@ -847,6 +847,89 @@ def test_lifecycle_search_excerpt_findings_require_cited_answer_delivery(
     assert outcome["delivered"] is True
 
 
+def _suggested_agent_request_fixture():
+    plan, block = _grounding_fixture()
+    plan.suggested_intent = "agent_request"
+    plan.routing_confidence = 0.9
+    orchestrator = chat.ChatOrchestrator.__new__(chat.ChatOrchestrator)
+    intent = orchestrator._intent_from_tool_plan(plan)
+    assert intent["primary_intent"] == chat.ChatIntent.AGENT_REQUEST
+    assert intent["command_type"] == "search"
+    decision = {"origin": "resolved", "requested_actions": [
+        {"kind": "research", "authorization": "granted"}]}
+    task = SimpleNamespace(done=lambda: True, result=lambda: plan)
+    rows = chat._planner_receipt_rows(plan, block)
+    session = {"_planner_tool_receipts_exec-search": rows}
+    return (orchestrator, plan, block, intent, decision, task, session)
+
+
+@pytest.mark.parametrize("feature_response", [
+    {"success": True, "handled": True, "terminal": True,
+     "message": "Agent completed the research without citing a source."},
+    {"success": False, "handled": True, "terminal": True,
+     "outcome": "partial",
+     "failure_reason": "agent_execution_interrupted",
+     "message": f"Agent interrupted after reading {SEARCH_URL}."},
+])
+def test_replaced_answer_invalidates_prior_cited_delivery(
+        monkeypatch, feature_response):
+    monkeypatch.setattr(chat, "_task_lifecycle_for", lambda *a, **k: None)
+    (orchestrator, plan, block, intent, decision, task,
+     session) = _suggested_agent_request_fixture()
+    fast_answer = {
+        "content": f"Measured value is 14.2 units. Source: {SEARCH_URL}",
+    }
+    shared = {"executed_tool_block": block}
+    recorded = orchestrator._grounded_search_fallback_intent(
+        intent, task, decision, shared, fast_answer,
+        session=session, execution_id="exec-search")
+    assert recorded["primary_intent"] == chat.ChatIntent.AGENT_REQUEST
+    assert session.get("_grounded_search_delivery_exec-search")
+
+    main_message, chosen, *_ = orchestrator._initial_turn_carrier(
+        fast_answer, {chat.FeatureType.AGENT: feature_response})
+    assert chosen["content"] == main_message
+    assert main_message != fast_answer["content"]
+    orchestrator._revalidate_grounded_search_delivery(
+        task, decision, shared, chosen,
+        session=session, execution_id="exec-search",
+        final_text=main_message)
+    assert "_grounded_search_delivery_exec-search" not in session
+    outcome = chat._fallback_turn_outcome(session, "exec-search", {}, {})
+    assert outcome["state"] != "completed"
+    assert outcome["delivered"] is False
+
+
+def test_replaced_agent_reply_with_exact_citation_revalidates_delivery(
+        monkeypatch):
+    monkeypatch.setattr(chat, "_task_lifecycle_for", lambda *a, **k: None)
+    (orchestrator, plan, block, intent, decision, task,
+     session) = _suggested_agent_request_fixture()
+    fast_answer = {
+        "content": f"Measured value is 14.2 units. Source: {SEARCH_URL}",
+    }
+    shared = {"executed_tool_block": block}
+    orchestrator._grounded_search_fallback_intent(
+        intent, task, decision, shared, fast_answer,
+        session=session, execution_id="exec-search")
+    assert session.get("_grounded_search_delivery_exec-search")
+    replacement = {
+        "success": True, "handled": True, "terminal": True,
+        "message": f"Agent confirmed 14.2 units. Source: {SEARCH_URL}",
+    }
+    main_message, chosen, *_ = orchestrator._initial_turn_carrier(
+        fast_answer, {chat.FeatureType.AGENT: replacement})
+    assert main_message == replacement["message"]
+    orchestrator._revalidate_grounded_search_delivery(
+        task, decision, shared, chosen,
+        session=session, execution_id="exec-search",
+        final_text=main_message)
+    assert session.get("_grounded_search_delivery_exec-search")
+    outcome = chat._fallback_turn_outcome(session, "exec-search", {}, {})
+    assert outcome["state"] == "completed"
+    assert outcome["delivered"] is True
+
+
 def test_lifecycle_ordinary_operation_evidence_still_validates_delivery(
         monkeypatch):
     ordinary_finding = {

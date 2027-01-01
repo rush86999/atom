@@ -19648,6 +19648,23 @@ class ChatOrchestrator:
                 (main_message, ai_response, used_model, used_provider,
                  _agent_done) = self._initial_turn_carrier(
                     ai_response, feature_responses)
+                # FINAL-ANSWER BINDING (review): the early grounded pass
+                # validated the fast reply before the carrier selected an
+                # agent reply or interruption. Rebind cited-answer evidence
+                # to the chosen validated text; a replacement without the
+                # exact citation invalidates the prior stamp.
+                if (
+                    not _canvas_action_bypassed
+                    and not _collab_route_req.get("required")
+                ):
+                    self._revalidate_grounded_search_delivery(
+                        _tool_plan_task,
+                        _td_decision,
+                        _shared_tool,
+                        ai_response,
+                        session=session,
+                        execution_id=_execution_id,
+                    )
                 _incoming_model_busy = bool(
                     _agent_done is None
                     and (
@@ -20097,6 +20114,23 @@ class ChatOrchestrator:
                         )
             except Exception as _file_err:
                 logger.debug(f"file-mention canvas hook failed: {_file_err}")
+
+            # FINAL-ANSWER BINDING (review): honesty gates after the carrier
+            # may also replace the answer text. Clear and revalidate the
+            # grounded citation stamp against the text actually shipped.
+            if (
+                not _canvas_action_bypassed
+                and not _collab_route_req.get("required")
+            ):
+                self._revalidate_grounded_search_delivery(
+                    _tool_plan_task,
+                    _td_decision,
+                    _shared_tool,
+                    ai_response,
+                    session=session,
+                    execution_id=_execution_id,
+                    final_text=main_message,
+                )
 
             # Build combined data from feature responses
             combined_data = {}
@@ -36297,6 +36331,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         if not all(isinstance(v, dict) for v in (
                 td_decision, shared_tool, ai_response)):
             return None
+        if ai_response.get("success") is False:
+            return None
         if any(ai_response.get(k) for k in ("busy", "error", "review_required")):
             return None
         if not ChatOrchestrator._grounded_search_scope_allows_task(
@@ -36379,6 +36415,19 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         }
 
     @staticmethod
+    def _clear_grounded_search_delivery(
+        session: Any, execution_id: Any,
+    ) -> None:
+        """Remove any prior cited-answer stamp for THIS execution."""
+        if not isinstance(session, dict) or not execution_id:
+            return
+        try:
+            session.pop(
+                f"_grounded_search_delivery_{execution_id}", None)
+        except Exception:  # noqa: BLE001 — hygiene only
+            pass
+
+    @staticmethod
     def _record_grounded_search_delivery(
         session: Any, execution_id: Any, evidence: Any,
     ) -> bool:
@@ -36416,6 +36465,38 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         value = getattr(command_type, "value", command_type)
         return str(value or "").strip().lower()
 
+    def _revalidate_grounded_search_delivery(
+        self, tool_plan_task: Any, td_decision: Any, shared_tool: Any,
+        ai_response: Any, *, session: Any = None, execution_id: Any = None,
+        final_text: Any = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Bind cited-answer evidence to the FINAL chosen validated text.
+
+        The early grounded-intent pass can validate the fast reply before
+        ``_initial_turn_carrier`` selects a fleet reply or interruption and
+        before later honesty gates may replace it. Clear any earlier stamp
+        and record only evidence for the text actually delivered.
+        """
+        ChatOrchestrator._clear_grounded_search_delivery(
+            session, execution_id)
+        if (not isinstance(session, dict) or not execution_id
+                or not isinstance(ai_response, dict)):
+            return None
+        candidate = ai_response
+        if final_text is not None:
+            candidate = dict(ai_response)
+            candidate["content"] = final_text
+        evidence = ChatOrchestrator._grounded_search_citation_evidence(
+            tool_plan_task, td_decision, shared_tool, candidate)
+        if not evidence:
+            return None
+        try:
+            recorded = ChatOrchestrator._record_grounded_search_delivery(
+                session, execution_id, evidence)
+        except Exception:  # noqa: BLE001 — evidence stamp is best-effort
+            recorded = False
+        return evidence if recorded else None
+
     def _grounded_search_fallback_intent(
         self, intent_analysis: Any, tool_plan_task: Any, td_decision: Any,
         shared_tool: Any, ai_response: Any, *, session: Any = None,
@@ -36428,12 +36509,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         and regardless of lifecycle availability; only the intent
         promotion below is limited to an unknown NLU.
         """
-        if isinstance(session, dict) and execution_id:
-            try:
-                session.pop(
-                    f"_grounded_search_delivery_{execution_id}", None)
-            except Exception:  # noqa: BLE001 — hygiene only
-                pass
+        ChatOrchestrator._clear_grounded_search_delivery(
+            session, execution_id)
         if not isinstance(intent_analysis, dict):
             return intent_analysis
         evidence = ChatOrchestrator._grounded_search_citation_evidence(
