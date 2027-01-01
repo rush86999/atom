@@ -73,6 +73,25 @@ type VerificationContext = "schedule" | "check" | "pause" | "resume";
 type LookupState = "unchecked" | "checking" | "none" | "error";
 type ExistingScheduleLookup = { kind: "none" } | { kind: "existing"; jobId: string };
 
+interface WeeklyListSchedule {
+  job_id: string;
+  day_of_week: number;
+  hour: number;
+  minute: number;
+  timezone: string;
+}
+
+interface WeeklyScheduleList {
+  schedules: WeeklyListSchedule[];
+  truncated: boolean;
+}
+
+type WeeklyListView =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ready"; schedules: WeeklyListSchedule[]; truncated: boolean }
+  | { status: "error"; message: string };
+
 interface ApiClientLike {
   get: (url: string, config?: Record<string, unknown>) => Promise<unknown>;
   post: (url: string, data?: unknown, config?: Record<string, unknown>) => Promise<unknown>;
@@ -750,6 +769,61 @@ function weeklyMatchPath(
   return `${workflowSchedulePath(workflowId)}/weekly-match?${params.toString()}`;
 }
 
+function weeklyListPath(workflowId: string): string {
+  return `${workflowSchedulePath(workflowId)}/weekly-list`;
+}
+
+function parseWeeklyScheduleList(payload: unknown): WeeklyScheduleList | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const candidate = payload as Record<string, unknown>;
+  if (!Array.isArray(candidate.schedules)) return null;
+  if (typeof candidate.truncated !== "boolean") return null;
+
+  const schedules: WeeklyListSchedule[] = [];
+  for (const item of candidate.schedules) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.job_id !== "string" || entry.job_id.trim().length === 0) return null;
+    if (
+      typeof entry.day_of_week !== "number" ||
+      !Number.isInteger(entry.day_of_week) ||
+      entry.day_of_week < 0 ||
+      entry.day_of_week > 6
+    ) {
+      return null;
+    }
+    if (
+      typeof entry.hour !== "number" ||
+      !Number.isInteger(entry.hour) ||
+      entry.hour < 0 ||
+      entry.hour > 23
+    ) {
+      return null;
+    }
+    if (
+      typeof entry.minute !== "number" ||
+      !Number.isInteger(entry.minute) ||
+      entry.minute < 0 ||
+      entry.minute > 59
+    ) {
+      return null;
+    }
+    if (typeof entry.timezone !== "string") return null;
+    const timezone = canonicalizeIanaTimeZone(entry.timezone);
+    if (!timezone) return null;
+
+    schedules.push({
+      job_id: entry.job_id,
+      day_of_week: entry.day_of_week,
+      hour: entry.hour,
+      minute: entry.minute,
+      timezone,
+    });
+  }
+
+  return { schedules, truncated: candidate.truncated };
+}
+
 function parseScheduleLookup(payload: unknown): ExistingScheduleLookup | null {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
   if (!Object.prototype.hasOwnProperty.call(payload, "job_id")) return null;
@@ -999,6 +1073,13 @@ function formatTime12(hour: number, minute: number): string {
   return `${hour12}:${String(minute).padStart(2, "0")} ${suffix}`;
 }
 
+function formatWeeklySchedule(
+  schedule: Pick<WeeklyListSchedule, "day_of_week" | "hour" | "minute" | "timezone">,
+): string {
+  const weekdayLabel = WORKDAY_LABELS[schedule.day_of_week] ?? WORKDAY_LABELS[0];
+  return `Every ${weekdayLabel} at ${formatTime12(schedule.hour, schedule.minute)} (${schedule.timezone})`;
+}
+
 function formatNextRun(value: string, timeZone: string | null): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -1123,6 +1204,12 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   const [lookupEdit, setLookupEdit] = useState(0);
   const [reviewNotice, setReviewNotice] = useState("");
 
+  // The read-only existing-schedules list starts collapsed and only fetches
+  // after an explicit open for the currently selected workflow.
+  const [weeklyListOpen, setWeeklyListOpen] = useState(false);
+  const [weeklyList, setWeeklyList] = useState<WeeklyListView>({ status: "idle" });
+  const [weeklyListRefresh, setWeeklyListRefresh] = useState(0);
+
   // The scheduled-job Audit details expander is the only history reader: it
   // starts collapsed, fetches only after an explicit open, and keeps its last
   // response out of view while closed.
@@ -1141,8 +1228,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   // or (more importantly) a duplicate POST before React re-renders.
   const busyRef = useRef(false);
   const requestGenerationRef = useRef(0);
+  const jobGenerationRef = useRef(0);
   const checkGenerationRef = useRef(0);
   const historyGenerationRef = useRef(0);
+  const weeklyListGenerationRef = useRef(0);
   // Workflow selection and manual retry check immediately; edits are debounced.
   const lookupDelayRef = useRef(0);
 
@@ -1150,8 +1239,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   // network work is started here and nothing is persisted outside the instance.
   useEffect(() => {
     requestGenerationRef.current += 1;
+    jobGenerationRef.current += 1;
     checkGenerationRef.current += 1;
     historyGenerationRef.current += 1;
+    weeklyListGenerationRef.current += 1;
     busyRef.current = false;
     setPhase("offer");
     setBusyAction(null);
@@ -1169,6 +1260,9 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setLookupState("unchecked");
     setLookupError("");
     setReviewNotice("");
+    setWeeklyListOpen(false);
+    setWeeklyList({ status: "idle" });
+    setWeeklyListRefresh(0);
     setAuditOpen(false);
     setHistory({ status: "idle" });
     setHistoryUnavailableJobKey(null);
@@ -1182,8 +1276,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     return () => {
       // Invalidate every in-flight callback after unmount.
       requestGenerationRef.current += 1;
+      jobGenerationRef.current += 1;
       checkGenerationRef.current += 1;
       historyGenerationRef.current += 1;
+      weeklyListGenerationRef.current += 1;
       busyRef.current = false;
     };
   }, []);
@@ -1267,20 +1363,34 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
           }
 
           // An existing schedule opens its verified status and is never POSTed again.
+          jobGenerationRef.current += 1;
+          const jobGeneration = jobGenerationRef.current;
+          historyGenerationRef.current += 1;
           setLookupState("unchecked");
           setPhase("scheduled");
           setJobId(found.jobId);
           setVerification(null);
-          setHistoryUnavailableJobKey(null);
-          setRecoveredHistoryUnavailableJobKey(null);
           setJobMessage("");
           setJobMessageIsError(false);
+          setAuditOpen(false);
+          setHistory({ status: "idle" });
+          setHistoryUnavailableJobKey(null);
+          setRecoveredHistoryUnavailableJobKey(null);
           busyRef.current = true;
           setBusyAction("verify");
           try {
-            await fetchVerification(lookupTarget.workflowId, found.jobId, generation, "check");
+            await fetchVerification(
+              lookupTarget.workflowId,
+              found.jobId,
+              generation,
+              "check",
+              jobGeneration,
+            );
           } finally {
-            if (generation === requestGenerationRef.current) {
+            if (
+              generation === requestGenerationRef.current &&
+              jobGeneration === jobGenerationRef.current
+            ) {
               busyRef.current = false;
               setBusyAction(null);
             }
@@ -1314,6 +1424,70 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lookupKey, lookupRetry, lookupEdit]);
 
+  const weeklyListWorkflowId = selectedWorkflow?.id ?? null;
+  const weeklyListVisiblePhase = phase === "review" || phase === "scheduled";
+
+  // Read-only list of schedules for the selected workflow. The effect starts a
+  // GET only while the disclosure is explicitly open; collapsing, changing the
+  // workflow, resetting the request, or unmounting invalidates any in-flight
+  // reply so stale schedules can never replace the current workflow's list.
+  useEffect(() => {
+    if (!weeklyListOpen || !weeklyListVisiblePhase || !weeklyListWorkflowId) return;
+
+    const workflowId = weeklyListWorkflowId;
+    const generation = requestGenerationRef.current;
+    const listGeneration = (weeklyListGenerationRef.current += 1);
+    let active = true;
+
+    setWeeklyList({ status: "loading" });
+
+    void (async () => {
+      try {
+        const response = await client.get(weeklyListPath(workflowId), NO_RETRY);
+        if (
+          !active ||
+          generation !== requestGenerationRef.current ||
+          listGeneration !== weeklyListGenerationRef.current
+        ) {
+          return;
+        }
+
+        const parsed = parseWeeklyScheduleList(unwrapPayload(response));
+        if (!parsed) {
+          setWeeklyList({
+            status: "error",
+            message: "Could not load existing schedules: the reply could not be read.",
+          });
+          return;
+        }
+
+        setWeeklyList({
+          status: "ready",
+          schedules: parsed.schedules,
+          truncated: parsed.truncated,
+        });
+      } catch (error) {
+        if (
+          !active ||
+          generation !== requestGenerationRef.current ||
+          listGeneration !== weeklyListGenerationRef.current
+        ) {
+          return;
+        }
+        const detail = describeApiError(error);
+        setWeeklyList({
+          status: "error",
+          message: `Could not load existing schedules${detail ? ` (${detail})` : ""}.`,
+        });
+      }
+    })();
+
+    return () => {
+      active = false;
+      weeklyListGenerationRef.current += 1;
+    };
+  }, [weeklyListOpen, weeklyListWorkflowId, weeklyListRefresh, weeklyListVisiblePhase]);
+
   const historyWorkflowId = selectedWorkflow?.id ?? null;
   const historyJobKey =
     phase === "scheduled" && jobId && historyWorkflowId
@@ -1334,6 +1508,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     if (!auditOpen || !historyJobKey || !jobId || !historyWorkflowId) return;
 
     const generation = requestGenerationRef.current;
+    const jobGeneration = jobGenerationRef.current;
     const historyGeneration = (historyGenerationRef.current += 1);
     let active = true;
 
@@ -1345,6 +1520,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         if (
           !active ||
           generation !== requestGenerationRef.current ||
+          jobGeneration !== jobGenerationRef.current ||
           historyGeneration !== historyGenerationRef.current
         ) {
           return;
@@ -1364,6 +1540,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         if (
           !active ||
           generation !== requestGenerationRef.current ||
+          jobGeneration !== jobGenerationRef.current ||
           historyGeneration !== historyGenerationRef.current
         ) {
           return;
@@ -1450,10 +1627,16 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     currentJobId: string,
     generation: number,
     context: VerificationContext,
+    jobGeneration: number,
   ): Promise<void> {
     try {
       const response = await client.get(jobSchedulePath(workflowId, currentJobId), NO_RETRY);
-      if (generation !== requestGenerationRef.current) return;
+      if (
+        generation !== requestGenerationRef.current ||
+        jobGeneration !== jobGenerationRef.current
+      ) {
+        return;
+      }
 
       const payload = unwrapPayload(response);
       const checked = parseJobVerification(payload, workflowId, currentJobId);
@@ -1495,7 +1678,12 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         setJobMessage("");
       }
     } catch (error) {
-      if (generation !== requestGenerationRef.current) return;
+      if (
+        generation !== requestGenerationRef.current ||
+        jobGeneration !== jobGenerationRef.current
+      ) {
+        return;
+      }
       setVerification(null);
       setJobMessageIsError(true);
       const detail = describeApiError(error);
@@ -1558,6 +1746,91 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setReviewNotice("");
   }
 
+  function resetWeeklyList(): void {
+    weeklyListGenerationRef.current += 1;
+    setWeeklyListOpen(false);
+    setWeeklyList({ status: "idle" });
+  }
+
+  function resetJobState(): void {
+    jobGenerationRef.current += 1;
+    historyGenerationRef.current += 1;
+    setJobId(null);
+    setVerification(null);
+    setJobMessage("");
+    setJobMessageIsError(false);
+    setAuditOpen(false);
+    setHistory({ status: "idle" });
+    setHistoryUnavailableJobKey(null);
+    setRecoveredHistoryUnavailableJobKey(null);
+  }
+
+  function handleToggleWeeklyList(open: boolean): void {
+    weeklyListGenerationRef.current += 1;
+    setWeeklyListOpen(open);
+    setWeeklyList({ status: "idle" });
+  }
+
+  function handleRetryWeeklyList(): void {
+    if (weeklyList.status !== "error") return;
+    setWeeklyList({ status: "loading" });
+    setWeeklyListRefresh((previous) => previous + 1);
+  }
+
+  function handleUseWeeklySchedule(schedule: WeeklyListSchedule): void {
+    if (busyRef.current) return;
+
+    if (phase === "scheduled") {
+      const workflow = selectedWorkflow;
+      if (!workflow) return;
+      setDayOfWeek(schedule.day_of_week);
+      setTimeValue(toTimeInput(schedule.hour, schedule.minute));
+      setTimezone(schedule.timezone);
+
+      // Switching jobs discards every piece of the previous job's state and
+      // invalidates its pending verification, actions, and history replies.
+      jobGenerationRef.current += 1;
+      const jobGeneration = jobGenerationRef.current;
+      historyGenerationRef.current += 1;
+      const generation = requestGenerationRef.current;
+      setJobId(schedule.job_id);
+      setVerification(null);
+      setJobMessage("");
+      setJobMessageIsError(false);
+      setAuditOpen(false);
+      setHistory({ status: "idle" });
+      setHistoryUnavailableJobKey(null);
+      setRecoveredHistoryUnavailableJobKey(null);
+      busyRef.current = true;
+      setBusyAction("verify");
+
+      void (async () => {
+        try {
+          // Verify the picked job itself before enabling any job controls.
+          // Choosing a listed schedule is always read-only.
+          await fetchVerification(workflow.id, schedule.job_id, generation, "check", jobGeneration);
+        } finally {
+          if (
+            generation === requestGenerationRef.current &&
+            jobGeneration === jobGenerationRef.current
+          ) {
+            busyRef.current = false;
+            setBusyAction(null);
+          }
+        }
+      })();
+      return;
+    }
+
+    if (phase !== "review") return;
+    setDayOfWeek(schedule.day_of_week);
+    setTimeValue(toTimeInput(schedule.hour, schedule.minute));
+    setTimezone(schedule.timezone);
+    // Restoring the fields only runs the existing exact weekly-match check;
+    // it never creates, pauses, resumes, or otherwise changes a job.
+    resetLookupForEdit(0);
+  }
+
   async function handleLoadWorkflows(): Promise<void> {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -1573,13 +1846,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setLookupState("unchecked");
     setLookupError("");
     setReviewNotice("");
-    setVerification(null);
-    setJobMessage("");
-    setJobMessageIsError(false);
-    setAuditOpen(false);
-    setHistory({ status: "idle" });
-    setHistoryUnavailableJobKey(null);
-    setRecoveredHistoryUnavailableJobKey(null);
+    resetWeeklyList();
+    resetJobState();
 
     try {
       await fetchWorkflows(generation);
@@ -1607,8 +1875,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setLookupState("unchecked");
     setLookupError("");
     setReviewNotice("");
-    setHistoryUnavailableJobKey(null);
-    setRecoveredHistoryUnavailableJobKey(null);
+    resetWeeklyList();
+    resetJobState();
   }
 
   function handleRetryLookup(): void {
@@ -1628,6 +1896,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
 
     busyRef.current = true;
     const generation = requestGenerationRef.current;
+    jobGenerationRef.current += 1;
+    const jobGeneration = jobGenerationRef.current;
     historyGenerationRef.current += 1;
 
     // Leave the editable review immediately: once a write is in flight, the
@@ -1639,6 +1909,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setJobMessage("");
     setJobMessageIsError(false);
     setReviewNotice("");
+    resetWeeklyList();
     setAuditOpen(false);
     setHistory({ status: "idle" });
     setHistoryUnavailableJobKey(null);
@@ -1659,7 +1930,12 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         },
         NO_RETRY,
       );
-      if (generation !== requestGenerationRef.current) return;
+      if (
+        generation !== requestGenerationRef.current ||
+        jobGeneration !== jobGenerationRef.current
+      ) {
+        return;
+      }
 
       const payload = unwrapPayload(response);
       const createdJobId = readCreatedJobId(payload);
@@ -1689,9 +1965,14 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         setHistoryUnavailableJobKey(`${workflow.id}\u0000${createdJobId}`);
       }
       setBusyAction("verify");
-      await fetchVerification(workflow.id, createdJobId, generation, "schedule");
+      await fetchVerification(workflow.id, createdJobId, generation, "schedule", jobGeneration);
     } catch (error) {
-      if (generation !== requestGenerationRef.current) return;
+      if (
+        generation !== requestGenerationRef.current ||
+        jobGeneration !== jobGenerationRef.current
+      ) {
+        return;
+      }
       setJobId(null);
       setVerification(null);
       if (getHttpStatus(error) === 409) {
@@ -1719,7 +2000,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         `Scheduling failed or its outcome is unknown${detail ? ` (${detail})` : ""}. No automatic retry was made. Check your scheduled workflows before trying again.`,
       );
     } finally {
-      if (generation === requestGenerationRef.current) {
+      if (
+        generation === requestGenerationRef.current &&
+        jobGeneration === jobGenerationRef.current
+      ) {
         busyRef.current = false;
         setBusyAction(null);
       }
@@ -1731,6 +2015,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
 
     busyRef.current = true;
     const generation = requestGenerationRef.current;
+    const jobGeneration = jobGenerationRef.current;
     const workflowId = selectedWorkflow.id;
     const currentJobId = jobId;
 
@@ -1747,7 +2032,12 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         undefined,
         NO_RETRY,
       );
-      if (generation !== requestGenerationRef.current) return;
+      if (
+        generation !== requestGenerationRef.current ||
+        jobGeneration !== jobGenerationRef.current
+      ) {
+        return;
+      }
 
       const payload = unwrapPayload(response);
       if (
@@ -1770,9 +2060,14 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       }
 
       setBusyAction("verify");
-      await fetchVerification(workflowId, currentJobId, generation, action);
+      await fetchVerification(workflowId, currentJobId, generation, action, jobGeneration);
     } catch (error) {
-      if (generation !== requestGenerationRef.current) return;
+      if (
+        generation !== requestGenerationRef.current ||
+        jobGeneration !== jobGenerationRef.current
+      ) {
+        return;
+      }
       setVerification(null);
       setJobMessageIsError(true);
       const detail = describeApiError(error);
@@ -1780,7 +2075,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         `The ${action} request failed or its outcome is unknown${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried. Use Check status to check again.`,
       );
     } finally {
-      if (generation === requestGenerationRef.current) {
+      if (
+        generation === requestGenerationRef.current &&
+        jobGeneration === jobGenerationRef.current
+      ) {
         busyRef.current = false;
         setBusyAction(null);
         // A pause/resume attempt may have added history even when its
@@ -1795,15 +2093,21 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
 
     busyRef.current = true;
     const generation = requestGenerationRef.current;
+    const jobGeneration = jobGenerationRef.current;
+    const currentJobId = jobId;
+    const workflowId = selectedWorkflow.id;
 
     setBusyAction("verify");
     setJobMessage("");
     setJobMessageIsError(false);
 
     try {
-      await fetchVerification(selectedWorkflow.id, jobId, generation, "check");
+      await fetchVerification(workflowId, currentJobId, generation, "check", jobGeneration);
     } finally {
-      if (generation === requestGenerationRef.current) {
+      if (
+        generation === requestGenerationRef.current &&
+        jobGeneration === jobGenerationRef.current
+      ) {
         busyRef.current = false;
         setBusyAction(null);
         // Re-read history alongside a check so an open expander never shows
@@ -1833,11 +2137,115 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
           ? "In progress"
           : "Not confirmed";
 
+  const weeklyListDisclosure =
+    selectedWorkflow && weeklyListVisiblePhase ? (
+      <div className={PANEL_CLASS}>
+        <details
+          className="min-w-0"
+          open={weeklyListOpen}
+          onToggle={(event) => handleToggleWeeklyList(event.currentTarget.open)}
+          data-testid="schedule-weekly-list"
+        >
+          <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium leading-5 text-neutral-700 dark:text-neutral-200">
+            Find existing schedules
+          </summary>
+          {weeklyListOpen && (
+            <div className="mt-1 min-w-0 space-y-2">
+              <p className={MUTED_CLASS}>
+                Read-only. Choosing a schedule checks that exact weekly schedule and job. Nothing
+                is created or changed.
+              </p>
+              {weeklyList.status === "loading" && (
+                <p role="status" className={MUTED_CLASS}>
+                  Loading existing schedules…
+                </p>
+              )}
+              {weeklyList.status === "error" && (
+                <div className="space-y-2">
+                  <p
+                    role="alert"
+                    className="text-sm leading-5 text-red-700 dark:text-red-300 [overflow-wrap:anywhere]"
+                  >
+                    {weeklyList.message}
+                  </p>
+                  {weeklyListWorkflowId && (
+                    <button
+                      type="button"
+                      className={SECONDARY_BUTTON_CLASS}
+                      onClick={handleRetryWeeklyList}
+                      disabled={busyAction !== null}
+                    >
+                      Retry list
+                    </button>
+                  )}
+                </div>
+              )}
+              {weeklyList.status === "ready" && (
+                <>
+                  {weeklyList.schedules.length === 0 ? (
+                    <p className={MUTED_CLASS}>
+                      No existing schedules found for this workflow.
+                    </p>
+                  ) : (
+                    <ul
+                      className="max-h-64 space-y-1.5 overflow-y-auto overscroll-contain pr-1"
+                      aria-label="Existing weekly schedules"
+                    >
+                      {weeklyList.schedules.map((schedule, index) => (
+                        <li key={`${schedule.job_id}-${index}`} className="min-w-0">
+                          <button
+                            type="button"
+                            className={`${SECONDARY_BUTTON_CLASS} w-full min-w-0 flex-col items-start gap-1 text-left sm:flex-row sm:items-center sm:justify-between sm:gap-2`}
+                            onClick={() => handleUseWeeklySchedule(schedule)}
+                            disabled={busyAction !== null}
+                            data-testid="schedule-weekly-list-item"
+                          >
+                            <span className="min-w-0 text-base font-medium leading-6 [overflow-wrap:anywhere]">
+                              {formatWeeklySchedule(schedule)}
+                            </span>
+                            <span className="shrink-0 text-sm font-medium text-blue-700 dark:text-blue-300">
+                              Use schedule
+                            </span>
+                          </button>
+                          <details className="mt-0.5">
+                            <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium leading-5 text-neutral-600 dark:text-neutral-300">
+                              Job details
+                            </summary>
+                            <p className="pb-1 text-sm leading-5 text-neutral-600 dark:text-neutral-300">
+                              Job ID:{" "}
+                              <span className="break-all font-mono">{schedule.job_id}</span>
+                            </p>
+                          </details>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {weeklyList.truncated && (
+                    <p
+                      role="note"
+                      className={MUTED_CLASS}
+                      data-testid="schedule-weekly-list-truncated"
+                    >
+                      This list is truncated: only the first existing schedules are shown.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </details>
+      </div>
+    ) : null;
+
   return (
     <section
       className={CARD_CLASS}
       aria-labelledby={headingId}
-      aria-busy={busyAction !== null || lookupState === "checking"}
+      aria-busy={
+        busyAction !== null ||
+        lookupState === "checking" ||
+        (weeklyListOpen && weeklyList.status === "loading")
+      }
       data-testid="schedule-review"
     >
       <div className={BODY_CLASS}>
@@ -1947,6 +2355,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                     value={selectedWorkflow ? selectedId : ""}
                     onChange={(event) => {
                       setSelectedId(event.target.value);
+                      resetWeeklyList();
                       resetLookupForEdit(0);
                     }}
                     disabled={busyAction !== null}
@@ -2125,6 +2534,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                   </div>
                 )}
 
+                {weeklyListDisclosure}
+
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
                   <button
                     type="button"
@@ -2274,6 +2685,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                     </p>
                   )}
                 </div>
+
+                {weeklyListDisclosure}
 
                 {verification && (
                   <div

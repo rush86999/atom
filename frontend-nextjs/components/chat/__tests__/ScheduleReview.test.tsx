@@ -1901,3 +1901,630 @@ describe("ScheduleReview audit history", () => {
     expect(eventItems[0].className).not.toContain("text-xs");
   });
 });
+
+describe("ScheduleReview existing schedules list", () => {
+  const LIST_URL = `${SCHEDULE_URL}/weekly-list`;
+  const fridayLondon = {
+    job_id: "job/list 1",
+    day_of_week: 4,
+    hour: 16,
+    minute: 30,
+    timezone: "Europe/London",
+  };
+  const mondayToronto = {
+    job_id: "job/list 2",
+    day_of_week: 0,
+    hour: 9,
+    minute: 0,
+    timezone: "America/Toronto",
+  };
+
+  async function openList(): Promise<HTMLDetailsElement> {
+    const details = screen.getByTestId("schedule-weekly-list") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    fireEvent.click(within(details).getByText("Find existing schedules"));
+    await waitFor(() => expect(details.open).toBe(true));
+    return details;
+  }
+
+  test("offers a closed on-demand disclosure and never auto-selects a listed schedule", async () => {
+    const listRequest = deferred<{ data: unknown }>();
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockReturnValueOnce(listRequest.promise);
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    expect(screen.queryByText("Find existing schedules")).toBeNull();
+
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+    expect(mockGet).toHaveBeenCalledTimes(2);
+
+    const details = screen.getByTestId("schedule-weekly-list") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText("Find existing schedules")).toBeTruthy();
+    // Opening is the only trigger for the list GET.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(mockPost).not.toHaveBeenCalled();
+
+    await openList();
+    expect(await screen.findByText("Loading existing schedules…")).toBeTruthy();
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      3,
+      LIST_URL,
+      expect.objectContaining({ retry: false }),
+    );
+
+    listRequest.resolve(wrap({ schedules: [fridayLondon, mondayToronto], truncated: true }));
+    const list = await screen.findByRole("list", { name: "Existing weekly schedules" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(within(items[0]).getByText(/Every Friday at 4:30 PM \(Europe\/London\)/)).toBeTruthy();
+    expect(within(items[0]).getByText("job/list 1")).toBeTruthy();
+    expect(within(items[1]).getByText(/Every Monday at 9:00 AM \(America\/Toronto\)/)).toBeTruthy();
+    expect(screen.getByTestId("schedule-weekly-list-truncated").textContent).toMatch(/truncated/i);
+
+    // Loading a list never chooses an item or changes the current fields.
+    expect((screen.getByLabelText("Weekday") as HTMLSelectElement).value).toBe("0");
+    expect((screen.getByLabelText("Time") as HTMLInputElement).value).toBe("09:00");
+    expect((screen.getByLabelText("Time zone") as HTMLInputElement).value).toBe(
+      "America/Toronto",
+    );
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("choosing a schedule restores its fields and runs the exact weekly-match check", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap({ schedules: [fridayLondon], truncated: false }))
+      .mockResolvedValueOnce(wrap({ job_id: null }));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+
+    const details = await openList();
+    const option = await screen.findByRole("button", {
+      name: /Every Friday at 4:30 PM \(Europe\/London\)/,
+    });
+    fireEvent.click(option);
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      4,
+      `${SCHEDULE_URL}/weekly-match?day_of_week=4&hour=16&minute=30&timezone=Europe%2FLondon`,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(details.open).toBe(true);
+    expect((screen.getByLabelText("Weekday") as HTMLSelectElement).value).toBe("4");
+    expect((screen.getByLabelText("Time") as HTMLInputElement).value).toBe("16:30");
+    expect((screen.getByLabelText("Time zone") as HTMLInputElement).value).toBe("Europe/London");
+    await waitForConfirmEnabled();
+    expect(screen.queryByRole("button", { name: /pause schedule|resume schedule/i })).toBeNull();
+    expect(mockGet.mock.calls.map(([url]) => url)).not.toContain(
+      `${SCHEDULE_URL}/job%2Flist%201`,
+    );
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("choosing a schedule that matches the current fields still rechecks the exact match", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap({ schedules: [mondayToronto], truncated: false }))
+      .mockResolvedValueOnce(wrap({ job_id: null }));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+    expect(mockGet).toHaveBeenCalledTimes(2);
+
+    await openList();
+    const option = await screen.findByRole("button", {
+      name: /Every Monday at 9:00 AM \(America\/Toronto\)/,
+    });
+    fireEvent.click(option);
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      4,
+      LOOKUP_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    await waitForConfirmEnabled();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("choosing a listed schedule only verifies the weekly-match result and never writes", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap({ schedules: [fridayLondon], truncated: false }))
+      .mockResolvedValueOnce(wrap({ job_id: activeJob.job_id }))
+      .mockResolvedValueOnce(wrap(activeJob));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+
+    await openList();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /Every Friday at 4:30 PM \(Europe\/London\)/,
+      }),
+    );
+
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(5);
+    expect(mockGet).toHaveBeenNthCalledWith(
+      4,
+      `${SCHEDULE_URL}/weekly-match?day_of_week=4&hour=16&minute=30&timezone=Europe%2FLondon`,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockGet).toHaveBeenNthCalledWith(
+      5,
+      JOB_BASE,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockGet.mock.calls.map(([url]) => url)).not.toContain(
+      `${SCHEDULE_URL}/job%2Flist%201`,
+    );
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("clears the list and ignores stale responses after the workflow changes", async () => {
+    const staleList = deferred<{ data: unknown }>();
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport, invoiceChaser]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockReturnValueOnce(staleList.promise)
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(
+        wrap({
+          schedules: [
+            {
+              job_id: "invoice-job",
+              day_of_week: 1,
+              hour: 10,
+              minute: 0,
+              timezone: "Europe/London",
+            },
+          ],
+          truncated: false,
+        }),
+      );
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+
+    const details = await openList();
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
+
+    fireEvent.change(select, { target: { value: invoiceChaser.id } });
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      4,
+      `/api/v1/workflows/workflows/${invoiceChaser.id}/schedule/weekly-match?day_of_week=0&hour=9&minute=0&timezone=America%2FToronto`,
+      expect.objectContaining({ retry: false }),
+    );
+
+    const resetDetails = screen.getByTestId("schedule-weekly-list") as HTMLDetailsElement;
+    expect(resetDetails.open).toBe(false);
+    expect(screen.queryByRole("list", { name: "Existing weekly schedules" })).toBeNull();
+
+    staleList.resolve(wrap({ schedules: [fridayLondon], truncated: false }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(/Every Friday at 4:30 PM/)).toBeNull();
+    expect(screen.queryByText(/job\/list 1/)).toBeNull();
+    expect(screen.queryByRole("list", { name: "Existing weekly schedules" })).toBeNull();
+    expect(mockGet).toHaveBeenCalledTimes(4);
+
+    await openList();
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(5));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      5,
+      `/api/v1/workflows/workflows/${invoiceChaser.id}/schedule/weekly-list`,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(await screen.findByText(/Every Tuesday at 10:00 AM \(Europe\/London\)/)).toBeTruthy();
+    expect(screen.queryByText(/Every Friday at 4:30 PM/)).toBeNull();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("fails closed on list errors and retries only on explicit demand", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockRejectedValueOnce(new Error("list offline"))
+      .mockResolvedValueOnce(wrap({ schedules: [fridayLondon], truncated: false }));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+
+    await openList();
+    expect(
+      await screen.findByText(/Could not load existing schedules \(list offline\)/i),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Existing weekly schedules" })).toBeNull();
+    expect(screen.queryByText(/Every Friday at 4:30 PM/)).toBeNull();
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(mockPost).not.toHaveBeenCalled();
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(mockGet).toHaveBeenCalledTimes(3);
+
+    fireEvent.click(screen.getByRole("button", { name: /retry list/i }));
+    expect(await screen.findByText(/Every Friday at 4:30 PM \(Europe\/London\)/)).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(4);
+    expect(mockGet).toHaveBeenNthCalledWith(
+      4,
+      LIST_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("fails closed on malformed list payloads including bad numeric fields and timezones", async () => {
+    const malformed = [
+      { schedules: "not-an-array", truncated: false },
+      { schedules: [], truncated: "false" },
+      {
+        schedules: [
+          { job_id: "j1", day_of_week: "0", hour: 9, minute: 0, timezone: "America/Toronto" },
+        ],
+        truncated: false,
+      },
+      {
+        schedules: [
+          { job_id: "j1", day_of_week: 7, hour: 9, minute: 0, timezone: "America/Toronto" },
+        ],
+        truncated: false,
+      },
+      {
+        schedules: [
+          { job_id: "j1", day_of_week: 0, hour: 24, minute: 0, timezone: "America/Toronto" },
+        ],
+        truncated: false,
+      },
+      {
+        schedules: [
+          { job_id: "", day_of_week: 0, hour: 9, minute: 0, timezone: "America/Toronto" },
+        ],
+        truncated: false,
+      },
+      {
+        schedules: [
+          { job_id: "j1", day_of_week: 0, hour: 9, minute: 0, timezone: "Mars/Olympus" },
+        ],
+        truncated: false,
+      },
+    ];
+    const chain = mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }));
+    for (const payload of malformed) {
+      chain.mockResolvedValueOnce(wrap(payload));
+    }
+    chain.mockResolvedValueOnce(wrap({ schedules: [fridayLondon], truncated: false }));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+    await openList();
+
+    for (let index = 0; index < malformed.length; index += 1) {
+      expect(
+        await screen.findByText(
+          /Could not load existing schedules: the reply could not be read/i,
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByRole("list", { name: "Existing weekly schedules" })).toBeNull();
+      expect(screen.queryByText(/Every Friday at 4:30 PM/)).toBeNull();
+      expect(screen.queryByText(/job\/list/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /retry list/i }));
+      await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4 + index));
+    }
+
+    expect(await screen.findByText(/Every Friday at 4:30 PM \(Europe\/London\)/)).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(3 + malformed.length);
+    expect(
+      mockGet.mock.calls
+        .slice(2)
+        .every(
+          ([url, config]) =>
+            url === LIST_URL && (config as Record<string, unknown>)?.retry === false,
+        ),
+    ).toBe(true);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("shows a compact, mobile-safe, dark-theme disclosure and truncated note", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(
+        wrap({
+          schedules: [
+            {
+              ...mondayToronto,
+              job_id: "job/very-long-id-that-needs-to-wrap-on-small-screens-without-overflow",
+            },
+          ],
+          truncated: true,
+        }),
+      );
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+
+    const details = screen.getByTestId("schedule-weekly-list") as HTMLDetailsElement;
+    const summary = within(details).getByText("Find existing schedules");
+    expect(summary.tagName).toBe("SUMMARY");
+    expect(summary.className).toContain("min-h-11");
+    expect(summary.className).toContain("text-sm");
+    expect(summary.className).toContain("dark:text-neutral-200");
+
+    await openList();
+    const list = await screen.findByRole("list", { name: "Existing weekly schedules" });
+    expect(list.className).toContain("max-h-64");
+    expect(list.className).toContain("overflow-y-auto");
+    expect(list.className).toContain("overscroll-contain");
+
+    const item = within(list).getByRole("button", {
+      name: /Every Monday at 9:00 AM \(America\/Toronto\)/,
+    });
+    expect(item.className).toContain("min-h-11");
+    expect(item.className).toContain("w-full");
+    expect(item.className).toContain("flex-col");
+    expect(item.className).toContain("sm:flex-row");
+    expect(item.className).toContain("text-left");
+    expect(item.className).toMatch(/dark:/);
+    // Readable time comes first and raw job IDs stay hidden in a closed details.
+    expect(item.textContent).toContain("Every Monday at 9:00 AM (America/Toronto)");
+    expect(item.textContent).not.toContain("job/very-long-id");
+    expect(item.querySelector("details")).toBeNull();
+    const listItem = item.closest("li") as HTMLLIElement;
+    const listItemDetails = listItem.querySelector("details") as HTMLDetailsElement;
+    expect(listItemDetails).not.toBeNull();
+    expect(listItemDetails.open).toBe(false);
+    expect(listItemDetails.querySelector(".break-all")?.textContent).toContain(
+      "job/very-long-id",
+    );
+
+    const note = screen.getByTestId("schedule-weekly-list-truncated");
+    expect(note.getAttribute("role")).toBe("note");
+    expect(note.className).toContain("text-sm");
+    expect(note.className).toContain("dark:text-neutral-300");
+    expect(note.textContent).toMatch(/truncated/i);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("switches from an auto-matched job to another schedule in scheduled phase and verifies the picked exact job without writing", async () => {
+    const wednesdayJob = {
+      job_id: "job/wed 7",
+      day_of_week: 2,
+      hour: 11,
+      minute: 45,
+      timezone: "America/Toronto",
+    };
+    const wednesdayVerified = {
+      workflow_id: weeklyReport.id,
+      job_id: wednesdayJob.job_id,
+      state: "active" as const,
+      next_run_time: "2027-01-06T16:45:00.000Z",
+    };
+    const wednesdayVerify = deferred<{ data: unknown }>();
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: activeJob.job_id }))
+      .mockResolvedValueOnce(wrap(activeJob))
+      .mockResolvedValueOnce(wrap({ schedules: [wednesdayJob, mondayToronto], truncated: false }))
+      .mockReturnValueOnce(wednesdayVerify.promise);
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(mockPost).not.toHaveBeenCalled();
+
+    const details = screen.getByTestId("schedule-weekly-list") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    fireEvent.click(within(details).getByText("Find existing schedules"));
+    await waitFor(() => expect(details.open).toBe(true));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      4,
+      LIST_URL,
+      expect.objectContaining({ retry: false }),
+    );
+
+    const option = await screen.findByRole("button", {
+      name: /Every Wednesday at 11:45 AM \(America\/Toronto\)/,
+    });
+    expect(option.textContent).toContain("Every Wednesday at 11:45 AM (America/Toronto)");
+    expect(option.textContent).not.toContain(wednesdayJob.job_id);
+    fireEvent.click(option);
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(5));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      5,
+      `${SCHEDULE_URL}/job%2Fwed%207`,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(details.open).toBe(true);
+    expect(screen.getByTestId("schedule-review-status").textContent).toContain(
+      "Every Wednesday at 11:45 AM (America/Toronto)",
+    );
+    // While the picked job is being verified, no prior state or controls show.
+    expect(screen.queryByText("Active")).toBeNull();
+    expect(screen.queryByText("Paused")).toBeNull();
+    expect(screen.queryByRole("button", { name: /pause schedule|resume schedule/i })).toBeNull();
+    expect(
+      (screen.getByRole("button", { name: /checking…/i }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    for (const item of screen.getAllByTestId("schedule-weekly-list-item")) {
+      expect((item as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(screen.getByText(/Verifying status with the scheduler/i)).toBeTruthy();
+    expect(screen.getByTestId("schedule-job-id").textContent).toBe(wednesdayJob.job_id);
+    expect(mockPost).not.toHaveBeenCalled();
+
+    wednesdayVerify.resolve(wrap(wednesdayVerified));
+    await waitFor(() =>
+      expect(screen.getByTestId("schedule-state").textContent).toBe("Active"),
+    );
+    expect(
+      (screen.getByRole("button", { name: /pause schedule/i }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(
+      (screen.getByRole("button", { name: /check status/i }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(screen.getByTestId("schedule-job-id").textContent).toBe(wednesdayJob.job_id);
+    expect(mockGet).toHaveBeenCalledTimes(5);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("clears prior job warnings and ignores late history replies after switching jobs", async () => {
+    const wednesdayJob = {
+      job_id: "job/wed 8",
+      day_of_week: 2,
+      hour: 11,
+      minute: 45,
+      timezone: "America/Toronto",
+    };
+    const wednesdayVerified = {
+      workflow_id: weeklyReport.id,
+      job_id: wednesdayJob.job_id,
+      state: "active" as const,
+      next_run_time: "2027-01-06T16:45:00.000Z",
+    };
+    const oldHistory = deferred<{ data: unknown }>();
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: activeJob.job_id }))
+      .mockResolvedValueOnce(wrap({ ...activeJob, history_unavailable: true }))
+      .mockReturnValueOnce(oldHistory.promise)
+      .mockResolvedValueOnce(wrap({ schedules: [wednesdayJob], truncated: false }))
+      .mockResolvedValueOnce(wrap(wednesdayVerified));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(await screen.findByTestId("schedule-history-warning")).toBeTruthy();
+
+    const audit = screen.getByTestId("schedule-audit-details") as HTMLDetailsElement;
+    fireEvent.click(within(audit).getByText("Audit details"));
+    await waitFor(() => expect(audit.open).toBe(true));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+    expect(screen.getByText("Loading job history…")).toBeTruthy();
+
+    const details = screen.getByTestId("schedule-weekly-list") as HTMLDetailsElement;
+    fireEvent.click(within(details).getByText("Find existing schedules"));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(5));
+    const option = await screen.findByRole("button", {
+      name: /Every Wednesday at 11:45 AM \(America\/Toronto\)/,
+    });
+    fireEvent.click(option);
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(6));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      6,
+      `${SCHEDULE_URL}/job%2Fwed%208`,
+      expect.objectContaining({ retry: false }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("schedule-state").textContent).toBe("Active"),
+    );
+    expect(screen.queryByTestId("schedule-history-warning")).toBeNull();
+    expect(screen.queryByText("Loading job history…")).toBeNull();
+    expect(screen.queryAllByTestId("schedule-history-event")).toHaveLength(0);
+    expect((screen.getByTestId("schedule-audit-details") as HTMLDetailsElement).open).toBe(false);
+    expect(screen.getByText("Active")).toBeTruthy();
+    expect(screen.getByTestId("schedule-job-id").textContent).toBe(wednesdayJob.job_id);
+    expect(mockPost).not.toHaveBeenCalled();
+
+    // The superseded job's late history reply must not surface on the new job.
+    oldHistory.resolve(
+      wrap({
+        events: [
+          { action: "created", actor_id: "stale-old-job", at: "2027-01-01T10:00:00.000Z" },
+        ],
+        truncated: false,
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText("stale-old-job")).toBeNull();
+    expect(screen.queryAllByTestId("schedule-history-event")).toHaveLength(0);
+    expect(screen.queryByTestId("schedule-history-warning")).toBeNull();
+    expect(screen.getByText("Active")).toBeTruthy();
+    expect(screen.getByTestId("schedule-job-id").textContent).toBe(wednesdayJob.job_id);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("does not enable job controls when verification of the picked schedule returns a different job", async () => {
+    const wednesdayJob = {
+      job_id: "job/wed 9",
+      day_of_week: 2,
+      hour: 11,
+      minute: 45,
+      timezone: "America/Toronto",
+    };
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: activeJob.job_id }))
+      .mockResolvedValueOnce(wrap(activeJob))
+      .mockResolvedValueOnce(wrap({ schedules: [wednesdayJob], truncated: false }))
+      .mockResolvedValueOnce(wrap(activeJob));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    expect(await screen.findByText("Active")).toBeTruthy();
+
+    const details = screen.getByTestId("schedule-weekly-list") as HTMLDetailsElement;
+    fireEvent.click(within(details).getByText("Find existing schedules"));
+    const option = await screen.findByRole("button", {
+      name: /Every Wednesday at 11:45 AM \(America\/Toronto\)/,
+    });
+    fireEvent.click(option);
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(5));
+    expect(
+      await screen.findByText(/The status could not be confirmed/i),
+    ).toBeTruthy();
+    expect(screen.queryByText("Active")).toBeNull();
+    expect(screen.queryByText("Paused")).toBeNull();
+    expect(screen.queryByRole("button", { name: /pause schedule|resume schedule/i })).toBeNull();
+    expect(screen.getByTestId("schedule-job-id").textContent).toBe(wednesdayJob.job_id);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+});
