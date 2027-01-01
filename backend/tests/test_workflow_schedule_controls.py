@@ -709,3 +709,157 @@ async def test_weekly_match_missing_template_remains_not_found(
         assert exc.value.status_code == 404
     finally:
         scheduler.shutdown()
+
+
+def _wire_history_db(monkeypatch, tmp_path):
+    from contextlib import contextmanager
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from core import database as core_database
+    from core.models import AuditLog
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'audit.db'}")
+    AuditLog.__table__.create(engine, checkfirst=True)
+    sessions = sessionmaker(bind=engine)
+
+    @contextmanager
+    def get_session():
+        session = sessions()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    monkeypatch.setattr(core_database, "get_db_session", get_session)
+    return get_session
+
+
+@pytest.mark.asyncio
+async def test_schedule_history_scoped_and_ordered(tmp_path, monkeypatch):
+    _wire_history_db(monkeypatch, tmp_path)
+    user = _user()
+    workflow = _weekly_workflow("wf-history-scope")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "history-scope.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        created = await _post_weekly(workflow, user)
+        job_id = created["job_id"]
+        assert "history_unavailable" not in created
+        await endpoints.pause_workflow_schedule(workflow["id"], job_id, user)
+        await endpoints.resume_workflow_schedule(
+            workflow["id"], job_id, user, None)
+        history = await endpoints.get_workflow_schedule_history(
+            workflow["id"], job_id, user)
+        assert [event["action"] for event in history["events"]] == [
+            "resumed", "paused", "created"]
+        assert history["truncated"] is False
+        for event in history["events"]:
+            assert event["actor_id"] == "u1"
+            assert datetime.fromisoformat(event["at"]).utcoffset() == timedelta(0)
+
+        from core.workflow_schedule_history import record_schedule_change
+        record_schedule_change(
+            tenant_id="t9", workspace_id="w1", actor_id="u1",
+            workflow_id=workflow["id"], job_id=job_id, action="paused")
+        record_schedule_change(
+            tenant_id="t1", workspace_id="w1", actor_id="u9",
+            workflow_id=workflow["id"], job_id=job_id, action="paused")
+        record_schedule_change(
+            tenant_id="t1", workspace_id="w1", actor_id="u1",
+            workflow_id="wf-other", job_id=job_id, action="paused")
+        assert await endpoints.get_workflow_schedule_history(
+            workflow["id"], job_id, user) == history
+
+        for stranger in (
+            _user(user_id="u2"), _user(tenant_id="t2"),
+            _user(workspace_id="w2"),
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await endpoints.get_workflow_schedule_history(
+                    workflow["id"], job_id, stranger)
+            assert exc.value.status_code == 404
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_workflow_schedule_history(
+                "wf-other", job_id, user)
+        assert exc.value.status_code == 404
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_schedule_history_deduplicates_reuse_noop_and_restart(
+        tmp_path, monkeypatch):
+    _wire_history_db(monkeypatch, tmp_path)
+    user = _user()
+    workflow = _weekly_workflow("wf-history-duplicate")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    db_path = tmp_path / "history-duplicate.db"
+    first = _make_scheduler(db_path, monkeypatch)
+    _wire_endpoints(monkeypatch, first)
+    try:
+        created = await _post_weekly(workflow, user)
+        job_id = created["job_id"]
+        assert (await _post_weekly(workflow, user))["job_id"] == job_id
+        await endpoints.pause_workflow_schedule(workflow["id"], job_id, user)
+        await endpoints.pause_workflow_schedule(workflow["id"], job_id, user)
+    finally:
+        first.shutdown()
+
+    second = _make_scheduler(db_path, monkeypatch)
+    _wire_endpoints(monkeypatch, second)
+    try:
+        assert (await _post_weekly(workflow, user))["job_id"] == job_id
+        await endpoints.resume_workflow_schedule(
+            workflow["id"], job_id, user, None)
+        await endpoints.resume_workflow_schedule(
+            workflow["id"], job_id, user, None)
+        history = await endpoints.get_workflow_schedule_history(
+            workflow["id"], job_id, user)
+        assert [event["action"] for event in history["events"]] == [
+            "resumed", "paused", "created"]
+    finally:
+        second.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_schedule_history_storage_failure_is_surfaced(
+        tmp_path, monkeypatch):
+    get_session = _wire_history_db(monkeypatch, tmp_path)
+    user = _user()
+    workflow = _weekly_workflow("wf-history-failure")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "history-failure.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    from core import database as core_database
+
+    def broken_session():
+        raise RuntimeError("audit store unavailable")
+
+    try:
+        created = await _post_weekly(workflow, user)
+        job_id = created["job_id"]
+        monkeypatch.setattr(core_database, "get_db_session", broken_session)
+
+        paused = await endpoints.pause_workflow_schedule(
+            workflow["id"], job_id, user)
+        assert paused["state"] == "paused"
+        assert paused["history_unavailable"] is True
+        assert scheduler.scheduler.get_job(job_id).next_run_time is None
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_workflow_schedule_history(
+                workflow["id"], job_id, user)
+        assert exc.value.status_code == 503
+        assert "history_unavailable" in str(exc.value.detail)
+
+        monkeypatch.setattr(core_database, "get_db_session", get_session)
+        resumed = await endpoints.resume_workflow_schedule(
+            workflow["id"], job_id, user, None)
+        assert resumed["state"] == "active"
+        assert "history_unavailable" not in resumed
+        history = await endpoints.get_workflow_schedule_history(
+            workflow["id"], job_id, user)
+        assert [event["action"] for event in history["events"]] == [
+            "resumed", "created"]
+    finally:
+        scheduler.shutdown()

@@ -5167,6 +5167,30 @@ def _schedule_control_http_error(exc: Any) -> HTTPException:
     })
 
 
+def _record_schedule_history_event(
+    scope: Dict[str, str], workflow_id: str, job_id: str, action: str,
+) -> bool:
+    """Record one successful change; True means history was unavailable."""
+    try:
+        from core.workflow_schedule_history import record_schedule_change
+
+        record_schedule_change(
+            tenant_id=scope["tenant_id"],
+            workspace_id=scope["workspace_id"],
+            actor_id=scope["user_id"],
+            workflow_id=workflow_id,
+            job_id=job_id,
+            action=action,
+        )
+    except Exception:
+        logger.warning(
+            "Schedule history unavailable after %s for workflow %s job %s",
+            action, workflow_id, job_id,
+        )
+        return True
+    return False
+
+
 @router.post("/workflows/{workflow_id}/schedule")
 async def schedule_workflow(
     workflow_id: str,
@@ -5226,16 +5250,18 @@ async def schedule_workflow(
                 schedule_config.get("trigger_config"))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        scope = _caller_frozen_scope(user)
         try:
-            job_id = workflow_scheduler.schedule_weekly_workflow(
+            job_id, created = workflow_scheduler.schedule_weekly_workflow(
                 workflow_id,
                 trigger_config,
-                _caller_frozen_scope(user),
+                scope,
                 authorized=RBACService.check_permission(
                     user, Permission.WORKFLOW_MANAGE),
                 critical=bool(
                     isinstance(admission, dict)
                     and admission.get("critical")),
+                return_created=True,
             )
         except ScheduleControlError as exc:
             raise _schedule_control_http_error(exc) from exc
@@ -5243,11 +5269,15 @@ async def schedule_workflow(
             raise
         except (ValueError, TypeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {
+        response = {
             "success": True,
             "job_id": job_id,
             "message": f"Workflow scheduled with ID {job_id}",
         }
+        if created and _record_schedule_history_event(
+                scope, workflow_id, job_id, "created"):
+            response["history_unavailable"] = True
+        return response
 
     try:
         trigger_type = schedule_config.get('trigger_type')
@@ -5357,6 +5387,44 @@ async def get_workflow_schedule_state(
     return _schedule_control_public(info)
 
 
+@router.get("/workflows/{workflow_id}/schedule/{job_id}/history")
+async def get_workflow_schedule_history(
+    workflow_id: str,
+    job_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+):
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+    from core.workflow_schedule_history import (
+        ScheduleHistoryUnavailable,
+        list_schedule_history,
+    )
+
+    try:
+        info = workflow_scheduler.inspect_workflow_schedule_control(
+            job_id, workflow_id)
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    scope = _caller_frozen_scope(user)
+    if info["scope"] != scope:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+    try:
+        return list_schedule_history(
+            tenant_id=scope["tenant_id"],
+            workspace_id=scope["workspace_id"],
+            actor_id=scope["user_id"],
+            workflow_id=workflow_id,
+            job_id=job_id,
+        )
+    except ScheduleHistoryUnavailable as exc:
+        raise HTTPException(status_code=503, detail={
+            "error": "history_unavailable",
+            "message": "Schedule history is unavailable",
+        }) from exc
+
+
 @router.post("/workflows/{workflow_id}/schedule/{job_id}/pause")
 async def pause_workflow_schedule(
     workflow_id: str,
@@ -5371,14 +5439,18 @@ async def pause_workflow_schedule(
             job_id, workflow_id)
         if info["scope"] != scope:
             raise HTTPException(status_code=404, detail="Schedule not found")
-        result = workflow_scheduler.pause_workflow_schedule(
-            job_id, workflow_id, expected_scope=scope)
+        result, changed = workflow_scheduler.pause_workflow_schedule(
+            job_id, workflow_id, expected_scope=scope, return_changed=True)
     except ScheduleControlError as exc:
         raise _schedule_control_http_error(exc) from exc
     except SchedulerStoreUnavailable as exc:
         raise HTTPException(
             status_code=503, detail="Scheduler store unavailable") from exc
-    return _schedule_control_public(result)
+    response = _schedule_control_public(result)
+    if changed and _record_schedule_history_event(
+            scope, workflow_id, job_id, "paused"):
+        response["history_unavailable"] = True
+    return response
 
 
 @router.post("/workflows/{workflow_id}/schedule/{job_id}/resume")
@@ -5421,14 +5493,18 @@ async def resume_workflow_schedule(
             detail="WORKFLOW_MANAGE is required to resume this critical schedule",
         )
     try:
-        result = workflow_scheduler.resume_workflow_schedule(
-            job_id, workflow_id, expected_scope=scope)
+        result, changed = workflow_scheduler.resume_workflow_schedule(
+            job_id, workflow_id, expected_scope=scope, return_changed=True)
     except ScheduleControlError as exc:
         raise _schedule_control_http_error(exc) from exc
     except SchedulerStoreUnavailable as exc:
         raise HTTPException(
             status_code=503, detail="Scheduler store unavailable") from exc
-    return _schedule_control_public(result)
+    response = _schedule_control_public(result)
+    if changed and _record_schedule_history_event(
+            scope, workflow_id, job_id, "resumed"):
+        response["history_unavailable"] = True
+    return response
 
 
 @router.delete("/workflows/{workflow_id}/schedule/{job_id}")

@@ -700,7 +700,9 @@ class WorkflowScheduler:
         frozen_scope: Dict[str, str],
         authorized: bool = False,
         critical: bool = False,
-    ) -> str:
+        *,
+        return_created: bool = False,
+    ):
         """Create the deterministic weekly job once, or verify/reuse it."""
         require_scheduler_store_ready()
         scope = _normalize_weekly_scope(frozen_scope)
@@ -750,8 +752,8 @@ class WorkflowScheduler:
                         "reschedule it to authorize future runs.",
                         409,
                     )
-            return existing_id
-        return job_id
+            return (existing_id, False) if return_created else existing_id
+        return (job_id, True) if return_created else job_id
 
     def find_weekly_workflow_schedule(
         self,
@@ -965,11 +967,14 @@ class WorkflowScheduler:
         job_id: str,
         workflow_id: str,
         expected_scope: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, Any]:
+        *,
+        return_changed: bool = False,
+    ):
         """Pause an eligible workflow job in place and confirm persisted state."""
         job, _, _, _ = self._load_controlled_job(
             job_id, workflow_id, expected_scope)
-        if getattr(job, "next_run_time", None) is not None:
+        changed = getattr(job, "next_run_time", None) is not None
+        if changed:
             try:
                 self.scheduler.pause_job(job_id)
             except JobLookupError as exc:
@@ -983,19 +988,23 @@ class WorkflowScheduler:
                 "Pause was not persisted; schedule state was not reported.",
                 409,
             )
-        return self._schedule_readback(confirmed)
+        result = self._schedule_readback(confirmed)
+        return (result, changed) if return_changed else result
 
     def resume_workflow_schedule(
         self,
         job_id: str,
         workflow_id: str,
         expected_scope: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, Any]:
+        *,
+        return_changed: bool = False,
+    ):
         """Resume an eligible paused job at its next future run, in place."""
         job, _, _, _ = self._load_controlled_job(
             job_id, workflow_id, expected_scope)
         if getattr(job, "next_run_time", None) is not None:
-            return self._schedule_readback(job)
+            result = self._schedule_readback(job)
+            return (result, False) if return_changed else result
 
         now = datetime.now(
             getattr(self.scheduler, "timezone", None) or timezone.utc)
@@ -1032,7 +1041,8 @@ class WorkflowScheduler:
                 "Resume was not persisted; schedule remains paused.",
                 409,
             )
-        return self._schedule_readback(confirmed)
+        result = self._schedule_readback(confirmed)
+        return (result, True) if return_changed else result
 
     def list_jobs(self) -> List[Dict[str, Any]]:
         """List all scheduled jobs.
