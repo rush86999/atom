@@ -5037,34 +5037,41 @@ async def export_execution_result(
 
 # Scheduling Endpoints
 
-@router.post("/workflows/{workflow_id}/schedule")
-async def schedule_workflow(
-    workflow_id: str, 
-    schedule_config: Dict[str, Any] = Body(...),
-    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
-    db: Session = Depends(get_db),
-):
-    """
-    Schedule a workflow execution.
-    
-    schedule_config should contain:
-    - trigger_type: 'cron', 'interval', or 'date'
-    - trigger_config: Dict with trigger params (e.g. {'minutes': 30} for interval)
-    - input_data: Optional input data
-    """
-    from ai.workflow_scheduler import workflow_scheduler
+def _resolve_visible_workflow_for_schedule(
+    workflow_id: str,
+    user: User,
+    db: Optional[Session] = None,
+) -> Optional[Dict[str, Any]]:
+    """Resolve a workflow visible for scheduling, including template stores.
 
+    Shared by schedule admission and the read-only weekly-match lookup so both
+    routes see the same catalog, DB template and file-backed template
+    definitions without performing any admission or mutation work here.
+    """
+    workflow = _find_visible_workflow(workflow_id, user)
+    if workflow:
+        return workflow
+    # DB templates (WorkflowTemplate) and file-backed templates live outside
+    # workflows.json — the same fallback execute_workflow uses, so templates
+    # are schedulable and matchable. Pass the request principal and session so
+    # private rows from another user remain absent (reported as not found).
+    return _load_template_definition(workflow_id, user, db)
+
+
+async def _admit_workflow_schedule(
+    workflow_id: str,
+    schedule_config: Dict[str, Any],
+    user: User,
+    db: Session,
+) -> Dict[str, Any]:
+    """Shared schedule admission used by create and resume."""
     # R67: scheduling defers execution with no per-run auth — gate critical
     # MCP steps up front so members cannot queue terminal workflows.
-    workflow = _find_visible_workflow(workflow_id, user)
-    if not workflow:
-        # DB templates (WorkflowTemplate) live outside workflows.json — the
-        # same fallback execute_workflow uses, so templates are schedulable.
-        # Pass the request principal and session so private rows from another
-        # user cannot be scheduled (and are reported as not found).
-        workflow = _load_template_definition(workflow_id, user, db)
+    workflow = _resolve_visible_workflow_for_schedule(
+        workflow_id, user, db)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
+    critical = False
     if _is_canonical_generated_workflow(workflow):
         from core.workflow_blueprint_service import load_blueprint, project_qualified_classifier_graph
         scope = _caller_scope(user)
@@ -5081,7 +5088,10 @@ async def schedule_workflow(
                 "error": "definition_changed",
                 "message": "re-deploy the changed design before scheduling",
             })
-        await require_workflow_executor(user, list(view.get("steps") or []))
+        steps = list(view.get("steps") or [])
+        await require_workflow_executor(user, steps)
+        from core.workflow_security import has_critical_step
+        critical = bool(has_critical_step(steps))
         try:
             graph = project_qualified_classifier_graph(view)
         except ValueError as exc:
@@ -5099,7 +5109,15 @@ async def schedule_workflow(
                 })
     else:
         # Node-based definitions: resolve nodes → steps before gating.
-        await require_workflow_executor(user, _resolve_workflow_steps(workflow))
+        steps = _resolve_workflow_steps(workflow)
+        await require_workflow_executor(user, steps)
+        from core.workflow_security import (
+            has_critical_automation_nodes,
+            has_critical_definition,
+        )
+        critical = bool(
+            has_critical_definition(workflow)
+            or has_critical_automation_nodes(workflow))
 
     # Truthful admission for catalog templates: the deferred fire dispatches
     # strictly by service/action. Refuse unsupported/missing bindings here —
@@ -5118,6 +5136,311 @@ async def schedule_workflow(
         if blockers:
             raise HTTPException(
                 status_code=422, detail=blockers_detail(blockers))
+    return {"workflow": workflow, "critical": critical}
+
+
+def _caller_frozen_scope(user: User) -> Dict[str, str]:
+    from core.workflow_engine import freeze_execution_scope, frozen_execution_scope
+    scope = resolve_execution_scope(user)
+    frozen = freeze_execution_scope(
+        {},
+        workspace_id=scope["workspace_id"],
+        tenant_id=scope["tenant_id"],
+        user_id=scope["user_id"],
+    )
+    return frozen_execution_scope(frozen)
+
+
+def _schedule_control_public(info: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "job_id": info["job_id"],
+        "workflow_id": info["workflow_id"],
+        "state": info["state"],
+        "next_run_time": info["next_run_time"],
+    }
+
+
+def _schedule_control_http_error(exc: Any) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail={
+        "error": exc.code,
+        "message": exc.message,
+    })
+
+
+def _mark_schedule_history_gap(
+    scope: Dict[str, str], workflow_id: str, job_id: str, action: str,
+) -> None:
+    """Best effort persistent warning after a failed audit insert."""
+    try:
+        from ai.workflow_scheduler import workflow_scheduler
+
+        workflow_scheduler.mark_workflow_schedule_history_incomplete(
+            job_id, workflow_id, expected_scope=scope)
+    except Exception as exc:
+        logger.warning(
+            "Could not persist schedule history gap after %s for workflow %s "
+            "job %s: %s",
+            action, workflow_id, job_id, exc,
+        )
+
+
+def _record_schedule_history_event(
+    scope: Dict[str, str], workflow_id: str, job_id: str, action: str,
+) -> bool:
+    """Record one successful change; True means history was unavailable."""
+    try:
+        from core.workflow_schedule_history import record_schedule_change
+
+        record_schedule_change(
+            tenant_id=scope["tenant_id"],
+            workspace_id=scope["workspace_id"],
+            actor_id=scope["user_id"],
+            workflow_id=workflow_id,
+            job_id=job_id,
+            action=action,
+        )
+    except Exception:
+        logger.warning(
+            "Schedule history unavailable after %s for workflow %s job %s",
+            action, workflow_id, job_id,
+        )
+        _mark_schedule_history_gap(scope, workflow_id, job_id, action)
+        return True
+    return False
+
+
+class _ScheduleReviewMessageInvalid(Exception):
+    """The supplied review message is not a trusted current-scope review."""
+
+
+class _ScheduleReviewStoreUnavailable(Exception):
+    """The review message authority could not be read."""
+
+
+@contextmanager
+def _schedule_review_db(db: Any):
+    if db is not None and hasattr(db, "query"):
+        yield db
+        return
+    from core.database import get_db_session
+
+    with get_db_session() as session:
+        yield session
+
+
+def _verify_schedule_review_message(
+    db: Any, message_id: Any, scope: Dict[str, str],
+):
+    """Verify one durable assistant review message in the current scope.
+
+    Validation is strict and read-only: the message must be a durable
+    assistant ChatMessage with a trusted ``schedule_review_request`` marker in
+    its own metadata_json, its exact tenant must equal the current scope
+    tenant, and its durable ChatSession must be owned by the current actor.
+    Message text is never inspected or used as authority.
+    """
+    if not isinstance(message_id, str) or not message_id.strip():
+        raise _ScheduleReviewMessageInvalid()
+    try:
+        with _schedule_review_db(db) as session:
+            from core.models import ChatMessage, ChatSession
+
+            message = session.query(ChatMessage).filter(
+                ChatMessage.id == message_id).first()
+            if message is None:
+                raise _ScheduleReviewMessageInvalid()
+            role = getattr(message, "role", None)
+            if not isinstance(role, str) or role.strip().lower() != "assistant":
+                raise _ScheduleReviewMessageInvalid()
+            raw_metadata = getattr(message, "metadata_json", None)
+            if isinstance(raw_metadata, dict):
+                metadata = raw_metadata
+            elif isinstance(raw_metadata, str):
+                try:
+                    metadata = json.loads(raw_metadata)
+                except (TypeError, ValueError) as exc:
+                    raise _ScheduleReviewMessageInvalid() from exc
+            else:
+                raise _ScheduleReviewMessageInvalid()
+            if not isinstance(metadata, dict):
+                raise _ScheduleReviewMessageInvalid()
+            marker = metadata.get("schedule_review_request")
+            if not isinstance(marker, str) or not marker.strip():
+                raise _ScheduleReviewMessageInvalid()
+            message_tenant = getattr(message, "tenant_id", None)
+            if (not isinstance(message_tenant, str)
+                    or message_tenant != scope["tenant_id"]):
+                raise _ScheduleReviewMessageInvalid()
+            message_workspace = getattr(message, "workspace_id", None)
+            if (message_workspace is not None
+                    and str(message_workspace).strip()
+                    and str(message_workspace) != scope["workspace_id"]):
+                raise _ScheduleReviewMessageInvalid()
+            message_user = getattr(message, "user_id", None)
+            if (message_user is not None and str(message_user).strip()
+                    and str(message_user) != scope["user_id"]):
+                raise _ScheduleReviewMessageInvalid()
+            conversation_id = getattr(message, "conversation_id", None)
+            if (not isinstance(conversation_id, str)
+                    or not conversation_id.strip()):
+                raise _ScheduleReviewMessageInvalid()
+            chat_session = session.query(ChatSession).filter(
+                ChatSession.id == conversation_id).first()
+            if chat_session is None:
+                raise _ScheduleReviewMessageInvalid()
+            owner = getattr(chat_session, "user_id", None)
+            if not isinstance(owner, str) or owner != scope["user_id"]:
+                raise _ScheduleReviewMessageInvalid()
+            for field in ("tenant_id", "workspace_id"):
+                value = getattr(chat_session, field, None)
+                if (value is not None and str(value).strip()
+                        and str(value) != scope[field]):
+                    raise _ScheduleReviewMessageInvalid()
+            return message
+    except _ScheduleReviewMessageInvalid:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Schedule review message authority unavailable for %s: %s",
+            message_id, exc,
+        )
+        raise _ScheduleReviewStoreUnavailable() from exc
+
+
+@router.post("/workflows/{workflow_id}/schedule")
+async def schedule_workflow(
+    workflow_id: str,
+    schedule_config: Dict[str, Any] = Body(...),
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+    db: Session = Depends(get_db),
+):
+    """
+    Schedule a workflow execution.
+
+    schedule_config should contain:
+    - trigger_type: 'cron', 'interval', or 'date'
+    - trigger_config: Dict with trigger params (e.g. {'minutes': 30} for interval)
+    - input_data: Optional input data
+    """
+    from ai.workflow_scheduler import workflow_scheduler
+
+    admission = await _admit_workflow_schedule(
+        workflow_id, schedule_config, user, db)
+
+    if "expected_revision" in schedule_config:
+        from ai.workflow_scheduler import (
+            ScheduleControlError,
+            normalize_weekly_trigger_config,
+        )
+
+        current = _find_visible_workflow(workflow_id, user)
+        if current is None and isinstance(admission, dict):
+            candidate = admission.get("workflow")
+            if isinstance(candidate, dict):
+                current = candidate
+        current_revision = (
+            _workflow_response(current, user).get("revision")
+            if isinstance(current, dict) else None
+        )
+        expected_revision = schedule_config.get("expected_revision")
+        if (not isinstance(expected_revision, str)
+                or not expected_revision
+                or not isinstance(current_revision, str)
+                or expected_revision != current_revision):
+            raise _revision_conflict(
+                expected_revision if isinstance(expected_revision, str) else None,
+                current_revision if isinstance(current_revision, str) else "",
+            )
+        if "input_data" in schedule_config:
+            raise HTTPException(
+                status_code=400,
+                detail="Weekly review schedules do not accept input_data",
+            )
+        if schedule_config.get("trigger_type") != "cron":
+            raise HTTPException(
+                status_code=400,
+                detail="Weekly review schedules require a cron trigger",
+            )
+        try:
+            trigger_config = normalize_weekly_trigger_config(
+                schedule_config.get("trigger_config"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        scope = _caller_frozen_scope(user)
+        review_message_id = schedule_config.get("schedule_review_message_id")
+        if ("schedule_review_message_id" in schedule_config
+                and review_message_id is not None):
+            if (not isinstance(review_message_id, str)
+                    or not review_message_id.strip()):
+                raise HTTPException(
+                    status_code=400,
+                    detail="schedule_review_message_id must be a non-empty "
+                           "message id",
+                )
+            try:
+                _verify_schedule_review_message(db, review_message_id, scope)
+            except _ScheduleReviewMessageInvalid as exc:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Schedule review message not found",
+                ) from exc
+            except _ScheduleReviewStoreUnavailable as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail={
+                        "error": "schedule_review_unavailable",
+                        "message": "Schedule review message is unavailable",
+                    },
+                ) from exc
+        try:
+            job_id, created = workflow_scheduler.schedule_weekly_workflow(
+                workflow_id,
+                trigger_config,
+                scope,
+                authorized=RBACService.check_permission(
+                    user, Permission.WORKFLOW_MANAGE),
+                critical=bool(
+                    isinstance(admission, dict)
+                    and admission.get("critical")),
+                return_created=True,
+            )
+        except ScheduleControlError as exc:
+            raise _schedule_control_http_error(exc) from exc
+        except SchedulerStoreUnavailable:
+            raise
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        response = {
+            "success": True,
+            "job_id": job_id,
+            "message": f"Workflow scheduled with ID {job_id}",
+        }
+        if created and _record_schedule_history_event(
+                scope, workflow_id, job_id, "created"):
+            response["history_unavailable"] = True
+        if review_message_id is not None:
+            try:
+                from core.workflow_schedule_history import (
+                    record_schedule_review_link,
+                )
+
+                record_schedule_review_link(
+                    tenant_id=scope["tenant_id"],
+                    workspace_id=scope["workspace_id"],
+                    actor_id=scope["user_id"],
+                    workflow_id=workflow_id,
+                    job_id=job_id,
+                    message_id=review_message_id,
+                    trigger_config=trigger_config,
+                )
+            except Exception:
+                logger.warning(
+                    "Schedule review link unavailable after scheduling "
+                    "workflow %s job %s",
+                    workflow_id, job_id,
+                )
+                response["review_link_unavailable"] = True
+        return response
 
     try:
         trigger_type = schedule_config.get('trigger_type')
@@ -5164,6 +5487,295 @@ async def schedule_workflow(
     except Exception as e:
         logger.error(f"Scheduling failed: {e}")
         raise HTTPException(status_code=500, detail="Internal error")
+
+@router.get("/schedule-reviews/{message_id}")
+async def get_schedule_review(
+    message_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+    db: Optional[Session] = Depends(get_db),
+):
+    """Read a confirmed review message's current verified weekly job pointer."""
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+    from core.workflow_schedule_history import (
+        ScheduleReviewUnavailable,
+        get_schedule_review_link,
+    )
+
+    scope = _caller_frozen_scope(user)
+    try:
+        _verify_schedule_review_message(db, message_id, scope)
+    except _ScheduleReviewMessageInvalid as exc:
+        raise HTTPException(
+            status_code=404, detail="Schedule review not found") from exc
+    except _ScheduleReviewStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "schedule_review_unavailable",
+                "message": "Schedule review is unavailable",
+            },
+        ) from exc
+    try:
+        link = get_schedule_review_link(
+            tenant_id=scope["tenant_id"],
+            workspace_id=scope["workspace_id"],
+            actor_id=scope["user_id"],
+            message_id=message_id,
+        )
+    except ScheduleReviewUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "schedule_review_unavailable",
+                "message": "Schedule review is unavailable",
+            },
+        ) from exc
+    if link is None:
+        raise HTTPException(
+            status_code=404, detail="Schedule review not found")
+    request_db = db if db is not None and hasattr(db, "query") else None
+    workflow = _resolve_visible_workflow_for_schedule(
+        link["workflow_id"], user, request_db)
+    if not workflow:
+        raise HTTPException(
+            status_code=404, detail="Schedule review not found")
+    try:
+        current_job_id = workflow_scheduler.find_weekly_workflow_schedule(
+            link["workflow_id"],
+            link["trigger_config"],
+            scope,
+        )
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=404, detail="Schedule review not found") from exc
+    if (not isinstance(current_job_id, str)
+            or current_job_id != link["job_id"]):
+        raise HTTPException(
+            status_code=404, detail="Schedule review not found")
+    return {
+        "workflow_id": link["workflow_id"],
+        "job_id": link["job_id"],
+        "day_of_week": link["day_of_week"],
+        "hour": link["hour"],
+        "minute": link["minute"],
+        "timezone": link["timezone"],
+    }
+
+
+@router.get("/workflows/{workflow_id}/schedule/weekly-match")
+async def get_workflow_weekly_match(
+    workflow_id: str,
+    day_of_week: int,
+    hour: int,
+    minute: int,
+    timezone: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+    db: Optional[Session] = Depends(get_db),
+):
+    from ai.workflow_scheduler import (
+        ScheduleControlError,
+        normalize_weekly_trigger_config,
+        workflow_scheduler,
+    )
+
+    workflow = _resolve_visible_workflow_for_schedule(
+        workflow_id, user, db)
+    if not workflow:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    try:
+        trigger_config = normalize_weekly_trigger_config({
+            "day_of_week": day_of_week,
+            "hour": hour,
+            "minute": minute,
+            "timezone": timezone,
+        })
+        job_id = workflow_scheduler.find_weekly_workflow_schedule(
+            workflow_id,
+            trigger_config,
+            _caller_frozen_scope(user),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    return {"job_id": job_id}
+
+
+@router.get("/workflows/{workflow_id}/schedule/weekly-list")
+async def list_workflow_weekly_schedules(
+    workflow_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+    db: Optional[Session] = Depends(get_db),
+):
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+
+    workflow = _resolve_visible_workflow_for_schedule(
+        workflow_id, user, db)
+    if not workflow:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    try:
+        return workflow_scheduler.list_weekly_workflow_schedules(
+            workflow_id, _caller_frozen_scope(user))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+
+
+@router.get("/workflows/{workflow_id}/schedule/{job_id}")
+async def get_workflow_schedule_state(
+    workflow_id: str,
+    job_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+):
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+
+    try:
+        info = workflow_scheduler.inspect_workflow_schedule_control(
+            job_id, workflow_id)
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    if info["scope"] != _caller_frozen_scope(user):
+        raise HTTPException(status_code=404, detail="Schedule not found")
+    response = _schedule_control_public(info)
+    if info.get("history_incomplete") is True:
+        response["history_unavailable"] = True
+    return response
+
+
+@router.get("/workflows/{workflow_id}/schedule/{job_id}/history")
+async def get_workflow_schedule_history(
+    workflow_id: str,
+    job_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+):
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+    from core.workflow_schedule_history import (
+        ScheduleHistoryUnavailable,
+        list_schedule_history,
+    )
+
+    try:
+        info = workflow_scheduler.inspect_workflow_schedule_control(
+            job_id, workflow_id)
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    scope = _caller_frozen_scope(user)
+    if info["scope"] != scope:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+    try:
+        return list_schedule_history(
+            tenant_id=scope["tenant_id"],
+            workspace_id=scope["workspace_id"],
+            actor_id=scope["user_id"],
+            workflow_id=workflow_id,
+            job_id=job_id,
+        )
+    except ScheduleHistoryUnavailable as exc:
+        raise HTTPException(status_code=503, detail={
+            "error": "history_unavailable",
+            "message": "Schedule history is unavailable",
+        }) from exc
+
+
+@router.post("/workflows/{workflow_id}/schedule/{job_id}/pause")
+async def pause_workflow_schedule(
+    workflow_id: str,
+    job_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+):
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+
+    scope = _caller_frozen_scope(user)
+    try:
+        info = workflow_scheduler.inspect_workflow_schedule_control(
+            job_id, workflow_id)
+        if info["scope"] != scope:
+            raise HTTPException(status_code=404, detail="Schedule not found")
+        result, changed = workflow_scheduler.pause_workflow_schedule(
+            job_id, workflow_id, expected_scope=scope, return_changed=True)
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    response = _schedule_control_public(result)
+    if changed and _record_schedule_history_event(
+            scope, workflow_id, job_id, "paused"):
+        response["history_unavailable"] = True
+    return response
+
+
+@router.post("/workflows/{workflow_id}/schedule/{job_id}/resume")
+async def resume_workflow_schedule(
+    workflow_id: str,
+    job_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+    db: Session = Depends(get_db),
+):
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+
+    scope = _caller_frozen_scope(user)
+    try:
+        info = workflow_scheduler.inspect_workflow_schedule_control(
+            job_id, workflow_id)
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    if info["scope"] != scope:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+
+    admission = await _admit_workflow_schedule(
+        workflow_id, {"input_data": info["input_data"]}, user, db)
+    if admission.get("critical") and not info["authorized"]:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This critical schedule was created without WORKFLOW_MANAGE "
+                "authorization and cannot be resumed; reschedule it to "
+                "authorize future runs."
+            ),
+        )
+    if (info["authorized"] and admission.get("critical")
+            and not RBACService.check_permission(
+                user, Permission.WORKFLOW_MANAGE)):
+        raise HTTPException(
+            status_code=403,
+            detail="WORKFLOW_MANAGE is required to resume this critical schedule",
+        )
+    try:
+        result, changed = workflow_scheduler.resume_workflow_schedule(
+            job_id, workflow_id, expected_scope=scope, return_changed=True)
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    response = _schedule_control_public(result)
+    if changed and _record_schedule_history_event(
+            scope, workflow_id, job_id, "resumed"):
+        response["history_unavailable"] = True
+    return response
+
 
 @router.delete("/workflows/{workflow_id}/schedule/{job_id}")
 async def unschedule_workflow(
