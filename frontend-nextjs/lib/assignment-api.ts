@@ -355,8 +355,19 @@ export async function uploadAssignmentSource(
 }
 
 export async function listAssignmentSources(
-  query = ""
+  query = "",
+  documentIds?: string[],
 ): Promise<AssignmentSource[]> {
+  if (documentIds && documentIds.length > 0) {
+    const params = new URLSearchParams();
+    for (const documentId of documentIds) {
+      params.append("document_id", documentId);
+    }
+    const { data } = await apiClient.get<AssignmentSource[]>(
+      `/api/assignments/sources?${params.toString()}`
+    );
+    return data;
+  }
   const { data } = await apiClient.get<AssignmentSource[]>(
     "/api/assignments/sources",
     { params: query ? { query } : undefined }

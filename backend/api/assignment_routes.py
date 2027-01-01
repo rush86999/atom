@@ -5916,10 +5916,97 @@ async def list_assignments(
     return results
 
 
+_WORKBOOK_SOURCE_EXTENSIONS = (".xlsx", ".xls", ".xlsm", ".csv")
+_STALE_DOCUMENT_STATUSES = ("removed", "superseded", "outdated", "stale")
+_EXPLICIT_SOURCE_ID_MAX_COUNT = 32
+_EXPLICIT_SOURCE_ID_MAX_LENGTH = 128
+_EXPLICIT_SOURCE_MAX_MATCHES = 100
+
+
+def _assignment_source_row(
+    entry: Mapping[str, Any], workspace_id: str,
+) -> Optional[Dict[str, Any]]:
+    """Existing path-free projection of one catalog entry for the picker."""
+    from core.assignment_resources import _parquet_schema
+    from core.quote_rows import is_quote_price_candidate
+
+    if str(entry.get("workspace_id") or "") not in ("", workspace_id):
+        return None
+    parquet_path = str(entry.get("parquet_path") or "")
+    numeric_columns: List[str] = []
+    actual_columns: List[str] = []
+    if parquet_path and Path(parquet_path).is_file():
+        actual_columns, numeric_columns = _parquet_schema(Path(parquet_path))
+    source_columns = list(entry.get("columns") or [])
+    candidate_columns = actual_columns or source_columns
+    quote_price_columns = [
+        column
+        for column in candidate_columns
+        if is_quote_price_candidate(column, candidate_columns)
+    ]
+    file_name = str(entry.get("file_name") or "")
+    kind = "workbook" if file_name.lower().endswith(
+        _WORKBOOK_SOURCE_EXTENSIONS) else "document"
+    row = {
+        "dataset_name": entry.get("dataset_name"),
+        "sheet": entry.get("entity_name"),
+        "file_name": file_name,
+        "source": entry.get("source"),
+        "external_id": entry.get("external_id"),
+        "source_version": entry.get("content_hash"),
+        "kind": kind,
+        "columns": source_columns,
+        "numeric_columns": numeric_columns,
+        "quote_price_columns": quote_price_columns,
+        "row_count": int(entry.get("row_count") or 0),
+        "coverage": entry.get("coverage") or {},
+        "ingested_at": entry.get("ingested_at"),
+    }
+    source_document_id = entry.get("source_document_id")
+    if (
+        kind == "workbook"
+        and str(entry.get("source") or "").strip().lower() == "upload"
+        and source_document_id is not None
+        and str(source_document_id).strip()
+    ):
+        row["source_document_id"] = source_document_id
+    return row
+
+
+def _assignment_document_row(row: Any) -> Dict[str, Any]:
+    """Existing path-free projection of one authorized IngestedDocument."""
+    freshness = str(row.freshness_status or "fresh").lower()
+    return {
+        "document_id": row.id,
+        "dataset_name": None,
+        "sheet": None,
+        "file_name": row.file_name,
+        "source": row.integration_id or "upload",
+        "external_id": row.external_id,
+        "source_version": row.source_content_hash or row.external_id,
+        "kind": "document",
+        "columns": [],
+        "numeric_columns": [],
+        "row_count": 0,
+        "coverage": {"known": True, "freshness": freshness},
+        "ingested_at": row.ingested_at.isoformat()
+        if row.ingested_at else None,
+    }
+
+
+def _is_upload_workbook_document(row: Any) -> bool:
+    """True for an uploaded workbook whose tabs must resolve as sheets."""
+    source = str(row.integration_id or "upload").strip().lower()
+    file_name = str(row.file_name or "").lower()
+    return source in {"upload", "manual_upload"} and file_name.endswith(
+        _WORKBOOK_SOURCE_EXTENSIONS)
+
+
 @router.get("/sources")
 async def list_assignment_sources(
     query: str = "",
     limit: int = 50,
+    document_id: Optional[List[str]] = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> List[Dict[str, Any]]:
@@ -5929,11 +6016,161 @@ async def list_assignment_sources(
     is deliberately smaller than the catalog row: no parquet path, no source
     metadata, and only the workspace's active entries.
     """
-    from core.assignment_resources import _parquet_schema
-    from core.quote_rows import is_quote_price_candidate
     from core.sheet_dataset_service import find_entries_sync
 
     workspace_id = current_user.workspace_id or "default"
+    if document_id is not None:
+        if query:
+            raise HTTPException(
+                status_code=422,
+                detail="query and document_id cannot be combined",
+            )
+        if not 1 <= len(document_id) <= _EXPLICIT_SOURCE_ID_MAX_COUNT:
+            raise HTTPException(
+                status_code=422,
+                detail="document_id must be repeated between 1 and 32 times",
+            )
+        requested_ids: List[str] = []
+        for raw_value in document_id:
+            value = str(raw_value or "").strip()
+            if (
+                not value
+                or len(value) > _EXPLICIT_SOURCE_ID_MAX_LENGTH
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail="document_id must be a nonempty bounded identifier",
+                )
+            if value not in requested_ids:
+                requested_ids.append(value)
+
+        from core.models import DatasetEntry, IngestedDocument
+        from core.sheet_dataset_service import (
+            _entry_to_dict,
+            _filter_live_entries,
+        )
+
+        documents = db.query(
+            IngestedDocument.id,
+            IngestedDocument.file_name,
+            IngestedDocument.integration_id,
+            IngestedDocument.external_id,
+            IngestedDocument.source_content_hash,
+            IngestedDocument.freshness_status,
+            IngestedDocument.ingested_at,
+        ).filter(
+            IngestedDocument.id.in_(requested_ids),
+            IngestedDocument.workspace_id == workspace_id,
+        ).all()
+        authorized_documents = {}
+        for document in documents:
+            freshness = str(
+                document.freshness_status or "fresh").strip().lower()
+            if freshness in _STALE_DOCUMENT_STATUSES:
+                continue
+            authorized_documents[str(document.id)] = document
+
+        sheets_by_document: Dict[str, List[Dict[str, Any]]] = {}
+        documents_with_sheet_rows: set = set()
+        authorized_ids = list(authorized_documents)
+        if authorized_ids:
+            try:
+                # Bound the active tab query before projecting metadata or
+                # opening any Parquet artifact.
+                active_sheets = db.query(DatasetEntry).filter(
+                    DatasetEntry.source == "upload",
+                    DatasetEntry.source_document_id.in_(authorized_ids),
+                    DatasetEntry.workspace_id == workspace_id,
+                    DatasetEntry.status == "active",
+                ).limit(_EXPLICIT_SOURCE_MAX_MATCHES + 1).all()
+                if len(active_sheets) > _EXPLICIT_SOURCE_MAX_MATCHES:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="too many matching sources; narrow document_id",
+                    )
+                # Keep inactive lineage visible so a document whose only
+                # tabs were retired cannot masquerade as a text document.
+                documents_with_sheet_rows = {
+                    str(doc_id)
+                    for (doc_id,) in db.query(
+                        DatasetEntry.source_document_id,
+                    ).filter(
+                        DatasetEntry.source == "upload",
+                        DatasetEntry.source_document_id.in_(authorized_ids),
+                        DatasetEntry.workspace_id == workspace_id,
+                    ).distinct().all()
+                    if doc_id not in (None, "")
+                }
+                live_sheets = _filter_live_entries(db, active_sheets)
+                live_ids = {str(row.id) for row in live_sheets}
+                # An active workbook sheet whose lineage cannot be proven is
+                # unavailable, not absent: reject instead of silently dropping
+                # tabs or falling back to text.
+                if any(str(row.id) not in live_ids for row in active_sheets):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="authorized workbook sheets are unavailable",
+                    )
+                for row in live_sheets:
+                    source_document_id = str(row.source_document_id or "")
+                    if source_document_id not in authorized_documents:
+                        continue
+                    sheets_by_document.setdefault(
+                        source_document_id, []).append(_entry_to_dict(row))
+            except HTTPException:
+                raise
+            except Exception as exc:  # noqa: BLE001 - fail closed, never fallback
+                logger.warning(
+                    "assignment sources: workbook sheet lookup unavailable: %s",
+                    type(exc).__name__,
+                )
+                raise HTTPException(
+                    status_code=409,
+                    detail="authorized workbook sheets are unavailable",
+                ) from exc
+
+        ordered_sheets: Dict[str, List[Dict[str, Any]]] = {}
+        for source_document_id, entries in sheets_by_document.items():
+            ordered_sheets[source_document_id] = sorted(
+                entries,
+                key=lambda entry: (
+                    str(entry.get("entity_name") or "").casefold(),
+                    str(entry.get("id") or ""),
+                ),
+            )
+
+        projected_rows: List[Dict[str, Any]] = []
+        for requested_id in requested_ids:
+            document = authorized_documents.get(requested_id)
+            if document is None:
+                continue
+            sheet_entries = ordered_sheets.get(requested_id) or []
+            if sheet_entries:
+                for entry in sheet_entries:
+                    row = _assignment_source_row(entry, workspace_id)
+                    if row is None:
+                        raise HTTPException(
+                            status_code=409,
+                            detail="authorized workbook sheets are unavailable",
+                        )
+                    projected_rows.append(row)
+                continue
+            if (
+                requested_id in documents_with_sheet_rows
+                or _is_upload_workbook_document(document)
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="authorized workbook sheets are unavailable",
+                )
+            projected_rows.append(_assignment_document_row(document))
+        if len(projected_rows) > _EXPLICIT_SOURCE_MAX_MATCHES:
+            raise HTTPException(
+                status_code=409,
+                detail="too many matching sources; narrow document_id",
+            )
+        return projected_rows
+
     bounded_limit = max(1, min(int(limit or 50), 100))
     entries = find_entries_sync(
         query=query,
@@ -5952,46 +6189,9 @@ async def list_assignment_sources(
         for entry in entries if entry.get("file_name")
     }
     for entry in entries:
-        if str(entry.get("workspace_id") or "") not in ("", workspace_id):
+        row = _assignment_source_row(entry, workspace_id)
+        if row is None:
             continue
-        parquet_path = str(entry.get("parquet_path") or "")
-        numeric_columns: List[str] = []
-        actual_columns: List[str] = []
-        if parquet_path and Path(parquet_path).is_file():
-            actual_columns, numeric_columns = _parquet_schema(Path(parquet_path))
-        source_columns = list(entry.get("columns") or [])
-        candidate_columns = actual_columns or source_columns
-        quote_price_columns = [
-            column
-            for column in candidate_columns
-            if is_quote_price_candidate(column, candidate_columns)
-        ]
-        file_name = str(entry.get("file_name") or "")
-        kind = "workbook" if file_name.lower().endswith(
-            (".xlsx", ".xls", ".xlsm", ".csv")) else "document"
-        row = {
-            "dataset_name": entry.get("dataset_name"),
-            "sheet": entry.get("entity_name"),
-            "file_name": file_name,
-            "source": entry.get("source"),
-            "external_id": entry.get("external_id"),
-            "source_version": entry.get("content_hash"),
-            "kind": kind,
-            "columns": source_columns,
-            "numeric_columns": numeric_columns,
-            "quote_price_columns": quote_price_columns,
-            "row_count": int(entry.get("row_count") or 0),
-            "coverage": entry.get("coverage") or {},
-            "ingested_at": entry.get("ingested_at"),
-        }
-        source_document_id = entry.get("source_document_id")
-        if (
-            kind == "workbook"
-            and str(entry.get("source") or "").strip().lower() == "upload"
-            and source_document_id is not None
-            and str(source_document_id).strip()
-        ):
-            row["source_document_id"] = source_document_id
         rows.append(row)
     # Ordinary uploaded documents are authorized sources too. They are
     # selected by durable document_id, never by a caller-supplied path.
@@ -5999,7 +6199,7 @@ async def list_assignment_sources(
 
     from core.models import IngestedDocument
 
-    stale_statuses = ("removed", "superseded", "outdated", "stale")
+    stale_statuses = _STALE_DOCUMENT_STATUSES
     # Project only the metadata needed to build a source row; the catalog may
     # hold much larger document payloads.
     documents_query = db.query(
@@ -6063,22 +6263,7 @@ async def list_assignment_sources(
             # create duplicate source steps or ambiguous evidence roles.
             continue
         seen_source_versions.add(source_key)
-        rows.append({
-            "document_id": row.id,
-            "dataset_name": None,
-            "sheet": None,
-            "file_name": row.file_name,
-            "source": row.integration_id or "upload",
-            "external_id": row.external_id,
-            "source_version": row.source_content_hash or row.external_id,
-            "kind": "document",
-            "columns": [],
-            "numeric_columns": [],
-            "row_count": 0,
-            "coverage": {"known": True, "freshness": freshness},
-            "ingested_at": row.ingested_at.isoformat()
-            if row.ingested_at else None,
-        })
+        rows.append(_assignment_document_row(row))
     return rows
 
 

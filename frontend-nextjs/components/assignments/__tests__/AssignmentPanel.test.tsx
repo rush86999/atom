@@ -16466,6 +16466,7 @@ test("chat draft preselects only unique exact document_id matches", async () => 
     chatDraft={{ objective: "Use attached docs", documentIds: ["doc-1", "doc-3"] }}
   />);
 
+  expect(listAssignmentSources).toHaveBeenCalledWith("", ["doc-1", "doc-3"]);
   expect(await screen.findByTestId("assignment-source-checkbox-renamed-xlsx"))
     .toBeChecked();
   expect(screen.getByTestId("assignment-source-checkbox-unrelated-xlsx"))
@@ -17430,5 +17431,221 @@ test("chat draft without attachments and standalone keep source controls editabl
     .toBeEnabled();
   expect(screen.getByTestId("assignment-discover-checkbox")).toBeEnabled();
   expect(screen.queryByTestId("assignment-chat-draft-source-lock-note"))
+    .not.toBeInTheDocument();
+});
+
+test("chat draft launch scope failure shows a visible Retry that preserves edits", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "matched-doc",
+    file_name: "invoice.xlsx",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "upload",
+    external_id: "doc-1-sheet",
+    source_version: "v1",
+    document_id: "doc-1",
+  }]);
+  (apiClient.get as jest.Mock)
+    .mockRejectedValueOnce(new Error("scope temporarily unavailable"))
+    .mockResolvedValue({ data: { scope: launchScope } });
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{ objective: "Retry chat draft access", documentIds: ["doc-1"] }}
+  />);
+
+  const recovery = await screen.findByText(/scope temporarily unavailable/i);
+  expect(recovery).toHaveTextContent(/Retry task access/i);
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  const retry = screen.getByRole("button", { name: "Retry task access" });
+  expect(retry).toBeVisible();
+  expect(retry).toHaveAttribute(
+    "data-testid",
+    "assignment-chat-draft-launch-retry",
+  );
+  expect(options).not.toContainElement(retry);
+  const start = screen.getByTestId("assignment-start-button");
+  expect(start).toBeDisabled();
+
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Keep my edited chat draft" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-context-input"), {
+    target: { value: "Keep my context" },
+  });
+  const source = await screen.findByTestId(
+    "assignment-source-checkbox-invoice-xlsx",
+  );
+  await waitFor(() => expect(source).toBeChecked());
+
+  fireEvent.click(retry);
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(apiClient.get).toHaveBeenCalledTimes(2);
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(screen.queryByText(/scope temporarily unavailable/i))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-objective-input")).toHaveValue(
+    "Keep my edited chat draft",
+  );
+  expect(screen.getByTestId("assignment-context-input")).toHaveValue(
+    "Keep my context",
+  );
+  expect(screen.getByTestId("assignment-source-checkbox-invoice-xlsx"))
+    .toBeChecked();
+});
+
+test("chat draft catalog quote stays disabled until every attachment resolves to one source", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "unique-doc",
+      file_name: "unique.xlsx",
+      sheet: "Data",
+      kind: "workbook",
+      source: "upload",
+      external_id: "unique-1",
+      source_version: "v1",
+      document_id: "doc-unique",
+    },
+    {
+      dataset_name: "upload-sheet-one",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet1",
+      source_version: "v1",
+      source_document_id: "doc-multi",
+    },
+    {
+      dataset_name: "upload-sheet-two",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet2",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet2",
+      source_version: "v1",
+      source_document_id: "doc-multi",
+    },
+  ]);
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Resolve all attachments before catalog quote",
+      documentIds: ["doc-unique", "doc-multi"],
+    }}
+  />);
+
+  await screen.findByTestId("assignment-source-checkbox-unique-xlsx");
+  const sheetSelect = await screen.findByLabelText(
+    "Choose sheet for multi-sheet.xlsx",
+  ) as HTMLSelectElement;
+  const catalogQuote = screen.getByTestId(
+    "assignment-employee-catalog-quote",
+  ) as HTMLInputElement;
+  expect(catalogQuote).not.toBeChecked();
+  expect(catalogQuote).toBeDisabled();
+
+  const sheetTwoKey = sourceOptionKey(
+    "upload-sheet-two",
+    "Sheet2",
+    "upload",
+    "upload-doc-multi-sheet2",
+  );
+  fireEvent.change(sheetSelect, { target: { value: sheetTwoKey } });
+  await waitFor(() => expect(sheetSelect).toHaveValue(sheetTwoKey));
+  expect(screen.getByTestId("assignment-source-checkbox-unique-xlsx"))
+    .toBeChecked();
+  expect(catalogQuote).toBeDisabled();
+  expect(catalogQuote).not.toBeChecked();
+  fireEvent.click(catalogQuote);
+  expect(catalogQuote).not.toBeChecked();
+  expect(screen.queryByTestId("assignment-catalog-quote-lines"))
+    .not.toBeInTheDocument();
+});
+
+test("chat draft catalog quote can be unchecked after refresh invalidates its source", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  const catalog = [
+    {
+      dataset_name: "upload-sheet-one",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet1",
+      source_version: "v1",
+      source_document_id: "doc-multi",
+    },
+    {
+      dataset_name: "upload-sheet-two",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet2",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet2",
+      source_version: "v1",
+      source_document_id: "doc-multi",
+    },
+  ];
+  (listAssignmentSources as jest.Mock).mockResolvedValue(catalog);
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Check then invalidate the catalog quote",
+      documentIds: ["doc-multi"],
+    }}
+  />);
+
+  const sheetSelect = await screen.findByLabelText(
+    "Choose sheet for multi-sheet.xlsx",
+  ) as HTMLSelectElement;
+  const catalogQuote = screen.getByTestId(
+    "assignment-employee-catalog-quote",
+  ) as HTMLInputElement;
+  expect(catalogQuote).toBeDisabled();
+
+  const sheetOneKey = sourceOptionKey(
+    "upload-sheet-one",
+    "Sheet1",
+    "upload",
+    "upload-doc-multi-sheet1",
+  );
+  fireEvent.change(sheetSelect, { target: { value: sheetOneKey } });
+  await waitFor(() => expect(catalogQuote).toBeEnabled());
+  fireEvent.click(catalogQuote);
+  expect(catalogQuote).toBeChecked();
+  expect(screen.getByTestId("assignment-catalog-quote-lines"))
+    .toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /refresh data/i }));
+  await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByLabelText(
+    "Choose sheet for multi-sheet.xlsx",
+  )).toHaveValue(""));
+  const refreshedSheetSelect = screen.getByLabelText(
+    "Choose sheet for multi-sheet.xlsx",
+  ) as HTMLSelectElement;
+  const refreshedCatalogQuote = screen.getByTestId(
+    "assignment-employee-catalog-quote",
+  ) as HTMLInputElement;
+  expect(refreshedSheetSelect).toHaveValue("");
+  expect(refreshedCatalogQuote).toBeChecked();
+  expect(refreshedCatalogQuote).toBeEnabled();
+
+  fireEvent.click(refreshedCatalogQuote);
+  expect(refreshedCatalogQuote).not.toBeChecked();
+  expect(screen.queryByTestId("assignment-catalog-quote-lines"))
     .not.toBeInTheDocument();
 });

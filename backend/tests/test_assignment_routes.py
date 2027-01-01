@@ -6843,6 +6843,220 @@ def test_picker_projects_uploaded_workbook_source_document_id_without_paths(
     assert "document_id" not in plain
 
 
+def test_assignment_sources_explicit_ids_find_old_documents_beyond_windows(
+        route_env):
+    db = route_env["db"]
+    now = datetime.now()
+    db.add_all([
+        _make_search_document(
+            "old-attachment-a", "same attachment.txt", minutes=-1000),
+        _make_search_document(
+            "old-attachment-b", "same attachment.txt", minutes=-999),
+    ])
+    db.add_all([
+        _make_search_document(
+            f"newer-document-{index}", f"newer {index}.txt", minutes=index)
+        for index in range(505)
+    ])
+    db.commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources",
+        params=[("document_id", "old-attachment-a"),
+                ("document_id", "old-attachment-b"), ("limit", "1")],
+    )
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert [row["document_id"] for row in rows] == [
+        "old-attachment-a", "old-attachment-b"]
+    assert [row["file_name"] for row in rows] == [
+        "same attachment.txt", "same attachment.txt"]
+    assert all(row["kind"] == "document" for row in rows)
+    assert not any("path" in key.lower() for row in rows for key in row)
+
+
+def test_assignment_sources_explicit_workbook_returns_all_tabs_over_text(
+        route_env):
+    db = route_env["db"]
+    now = datetime.now()
+    db.add(_make_search_document(
+        "workbook-attachment", "pricing.xlsx", minutes=-1000))
+    db.add_all([
+        _make_search_entry(
+            "workbook-cover",
+            file_name="pricing.xlsx",
+            entity_name="Cover",
+            dataset_name="pricing_cover",
+            source_document_id="workbook-attachment",
+            ingested_at=now - timedelta(days=2),
+        ),
+        _make_search_entry(
+            "workbook-prices",
+            file_name="pricing.xlsx",
+            entity_name="Prices",
+            dataset_name="pricing_prices",
+            source_document_id="workbook-attachment",
+            ingested_at=now - timedelta(days=1),
+        ),
+    ])
+    db.add_all([
+        _make_search_entry(
+            f"newer-sheet-{index}",
+            file_name=f"newer {index}.xlsx",
+            entity_name="Newer",
+            dataset_name=f"newer_sheet_{index}",
+            ingested_at=now + timedelta(seconds=index),
+        )
+        for index in range(505)
+    ])
+    db.commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources",
+        params={"document_id": "workbook-attachment"},
+    )
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert [row["sheet"] for row in rows] == ["Cover", "Prices"]
+    assert all(row["kind"] == "workbook" for row in rows)
+    assert all(
+        row["source_document_id"] == "workbook-attachment" for row in rows)
+    assert all("document_id" not in row for row in rows)
+    assert not any("path" in key.lower() for row in rows for key in row)
+    assert "/tmp/" not in response.text
+    assert ".parquet" not in response.text
+
+
+def test_assignment_sources_explicit_ids_omit_missing_foreign_and_stale(
+        route_env):
+    db = route_env["db"]
+    db.add_all([
+        _make_search_document("available-doc", "shared.txt", minutes=1),
+        _make_search_document(
+            "foreign-doc", "shared.txt", workspace_id="ws-2", minutes=2),
+        _make_search_document(
+            "stale-doc", "shared.txt", freshness="stale", minutes=3),
+    ])
+    db.commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources",
+        params=[
+            ("document_id", "missing-doc"),
+            ("document_id", "foreign-doc"),
+            ("document_id", "stale-doc"),
+            ("document_id", "available-doc"),
+        ],
+    )
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    assert [row.get("document_id") for row in rows] == ["available-doc"]
+    assert rows[0]["file_name"] == "shared.txt"
+
+    unavailable = route_env["client"].get(
+        "/api/assignments/sources",
+        params=[
+            ("document_id", "missing-doc"),
+            ("document_id", "foreign-doc"),
+            ("document_id", "stale-doc"),
+        ],
+    )
+    assert unavailable.status_code == 200, unavailable.text
+    assert unavailable.json() == []
+
+
+def test_assignment_sources_explicit_ids_fail_closed_for_sheet_problems(
+        route_env):
+    db = route_env["db"]
+    now = datetime.now()
+    db.add(_make_search_document(
+        "broken-workbook", "broken.xlsx", minutes=-10))
+    removed_sheet = _make_search_entry(
+        "removed-sheet",
+        file_name="broken.xlsx",
+        entity_name="Removed",
+        dataset_name="broken_removed",
+        source_document_id="broken-workbook",
+        ingested_at=now - timedelta(minutes=10),
+    )
+    removed_sheet.status = "removed"
+    db.add(removed_sheet)
+    db.add(_make_search_document(
+        "many-tabs-workbook", "many.xlsx", minutes=-9))
+    db.add_all([
+        _make_search_entry(
+            f"many-tab-{index}",
+            file_name="many.xlsx",
+            entity_name=f"Tab {index:03d}",
+            dataset_name=f"many_tab_{index}",
+            source_document_id="many-tabs-workbook",
+            ingested_at=now + timedelta(seconds=index),
+        )
+        for index in range(101)
+    ])
+    db.commit()
+
+    broken = route_env["client"].get(
+        "/api/assignments/sources",
+        params={"document_id": "broken-workbook"},
+    )
+    assert broken.status_code == 409, broken.text
+
+    excessive = route_env["client"].get(
+        "/api/assignments/sources",
+        params={"document_id": "many-tabs-workbook"},
+    )
+    assert excessive.status_code == 409, excessive.text
+    assert "too many" in excessive.json()["detail"].lower()
+
+    mixed = route_env["client"].get(
+        "/api/assignments/sources",
+        params={"document_id": "broken-workbook", "query": "broken"},
+    )
+    assert mixed.status_code == 422, mixed.text
+
+    blank = route_env["client"].get(
+        "/api/assignments/sources",
+        params={"document_id": " "},
+    )
+    assert blank.status_code == 422, blank.text
+
+    too_many_ids = route_env["client"].get(
+        "/api/assignments/sources",
+        params=[("document_id", f"doc-{index}") for index in range(33)],
+    )
+    assert too_many_ids.status_code == 422, too_many_ids.text
+
+
+@pytest.mark.parametrize("extension", ("csv", "xlsx", "xls", "xlsm"))
+def test_assignment_sources_explicit_upload_workbook_without_sheets_fails_closed(
+        route_env, extension):
+    db = route_env["db"]
+    document_id = f"pending-workbook-{extension}"
+    db.add(_make_search_document(
+        document_id, f"pending workbook.{extension}", minutes=-1))
+    db.commit()
+
+    response = route_env["client"].get(
+        "/api/assignments/sources",
+        params={"document_id": document_id},
+    )
+    assert response.status_code == 409, response.text
+    assert "workbook" in response.json()["detail"].lower()
+
+    manual_upload = _make_search_document(
+        "manual-upload-workbook", "manual upload.xlsx", minutes=-1)
+    manual_upload.integration_id = "manual_upload"
+    db.add(manual_upload)
+    db.commit()
+    response = route_env["client"].get(
+        "/api/assignments/sources",
+        params={"document_id": "manual-upload-workbook"},
+    )
+    assert response.status_code == 409, response.text
+    assert "workbook" in response.json()["detail"].lower()
+
+
 def _formula_quote_world(
         route_env, tmp_path, monkeypatch, *, category="standard",
         with_unrelated=False, existing_freight=False):

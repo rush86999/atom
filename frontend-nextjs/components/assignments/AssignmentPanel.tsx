@@ -94,13 +94,16 @@ function userFacingError(err: unknown, fallback: string): string {
   return fallback;
 }
 
-function launchRecoveryError(err: unknown): string {
+function launchRecoveryError(
+  err: unknown,
+  retryAction = "Refresh assignments",
+): string {
   const base = userFacingError(
     err,
     "Original task submission could not be inspected.",
   ).trim();
   const sentence = /[.!?]$/.test(base) ? base : `${base}.`;
-  return `${sentence} Check your connection, then click Refresh assignments `
+  return `${sentence} Check your connection, then click ${retryAction} `
     + "to try again. Your draft is kept.";
 }
 
@@ -3355,7 +3358,10 @@ export function AssignmentPanel({
     } catch (err) {
       if (request !== launchRequest.current) return;
       launchFailed.current = true;
-      const message = launchRecoveryError(err);
+      const message = launchRecoveryError(
+        err,
+        initialChatDraft ? "Retry task access" : "Refresh assignments",
+      );
       launchError.current = message;
       setError(message);
     }
@@ -3415,8 +3421,25 @@ export function AssignmentPanel({
       setChatDraftSheetChoices({});
       setSelectedSourceKeys([]);
     }
+    const draftDocumentIds = initialChatDraft && chatDraftHasDocuments
+      ? Array.from(new Set(initialChatDraft.documentIds))
+      : [];
     try {
-      const rows = await listAssignmentSources();
+      if (draftDocumentIds.some(
+        (documentId) => typeof documentId !== "string" || !documentId.trim(),
+      )) {
+        setSources([]);
+        sourcesRef.current = [];
+        if (initialChatDraft) {
+          setChatDraftDocumentError(
+            "This chat draft has an invalid document reference. Reopen the draft from chat.",
+          );
+        }
+        return;
+      }
+      const rows = draftDocumentIds.length > 0
+        ? await listAssignmentSources("", draftDocumentIds)
+        : await listAssignmentSources();
       if (request !== sourceRequest.current) return;
       setSources(rows);
       sourcesRef.current = rows;
@@ -3934,6 +3957,17 @@ export function AssignmentPanel({
     .filter((source): source is AssignmentSource => Boolean(source));
   const catalogQuoteHasOneSource = catalogQuoteSelectedSources.length === 1
     && !hasStaleSelectedSources;
+  const catalogQuoteChatDraftEligible = !chatDraftHasDocuments || (
+    chatDraftDocumentsResolved
+    && chatDraftDocumentError === null
+    && chatDraftResolution.error === null
+    && !chatDraftSheetChoiceMissing
+    && !chatDraftSourceMismatch
+    && catalogQuoteHasOneSource
+  );
+  const catalogQuoteCanToggle = !chatDraftHasDocuments
+    || catalogQuoteEnabled
+    || catalogQuoteChatDraftEligible;
   const catalogQuotePriceSource = catalogQuoteHasOneSource
     ? catalogQuoteSelectedSources[0]
     : null;
@@ -5606,6 +5640,17 @@ export function AssignmentPanel({
       {error ? (
         <div className="rounded border border-rose-200 bg-rose-50 p-2 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
           {error}
+          {initialChatDraft !== null && launchFailed.current ? (
+            <button
+              type="button"
+              className="mt-2 inline-flex min-h-11 items-center rounded border border-rose-300 bg-white px-3 text-sm font-medium text-rose-800 disabled:opacity-50 dark:border-rose-600 dark:bg-rose-950/40 dark:text-rose-100"
+              onClick={refreshLaunch}
+              disabled={busy}
+              data-testid="assignment-chat-draft-launch-retry"
+            >
+              Retry task access
+            </button>
+          ) : null}
         </div>
       ) : null}
       {notice ? (
@@ -6888,11 +6933,7 @@ export function AssignmentPanel({
                 checked={catalogQuoteEnabled}
                 onChange={(e) => {
                   const checked = e.target.checked;
-                  if (
-                    chatDraftHasDocuments
-                    && checked
-                    && !catalogQuoteHasOneSource
-                  ) {
+                  if (checked && !catalogQuoteChatDraftEligible) {
                     return;
                   }
                   setCatalogQuoteEnabled(checked);
@@ -6907,9 +6948,7 @@ export function AssignmentPanel({
                 }}
                 aria-label="Catalog quote"
                 data-testid="assignment-employee-catalog-quote"
-                disabled={
-                  chatDraftHasDocuments && !catalogQuoteHasOneSource
-                }
+                disabled={!catalogQuoteCanToggle}
               />
               Catalog quote
             </label>
