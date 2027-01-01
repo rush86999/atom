@@ -266,3 +266,142 @@ describe('TeachingNotice goal scope', () => {
     expect(screen.getByTestId('teaching-scope')).toBeInTheDocument();
   });
 });
+
+/**
+ * Inline correction and recipient/scope clarity. A detected business fact can
+ * be corrected before it becomes a permanent lesson, but only the explicit
+ * Save lesson action writes; cancel, dismiss, blank input, and typing do not.
+ */
+describe('TeachingNotice editable lessons and scope clarity', () => {
+  it('shows who will learn and the global scope before saving, at readable size', () => {
+    render(<TeachingNotice notice={notice()} />);
+
+    const card = screen.getByTestId('teaching-suggestion');
+    expect(screen.getByTestId('teaching-recipient')).toHaveTextContent('For Learner');
+    const scope = screen.getByTestId('teaching-scope');
+    expect(scope).toHaveTextContent(/global/i);
+    expect(scope).toHaveTextContent("all of Learner's work");
+    expect(card).toHaveClass('text-sm');
+    expect(screen.getByTestId('teaching-save')).toHaveClass('text-sm');
+    expect(card).not.toHaveTextContent(/permission|approved|allowed/i);
+  });
+
+  it('saves trimmed corrected text and passes it to the saved card and callback', async () => {
+    const onTaught = jest.fn();
+    render(<TeachingNotice notice={notice({ canvas_id: 'cv-1' })} onTaught={onTaught} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    const textarea = screen.getByLabelText('Lesson');
+    expect(textarea).toHaveValue('Always CC the lead on quotes');
+    fireEvent.change(textarea, {
+      target: { value: '  Close the books on the fifth business day  ' },
+    });
+
+    // Typing alone writes nothing.
+    expect(mockTeach).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledWith(
+      'a1', 'Close the books on the fifth business day', undefined, 'cv-1',
+    ));
+    const saved = await screen.findByTestId('teaching-saved');
+    expect(saved).toHaveTextContent('Close the books on the fifth business day');
+    expect(saved).not.toHaveTextContent('Always CC the lead on quotes');
+    expect(screen.getByTestId('teaching-recipient')).toHaveTextContent('Learner');
+    expect(screen.getByTestId('teaching-saved-scope')).toHaveTextContent(/global/i);
+    expect(onTaught).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'saved',
+      lesson: 'Close the books on the fifth business day',
+      agent: expect.objectContaining({ id: 'a1', name: 'Learner' }),
+    }));
+  });
+
+  it('cancel restores the original lesson and writes nothing', () => {
+    render(<TeachingNotice notice={notice()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'A different fact' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-edit-cancel'));
+
+    expect(mockTeach).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Lesson')).not.toBeInTheDocument();
+    const card = screen.getByTestId('teaching-suggestion');
+    expect(card).toHaveTextContent('Always CC the lead on quotes');
+    expect(card).not.toHaveTextContent('A different fact');
+  });
+
+  it('disables save for a blank correction and never sends whitespace', () => {
+    render(<TeachingNotice notice={notice()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    const textarea = screen.getByLabelText('Lesson');
+    fireEvent.change(textarea, { target: { value: '   \n\t ' } });
+
+    const save = screen.getByTestId('teaching-save');
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(mockTeach).not.toHaveBeenCalled();
+
+    fireEvent.change(textarea, { target: { value: '  A real fact  ' } });
+    expect(screen.getByTestId('teaching-save')).toBeEnabled();
+    expect(mockTeach).not.toHaveBeenCalled();
+  });
+
+  it('dismissing while editing writes nothing', () => {
+    render(<TeachingNotice notice={notice()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'Do not save me' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-dismiss'));
+
+    expect(mockTeach).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('teaching-suggestion')).not.toBeInTheDocument();
+  });
+
+  it('disables save, cancel, dismiss and the textarea while saving a correction', async () => {
+    let resolveSave: (value: { status: string }) => void = () => {};
+    mockTeach.mockImplementation(() => new Promise<{ status: string }>((resolve) => {
+      resolveSave = resolve;
+    }));
+    render(<TeachingNotice notice={notice()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    const textarea = screen.getByLabelText('Lesson');
+    fireEvent.change(textarea, { target: { value: 'Saved after the wait' } });
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    const save = screen.getByTestId('teaching-save');
+    expect(save).toBeDisabled();
+    expect(save).toHaveTextContent('Saving…');
+    expect(textarea).toBeDisabled();
+    expect(screen.getByTestId('teaching-edit-cancel')).toBeDisabled();
+    expect(screen.getByTestId('teaching-dismiss')).toBeDisabled();
+    expect(mockTeach).toHaveBeenCalledTimes(1);
+
+    resolveSave({ status: 'ok' });
+    expect(await screen.findByTestId('teaching-saved')).toHaveTextContent('Saved after the wait');
+  });
+
+  it('disables the suggested-card actions while the first save is in flight', async () => {
+    let resolveSave: (value: { status: string }) => void = () => {};
+    mockTeach.mockImplementation(() => new Promise<{ status: string }>((resolve) => {
+      resolveSave = resolve;
+    }));
+    render(<TeachingNotice notice={notice()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    expect(screen.getByTestId('teaching-save')).toBeDisabled();
+    expect(screen.getByTestId('teaching-edit')).toBeDisabled();
+    expect(screen.getByTestId('teaching-dismiss')).toBeDisabled();
+    expect(mockTeach).toHaveBeenCalledTimes(1);
+
+    resolveSave({ status: 'ok' });
+    expect(await screen.findByTestId('teaching-saved')).toBeInTheDocument();
+  });
+});

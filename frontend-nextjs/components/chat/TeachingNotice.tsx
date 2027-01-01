@@ -10,13 +10,15 @@
  *
  * Detected cues are never saved on their own (lessons are permanent prompt
  * instructions — see docs/canvas/agent-learning.md, poisoning rule). This card
- * is the human gate: it shows the exact rule and asks for one click. An
- * explicit /teach command arrives already saved and renders as a confirmation.
+ * is the human gate: it names the recipient and scope, and asks for one click.
+ * The human can also edit the wording before saving; nothing is written while
+ * typing. An explicit /teach command arrives already saved and renders as a
+ * confirmation.
  *
  * Shared by both chat surfaces (`GlobalChat/ChatMessage` and the canvas
  * side-chat in `pages/canvas/[id].tsx`) so they can never drift.
  */
-import React, { useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { deleteTeachingPoint, teachAgent } from '@/lib/maturity-api';
 import { useUserRole } from '@/lib/user-role';
@@ -58,14 +60,49 @@ interface TeachingNoticeProps {
   className?: string;
 }
 
+const SKY_CONTROL =
+  'h-auto min-h-[40px] whitespace-normal px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 focus-visible:ring-offset-sky-50 dark:focus-visible:ring-sky-200 dark:focus-visible:ring-offset-sky-950';
+const SKY_OUTLINE =
+  `border-sky-300 bg-white text-sky-950 hover:bg-sky-100 dark:border-sky-600 dark:bg-sky-950/40 dark:text-sky-50 dark:hover:bg-sky-900 ${SKY_CONTROL}`;
+const SKY_GHOST =
+  `text-sky-900 hover:bg-sky-100 dark:text-sky-50 dark:hover:bg-sky-900/60 ${SKY_CONTROL}`;
+const AMBER_CONTROL =
+  'h-auto min-h-[40px] max-w-full whitespace-normal break-words px-3 py-1.5 text-left text-sm disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2 focus-visible:ring-offset-amber-50 dark:focus-visible:ring-amber-200 dark:focus-visible:ring-offset-amber-950';
+const EMERALD_CONTROL =
+  'h-auto min-h-[40px] shrink-0 whitespace-normal px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 focus-visible:ring-offset-emerald-50 dark:focus-visible:ring-emerald-200 dark:focus-visible:ring-offset-emerald-950';
+const EMERALD_GHOST =
+  `text-emerald-900 hover:bg-emerald-100 dark:text-emerald-50 dark:hover:bg-emerald-900/60 ${EMERALD_CONTROL}`;
+const SKY_BADGE =
+  'inline-block max-w-full whitespace-normal break-words rounded bg-sky-100 px-1.5 py-0.5 text-sm font-medium text-sky-900 dark:bg-sky-900/70 dark:text-sky-50';
+const EMERALD_BADGE =
+  'inline-block max-w-full whitespace-normal break-words rounded bg-emerald-100 px-1.5 py-0.5 text-sm font-medium text-emerald-900 dark:bg-emerald-900/70 dark:text-emerald-50';
+
 function _tierLabel(agent?: TeachingAgentBrief | null): string {
   const status = (agent?.status || '').toString();
   return status ? status.toUpperCase() : '';
 }
 
+function _agentLabel(agent?: TeachingAgentBrief | null): string {
+  return agent?.name?.trim() || agent?.id?.trim() || 'this agent';
+}
+
+function _globalScopeLabel(agentLabel?: string | null): string {
+  return agentLabel
+    ? `Global · applies to all of ${agentLabel}'s work`
+    : 'Global · applies to all work';
+}
+
+function _goalScopeLabel(notice: TeachingNoticeData): string {
+  return notice.goal_title ? `this goal: ${notice.goal_title}` : 'this goal only';
+}
+
 export function TeachingNotice({ notice, onTaught, className }: TeachingNoticeProps) {
   const [current, setCurrent] = useState<TeachingNoticeData>(notice);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const lessonInputId = useId();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(notice.lesson);
   // Undo is a training-state mutation: the backend gates removal at
   // TEAM_LEAD+ (`_require_supervisor`), so only supervisors are offered the
   // control — everyone else would just collect a 403.
@@ -122,39 +159,61 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
     }
   };
 
-  const save = async (agentId: string) => {
+  const save = async (agentId: string, rawLesson: string = current.lesson) => {
+    const lessonToSave = rawLesson.trim();
+    if (!agentId || !lessonToSave || busyId !== null || submittingRef.current) return;
+
+    submittingRef.current = true;
     setBusyId(agentId);
+    setUndoError(null);
     try {
       const result = await teachAgent(
         agentId,
-        current.lesson,
+        lessonToSave,
         undefined,
         current.canvas_id || undefined,
       );
+      const pickedAgent =
+        current.agent?.id === agentId
+          ? current.agent
+          : (current.agents || []).find((agent) => agent.id === agentId)
+            || current.agent
+            || null;
+      const savedAgent: TeachingAgentBrief = { ...(pickedAgent || {}), id: agentId };
+      const savedLearner = _agentLabel(savedAgent);
+      const scopePhrase = current.scope === 'goal'
+        ? `${_goalScopeLabel(current)}${current.goal_inferred ? ' (inferred)' : ''}`
+        : `all of ${savedLearner}'s work`;
       const saved: TeachingNoticeData =
         result?.status === 'ok' || result?.status === 'skipped'
           ? {
               ...current,
               status: result?.status === 'ok' ? 'saved' : 'error',
-              agent: { ...(current.agent || { id: agentId }), id: agentId },
+              lesson: lessonToSave,
+              agent: savedAgent,
               mode: (result?.mode as string) || current.mode || null,
               teaching_point_id:
                 (result?.teaching_point_id as string) || current.teaching_point_id || null,
               message:
                 result?.status === 'ok'
-                  ? `✓ Learned — saved as a permanent lesson. It applies to all of their work from now on.`
+                  ? `✓ Learned — saved as a permanent lesson for ${savedLearner}. Applies to ${scopePhrase} from now on.`
                   : current.message,
             }
           : { ...current, status: 'error', message: 'I couldn\'t save that lesson — nothing was changed.' };
+      setEditing(false);
+      setDraft(lessonToSave);
       setCurrent(saved);
       onTaught?.(saved);
     } catch {
+      setEditing(false);
+      setDraft(current.lesson);
       setCurrent({
         ...current,
         status: 'error',
         message: "I couldn't save that lesson — nothing was changed.",
       });
     } finally {
+      submittingRef.current = false;
       setBusyId(null);
     }
   };
@@ -162,7 +221,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
   if (undone) {
     return (
       <div
-        className={`mt-2 rounded-md border border-muted bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground ${className || ''}`}
+        className={`mt-2 max-w-full whitespace-pre-wrap break-words rounded-lg border border-muted bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground [overflow-wrap:anywhere] ${className || ''}`}
         role="status"
         data-testid="teaching-undone"
       >
@@ -172,51 +231,69 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
   }
 
   if (current.status === 'saved') {
+    const savedLearner = _agentLabel(current.agent);
     return (
       <div
-        className={`mt-2 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-900 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200 ${className || ''}`}
+        className={`mt-2 max-w-full break-words rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-50 ${className || ''}`}
         role="status"
         data-testid="teaching-saved"
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <span className="font-semibold">Learned</span>
-            {current.agent?.name ? <span> · {current.agent.name}</span> : null}
-            {_tierLabel(current.agent) ? (
-              <span className="ml-1 rounded bg-emerald-100 px-1 text-[9px] dark:bg-emerald-900/50">
-                {_tierLabel(current.agent)}
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <span className="font-semibold">Learned</span>
+              <span
+                className="min-w-0 break-words text-sm font-medium"
+                data-testid="teaching-recipient"
+              >
+                {savedLearner}
               </span>
-            ) : null}
-            <div className="mt-0.5 whitespace-pre-wrap break-words">{current.lesson}</div>
-            {current.scope === 'goal' && (
-              <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="teaching-scope">
-                <span className="rounded bg-emerald-100 px-1 text-[9px] dark:bg-emerald-900/50">
-                  {current.goal_title ? `this goal: ${current.goal_title}` : 'this goal only'}
+              {_tierLabel(current.agent) ? (
+                <span className={EMERALD_BADGE}>
+                  {_tierLabel(current.agent)}
+                </span>
+              ) : null}
+            </div>
+            <div className="mt-1 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
+              {current.lesson}
+            </div>
+            {current.scope === 'goal' ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-2" data-testid="teaching-scope">
+                <span className={EMERALD_BADGE}>
+                  {_goalScopeLabel(current)}
                 </span>
                 {current.goal_inferred && (
-                  <span className="text-[9px] opacity-80">(inferred)</span>
+                  <span className="text-sm text-emerald-900 dark:text-emerald-100">(inferred)</span>
                 )}
                 {isSupervisor && (
                   <Button
+                    type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-5 px-1.5 text-[10px] text-emerald-900 hover:bg-emerald-100 dark:text-emerald-200 dark:hover:bg-emerald-900/50"
+                    className={EMERALD_GHOST}
                     disabled={widening || undoing}
                     onClick={widenToAllWork}
-                    title="Apply this rule to everything the agent does, not just this goal"
+                    title="Apply this lesson to all of the agent's work, not just this goal"
                     data-testid="teaching-widen"
                   >
                     {widening ? 'Applying…' : 'Apply to all work'}
                   </Button>
                 )}
               </div>
+            ) : (
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <span className={EMERALD_BADGE} data-testid="teaching-saved-scope">
+                  {_globalScopeLabel(savedLearner)}
+                </span>
+              </div>
             )}
           </div>
           {isSupervisor && undoTarget && (
             <Button
+              type="button"
               size="sm"
               variant="ghost"
-              className="h-5 shrink-0 px-1.5 text-[10px] text-emerald-900 hover:bg-emerald-100 dark:text-emerald-200 dark:hover:bg-emerald-900/50"
+              className={EMERALD_GHOST}
               disabled={undoing}
               onClick={undo}
               title="Remove this lesson — the agent stops using it from the next turn on"
@@ -227,7 +304,10 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
           )}
         </div>
         {undoError && (
-          <div className="mt-1 text-[10px] text-red-700 dark:text-red-300" data-testid="teaching-undo-error">
+          <div
+            className="mt-1.5 whitespace-pre-wrap break-words text-sm text-red-700 dark:text-red-300 [overflow-wrap:anywhere]"
+            data-testid="teaching-undo-error"
+          >
             {undoError}
           </div>
         )}
@@ -238,40 +318,164 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
   if (current.status === 'duplicate') {
     return (
       <div
-        className={`mt-2 rounded-md border border-muted bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground ${className || ''}`}
+        className={`mt-2 max-w-full break-words rounded-lg border border-muted bg-muted/40 px-3 py-2.5 text-sm text-muted-foreground ${className || ''}`}
         role="status"
         data-testid="teaching-duplicate"
       >
-        {current.message}
-        <div className="mt-0.5 whitespace-pre-wrap break-words italic">{current.lesson}</div>
+        <div className="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
+          {current.message}
+        </div>
+        <div className="mt-0.5 whitespace-pre-wrap break-words text-sm italic [overflow-wrap:anywhere]">
+          {current.lesson}
+        </div>
       </div>
     );
   }
 
   if (current.status === 'suggested') {
+    const hasAgent = Boolean(current.agent?.id);
+    const learner = _agentLabel(current.agent);
+    const busy = busyId !== null;
+    const canSaveCurrent = hasAgent && current.lesson.trim().length > 0 && !busy;
+    const canSaveDraft = hasAgent && draft.trim().length > 0 && !busy;
+
+    const startEdit = () => {
+      setDraft(current.lesson);
+      setEditing(true);
+    };
+
+    const cancelEdit = () => {
+      setDraft(current.lesson);
+      setEditing(false);
+    };
+
+    const dismiss = () => {
+      setDraft(current.lesson);
+      setEditing(false);
+      setCurrent({
+        ...current,
+        status: 'error',
+        message: "No problem — I won't remember that.",
+      });
+    };
+
     return (
       <div
-        className={`mt-2 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-2 text-[11px] text-sky-900 dark:border-sky-900/50 dark:bg-sky-950/40 dark:text-sky-200 ${className || ''}`}
+        className={`mt-2 max-w-full rounded-lg border border-sky-300 bg-sky-50 px-3 py-2.5 text-sm text-sky-950 dark:border-sky-700 dark:bg-sky-950/60 dark:text-sky-50 ${className || ''}`}
         data-testid="teaching-suggestion"
       >
-        <div className="font-semibold">Save as a permanent lesson?</div>
-        <div className="mt-0.5 whitespace-pre-wrap break-words">{current.lesson}</div>
-        <div className="mt-1.5 flex items-center gap-2">
-          <Button
-            size="sm"
-            className="h-6 px-2 text-[10px]"
-            disabled={busyId !== null || !current.agent?.id}
-            onClick={() => save(current.agent?.id || '')}
-            data-testid="teaching-save"
+        <div className="break-words text-sm font-semibold">Save as a permanent lesson?</div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+          <span
+            className="min-w-0 break-words text-sm font-medium"
+            data-testid="teaching-recipient"
           >
-            {busyId ? 'Saving…' : 'Save lesson'}
-          </Button>
+            {hasAgent ? (
+              <>For <span className="font-semibold">{learner}</span></>
+            ) : (
+              <>No agent selected</>
+            )}
+          </span>
+          <span aria-hidden="true" className="text-sky-800 dark:text-sky-100">·</span>
+          {current.scope === 'goal' ? (
+            <span className={SKY_BADGE} data-testid="teaching-scope">
+              {_goalScopeLabel(current)}
+              {current.goal_inferred ? ' (inferred)' : ''}
+            </span>
+          ) : (
+            <span className={SKY_BADGE} data-testid="teaching-scope">
+              {_globalScopeLabel(hasAgent ? learner : null)}
+            </span>
+          )}
+        </div>
+        {editing ? (
+          <div className="mt-2">
+            <label
+              htmlFor={lessonInputId}
+              className="block text-sm font-medium text-sky-950 dark:text-sky-50"
+            >
+              Lesson
+            </label>
+            <textarea
+              id={lessonInputId}
+              data-testid="teaching-edit-input"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              rows={3}
+              disabled={busy}
+              autoFocus
+              aria-describedby={`${lessonInputId}-hint`}
+              className="mt-1 block w-full min-w-0 rounded-md border border-sky-400 bg-white px-3 py-2 text-sm leading-5 text-sky-950 shadow-sm placeholder:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 focus-visible:ring-offset-sky-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-sky-500 dark:bg-sky-950/70 dark:text-sky-50 dark:placeholder:text-sky-200 dark:focus-visible:ring-sky-200 dark:focus-visible:ring-offset-sky-950"
+            />
+            <p
+              id={`${lessonInputId}-hint`}
+              className="mt-1 text-sm text-sky-900 dark:text-sky-100"
+            >
+              Changes are saved only when you press Save lesson.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-1.5 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
+            {current.lesson}
+          </div>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {editing ? (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                className={SKY_CONTROL}
+                disabled={!canSaveDraft}
+                onClick={() => save(current.agent?.id || '', draft)}
+                data-testid="teaching-save"
+              >
+                {busy ? 'Saving…' : 'Save lesson'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className={SKY_GHOST}
+                disabled={busy}
+                onClick={cancelEdit}
+                data-testid="teaching-edit-cancel"
+              >
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                className={SKY_CONTROL}
+                disabled={!canSaveCurrent}
+                onClick={() => save(current.agent?.id || '', current.lesson)}
+                data-testid="teaching-save"
+              >
+                {busy ? 'Saving…' : 'Save lesson'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={SKY_OUTLINE}
+                disabled={busy}
+                onClick={startEdit}
+                data-testid="teaching-edit"
+              >
+                Edit
+              </Button>
+            </>
+          )}
           <Button
+            type="button"
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[10px]"
-            disabled={busyId !== null}
-            onClick={() => setCurrent({ ...current, status: 'error', message: 'No problem — I won\'t remember that.' })}
+            className={SKY_GHOST}
+            disabled={busy}
+            onClick={dismiss}
             data-testid="teaching-dismiss"
           >
             Dismiss
@@ -284,29 +488,44 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
   if (current.status === 'needs_agent') {
     return (
       <div
-        className={`mt-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200 ${className || ''}`}
+        className={`mt-2 max-w-full break-words rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-50 ${className || ''}`}
         role="status"
         data-testid="teaching-needs-agent"
       >
-        <div className="whitespace-pre-wrap break-words">{current.message}</div>
+        <div className="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
+          {current.message}
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <span
+            className="inline-block max-w-full whitespace-normal break-words rounded bg-amber-100 px-1.5 py-0.5 text-sm font-medium text-amber-900 dark:bg-amber-900/70 dark:text-amber-50"
+            data-testid="teaching-scope"
+          >
+            {_globalScopeLabel()}
+          </span>
+        </div>
         {current.lesson ? (
-          <div className="mt-0.5 whitespace-pre-wrap break-words italic">&quot;{current.lesson}&quot;</div>
+          <div className="mt-1 whitespace-pre-wrap break-words text-sm italic [overflow-wrap:anywhere]">
+            &quot;{current.lesson}&quot;
+          </div>
         ) : null}
         {(current.agents || []).length > 0 && (
-          <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="teaching-agent-options">
+          <div className="mt-2 flex flex-wrap gap-2" data-testid="teaching-agent-options">
             {(current.agents || []).map((agent) => (
               <Button
                 key={agent.id}
+                type="button"
                 size="sm"
                 variant="outline"
-                className="h-6 px-2 text-[10px]"
+                className={`border-amber-300 bg-white text-amber-950 hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-50 dark:hover:bg-amber-900/60 ${AMBER_CONTROL}`}
                 disabled={busyId !== null}
-                onClick={() => save(agent.id)}
+                onClick={() => save(agent.id, current.lesson)}
                 data-testid={`teaching-agent-option-${agent.id}`}
               >
                 {busyId === agent.id ? 'Saving…' : agent.name || agent.id}
                 {_tierLabel(agent) ? (
-                  <span className="ml-1 text-[9px] opacity-70">{_tierLabel(agent)}</span>
+                  <span className="ml-1 text-sm text-amber-800 dark:text-amber-100">
+                    {_tierLabel(agent)}
+                  </span>
                 ) : null}
               </Button>
             ))}
@@ -318,7 +537,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
 
   return (
     <div
-      className={`mt-2 rounded-md border px-2.5 py-1.5 text-[11px] ${className || ''}`}
+      className={`mt-2 max-w-full whitespace-pre-wrap break-words rounded-lg border px-3 py-2.5 text-sm [overflow-wrap:anywhere] ${className || ''}`}
       role="status"
       data-testid="teaching-notice"
     >
