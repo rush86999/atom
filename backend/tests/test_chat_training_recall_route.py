@@ -374,3 +374,112 @@ def test_public_chat_recall_does_not_write_foreign_session(
     assert response.status_code == 403, response.text
     assert foreign["user_id"] == "another-user"
     assert foreign["history"] == [{"message": "foreign turn"}]
+
+
+def test_public_chat_top_level_attachments_normalized_for_model(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    model_calls = []
+    _install_recall(monkeypatch, lambda *args, **kwargs: None)
+    _patch_fallback(monkeypatch, cr, model_calls)
+
+    context_attachments = [{"name": "notes.txt"}]
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": "read context attachment",
+            "user_id": "user-1",
+            "session_id": f"attach-ctx-{uuid.uuid4().hex[:8]}",
+            "context": {
+                "canvas_id": "canvas-1",
+                "attachments": context_attachments,
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert model_calls[0]["context"]["canvas_id"] == "canvas-1"
+    assert model_calls[0]["context"]["attachments"] == context_attachments
+
+    attachments = [{"name": "spec.pdf"}]
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": "read top-level attachment",
+            "user_id": "user-1",
+            "session_id": f"attach-top-{uuid.uuid4().hex[:8]}",
+            "attachments": attachments,
+            "context": {"canvas_id": "canvas-2"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert model_calls[1]["context"]["canvas_id"] == "canvas-2"
+    assert model_calls[1]["context"]["attachments"] == attachments
+
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": "same attachment in both shapes",
+            "user_id": "user-1",
+            "session_id": f"attach-both-{uuid.uuid4().hex[:8]}",
+            "attachments": [{"name": "notes.txt"}],
+            "context": {"attachments": context_attachments},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert model_calls[2]["context"]["attachments"] == context_attachments
+
+
+def test_public_chat_conflicting_attachment_shapes_rejected(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    model_calls = []
+    _install_recall(monkeypatch, lambda *args, **kwargs: None)
+    _patch_fallback(monkeypatch, cr, model_calls)
+
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": "read conflicting attachments",
+            "user_id": "user-1",
+            "session_id": f"attach-conflict-{uuid.uuid4().hex[:8]}",
+            "attachments": [{"name": "top.pdf"}],
+            "context": {"attachments": [{"name": "ctx.pdf"}]},
+        },
+    )
+    assert response.status_code == 400, response.text
+    detail = response.json()["detail"].lower()
+    assert "attachments" in detail
+    assert "conflict" in detail
+    assert model_calls == []
+
+
+def test_public_chat_changed_attachments_same_request_id_conflicts(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    model_calls = []
+    _install_recall(monkeypatch, lambda *args, **kwargs: None)
+    _patch_fallback(monkeypatch, cr, model_calls)
+
+    payload = {
+        "message": "read attachment with keyed transport",
+        "user_id": "user-1",
+        "session_id": f"attach-replay-{uuid.uuid4().hex[:8]}",
+        "request_id": f"req-{uuid.uuid4().hex}",
+        "attachments": [{"name": "first.pdf"}],
+    }
+    first = route_env["client"].post("/api/chat/message", json=payload)
+    assert first.status_code == 200, first.text
+    replay = route_env["client"].post("/api/chat/message", json=payload)
+    assert replay.status_code == 200, replay.text
+    assert len(model_calls) == 1
+
+    changed = dict(payload)
+    changed["attachments"] = [{"name": "second.pdf"}]
+    conflict = route_env["client"].post("/api/chat/message", json=changed)
+    assert conflict.status_code == 409, conflict.text
+    assert "different payload" in conflict.text.lower() or (
+        "conflict" in conflict.text.lower())
+    assert len(model_calls) == 1

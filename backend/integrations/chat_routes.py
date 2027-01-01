@@ -399,6 +399,26 @@ async def _teach_command_response(
     )
 
 
+def _normalize_request_attachments(request: "ChatMessageRequest") -> None:
+    """Fold top-level attachments into the canonical context.attachments shape."""
+    attachments = getattr(request, "attachments", None)
+    if attachments is None:
+        return
+    context = request.context if isinstance(request.context, dict) else {}
+    existing = context.get("attachments")
+    if existing is not None:
+        if existing != attachments:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "conflicting attachments: request.attachments and "
+                    "context.attachments were both provided with different values"
+                ),
+            )
+        return
+    request.context = {**context, "attachments": attachments}
+
+
 def _request_has_media_or_attachments(request: "ChatMessageRequest") -> bool:
     """Whether a turn carries non-text input the recall lookup must not handle."""
     if request.images or getattr(request, "attachments", None):
@@ -2326,6 +2346,10 @@ async def send_chat_message(
         session_id = request.session_id
         if session_id == "new":
             session_id = None
+
+        # Normalize top-level attachments before hashing/serializing the
+        # idempotency payload and before dispatching context to the model.
+        _normalize_request_attachments(request)
 
         # Keyed transport idempotency (Stripe-style): reserve BEFORE any
         # execution. Same ID + same payload replays the stored finalized

@@ -532,3 +532,108 @@ def test_recall_generic_rule_question_with_named_scope_still_recalls(
         assert result["metadata"]["status"] == STATUS_RECALLED
         assert result["metadata"]["lesson_id"] == lesson_id
         assert "Shipping Rates" in result["message"]
+
+
+def test_recall_renders_verified_inline_formula_without_references(
+        route_env, tmp_path, monkeypatch):
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from core.models import AgentRegistry, GoalRun
+
+    run_id, record, agent_id = _executed_formula_review(
+        route_env, tmp_path, monkeypatch)
+    approved, _request = _approve_estimate(route_env, run_id, record)
+    lesson_id = approved["lesson_id"]
+    lead = route_env["users"]["lead"]
+    db = route_env["db"]
+
+    agent = db.query(AgentRegistry).filter(AgentRegistry.id == agent_id).one()
+    config = deepcopy(agent.configuration)
+    target = next(
+        entry for entry in config["learning"]["log"]
+        if entry.get("id") == lesson_id)
+    source_step_id = target["provenance"]["source_step_id"]
+    target["provenance"]["guidance"]["formula"] = "=B2*0.6"
+    target["provenance"]["guidance"]["fixed_reference_values"] = {}
+    agent.configuration = config
+    flag_modified(agent, "configuration")
+
+    run = db.query(GoalRun).filter(GoalRun.id == run_id).one()
+    parameters = deepcopy(run.parameters)
+    steps = parameters["task_lifecycle"]["assignment"]["steps"]
+    source_step = next(
+        entry for entry in steps if entry.get("step_id") == source_step_id)
+    source_step["result"]["formula_proof"]["formula"] = "=B2*0.6"
+    run.parameters = parameters
+    flag_modified(run, "parameters")
+    db.commit()
+
+    result = recall_training(
+        db, user=lead, agent_id=agent_id, message=QUESTION)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_RECALLED
+    assert result["metadata"]["lesson_id"] == lesson_id
+    assert "=B2*0.6" in result["message"]
+    lowered = result["message"].lower()
+    assert "formula =b2*0.6" in lowered
+    assert "references none" in lowered
+
+
+def test_recall_distinguishes_lesson_and_workbook_revisions(
+        route_env, tmp_path, monkeypatch):
+    _run_id, _record, agent_id, lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    lesson = next(
+        entry for entry in _reviewed_formula_lessons(route_env, agent_id)
+        if entry.get("id") == lesson_id)
+    lesson_revision = str(lesson["revision"])
+    workbook_revision = lesson["provenance"]["guidance"]["revision"]
+    assert workbook_revision != lesson_revision
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id, message=QUESTION)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_RECALLED
+    assert result["metadata"]["revision"] == lesson_revision
+    lowered = result["message"].lower()
+    assert f"lesson revision {lesson_revision.lower()}" in lowered
+    assert f"workbook revision {workbook_revision.lower()}" in lowered
+
+
+def test_recall_refuses_different_task_without_disclosure(
+        route_env, tmp_path, monkeypatch):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message="What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery invoices?")
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert result["metadata"]["lesson_id"] is None
+    assert result["metadata"]["revision"] is None
+    assert "C2" not in result["message"]
+    assert "0.6" not in result["message"]
+    assert "CAD" not in result["message"]
+
+
+def test_recall_refuses_different_unit_kilogram_without_disclosure(
+        route_env, tmp_path, monkeypatch):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message="What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes per kilogram?")
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert result["metadata"]["lesson_id"] is None
+    assert result["metadata"]["revision"] is None
+    assert "C2" not in result["message"]
+    assert "0.6" not in result["message"]
+    assert "CAD" not in result["message"]

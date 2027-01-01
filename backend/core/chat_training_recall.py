@@ -36,6 +36,7 @@ _MAX_FIXED_REFERENCES = 6
 _MAX_RECEIPT_CHARS = 1200
 _MAX_ID_CHARS = 128
 _MAX_REVISION_CHARS = 32
+_MAX_WORKBOOK_REVISION_CHARS = 128
 
 _ROLES = (ROLE_FREIGHT_AMOUNT, ROLE_REPLENISHMENT_QUANTITY)
 
@@ -396,7 +397,9 @@ def _safe_identifier(value: Any) -> str | None:
     return text
 
 
-def _revision_text(value: Any) -> str | None:
+def _revision_text(
+    value: Any, *, limit: int = _MAX_REVISION_CHARS,
+) -> str | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, int):
@@ -407,7 +410,7 @@ def _revision_text(value: Any) -> str | None:
         text = value.strip()
     else:
         return None
-    if not text or len(text) > _MAX_REVISION_CHARS:
+    if not text or len(text) > limit:
         return None
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
         return None
@@ -528,13 +531,16 @@ def _candidate_from_lesson(
 
     lesson_id = _safe_identifier(lesson.get("id"))
     revision = _revision_text(lesson.get("revision"))
-    if lesson_id is None or revision is None:
+    workbook_revision = _revision_text(
+        guidance.get("revision"), limit=_MAX_WORKBOOK_REVISION_CHARS)
+    if lesson_id is None or revision is None or workbook_revision is None:
         return None
 
     return {
         "agent_id": agent_id,
         "lesson_id": lesson_id,
         "revision": revision,
+        "workbook_revision": workbook_revision,
         "role": role,
         "freight_status": freight_status,
         "task": task,
@@ -680,17 +686,123 @@ _COMMON_UNITS = {
     "tonne", "tonnes", "meter", "meters", "metre", "metres", "feet",
     "inch", "inches", "hour", "hours", "day", "days",
 }
+_UNIT_ALIASES = {
+    "kgs": "kg", "kilogram": "kg", "kilograms": "kg", "kilo": "kg",
+    "kilos": "kg", "lbs": "lb", "pound": "lb", "pounds": "lb",
+    "ounce": "oz", "ounces": "oz", "gram": "gram", "grams": "gram",
+    "gramme": "gram", "grammes": "gram", "ton": "ton", "tons": "ton",
+    "tonne": "tonne", "tonnes": "tonne", "meter": "meter",
+    "meters": "meter", "metre": "meter", "metres": "meter",
+    "foot": "feet", "feet": "feet", "inch": "inch", "inches": "inch",
+    "hour": "hour", "hours": "hour", "day": "day", "days": "day",
+    "kilometer": "kilometer", "kilometers": "kilometer",
+    "kilometre": "kilometer", "kilometres": "kilometer",
+    "centimeter": "centimeter", "centimeters": "centimeter",
+    "centimetre": "centimeter", "centimetres": "centimeter",
+    "millimeter": "millimeter", "millimeters": "millimeter",
+    "millimetre": "millimeter", "millimetres": "millimeter",
+    "liter": "liter", "liters": "liter", "litre": "liter",
+    "litres": "liter", "gallon": "gallon", "gallons": "gallon",
+    "quart": "quart", "quarts": "quart", "pint": "pint", "pints": "pint",
+}
+_KNOWN_UNITS = frozenset(
+    _COMMON_UNITS | set(_UNIT_ALIASES) | set(_UNIT_ALIASES.values())
+)
+_TASK_FILLER_WORDS = frozenset({
+    "a", "about", "absolutely", "all", "allow", "alone", "also", "alter",
+    "altering", "alters", "amount", "amounts", "an", "and", "answer",
+    "any", "anything", "applies", "applicable", "apply", "applying",
+    "approval", "approve", "approved", "approves", "are", "as", "at",
+    "available", "be", "been", "being", "by", "can", "cannot", "can't",
+    "aren", "cell", "cells", "change", "changed", "changes", "changing",
+    "check", "checked", "checks", "confirm", "confirmed", "confirms",
+    "contain", "contains", "could", "couldn", "current", "defined", "did",
+    "didn", "do", "does", "doesn", "doing", "don", "don't", "dont", "edit",
+    "edited", "editing", "edits", "estimate",
+    "estimates", "exact", "exist", "exists", "find", "for", "formula",
+    "formulae", "formulas", "freight", "from", "gave", "get", "give",
+    "given", "gives", "guidance", "had", "hadn", "has", "hasn", "have",
+    "haven", "having", "he", "her", "here", "him", "his", "hold", "holds",
+    "how", "i", "if", "in", "include", "into", "is", "isn", "it", "its",
+    "just", "keep", "know", "known", "leave", "lesson", "lessons", "let",
+    "list", "made", "make", "match", "matching", "maybe", "me", "mentor",
+    "mentors", "modification",
+    "modifications", "modified", "modify", "modifying", "my", "need",
+    "never", "no", "none", "not", "nothing", "of", "ok", "okay", "on",
+    "one", "only", "or", "our", "out", "over", "per", "permit", "please",
+    "possible", "provide", "provided", "provides", "quantity",
+    "quantities", "rate", "rates", "read", "recall", "reference",
+    "references", "relevant", "remind", "reorder", "reorders", "replenish",
+    "replenished", "replenishes", "replenishing", "replenishment", "report",
+    "return", "revision", "rule", "rules", "say", "scope", "share", "she",
+    "should", "shouldn", "show", "so", "some", "source", "state", "stored",
+    "strict", "strictly", "such", "supervisor", "supervisors", "support",
+    "supported", "supports", "t", "taught", "teach", "teacher", "teachers",
+    "teaches", "teaching", "teachings", "tell", "than", "that", "the",
+    "their", "them", "then", "there", "these", "they", "this", "those", "to",
+    "touch", "touching", "trainer", "trainers", "training", "trainings",
+    "unchanged", "under", "unable", "unavailable", "untouched", "update",
+    "updated", "updates", "updating", "us", "use", "used", "uses", "using",
+    "value", "values", "verify", "verifiable", "verified", "verifies", "was",
+    "wasn", "we", "were", "weren", "what", "when", "where", "which", "who",
+    "whom", "whose", "why", "will", "with", "without", "won", "would",
+    "wouldn", "write", "writes", "writing", "written", "wrote", "you",
+    "your",
+})
 
 
 def _unit_mismatch(candidate: Mapping[str, Any], normalized_text: str) -> bool:
-    tokens = set(normalized_text.split())
+    tokens = normalized_text.split()
     unit_tokens = set(_normalized_words(candidate["unit"]).split())
-    if tokens & unit_tokens:
-        return False
-    known = _COMMON_UNITS | unit_tokens
-    for token in tokens:
-        if token in known and token not in unit_tokens:
+    unit_canonical = {
+        _UNIT_ALIASES.get(token, token) for token in unit_tokens
+    }
+    for index, token in enumerate(tokens):
+        canonical = _UNIT_ALIASES.get(token, token)
+        if token in _KNOWN_UNITS and canonical not in unit_canonical:
             return True
+        if token != "per" or index + 1 >= len(tokens):
+            continue
+        following = tokens[index + 1]
+        if following in _TASK_FILLER_WORDS:
+            continue
+        following_canonical = _UNIT_ALIASES.get(following, following)
+        if (
+            following not in unit_tokens
+            and following_canonical not in unit_canonical
+        ):
+            return True
+    return False
+
+
+def _different_task_mismatch(
+    candidate: Mapping[str, Any],
+    base_text: str,
+    matched_categories: set[str],
+) -> bool:
+    residual = base_text
+    for phrase in matched_categories:
+        residual = _remove_phrase(residual, phrase)
+    task_words = set(
+        _normalized_words(
+            str(candidate["task"]).replace("_", " ").replace("-", " ")
+        ).split()
+    )
+    task_variants: set[str] = set()
+    for word in task_words:
+        task_variants |= _inflections(word)
+    unit_tokens = set(_normalized_words(candidate["unit"]).split())
+    tokens = residual.split()
+    for index, token in enumerate(tokens):
+        if token in _TASK_FILLER_WORDS or token in task_variants:
+            continue
+        if token in unit_tokens or token in _KNOWN_UNITS:
+            continue
+        if _role_hints(token):
+            continue
+        if index > 0 and tokens[index - 1] == "per":
+            continue
+        return True
     return False
 
 
@@ -718,6 +830,8 @@ def _candidate_matches(
     if not _task_tokens_match(candidate["task"], base_text):
         if any(_task_tokens_match(task, base_text) for task in known_tasks):
             return False
+    if _different_task_mismatch(candidate, base_text, matched_categories):
+        return False
     if _unit_mismatch(candidate, base_text):
         return False
     return True
@@ -750,8 +864,10 @@ def _render_receipt(candidate: Mapping[str, Any]) -> str:
         f"{candidate['sheet']}, unit {candidate['unit']}, {unit_detail}; "
         f"applies only when column {candidate['measurement_column']} is "
         f"strictly below {candidate['maximum']} {candidate['unit']}. "
-        f"Source cell {candidate['cell']}; references {references}. "
-        f"Revision {candidate['revision']}."
+        f"Source cell {candidate['cell']}; formula {candidate['formula']}; "
+        f"references {references}. "
+        f"Lesson Revision {candidate['revision']}; workbook revision "
+        f"{candidate['workbook_revision']}."
     )
 
 
