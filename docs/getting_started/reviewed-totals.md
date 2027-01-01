@@ -8,6 +8,29 @@ sheet and source version. In **Assignments**, select that employee and the
 same sheet. Choose **Document + total reply**. This creates two separate
 downloads. Atom does not select a recipient, attach the document or send a message.
 
+## Reuse a mentor-approved service rate
+
+1. In **Training**, open the authorized email thread and create or revise
+   a lesson for the employee who will prepare the quote. Enter the exact
+   service qualification and a **Service unit price** with amount,
+   currency and billing unit. Add effective dates if the rate has a
+   limited window.
+2. Check the cited email and the scope. Confirm and promote the exact
+   lesson revision before assigning the work.
+3. In **Assignments**, choose that employee. Under **Let the employee
+   decide the next work**, select **Use reviewed service rate**. Enter one
+   service ID with the same qualification, currency and billing unit.
+   Enter the customer if the rate is customer-specific. Enter the quantity,
+   confirm freight and choose the tax treatment.
+4. In **Completed work**, expand **Rate evidence details** to check the
+   lesson and email source revisions. Compare the total in the Word
+   quote with the unsent reply before sharing either.
+
+For example, an approved inspection rate of 125 USD per hour gives a
+375 USD quote for three hours before tax when freight is zero. A repair
+quote needs guidance approved for repair. If a rate is expired, ambiguous,
+or the source changes, review the lesson before starting a new quote.
+
 ## Find a sheet outside the initial list
 
 In **Assignments**, enter a distinctive file or sheet name under **Start

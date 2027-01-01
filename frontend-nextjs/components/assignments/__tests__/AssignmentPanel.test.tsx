@@ -12813,6 +12813,86 @@ test("employee catalog quote guided freight and before-tax checkbox build teachi
     .toHaveValue("");
 });
 
+test("reviewed service rate sends its service line ID as qualification with zero freight and before-tax, without a source or unit price", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-start");
+  await waitFor(() =>
+    expect(listAssignmentSources).toHaveBeenCalled());
+  fireEvent.change(screen.getByTestId("assignment-objective-input"), {
+    target: { value: "Quote one reviewed service rate" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  fireEvent.click(
+    await screen.findByTestId("assignment-reviewed-service-rate"));
+
+  expect(screen.queryByTestId("assignment-qualification-input"))
+    .not.toBeInTheDocument();
+  fireEvent.change(screen.getByTestId("assignment-reviewed-service-customer"), {
+    target: { value: " Customer A " },
+  });
+  fireEvent.change(screen.getByTestId("assignment-email-audience-input"), {
+    target: { value: "customer" },
+  });
+  expect(screen.getByTestId("assignment-task-scope-input"))
+    .toBeInTheDocument();
+
+  fireEvent.change(screen.getByTestId("assignment-quote-item-id-0"), {
+    target: { value: "SERVICE-42" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-quantity-0"), {
+    target: { value: "3" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-unit-0"), {
+    target: { value: "hour" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-price-basis-0"), {
+    target: { value: "rate" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-quote-currency"), {
+    target: { value: "usd" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-catalog-quote-freight"), {
+    target: { value: "0" },
+  });
+  fireEvent.click(screen.getByTestId("assignment-catalog-quote-before-tax"));
+
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(
+    (apiClient.post as jest.Mock).mock.calls.some(
+      ([path]) => path === "/api/assignments/from-objective")).toBe(true));
+  const body = (apiClient.post as jest.Mock).mock.calls.find(
+    ([path]) => path === "/api/assignments/from-objective")![1];
+
+  expect(body.use_reviewed_service_price).toBe(true);
+  expect(body).not.toHaveProperty("sources");
+  expect(body).not.toHaveProperty("source_scope");
+  expect(body).not.toHaveProperty("authorized_actions");
+  expect(body.task_context).toEqual({ qualification: "SERVICE-42", customer: "Customer A", audience: "customer" });
+  expect(body.quote_lines).toEqual([{
+    item_id: "SERVICE-42",
+    quantity: "3",
+    unit: "hour",
+    pack_size: "1",
+    price_basis: "rate",
+    currency: "USD",
+  }]);
+  expect(body.quote_lines[0]).not.toHaveProperty("unit_price");
+  expect(body).not.toHaveProperty("unit_price");
+  expect(body.teaching_terms).toEqual({
+    currency: "USD",
+    freight: "0",
+    tax_basis: "none",
+  });
+});
+
 test("employee catalog quote freight validation accepts zero and omits tax basis when unchecked", async () => {
   (listAssignmentSources as jest.Mock).mockResolvedValue([{
     dataset_name: "validated-prices",

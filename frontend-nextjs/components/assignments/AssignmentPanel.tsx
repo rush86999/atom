@@ -526,10 +526,12 @@ function QuoteLinesEditor({
   lines,
   setLines,
   showUnitPrice,
+  allowAdd = true,
 }: {
   lines: QuoteLineDraft[];
   setLines: React.Dispatch<React.SetStateAction<QuoteLineDraft[]>>;
   showUnitPrice: boolean;
+  allowAdd?: boolean;
 }) {
   return (
     <>
@@ -638,16 +640,18 @@ function QuoteLinesEditor({
           </div>
         </div>
       ))}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={() =>
-          setLines((current) => [...current, emptyQuoteLine()])}
-        data-testid="assignment-quote-add-item"
-      >
-        Add item line
-      </Button>
+      {allowAdd ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            setLines((current) => [...current, emptyQuoteLine()])}
+          data-testid="assignment-quote-add-item"
+        >
+          Add item line
+        </Button>
+      ) : null}
     </>
   );
 }
@@ -3068,6 +3072,9 @@ export function AssignmentPanel({
   const [requesterQuoteLines, setRequesterQuoteLines] = useState<
     QuoteLineDraft[]
   >([emptyQuoteLine()]);
+  const [reviewedServiceRateEnabled, setReviewedServiceRateEnabled] =
+    useState(false);
+  const [reviewedServiceCustomer, setReviewedServiceCustomer] = useState("");
   const [requesterQuoteItemColumn, setRequesterQuoteItemColumn] = useState("");
   const [requesterQuoteCurrency, setRequesterQuoteCurrency] = useState("");
   const [requesterQuoteCurrencyConfirmed, setRequesterQuoteCurrencyConfirmed] =
@@ -3659,9 +3666,8 @@ export function AssignmentPanel({
     || requesterQuoteBeforeTax
     || requesterQuoteFreightCurrencyAuthorized
     || catalogQuoteTaxProvided;
-  const catalogQuoteTermsMixed = catalogQuoteActive
-    && catalogQuoteGuidedTermsProvided
-    && Boolean(teachingTerms.trim());
+  const catalogQuoteTermsMixed =
+    catalogQuoteGuidedTermsProvided && Boolean(teachingTerms.trim());
   const catalogQuoteLinesComplete = requesterQuoteLines.length > 0
     && requesterQuoteLines.every((line) =>
       isDecimalString(line.quantity) && isQuoteLineComplete(line, false));
@@ -3723,11 +3729,28 @@ export function AssignmentPanel({
   const quoteFormulaIncomplete = formulaIncomplete && !inventoryQuantityChosen;
   const catalogQuoteFormulaScopeHint = catalogQuoteFormulaScopeAvailable
     && !formulaFieldsTouched;
+  const publicResearchEligible = startDraft.employeeDecides
+    && !startDraft.discover
+    && !connectedRead
+    && !selectedCorrectsRunId
+    && employeeSourceKeys.length === 0
+    && !hasStaleSelectedSources;
+  const publicResearchActive = publicResearchEligible
+    && startDraft.requestPublicTerms;
+  const reviewedServiceRateEligible = startDraft.employeeDecides
+    && !startDraft.discover
+    && !connectedRead
+    && employeeSourceKeys.length === 0
+    && !hasStaleSelectedSources
+    && !selectedCorrectsRunId
+    && !publicResearchActive;
+  const reviewedServiceRateActive =
+    reviewedServiceRateEligible && reviewedServiceRateEnabled;
   const requestedOutput = !employeeInventoryQuantityChosen
     && (
       startDraft.deliverableKind === "document"
       || startDraft.deliverableKind === "presentation"
-      || (catalogQuoteActive
+      || ((catalogQuoteActive || reviewedServiceRateActive)
         && startDraft.deliverableKind === "document_reply")
     )
       ? startDraft.deliverableKind
@@ -3759,6 +3782,7 @@ export function AssignmentPanel({
     setRequesterQuoteTaxAmount("");
   }, [
     catalogQuoteEnabled,
+    reviewedServiceRateEnabled,
     catalogQuotePriceSourceKey,
     catalogQuoteSelectedSourceKeys,
     requesterQuoteCurrency,
@@ -3873,14 +3897,33 @@ export function AssignmentPanel({
     input.scrollIntoView?.({ block: "center" });
   }, [artifactContentError, busy]);
 
-  const publicResearchEligible = startDraft.employeeDecides
-    && !startDraft.discover
-    && !connectedRead
-    && !selectedCorrectsRunId
-    && employeeSourceKeys.length === 0
-    && !hasStaleSelectedSources;
-  const publicResearchActive = publicResearchEligible
-    && startDraft.requestPublicTerms;
+  const guidedQuoteTermsActive = catalogQuoteActive || reviewedServiceRateActive;
+  const guidedQuoteTermsMixed = guidedQuoteTermsActive && catalogQuoteTermsMixed;
+  const reviewedServiceRateLine = requesterQuoteLines.length === 1
+    ? requesterQuoteLines[0]
+    : null;
+  const reviewedServiceRateReady = reviewedServiceRateActive
+    && reviewedServiceRateLine !== null
+    && isDecimalString(reviewedServiceRateLine.quantity)
+    && isQuoteLineComplete(reviewedServiceRateLine, false)
+    && reviewedServiceRateLine.price_basis.trim() === "rate"
+    && isThreeLetterCurrency(requesterQuoteCurrency)
+    && Boolean(catalogQuoteFreightValue)
+    && catalogQuoteFreightReady
+    && (requesterQuoteBeforeTax || requesterQuoteTaxMode !== "")
+    && catalogQuoteTaxReady
+    && !guidedQuoteTermsMixed;
+
+  useEffect(() => {
+    if (reviewedServiceRateEligible || !reviewedServiceRateEnabled) return;
+    setReviewedServiceRateEnabled(false);
+    setReviewedServiceCustomer("");
+    setTeachingTerms("");
+    setStartDraft((draft) =>
+      draft.deliverableKind === "document_reply"
+        ? { ...draft, deliverableKind: "document" }
+        : draft);
+  }, [reviewedServiceRateEligible, reviewedServiceRateEnabled]);
 
   useEffect(() => {
     if (publicResearchActive) return;
@@ -3923,6 +3966,16 @@ export function AssignmentPanel({
               ? "Complete all inventory quantity formula details, or clear "
                 + "them before starting."
               : "Complete all quote formula details, or clear them before starting."
+        );
+        setBusy(false);
+        return;
+      }
+      if (reviewedServiceRateActive && !reviewedServiceRateReady) {
+        setError(
+          "Use exactly one service line, complete its service ID, positive "
+          + "quantity and unit, choose rate as the price basis, and enter a "
+          + "three-letter currency. Its service ID is used automatically as "
+          + "Required qualification."
         );
         setBusy(false);
         return;
@@ -3984,7 +4037,11 @@ export function AssignmentPanel({
               : {}),
           }));
       let parsedTeachingTerms: Record<string, unknown> | undefined;
-      if (startDraft.employeeDecides && teachingTerms.trim()) {
+      if (
+        !reviewedServiceRateActive
+        && startDraft.employeeDecides
+        && teachingTerms.trim()
+      ) {
         try {
           const parsed = JSON.parse(teachingTerms);
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -3998,7 +4055,7 @@ export function AssignmentPanel({
           return;
         }
       }
-      if (catalogQuoteActive && catalogQuoteGuidedTermsProvided) {
+      if (guidedQuoteTermsActive && catalogQuoteGuidedTermsProvided) {
         let catalogQuoteTaxTerms: Record<string, string> = {};
         if (requesterQuoteTaxMode === "rate") {
           const taxRate = percentToExactDecimal(requesterQuoteTaxRate);
@@ -4048,7 +4105,37 @@ export function AssignmentPanel({
         const authorizedActions = ["retrieve", "calculate"];
         if (connectedRead) authorizedActions.push(connectedRead);
         const publisherDomain = startDraft.publicSearchPublisherDomain.trim().toLowerCase();
-        const payload = {
+        const servicePayload = reviewedServiceRateActive ? {
+          objective: startDraft.objective,
+          agent_id: selectedAgentId || agentId || undefined,
+          task_context: {
+            ...(businessContext.trim()
+              ? { business_category: businessContext.trim() }
+              : {}),
+            ...(emailAudienceEligible && emailAudience.trim()
+              ? { audience: emailAudience.trim() }
+              : {}),
+            ...(taskScope.trim() ? { task_scope: taskScope.trim() } : {}),
+            qualification: reviewedServiceRateLine!.item_id.trim(),
+            ...(reviewedServiceCustomer.trim()
+              ? { customer: reviewedServiceCustomer.trim() }
+              : {}),
+          },
+          quote_lines: [{
+            item_id: reviewedServiceRateLine!.item_id.trim(),
+            quantity: reviewedServiceRateLine!.quantity.trim(),
+            unit: reviewedServiceRateLine!.unit.trim(),
+            pack_size: "1",
+            price_basis: "rate",
+            currency: requesterQuoteCurrency.trim().toUpperCase(),
+          }],
+          teaching_terms: parsedTeachingTerms,
+          use_reviewed_service_price: true,
+          requested_output: "document_reply",
+          budget: { max_steps: 20 },
+          use_model: false,
+        } : null;
+        const payload = servicePayload || {
           objective: startDraft.objective,
           agent_id: selectedAgentId || agentId || undefined,
           sources: sourceRefs,
@@ -4155,6 +4242,7 @@ export function AssignmentPanel({
         setQuotePriceCurrencyMode("column");
         setQuotePriceCurrencyConfirmed(false);
         setCatalogQuoteEnabled(false);
+        setReviewedServiceRateEnabled(false);
         setRequesterQuoteLines([emptyQuoteLine()]);
         setRequesterQuoteItemColumn("");
         setRequesterQuoteCurrency("");
@@ -4165,7 +4253,8 @@ export function AssignmentPanel({
         setRequesterQuoteTaxMode("");
         setRequesterQuoteTaxRate("");
         setRequesterQuoteTaxAmount("");
-        if (catalogQuoteActive) setTeachingTerms("");
+        if (guidedQuoteTermsActive) setTeachingTerms("");
+        if (reviewedServiceRateActive) setReviewedServiceCustomer("");
         setSelected(result.run_id);
         await refreshList();
         await refreshDetail(result.run_id);
@@ -4446,6 +4535,7 @@ export function AssignmentPanel({
       setQuoteLines([emptyQuoteLine()]);
       setQuoteCurrency("");
       setCatalogQuoteEnabled(false);
+      setReviewedServiceRateEnabled(false);
       setRequesterQuoteLines([emptyQuoteLine()]);
       setRequesterQuoteItemColumn("");
       setRequesterQuoteCurrency("");
@@ -4916,7 +5006,7 @@ export function AssignmentPanel({
       value={
         employeeInventoryQuantityChosen ? "" : startDraft.deliverableKind
       }
-      disabled={employeeInventoryQuantityChosen}
+      disabled={employeeInventoryQuantityChosen || reviewedServiceRateActive}
       onChange={(e) => {
         const deliverableKind = e.target.value;
         const guidedDocumentReply =
@@ -4956,7 +5046,9 @@ export function AssignmentPanel({
       {!startDraft.employeeDecides ? (
         <option value="email_draft">Email draft</option>
       ) : null}
-      {!startDraft.employeeDecides || catalogQuoteActive ? (
+      {!startDraft.employeeDecides
+        || catalogQuoteActive
+        || reviewedServiceRateActive ? (
         <option value="document_reply">Document + total reply</option>
       ) : null}
     </select>
@@ -6075,6 +6167,8 @@ export function AssignmentPanel({
                 onChange={(e) => {
                   const checked = e.target.checked;
                   setCatalogQuoteEnabled(checked);
+                  setTeachingTerms("");
+                  if (checked) setReviewedServiceRateEnabled(false);
                   if (!checked) {
                     setStartDraft((d) =>
                       d.deliverableKind === "document_reply"
@@ -6091,7 +6185,44 @@ export function AssignmentPanel({
               Optional: request a catalog quote from one selected source using
               exact requester line entries. No unit price is entered or sent.
             </p>
-            {catalogQuoteEnabled ? (
+            {reviewedServiceRateEligible ? (
+              <>
+                <label className="flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={reviewedServiceRateEnabled}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setReviewedServiceRateEnabled(checked);
+                      setReviewedServiceCustomer("");
+                      setTeachingTerms("");
+                      if (checked) {
+                        setCatalogQuoteEnabled(false);
+                        setRequesterQuoteLines((current) =>
+                          current.slice(0, 1));
+                        setStartDraft((d) => ({
+                          ...d,
+                          deliverableKind: "document_reply",
+                        }));
+                      } else {
+                        setStartDraft((d) =>
+                          d.deliverableKind === "document_reply"
+                            ? { ...d, deliverableKind: "document" }
+                            : d);
+                      }
+                    }}
+                    aria-label="Use reviewed service rate"
+                    data-testid="assignment-reviewed-service-rate"
+                  />
+                  Use reviewed service rate
+                </label>
+                <p>
+                  Request one source-free reviewed service line. No source is
+                  read and no action or outbound message is authorized.
+                </p>
+              </>
+            ) : null}
+            {catalogQuoteEnabled || reviewedServiceRateActive ? (
               <div
                 className="space-y-1 rounded border border-indigo-200 bg-white p-1 text-slate-900 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100"
                 data-testid="assignment-catalog-quote-lines"
@@ -6102,7 +6233,13 @@ export function AssignmentPanel({
                     {deliverableKindSelect}
                   </div>
                 ) : null}
-                <p className="font-medium">Exact requester line entries</p>
+                <p className="font-medium">
+                  {catalogQuoteEnabled
+                    ? "Exact requester line entries"
+                    : "Reviewed service rate line"}
+                </p>
+                {catalogQuoteEnabled ? (
+                  <>
                 <p>
                   Select exactly one source, choose its Item ID column, and
                   complete every line with item ID, quantity, unit, price basis,
@@ -6138,10 +6275,26 @@ export function AssignmentPanel({
                     Choose an Item ID column from the selected source.
                   </p>
                 ) : null}
+                  </>
+                ) : (
+                  <div className="space-y-2">
+                    <p>Use the service ID and billing unit from the approved lesson.</p>
+                    <label className="block">
+                      Customer (if the rate is customer-specific)
+                      <input
+                        value={reviewedServiceCustomer}
+                        onChange={(event) => setReviewedServiceCustomer(event.target.value)}
+                        className="block min-h-11 w-full rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                        data-testid="assignment-reviewed-service-customer"
+                      />
+                    </label>
+                  </div>
+                )}
                 <QuoteLinesEditor
                   lines={requesterQuoteLines}
                   setLines={setRequesterQuoteLines}
                   showUnitPrice={false}
+                  allowAdd={!reviewedServiceRateActive}
                 />
                 <input
                   value={requesterQuoteCurrency}
@@ -6152,7 +6305,8 @@ export function AssignmentPanel({
                   aria-label="Quote currency"
                   data-testid="assignment-quote-currency"
                 />
-                {catalogQuoteCurrencyConfirmationRequired ? (
+                {catalogQuoteEnabled
+                  && catalogQuoteCurrencyConfirmationRequired ? (
                   <label className="flex items-start gap-1">
                     <input
                       type="checkbox"
@@ -6172,12 +6326,12 @@ export function AssignmentPanel({
                     </span>
                   </label>
                 ) : null}
-                {catalogQuoteActive ? (
+                {guidedQuoteTermsActive ? (
                   <div className="space-y-1">
                     <p>
-                      Leave freight blank for workbook pricing or mentor review.
-                      Enter 0 only if freight is free. Leave tax unset if you
-                      need guidance.
+                      {reviewedServiceRateActive
+                        ? "Confirm freight and tax before starting. Enter 0 if there is no freight."
+                        : "Leave freight blank for workbook pricing or mentor review. Enter 0 only if freight is free. Leave tax unset if you need guidance."}
                     </p>
                     <label className="block">
                       <span>Confirmed freight amount (optional)</span>
@@ -6345,7 +6499,7 @@ export function AssignmentPanel({
                     </p>
                   </div>
                 ) : null}
-                {!catalogQuoteHasOneSource ? (
+                {catalogQuoteEnabled && !catalogQuoteHasOneSource ? (
                   <p
                     className="text-rose-700 dark:text-rose-300"
                     data-testid="assignment-catalog-quote-source-error"
@@ -6353,7 +6507,7 @@ export function AssignmentPanel({
                     Select exactly one source for a catalog quote.
                   </p>
                 ) : null}
-                {!catalogQuoteLinesUnique ? (
+                {catalogQuoteEnabled && !catalogQuoteLinesUnique ? (
                   <p
                     className="text-rose-700 dark:text-rose-300"
                     data-testid="assignment-catalog-quote-duplicate-error"
@@ -6361,14 +6515,27 @@ export function AssignmentPanel({
                     Use a unique item ID for each requester quote line.
                   </p>
                 ) : null}
-                {!catalogQuoteLinesComplete
-                  || !catalogQuoteCurrencyReady ? (
+                {catalogQuoteEnabled
+                  && (!catalogQuoteLinesComplete
+                    || !catalogQuoteCurrencyReady) ? (
                   <p
                     className="text-rose-700 dark:text-rose-300"
                     data-testid="assignment-catalog-quote-lines-error"
                   >
                     Complete item ID, quantity, unit, and price basis for every
                     line, and enter a three-letter currency.
+                  </p>
+                ) : null}
+                {reviewedServiceRateActive && !reviewedServiceRateReady ? (
+                  <p
+                    className="text-rose-700 dark:text-rose-300"
+                    role="alert"
+                    data-testid="assignment-reviewed-service-rate-error"
+                  >
+                    Use exactly one service line, complete its service ID,
+                    positive quantity and unit, choose rate as the price basis,
+                    and enter a three-letter currency. Its service ID is used
+                    automatically as Required qualification.
                   </p>
                 ) : null}
               </div>
@@ -6410,7 +6577,7 @@ export function AssignmentPanel({
           aria-label="Business context"
           data-testid="assignment-context-input"
         />
-        {catalogQuoteActive ? (
+        {guidedQuoteTermsActive ? (
           <details className="rounded border px-1.5 py-1">
             <summary>Advanced terms (optional)</summary>
             <p>
@@ -6430,7 +6597,7 @@ export function AssignmentPanel({
             />
           </details>
         ) : null}
-        {catalogQuoteActive && catalogQuoteTermsMixed ? (
+        {guidedQuoteTermsMixed ? (
           <p
             className="text-rose-700 dark:text-rose-300"
             role="alert"
@@ -6447,9 +6614,9 @@ export function AssignmentPanel({
         >
           <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">
             <span>Task rules (optional)</span>
-            {qualification.trim() ||
+            {(!reviewedServiceRateActive && qualification.trim()) ||
             taskScope.trim() ||
-            (!catalogQuoteActive && teachingTerms.trim()) ? (
+            (!guidedQuoteTermsActive && teachingTerms.trim()) ? (
               <span
                 className="ml-2 inline-block rounded bg-indigo-100 px-1.5 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200"
                 data-testid="assignment-task-rules-active"
@@ -6459,7 +6626,7 @@ export function AssignmentPanel({
             ) : null}
           </summary>
           <div className="mt-1.5 space-y-2">
-            {!catalogQuoteActive ? (
+            {!guidedQuoteTermsActive ? (
               <label className="block space-y-1">
                 <span className="block text-sm font-medium text-slate-700 dark:text-slate-200">
                   Teaching terms
@@ -6480,14 +6647,16 @@ export function AssignmentPanel({
               </label>
             ) : null}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <input
-                value={qualification}
-                onChange={(e) => setQualification(e.target.value)}
-                placeholder="Required qualification"
-                className="min-h-11 w-full rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-                aria-label="Required qualification"
-                data-testid="assignment-qualification-input"
-              />
+              {!reviewedServiceRateActive ? (
+                <input
+                  value={qualification}
+                  onChange={(e) => setQualification(e.target.value)}
+                  placeholder="Required qualification"
+                  className="min-h-11 w-full rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                  aria-label="Required qualification"
+                  data-testid="assignment-qualification-input"
+                />
+              ) : null}
               <input
                 value={taskScope}
                 onChange={(e) => setTaskScope(e.target.value)}
@@ -6923,6 +7092,7 @@ export function AssignmentPanel({
               (startDraft.discover && !startDraft.scopeQuery.trim()) ||
               (isDocumentReply && !documentReplyCalculationReady) ||
               (catalogQuoteActive && !catalogQuoteReady) ||
+              (reviewedServiceRateActive && !reviewedServiceRateReady) ||
               rowScopeIncomplete ||
               formulaIncomplete
             }
@@ -8300,7 +8470,7 @@ export function AssignmentPanel({
               {detail.assignment.steps
                 .filter((s) => s.status === "applied")
                 .map((s) => (
-                  <li key={s.step_id} className="flex items-start gap-2 text-base leading-6">
+                  <li key={s.step_id} className="flex flex-wrap items-start gap-2 text-base leading-6">
                     {s.historical_result ? (
                       <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
                     ) : (
@@ -8315,6 +8485,48 @@ export function AssignmentPanel({
                       <span className="rounded-full border border-border px-2 py-0.5 text-xs leading-5 text-muted-foreground">
                         Previous
                       </span>
+                    ) : null}
+                    {s.reviewed_service_price ? (
+                      <div
+                        className="w-full min-w-0 pl-6 text-sm leading-6"
+                        data-testid="assignment-reviewed-service-price"
+                      >
+                        <p className="break-words text-muted-foreground">
+                          Mentor-reviewed service rate:{" "}
+                          <span className="font-medium text-foreground">
+                            {s.reviewed_service_price.currency}{" "}
+                            {s.reviewed_service_price.value} /{" "}
+                            {s.reviewed_service_price.unit}
+                          </span>{" "}
+                          · Lesson revision{" "}
+                          <span className="font-medium text-foreground">
+                            {s.reviewed_service_price.lesson_revision}
+                          </span>
+                        </p>
+                        <details className="mt-1 min-w-0 rounded-md border border-border bg-muted/20 text-sm">
+                          <summary className="min-h-[44px] cursor-pointer px-2.5 py-2.5 font-medium text-foreground">
+                            Rate evidence details
+                          </summary>
+                          <dl className="min-w-0 space-y-1 border-t border-border px-2.5 py-2 text-muted-foreground">
+                            <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:gap-2">
+                              <dt className="shrink-0 font-medium text-foreground">
+                                Receipt digest
+                              </dt>
+                              <dd className="min-w-0 break-all font-mono">
+                                {s.reviewed_service_price.digest}
+                              </dd>
+                            </div>
+                            <div className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:gap-2">
+                              <dt className="shrink-0 font-medium text-foreground">
+                                Email source revision
+                              </dt>
+                              <dd className="min-w-0 break-all">
+                                {s.reviewed_service_price.source_revision}
+                              </dd>
+                            </div>
+                          </dl>
+                        </details>
+                      </div>
                     ) : null}
                   </li>
                 ))}

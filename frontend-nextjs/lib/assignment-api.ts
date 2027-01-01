@@ -116,6 +116,15 @@ export interface AssignmentStep {
     workbook_revision?: string;
     [key: string]: unknown;
   };
+  reviewed_service_price?: {
+    value: string;
+    currency: string;
+    unit: string;
+    lesson_id: string;
+    lesson_revision: string;
+    digest: string;
+    source_revision: string;
+  };
   prior_result_count?: number;
   historical_result?: boolean;
   artifact_revision: string | null;
@@ -417,6 +426,15 @@ export async function createEmployeeAssignment(payload: {
   corrects_run_id?: string;
   requested_output?: string;
   use_model?: boolean;
+  use_reviewed_service_price?: boolean;
+  quote_lines?: Array<{
+    item_id: string;
+    quantity: string;
+    unit: string;
+    pack_size: string;
+    price_basis: string;
+    currency: string;
+  }>;
 }): Promise<Record<string, any>> {
   // Objective-only start: the employee proposes read-only evidence work or
   // one targeted business question. Never retry creation on timeout.

@@ -30,6 +30,7 @@ import {
   promoteLearningCandidate,
   rejectLearningCandidate,
   resolveLearningDependency,
+  reviseLearningCandidate,
 } from "@/lib/conversation-learning-api";
 import { ConversationLearningReview } from "../ConversationLearningReview";
 
@@ -599,5 +600,238 @@ describe("ConversationLearningReview", () => {
     expect(Array.from(secondBinding.querySelectorAll("blockquote")).map(
       (node) => node.textContent
     )).toEqual([excerptB]);
+  });
+
+  it("drafts a mentor-entered service unit price only for an email-bound lesson with a typed qualification", async () => {
+    const sourceRevision = "email-source-revision-price-1";
+    const statement = "Charge the approved service rate for onboarding.";
+    const citation = {
+      message_id: "msg-71",
+      revision: "3",
+      sent_at: "2026-05-06T09:00:00Z",
+      excerpt: "Use the approved service rate for onboarding.",
+    };
+    (listLearningCandidates as jest.Mock).mockResolvedValue([]);
+    (createLearningCandidate as jest.Mock).mockResolvedValue(payload());
+    (getConversationEvidence as jest.Mock).mockResolvedValue({
+      source_revision: sourceRevision,
+      messages: [{
+        message_id: "msg-71",
+        role: "user",
+        authored_segments: [citation.excerpt],
+      }],
+    });
+    (previewEmailFactSuggestions as jest.Mock).mockResolvedValue({
+      available: true,
+      source_revision: sourceRevision,
+      suggestions: [{
+        classification: "standing_rule",
+        statement,
+        scope: "email",
+        citations: [citation],
+      }],
+    });
+
+    render(<ConversationLearningReview threadId="thread-1" reviewer="owner" />);
+    fireEvent.change(await screen.findByTestId("learning-employee-select"), {
+      target: { value: "agent-1" },
+    });
+    expect(screen.queryByTestId("learning-terms-service-unit-price")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("email-fact-suggestions-button"));
+    fireEvent.click(await screen.findByTestId("email-fact-use-draft-0"));
+
+    expect(screen.getByTestId("learning-terms-service-unit-price")).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId("learning-terms-service-unit-price"), {
+      target: { value: "125.00" },
+    });
+    fireEvent.change(screen.getByTestId("learning-terms-service-unit-price-currency"), {
+      target: { value: "USD" },
+    });
+    fireEvent.change(screen.getByTestId("learning-terms-service-unit-price-unit"), {
+      target: { value: "hour" },
+    });
+    fireEvent.change(screen.getByTestId("learning-customer-input"), {
+      target: { value: "Acme" },
+    });
+
+    const draftButton = screen.getByTestId("learning-draft-button");
+    expect(draftButton).toBeDisabled();
+    expect(screen.getByTestId("learning-terms-service-price-hint")).toHaveTextContent(
+      "typed qualification"
+    );
+
+    fireEvent.change(screen.getByTestId("learning-terms-service-unit-price-unit"), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByTestId("learning-qualification-input"), {
+      target: { value: "enterprise" },
+    });
+    expect(draftButton).toBeDisabled();
+    expect(screen.getByTestId("learning-terms-service-price-hint")).toHaveTextContent(
+      "amount, a currency and a unit"
+    );
+
+    fireEvent.change(screen.getByTestId("learning-terms-service-unit-price-unit"), {
+      target: { value: "hour" },
+    });
+    expect(draftButton).toBeEnabled();
+    fireEvent.click(draftButton);
+
+    await waitFor(() => {
+      expect(createLearningCandidate).toHaveBeenCalledTimes(1);
+    });
+    expect(createLearningCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        thread_id: "thread-1",
+        source_kind: "email",
+        agent_id: "agent-1",
+        proposed_lesson: statement,
+        context: { customer: "Acme", qualification: "enterprise" },
+        commercial_terms: {
+          service_unit_price: { value: "125.00", currency: "USD", unit: "hour" },
+        },
+        email_source_binding: {
+          source_revision: sourceRevision,
+          citations: [{
+            message_id: citation.message_id,
+            revision: citation.revision,
+            excerpt: citation.excerpt,
+          }],
+        },
+      }),
+    );
+    expect(confirmLearningCandidate).not.toHaveBeenCalled();
+    expect(promoteLearningCandidate).not.toHaveBeenCalled();
+  });
+
+  it("shows the saved service unit price with amount, currency and unit and revises it under typed qualification", async () => {
+    const sourceRevision = "email-source-revision-price-2";
+    const citation = {
+      message_id: "msg-88",
+      revision: "1",
+      sent_at: "2026-06-01T12:00:00Z",
+      excerpt: "Our onboarding service rate is approved for enterprise accounts.",
+    };
+    const savedTerms = {
+      currency: { value: "USD" },
+      freight: { value: "150.00", currency: "USD" },
+      service_unit_price: { value: "125.00", currency: "USD", unit: "hour" },
+    };
+    const saved = payload({
+      status: "review_ready",
+      review_ready: true,
+      unresolved_questions: [],
+      where_it_applies: {
+        applies_to: ["pricing"],
+        context: {
+          customer: "Acme", qualification: "enterprise",
+          effective_from: "2026-06-01T14:00:00Z",
+          effective_to: "2026-06-01T17:00:00Z",
+        },
+      },
+      commercial_terms: savedTerms,
+      email_source_binding: {
+        source_revision: sourceRevision,
+        citations: [citation],
+      },
+    });
+    (listLearningCandidates as jest.Mock).mockResolvedValue([saved]);
+    (reviseLearningCandidate as jest.Mock).mockResolvedValue(payload({
+      status: "review_ready",
+      review_ready: true,
+      revision: 2,
+      unresolved_questions: [],
+      where_it_applies: {
+        applies_to: ["pricing"],
+        context: { customer: "Acme", qualification: "enterprise" },
+      },
+      commercial_terms: {
+        ...savedTerms,
+        service_unit_price: { value: "150.00", currency: "USD", unit: "hour" },
+      },
+      email_source_binding: {
+        source_revision: sourceRevision,
+        citations: [citation],
+      },
+    }));
+
+    render(<ConversationLearningReview threadId="thread-1" reviewer="owner" />);
+
+    expect(await screen.findByTestId("learning-term-service-unit-price")).toHaveTextContent(
+      "125.00 USD per hour · effective 2026-06-01 to 2026-06-01 (UTC)"
+    );
+    expect(screen.getByTestId("learning-email-source-binding")).toHaveTextContent(
+      citation.excerpt
+    );
+    expect(screen.getByTestId("learning-term-currency")).toHaveTextContent("USD");
+    expect(screen.getByTestId("learning-term-freight")).toHaveTextContent("150.00 USD");
+    expect(confirmLearningCandidate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("learning-revise"));
+    expect(screen.getByTestId("learning-edit-terms-service-unit-price")).toHaveValue("125.00");
+    expect(screen.getByTestId("learning-edit-terms-service-unit-price-currency")).toHaveValue("USD");
+    expect(screen.getByTestId("learning-edit-terms-service-unit-price-unit")).toHaveValue("hour");
+
+    fireEvent.change(screen.getByTestId("learning-edit-qualification-input"), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByTestId("learning-edit-terms-service-unit-price"), {
+      target: { value: "150.00" },
+    });
+    const saveButton = screen.getByTestId("learning-revise-save");
+    expect(saveButton).toBeDisabled();
+    expect(screen.getByTestId("learning-edit-terms-service-price-hint")).toHaveTextContent(
+      "typed qualification"
+    );
+
+    fireEvent.change(screen.getByTestId("learning-edit-qualification-input"), {
+      target: { value: "enterprise" },
+    });
+    fireEvent.change(screen.getByTestId("learning-edit-terms-service-unit-price-unit"), {
+      target: { value: "" },
+    });
+    expect(saveButton).toBeDisabled();
+    expect(screen.getByTestId("learning-edit-terms-service-price-hint")).toHaveTextContent(
+      "amount, a currency and a unit"
+    );
+
+    fireEvent.change(screen.getByTestId("learning-edit-terms-service-unit-price-unit"), {
+      target: { value: "hour" },
+    });
+    const from = screen.getByTestId("learning-edit-terms-service-unit-price-effective-from");
+    const to = screen.getByTestId("learning-edit-terms-service-unit-price-effective-to");
+    expect(from).toHaveValue("2026-06-01");
+    expect(to).toHaveValue("2026-06-01");
+    expect(saveButton).toBeEnabled();
+    fireEvent.change(to, { target: { value: "2026-05-31" } });
+    expect(saveButton).toBeDisabled();
+    fireEvent.change(to, { target: { value: "" } });
+    expect(saveButton).toBeEnabled();
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      expect(reviseLearningCandidate).toHaveBeenCalledTimes(1);
+    });
+    expect(reviseLearningCandidate).toHaveBeenCalledWith(
+      "thread-1",
+      "lc-1",
+      expect.objectContaining({
+        expected_revision: 1,
+        expected_status: "review_ready",
+        context: {
+          customer: "Acme", qualification: "enterprise",
+          effective_from: "2026-06-01T14:00:00Z",
+        },
+        commercial_terms: {
+          currency: { value: "USD" },
+          freight: { value: "150.00", currency: "USD" },
+          service_unit_price: { value: "150.00", currency: "USD", unit: "hour" },
+        },
+      }),
+      "email",
+    );
+    expect(confirmLearningCandidate).not.toHaveBeenCalled();
+    expect(promoteLearningCandidate).not.toHaveBeenCalled();
   });
 });

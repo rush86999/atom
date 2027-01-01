@@ -1760,6 +1760,57 @@ def _projected_reviewed_quantity(
     return projected
 
 
+def _projected_reviewed_service_price(
+    step: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Selected scalar evidence for one applied mentor-reviewed service rate."""
+    if step.get("operation_type") != "calculate":
+        return None
+    if step.get("adapter") != "quote.calculate":
+        return None
+    if step.get("status") != "applied":
+        return None
+    inputs = step.get("inputs")
+    if not isinstance(inputs, dict):
+        return None
+    receipt = inputs.get("reviewed_service_price_receipt")
+    if not isinstance(receipt, dict):
+        return None
+    terms = receipt.get("commercial_terms")
+    binding = receipt.get("email_source_binding")
+    revision = receipt.get("revision")
+    if (not isinstance(terms, dict) or not isinstance(binding, dict)
+            or type(revision) is not int or revision < 1):
+        return None
+    price = terms.get("service_unit_price")
+    if not isinstance(price, dict):
+        return None
+    value = price.get("value")
+    currency = price.get("currency")
+    unit = price.get("unit")
+    if _price_proof_text(value) is None:
+        return None
+    if not _exact_currency_code(currency):
+        return None
+    if _price_proof_text(unit) is None:
+        return None
+    projected: Dict[str, Any] = {
+        "value": _bounded(value, _PRICE_PROOF_LABEL_LIMIT),
+        "currency": currency,
+        "unit": _bounded(unit, _PRICE_PROOF_LABEL_LIMIT),
+        "lesson_revision": str(revision),
+    }
+    for field, raw in (
+        ("lesson_id", receipt.get("lesson_id")),
+        ("digest", receipt.get("digest")),
+        ("source_revision", binding.get("source_revision")),
+    ):
+        if _price_proof_text(raw) is None:
+            return None
+        projected[field] = _bounded(raw, _PRICE_PROOF_LABEL_LIMIT)
+    return projected
+
+
 _QUOTE_REVIEW_MAX_LINES = 40
 _QUOTE_REVIEW_LINE_LIMIT = 500
 
@@ -1938,6 +1989,12 @@ def assignment_projection(assignment: Dict[str, Any]) -> Dict[str, Any]:
         reviewed_quantity = _projected_reviewed_quantity(step)
         if reviewed_quantity is not None:
             step_view["reviewed_quantity"] = reviewed_quantity
+        reviewed_service_price = (
+            _projected_reviewed_service_price(step)
+            if "historical_result" not in step_view else None
+        )
+        if reviewed_service_price is not None:
+            step_view["reviewed_service_price"] = reviewed_service_price
         if "historical_result" not in step_view:
             quote_review_lines = _projected_quote_review_lines(step)
             if quote_review_lines is not None:

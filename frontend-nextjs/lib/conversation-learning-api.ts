@@ -16,17 +16,20 @@ export type LearningCommercialTermKey =
   | "gross_margin"
   | "tax_rate"
   | "tax_amount"
-  | "tax_basis";
+  | "tax_basis"
+  | "service_unit_price";
 
 /**
  * One optional business term. Monetary terms (freight and tax_amount) may
- * carry their own currency. tax_rate is the canonical decimal fraction from 0
- * to 1. gross_margin is a decimal fraction below 1. tax_basis records a
- * no-tax decision.
+ * carry their own currency. service_unit_price is a mentor-entered rate for
+ * email-source-bound lessons and carries its own currency and unit. tax_rate
+ * is the canonical decimal fraction from 0 to 1. gross_margin is a decimal
+ * fraction below 1. tax_basis records a no-tax decision.
  */
 export interface LearningCommercialTerm {
   value: string;
   currency?: string;
+  unit?: string;
 }
 
 export type LearningCommercialTerms =
