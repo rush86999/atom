@@ -2314,7 +2314,7 @@ describe('useChatInterface — turn binding', () => {
             : adoptionHistory;
         }
         if (url.includes('/api/chat/sessions/')) {
-          return Promise.resolve({ status: 200, data: { title: 'S' } });
+          return Promise.resolve({ status: 200, data: { title: 'New Chat', title_is_default: true } });
         }
         return Promise.resolve({ status: 200, data: {} });
       });
@@ -2351,6 +2351,7 @@ describe('useChatInterface — turn binding', () => {
       await waitFor(() => expect(result.current.isProcessing).toBe(false));
       expect(scheduleReviews(result)).toHaveLength(1);
       expect(scheduleReviews(result)[0].scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(result.current.sessionTitle).toBe(SCHEDULE_REQUEST);
 
       await act(async () => {
         resolveAdoptionHistory({ status: 200, data: { messages: durableRows() } });

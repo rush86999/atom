@@ -293,7 +293,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     const sessionIdRef = useRef(sessionId);
     // Session/user whose transcript is currently in `messages`. A fallback
     // title is only derived when this matches the selected conversation.
-    const _messagesOwnerKeyRef = useRef<string | null>(null);
+    const [_messagesOwnerKey, setMessagesOwnerKey] = useState<string | null>(null);
 
     // Turn ownership (which execution this panel's POST is waiting on, which
     // session it is showing, how many frames it declined to bind) lives in
@@ -1463,7 +1463,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             // created/adopted for its own turn. Keep the optimistic prompt,
             // streamed draft and processing lock; refresh history silently so
             // its merge converges with (never clears) that turn.
-            _messagesOwnerKeyRef.current = titleOwnerKey(realSession);
+            setMessagesOwnerKey(titleOwnerKey(realSession));
             loadSessionHistory(realSession, { silent: true, selfAdoption: true });
             fetchTitle(realSession);
             return;
@@ -1487,7 +1487,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         if (realSession) {
             // BUG-106: Clear messages immediately so the previous session's
             // conversation doesn't flash during the async history fetch.
-            _messagesOwnerKeyRef.current = titleOwnerKey(realSession);
+            setMessagesOwnerKey(titleOwnerKey(realSession));
             setMessages([]);
             setIsProcessing(false);
             // A background run bound to the OLD session must not leak into
@@ -1496,7 +1496,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             loadSessionHistory(realSession);
             fetchTitle(realSession);
         } else {
-            _messagesOwnerKeyRef.current = titleOwnerKey(null);
+            setMessagesOwnerKey(titleOwnerKey(null));
             setIsProcessing(false);
             setBackgroundRun(null);
             setMessages([
@@ -1788,7 +1788,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     const activeCustomTitle = customTitle && customTitle.ownerKey === currentTitleOwnerKey
         ? customTitle.title
         : "";
-    const ownedMessages = _messagesOwnerKeyRef.current === currentTitleOwnerKey ? messages : [];
+    const ownedMessages = _messagesOwnerKey === currentTitleOwnerKey ? messages : [];
     const firstUserPrompt = ownedMessages.find(m => m.type === "user" && m.id !== "welcome");
     const fallbackTitle = headerPromptTitle(firstUserPrompt?.content);
     const sessionTitle = activeCustomTitle
