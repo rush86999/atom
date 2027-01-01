@@ -481,10 +481,38 @@ _CHAT_DELIVERY_ONLY_RE = re.compile(
     r"keep\s+(?:(?:this|it|that)\b|"
     r"(?:the\s+)?(?:reply|answer|response|output)\b)\s+in\s+(?:the\s+)?"
     r"|(?:reply|respond|answer)\s+in\s+(?:the\s+)?"
-    r")(?P<chat>chat)\b"
+    r")(?P<chat>chat)\b(?:\s+only)?"
     r"(?=\s*(?:[.!?;:,\n]|$|\b(?:and|then|but|please)\b))",
     re.IGNORECASE,
 )
+
+# Standalone percent arithmetic is an exercise only when the message opens
+# with the arithmetic-only label and the WHOLE clause is the bounded
+# threshold-percentage operation. Any edit target or extra coordination
+# keeps the clause a real action.
+_ARITHMETIC_ONLY_LABEL_RE = re.compile(
+    r"^\s*(?:synthetic\s+)?arithmetic\s+only\s*(?:[.!?:;]\s*|\n\s*|$)",
+    re.IGNORECASE,
+)
+_ARITHMETIC_PERCENT_CLAUSE_BODY = (
+    r"(?:at\s+(?:(?:[a-z]{3}|[$€£¥₹])\s*)?"
+    r"\d+(?:\.\d+)?\s+inclusive\s+and\s+above\s+)?"
+    r"add\s+\d+(?:\.\d+)?%\s+of\s+"
+    r"(?:the\s+)?(?:full\s+)?(?:eligible\s+)?(?:total|amount)\b"
+    r"(?=[ \t\r\n]*(?:[.!?](?=[ \t\r\n]|\Z)|\Z))"
+)
+_ARITHMETIC_PERCENT_CLAUSE_RE = re.compile(
+    r"(?:^|(?<=[.!?][ \t\r\n]))[ \t\r\n]*"
+    + _ARITHMETIC_PERCENT_CLAUSE_BODY,
+    re.IGNORECASE,
+)
+# The clause immediately after the leading label is matched AT the label's
+# actual end offset: this supports every label separator (including colon,
+# semicolon, newline and no-space forms) without relaxing clause starts to a
+# general colon rule.
+_ARITHMETIC_PERCENT_AT_LABEL_RE = re.compile(
+    _ARITHMETIC_PERCENT_CLAUSE_BODY, re.IGNORECASE)
+
 # "Chat draft only." and "Draft in chat only." are standalone delivery
 # labels, not source requests. Keep the same clause boundaries and tight
 # terminator so lookups, history, plurals, negatives, and extended wording
@@ -1493,6 +1521,84 @@ _SCHEDULING_REQUEST_RE = re.compile(
 )
 
 
+#: A quoted value of an explicit exact-subject/title search declaration
+#: is DATA, not an imperative. Reuses the existing exact-subject parser
+#: vocabulary ("exact subject", optional "line", optional `:`/`=` and the
+#: straight/curly double-quoted forms) and extends it to "exact title" for
+#: document searches. Arbitrary quotes, malformed/mismatched quotes and
+#: unquoted wording never match, so they stay subject to action detection.
+_QUOTED_SEARCH_LITERAL_RE = re.compile(
+    r"""(?P<prefix>\bexact\s+(?:subject(?:\s+line)?|title)\s*[:=]?\s*)"""
+    r"""(?P<literal>"[^"\r\n]+"|“[^”\r\n]+”)""",
+    re.IGNORECASE,
+)
+
+
+_QUOTED_SEARCH_CLAUSE_BREAK_RE = re.compile(
+    r"[.!?;,\n]|\b(?:and|but|then|however|instead|rather|or|nor)\b",
+    re.IGNORECASE,
+)
+# A comma may introduce the exact-subject/title declaration itself ("Search
+# messages from Alice, with exact subject ..." / "... Alice, exact subject
+# ...") without starting a new clause. Only that tight attachment looks back
+# across the comma; a new command after a comma remains a separate clause.
+_QUOTED_SEARCH_COMMA_ATTACHMENT_RE = re.compile(
+    r"^\s*(?:with\s+)?$", re.IGNORECASE)
+# An authoring command's exact-subject/title metadata is also data ("write a
+# memo with exact subject ..."), while the authoring command itself remains a
+# real action.
+_QUOTED_SEARCH_AUTHORING_PREFIX_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:write|draft|compose|create|generate)\b"
+    r"[^.!?;:,\n]*\bwith\s*$",
+    re.IGNORECASE,
+)
+
+
+def _quoted_search_literal_spans(text: str) -> List[Tuple[int, int]]:
+    """Offsets of quoted exact-subject/title values in seek-shaped text."""
+    raw = str(text or "")
+    spans: List[Tuple[int, int]] = []
+    for match in _QUOTED_SEARCH_LITERAL_RE.finditer(raw):
+        prefix = raw[:match.start()]
+        breaks = list(_QUOTED_SEARCH_CLAUSE_BREAK_RE.finditer(prefix))
+        clause_prefix = prefix[breaks[-1].end():] if breaks else prefix
+        masked = bool(
+            _looks_seek_shaped(clause_prefix)
+            or _QUOTED_SEARCH_AUTHORING_PREFIX_RE.match(clause_prefix))
+        if not masked and breaks and breaks[-1].group(0) == ",":
+            tail = prefix[breaks[-1].end():]
+            if _QUOTED_SEARCH_COMMA_ATTACHMENT_RE.fullmatch(tail):
+                earlier = prefix[:breaks[-1].start()]
+                earlier_breaks = breaks[:-1]
+                earlier_clause = (
+                    earlier[earlier_breaks[-1].end():]
+                    if earlier_breaks else earlier)
+                masked = _looks_seek_shaped(earlier_clause)
+        if masked:
+            spans.append(
+                (int(match.start("literal")), int(match.end("literal"))))
+    return spans
+
+
+def _mask_quoted_search_literals(text: str) -> str:
+    """Blank quoted search literal values while preserving every offset.
+
+    Only the bounded quoted VALUE of an explicit exact-subject/title
+    declaration in an explicit seek-shaped context is spaced out; the
+    declaration words and all surrounding instructions keep their original
+    positions so action detection, negation clauses and snippets continue
+    to use the same offsets.
+    """
+    raw = str(text or "")
+    spans = _quoted_search_literal_spans(raw)
+    if not spans:
+        return raw
+    chars = list(raw)
+    for start, end in spans:
+        chars[start:end] = " " * (end - start)
+    return "".join(chars)
+
+
 def _is_source_consultation_match(text: str, match: Any) -> bool:
     """Is this compound-veto match the SOURCE noun "email", not a send?"""
     parts = str(match.group(0) or "").strip().split()
@@ -1511,8 +1617,9 @@ def _compound_action_present(text: str) -> bool:
     ambiguity handled here is the source noun "email" followed by a
     preposition ("my email for ..."), which is a consultation, not a send.
     """
-    for match in _COMPOUND_ACTION_VETO_RE.finditer(text):
-        if _is_source_consultation_match(text, match):
+    action_text = _mask_quoted_search_literals(text)
+    for match in _COMPOUND_ACTION_VETO_RE.finditer(action_text):
+        if _is_source_consultation_match(action_text, match):
             continue
         return True
     return False
@@ -2285,6 +2392,12 @@ def extract_request_assignments(
     import re as _re
 
     text = str(message or "")
+    literal_spans = _quoted_search_literal_spans(text)
+
+    def _inside_search_literal(start: int, end: int) -> bool:
+        return any(start < lit_end and end > lit_start
+                   for lit_start, lit_end in literal_spans)
+
     assignments: List[Dict[str, Any]] = []
     unresolved: List[Dict[str, Any]] = []
     source_refs: List[str] = []
@@ -2306,6 +2419,8 @@ def extract_request_assignments(
             r"(?P<target>[a-z0-9][a-z0-9 /'-]{1,60}?)\s+to\s+"
             r"(?P<value>[^;\n]+?)(?=[.;](?:\s|$)|$)",
             text, _re.IGNORECASE):
+        if _inside_search_literal(m.start(), m.end()):
+            continue
         value = m.group("value").strip().rstrip(".")
         if not value:
             continue
@@ -2326,6 +2441,8 @@ def extract_request_assignments(
     for m in _re.finditer(
             r"\badd\s+(?:the\s+)?(?P<label>[a-z0-9][a-z0-9 /'-]{2,60})",
             text, _re.IGNORECASE):
+        if _inside_search_literal(m.start(), m.end()):
+            continue
         label = m.group("label").strip()
         # "add X to THIS/the quotation/the canvas" — a LOCATION, not a
         # value: the value is an unresolved obligation (fetch or ask).
@@ -2361,10 +2478,29 @@ def extract_request_assignments(
     conjunction_re = _re.compile(r"\b(?:and|or|nor)\b", _re.I)
     future_conjunction_re = _re.compile(
         r"(?:,\s*(?:and|or|nor)\b|\b(?:or|nor)\b)", _re.I)
+    # Quoted exact-subject/title search values are DATA: mask them with
+    # offset-preserving spaces for action and negation-clause detection
+    # only, so literal verbs/negation cues neither become obligations nor
+    # widen a prohibition onto real actions outside the quotes.
+    action_text = _mask_quoted_search_literals(text)
+    delivery_spans = [
+        match.span()
+        for pattern in (_CHAT_DELIVERY_ONLY_RE, _CHAT_DRAFT_ONLY_RE)
+        for match in pattern.finditer(text)]
+    arithmetic_spans: List[Tuple[int, int]] = []
+    arithmetic_label = _ARITHMETIC_ONLY_LABEL_RE.match(text)
+    if arithmetic_label:
+        arithmetic_spans.extend(
+            match.span()
+            for match in _ARITHMETIC_PERCENT_CLAUSE_RE.finditer(text))
+        arithmetic_at_label = _ARITHMETIC_PERCENT_AT_LABEL_RE.match(
+            text, arithmetic_label.end())
+        if arithmetic_at_label:
+            arithmetic_spans.append(arithmetic_at_label.span())
     # Pre-scan clause boundaries and negative cues ONCE; per-action
     # negation checks advance cursors instead of rescanning the full prefix.
-    reset_ends = [m.end() for m in negation_reset_re.finditer(text)]
-    negation_cues = list(negation_re.finditer(text))
+    reset_ends = [m.end() for m in negation_reset_re.finditer(action_text)]
+    negation_cues = list(negation_re.finditer(action_text))
     reset_cursor = 0
     cue_cursor = 0
     clause_start = 0
@@ -2393,7 +2529,7 @@ def extract_request_assignments(
         _sync_negation_context(start)
         if last_cue_end < 0:
             return False
-        between = text[last_cue_end:start]
+        between = action_text[last_cue_end:start]
         if not between.strip(" \t"):
             return True
         # "ever" is unambiguous only when bounded to the cue or a real
@@ -2406,13 +2542,14 @@ def extract_request_assignments(
         # compound action-verb grammar. A cue followed by a non-action
         # ("Do not wait and send it") does not negate the later action.
         verb_pos = last_cue_end
-        while verb_pos < len(text) and text[verb_pos] in " \t":
+        while (verb_pos < len(action_text)
+               and action_text[verb_pos] in " \t"):
             verb_pos += 1
-        ever = ever_re.match(text, verb_pos)
+        ever = ever_re.match(action_text, verb_pos)
         if ever:
             verb_pos = ever.end()
         if (verb_pos == last_cue_end
-                or not _COMPOUND_ACTION_VERB_RE.match(text, verb_pos)):
+                or not _COMPOUND_ACTION_VERB_RE.match(action_text, verb_pos)):
             return False
         connector = list_connector_re.search(between)
         if not connector:
@@ -2447,7 +2584,7 @@ def extract_request_assignments(
                     and "," not in before):
                 return False
             return True
-        tail = text[end:]
+        tail = action_text[end:]
         stop = negation_reset_re.search(tail)
         if stop:
             tail = tail[:stop.start()]
@@ -2467,9 +2604,15 @@ def extract_request_assignments(
         return False
 
     additional_actions: List[Dict[str, Any]] = []
-    for m in _COMPOUND_ACTION_VETO_RE.finditer(text):
+    for m in _COMPOUND_ACTION_VETO_RE.finditer(action_text):
         if any(start <= m.start() < end or start < m.end() <= end
                for start, end in occupied):
+            continue
+        if any(start < m.end() and end > m.start()
+               for start, end in arithmetic_spans):
+            continue
+        if any(start <= m.start() and m.end() <= end
+               for start, end in delivery_spans):
             continue
         if _is_negated_action(m.start(), m.end()):
             continue

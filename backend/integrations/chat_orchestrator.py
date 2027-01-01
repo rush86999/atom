@@ -40131,25 +40131,6 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         _teaching_pending)
             return self.conversation_sessions[session_id]
 
-        # Restart survival: look up any existing durable row BEFORE creating
-        # the in-memory entry or hydrating history. A durable row owned by a
-        # different (non-placeholder) user must never leak into this caller's
-        # fresh session — allocate a fresh id and discard the persisted row
-        # before any hydration.
-        _persisted = None
-        try:
-            _persisted = self.session_manager.get_session(session_id) if self.session_manager else None
-        except Exception:
-            _persisted = None
-        if _persisted:
-            from core.chat_message_authority import is_legacy_placeholder_owner
-            _durable_owner = _persisted.get("user_id")
-            if (
-                str(_durable_owner or "") != str(user_id)
-                and not is_legacy_placeholder_owner(_durable_owner)
-            ):
-                session_id = str(uuid.uuid4())
-                _persisted = None
         # New session — create in-memory AND persist the ChatSession row.
         self.conversation_sessions[session_id] = {
             "id": session_id,
@@ -40163,7 +40144,9 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         # exist from a previous app run — load them back so the LLM sees the
         # full conversation, not just the turns after this restart.
         self._hydrate_session_history(session_id, self.conversation_sessions[session_id])
+        _persisted = None
         try:
+            _persisted = self.session_manager.get_session(session_id) if self.session_manager else None
             _metadata = (_persisted or {}).get("metadata") or {}
             _pending = _metadata.get("_pending_file_task")
             if isinstance(_pending, dict):
@@ -40179,9 +40162,16 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         # session list sidebar. A cold-cache session that was hydrated from an
         # existing durable row must not be inserted again (that raises a SQL
         # UNIQUE violation and falls back to the legacy file store): confirm
-        # the row idempotently instead. Brand-new sessions keep the direct
-        # create path so file-store persistence is unchanged.
-        if _persisted:
+        # the row idempotently ONLY when the durable row belongs to the same
+        # non-empty user_id. Otherwise keep the original direct create path
+        # (including its legacy file-store/placeholder fallback).
+        _durable_user_id = (_persisted or {}).get("user_id")
+        if (
+            _persisted
+            and _durable_user_id
+            and user_id
+            and str(_durable_user_id) == str(user_id)
+        ):
             self._ensure_session_row(
                 session_id, self.conversation_sessions[session_id],
                 channel_id, thread_id)

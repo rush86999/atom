@@ -3783,7 +3783,12 @@ def _office_draft(
     import uuid as _uuid
 
     from core.chat_draft_classifier import extract_slide_outline, markdown_table_rows
-    from core.office_service import OfficeService, _validate_office_path
+    from core.office_service import (
+        OfficeService,
+        _is_synthetic_draft_title,
+        _markdown_blocks,
+        _validate_office_path,
+    )
 
     ext = {"table": ".xlsx", "slides": ".pptx", "doc": ".docx"}.get(kind)
     if not ext:
@@ -3830,7 +3835,7 @@ def _office_draft(
         else:  # doc
             res = office.word.create_from_markdown(
                 file_path, content, title=title, sources=sources,
-                format_spec=format_spec)
+                format_spec=format_spec, chat_prose=True)
         if not res.get("success"):
             findings = res.get("teaching_findings") or []
             if any(
@@ -3850,6 +3855,15 @@ def _office_draft(
     except Exception as e:
         logger.warning(f"Office draft creation failed ({kind}): {e}")
         return None
+
+    if kind == "doc" and _is_synthetic_draft_title(title, content):
+        leading_heading = next(
+            (payload[1] for block_kind, payload in _markdown_blocks(content, prose=True)
+             if block_kind == "heading" and payload[1]),
+            "",
+        )
+        if leading_heading:
+            title = leading_heading[:200]
 
     from core.office_sync_service import OFFICE_COMPONENT_MAP
 

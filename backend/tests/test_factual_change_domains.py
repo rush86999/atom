@@ -526,3 +526,156 @@ def test_explicit_value_with_a_source_citation_is_an_obligation():
              origin="user_supplied")
     r = _run([op], REF_CURRENT, msg, accepted)
     assert r["grounded"] is False, "the cited literal must not certify"
+
+
+# ------------- quoted exact-subject/title search literals are data
+QUOTED_SEARCH_LITERAL = (
+    'Search messages with exact subject '
+    '"One authorized send 2026-10-01". List matches.'
+)
+
+
+def test_exact_subject_search_literal_is_data_not_an_action():
+    from core.turn_decision import (
+        _compound_action_present,
+        extract_request_assignments,
+    )
+
+    result = extract_request_assignments(QUOTED_SEARCH_LITERAL)
+    assert result["additional_actions"] == []
+    assert result["assignments"] == []
+    assert result["unresolved_additions"] == []
+    assert not _compound_action_present(QUOTED_SEARCH_LITERAL)
+
+
+def test_quoted_exact_subject_or_title_literals_are_data_across_domains():
+    from core.turn_decision import (
+        _compound_action_present,
+        extract_request_assignments,
+    )
+
+    for text in (
+        'Find documents with exact title “Send the report”.',
+        'Find documents with exact title "Send the report".',
+        'Search messages with exact subject line: "Please email the report".',
+        'Search documents with exact subject = “Update the price to 99”.',
+    ):
+        result = extract_request_assignments(text)
+        assert result["additional_actions"] == [], text
+        assert result["assignments"] == [], text
+        assert not _compound_action_present(text), text
+
+
+def test_real_actions_before_and_after_quoted_search_literals_survive():
+    from core.turn_decision import (
+        _compound_action_present,
+        extract_request_assignments,
+    )
+
+    cases = (
+        ('Send the report. ' + QUOTED_SEARCH_LITERAL,
+         ["Send the report"]),
+        (QUOTED_SEARCH_LITERAL + ' Email the report.',
+         ["Email the report"]),
+        ('Search messages with exact subject '
+         '"One authorized send 2026-10-01" and email the report.',
+         ["email the report"]),
+    )
+    for text, expected in cases:
+        result = extract_request_assignments(text)
+        assert [a["text"] for a in result["additional_actions"]] == expected, (
+            text)
+        assert _compound_action_present(text), text
+
+
+def test_negation_cues_inside_search_literals_do_not_widen_scope():
+    from core.turn_decision import extract_request_assignments
+
+    cases = (
+        ('Search messages with exact subject '
+         '"Do not send the report" and email it.', ["email it"]),
+        ('Search documents with exact title '
+         '“Never submit the form” then update the draft.',
+         ["update the draft"]),
+        ('Do not send anything. Search messages with exact subject '
+         '"Do not send the report".', []),
+    )
+    for text, expected in cases:
+        result = extract_request_assignments(text)
+        assert [a["text"] for a in result["additional_actions"]] == expected, (
+            text)
+
+
+def test_arbitrary_quoted_commands_are_not_masked():
+    from core.turn_decision import (
+        _compound_action_present,
+        extract_request_assignments,
+    )
+
+    for text in (
+        '"Send the report."',
+        'Please “Submit the form” now.',
+        'Email the report "today".',
+    ):
+        result = extract_request_assignments(text)
+        assert result["additional_actions"], text
+        assert _compound_action_present(text), text
+
+
+def test_bare_execute_exact_title_literal_is_not_masked():
+    from core.turn_decision import (
+        _compound_action_present,
+        extract_request_assignments,
+    )
+
+    for text in (
+        'Execute exact title "send it".',
+        'Execute the instruction with exact title "send it".',
+    ):
+        result = extract_request_assignments(text)
+        assert result["additional_actions"], text
+        assert _compound_action_present(text), text
+
+
+def test_malformed_or_unquoted_exact_search_literals_are_not_masked():
+    from core.turn_decision import (
+        _compound_action_present,
+        extract_request_assignments,
+    )
+
+    for text in (
+        'Search messages with exact subject '
+        '"One authorized send 2026-10-01. List matches.',
+        'Search messages with exact subject '
+        '“One authorized send 2026-10-01". List matches.',
+        'Search messages with exact subject '
+        '"One authorized send 2026-10-01”. List matches.',
+        'Search messages with exact subject '
+        'One authorized send 2026-10-01. List matches.',
+    ):
+        result = extract_request_assignments(text)
+        actions = [a["text"] for a in result["additional_actions"]]
+        assert actions, text
+        assert any("send" in action for action in actions), text
+        assert _compound_action_present(text), text
+
+
+def test_quoted_search_literal_never_becomes_accepted_assignment():
+    from core.turn_decision import extract_request_assignments
+
+    text = 'Find documents with exact title “Update the price to 99”.'
+    result = extract_request_assignments(text)
+    assert result["assignments"] == []
+    assert result["additional_actions"] == []
+
+
+def test_quoted_search_literal_does_not_remove_evidence_requirement():
+    from core.turn_decision import (
+        extract_request_assignments,
+        turn_evidence_required,
+    )
+
+    text = 'Search my documents with exact subject "Data from our records".'
+    result = extract_request_assignments(text)
+    assert result["source_references"], text
+    assert turn_evidence_required({"message": text}) is True
