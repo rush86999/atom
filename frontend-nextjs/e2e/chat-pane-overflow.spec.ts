@@ -27,11 +27,14 @@ const table = [
   "| " + columns.map(() => "---").join(" | ") + " |",
   "| " + columns.map((_, i) => "Value " + (i + 1) + " maintenance service").join(" | ") + " |",
 ].join("\\n");
-const fence = String.fromCharCode(96).repeat(3);
+const tick = String.fromCharCode(96);
+const fence = tick.repeat(3);
 const text = [
   "**Original**",
   "",
   "Our technicians help maintain industrial machinery.",
+  "",
+  "Run " + tick + "npm run check" + tick + " before approving the edit.",
   "",
   "**Proposed**",
   "",
@@ -49,10 +52,23 @@ const messages = [
   { id: "u", type: "user", content: "Read " + url + " and suggest an edit.", timestamp: new Date() },
   { id: "a", type: "assistant", content: text, timestamp: new Date() },
 ];
+const streamId = "stream";
+const streamingContent = new Map([[streamId, text]]);
 createRoot(document.getElementById("root")!).render(
   <ToastProvider>
     <div style={{ display: "flex", flexDirection: "column", width: "min(100%, 460px)", height: "100vh" }}>
-      <MessageList {...({ messages, streamingContent: new Map(), messagesEndRef: React.createRef() }) as any} />
+      <MessageList
+        {...({
+          messages,
+          currentStreamId: streamId,
+          streamingContent,
+          isProcessing: false,
+          statusMessage: "",
+          messagesEndRef: React.createRef(),
+          handleActionClick: () => {},
+          handleFeedback: async () => {},
+        } as any)}
+      />
     </div>
   </ToastProvider>
 );
@@ -87,6 +103,40 @@ async function scrollPaneTo(locator: Locator) {
     const rect = el.getBoundingClientRect();
     const paneRect = pane.getBoundingClientRect();
     pane.scrollTop += rect.top - paneRect.top - (paneRect.height - rect.height) / 2;
+  });
+}
+
+const EXPECTED_MARKDOWN_FONT_SIZES = {
+  paragraph: "16px",
+  inlineCode: "16px",
+  tableCell: "14px",
+  fencedCode: "14px",
+};
+
+async function readMarkdownFontSizes(markdown: Locator) {
+  return markdown.evaluate((root) => {
+    const inlineCode = root.querySelector("p code");
+    const paragraph = inlineCode?.closest("p") ?? null;
+    const tableCell = root.querySelector("table td");
+    const fencedCode = root.querySelector("pre code");
+    if (!inlineCode || !paragraph || !tableCell || !fencedCode) {
+      throw new Error(
+        `Missing markdown elements: ${[
+          !paragraph && "paragraph",
+          !inlineCode && "inline code",
+          !tableCell && "table cell",
+          !fencedCode && "fenced code",
+        ]
+          .filter(Boolean)
+          .join(", ")}`,
+      );
+    }
+    return {
+      paragraph: getComputedStyle(paragraph).fontSize,
+      inlineCode: getComputedStyle(inlineCode).fontSize,
+      tableCell: getComputedStyle(tableCell).fontSize,
+      fencedCode: getComputedStyle(fencedCode).fontSize,
+    };
   });
 }
 
@@ -140,15 +190,28 @@ test.describe("chat pane markdown overflow", () => {
         await loadFixture(page, theme, viewportSize);
 
         const pane = page.locator('[data-radix-scroll-area-viewport]');
-        const markdown = page.getByTestId("chat-markdown");
-        const pre = markdown.locator("pre");
-        const link = markdown.getByRole("link", { name: "Source", exact: true });
-        const table = markdown.locator("table");
+        const markdowns = page.getByTestId("chat-markdown");
+        await expect(markdowns).toHaveCount(2);
+        const savedMarkdown = page.locator('[data-testid="assistant-message"] [data-testid="chat-markdown"]');
+        const streamingMarkdown = markdowns.nth(1);
+        const pre = savedMarkdown.locator("pre");
+        const link = savedMarkdown.getByRole("link", { name: "Source", exact: true });
+        const table = savedMarkdown.locator("table");
 
         await expect(pane).toBeVisible();
-        await expect(markdown).toBeVisible();
+        await expect(savedMarkdown).toBeVisible();
+        await expect(streamingMarkdown).toBeVisible();
         await expect(pre).toBeVisible();
         await expect(table).toBeVisible();
+
+        const fontSizes = {
+          saved: await readMarkdownFontSizes(savedMarkdown),
+          streaming: await readMarkdownFontSizes(streamingMarkdown),
+        };
+        expect(fontSizes).toEqual({
+          saved: EXPECTED_MARKDOWN_FONT_SIZES,
+          streaming: EXPECTED_MARKDOWN_FONT_SIZES,
+        });
 
         const paneMetrics = await pane.evaluate((el) => {
           const rect = el.getBoundingClientRect();
