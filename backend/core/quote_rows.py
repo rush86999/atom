@@ -231,6 +231,16 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
+def _quantity_header_time_unit(column: Any) -> str:
+    """Infer a time unit only from an exact normalized quantity header."""
+    normalized = _header_text(column)
+    if normalized == "hours":
+        return "hour"
+    if normalized == "minutes":
+        return "minute"
+    return ""
+
+
 def _exact_currency_code(value: Any) -> bool:
     """An explicitly confirmed three-letter uppercase ASCII currency code."""
     return (
@@ -1463,7 +1473,12 @@ def lines_from_rows(
             "item_id": item_id,
             "description": _text(value("description")) or item_id,
             "quantity": str(quantity),
-            "unit": _text(value("unit")) or "each",
+            "unit": (
+                _text(value("unit"))
+                or _quantity_header_time_unit(
+                    columns.get("quantity", "quantity"))
+                or "each"
+            ),
             "pack_size": _text(value("pack_size")) or "1",
             "unit_price": str(unit_price),
             "price_basis": _text(value("price_basis")) or "contract",

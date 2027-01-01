@@ -5461,6 +5461,66 @@ def test_compose_from_results_quote_document_shows_verified_receipt_breakdown(
         assert internal not in combined
 
 
+@pytest.mark.parametrize("title_mode", ["absent", "objective"])
+def test_compose_from_results_internal_quote_document_hides_prompt(
+        env, monkeypatch, title_mode):
+    """An internal quote draft keeps the prompt out of text and document title."""
+    tmp = env["tmp"]
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp))
+    artifact = tmp / f"internal-quote-{title_mode}.docx"
+    objective = "Prepare the internal quote from the confidential pricing brief"
+    document_inputs = {
+        "path": str(artifact),
+        "compose_from_results": True,
+        "result_step_ids": ["quote"],
+    }
+    if title_mode == "objective":
+        document_inputs["title"] = objective
+    steps = [
+        new_step(
+            step_id="quote", title="Calculate the quote",
+            operation_type="calculate", adapter="quote.calculate",
+            inputs=_synthetic_quote_calculation_inputs("CAD"),
+            effect="local"),
+        new_step(
+            step_id="doc", title="Render the internal quote",
+            operation_type="present", adapter="artifact.document",
+            depends_on=["quote"],
+            inputs=document_inputs,
+            effect="local"),
+    ]
+    run_id, _ = _create(
+        env, objective=objective,
+        steps=steps, teaching=_teaching(),
+        authorized_actions=["calculate", "present"],
+        completion_criteria=[{"kind": "artifact_verified"}])
+    result = _run(env["executor"].execute(run_id))
+    assert result["assignment"]["status"] == "completed", result
+
+    document = docx.Document(str(artifact))
+    paragraph_text = "\n".join(p.text for p in document.paragraphs)
+    table_text = "\n".join(
+        " | ".join(cell.text for cell in row.cells)
+        for table in document.tables for row in table.rows)
+    combined = paragraph_text + "\n" + table_text
+    assert objective not in combined
+    assert document.core_properties.title == "Draft quote"
+    assert objective not in (document.core_properties.title or "")
+    assert "Draft quote" in paragraph_text
+    assert "Objective" not in paragraph_text
+    for expected in (
+        "Subtotal | 350.00 CAD",
+        "Freight | 25.00 CAD",
+        "Tax amount | 0.00 CAD",
+        "Total | 375.00 CAD",
+    ):
+        assert expected in table_text, combined
+    for heading in ("Summary", "Sources", "Findings", "Audit"):
+        assert heading in paragraph_text, paragraph_text
+    assert "Calculation step: quote" in paragraph_text
+    assert "Row set: quote" in paragraph_text
+
+
 @pytest.mark.parametrize(
     "subtotal,freight,tax_basis,tax_amount,total,expected",
     [

@@ -111,3 +111,71 @@ def test_integer_zero_discount_is_not_missing():
                "currency": "USD", "discount": 0, "__row": 2}])
     assert lines[0]["item_id"] == "A"
     assert "discount_rate" not in lines[0]
+
+
+def test_hours_quantity_infers_hour_and_preserves_cad_prices_and_evidence():
+    lines = lines_from_rows(
+        rows=[
+            {"item_id": "SVC-1", "Hours": "2",
+             "Hourly rate CAD": "160", "currency": "CAD", "__row": 4},
+            {"item_id": "SVC-2", "Hours": "1",
+             "Hourly rate CAD": "50", "currency": "CAD", "__row": 5},
+        ],
+        columns={"quantity": "Hours", "unit_price": "Hourly rate CAD"},
+        source_ref={"resource_id": "service-rates", "version": "v1"},
+    )
+    assert [line["unit"] for line in lines] == ["hour", "hour"]
+    assert [line["quantity"] for line in lines] == ["2", "1"]
+    assert [line["unit_price"] for line in lines] == ["160", "50"]
+    assert [line["currency"] for line in lines] == ["CAD", "CAD"]
+    assert lines[0]["source_ref"]["resource_id"] == "service-rates"
+    assert lines[0]["source_ref"]["version"] == "v1"
+    assert lines[0]["source_ref"]["row"] == 4
+    assert lines[1]["source_ref"]["row"] == 5
+    assert lines[0]["evidence"] == [lines[0]["source_ref"]]
+    assert lines[1]["evidence"] == [lines[1]["source_ref"]]
+
+
+def test_minutes_header_infers_minute_unit_case_and_whitespace_tolerantly():
+    lines = lines_from_rows(
+        rows=[{"item_id": "SVC", "  mInUtEs  ": "30",
+               "Hourly rate CAD": "50", "currency": "CAD", "__row": 3}],
+        columns={"quantity": "  mInUtEs  ",
+                 "unit_price": "Hourly rate CAD"},
+    )
+    assert lines[0]["unit"] == "minute"
+    assert lines[0]["quantity"] == "30"
+    assert lines[0]["unit_price"] == "50"
+    assert lines[0]["currency"] == "CAD"
+
+
+def test_explicit_unit_overrides_inferred_time_unit():
+    lines = lines_from_rows(
+        rows=[{"item_id": "SVC", "Hours": "2",
+               "Billing unit": "  day ", "Hourly rate CAD": "160",
+               "currency": "CAD", "__row": 2}],
+        columns={"quantity": "Hours", "unit": "Billing unit",
+                 "unit_price": "Hourly rate CAD"},
+    )
+    assert lines[0]["unit"] == "day"
+    assert lines[0]["unit_price"] == "160"
+
+
+@pytest.mark.parametrize(
+    "header", ["Billable Hours", "Hours worked", "Hours_total", "Total Hours"])
+def test_ambiguous_quantity_header_does_not_infer_time_unit(header):
+    lines = lines_from_rows(
+        rows=[{"item_id": "SVC", header: "2",
+               "Hourly rate CAD": "160", "currency": "CAD", "__row": 2}],
+        columns={"quantity": header, "unit_price": "Hourly rate CAD"},
+    )
+    assert lines[0]["unit"] == "each"
+
+
+def test_ordinary_quantity_retains_each_default():
+    lines = lines_from_rows(
+        rows=[{"item_id": "SKU", "Quantity": "2",
+               "unit_price": "50", "currency": "CAD", "__row": 2}],
+        columns={"quantity": "Quantity"},
+    )
+    assert lines[0]["unit"] == "each"
