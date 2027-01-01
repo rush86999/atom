@@ -104,7 +104,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                         </div>
                         <div className="min-w-0 flex-1 space-y-2 overflow-hidden">
                             <div className="font-semibold text-sm">Atom Assistant</div>
-                            <ChatMarkdown content={streamingContent.get(currentStreamId) || ""} />
+                            <ChatMarkdown content={streamingContent.get(currentStreamId) || ""} readable />
                         </div>
                     </div>
                 )}
