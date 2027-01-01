@@ -18,7 +18,7 @@
  * Shared by both chat surfaces (`GlobalChat/ChatMessage` and the canvas
  * side-chat in `pages/canvas/[id].tsx`) so they can never drift.
  */
-import React, { useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { deleteTeachingPoint, teachAgent } from '@/lib/maturity-api';
 import { useUserRole } from '@/lib/user-role';
@@ -158,6 +158,23 @@ const SAVE_UNCONFIRMED_MESSAGE =
 const SAVE_REJECTED_MESSAGE =
   "I couldn't save that lesson — nothing was changed. Try again or cancel.";
 
+type SaveErrorState = {
+  kind: 'rejected' | 'unconfirmed';
+  message: string;
+  agentId: string;
+  agentLabel: string;
+};
+
+function _agentForTarget(notice: TeachingNoticeData, agentId: string): TeachingAgentBrief {
+  if (_trimmed(notice.agent?.id) === agentId && notice.agent) return notice.agent;
+  const chosen = (notice.agents || []).find((agent) => _trimmed(agent.id) === agentId);
+  return chosen ? { ...chosen, id: agentId } : { id: agentId };
+}
+
+function _unconfirmedMessageFor(agentLabel: string): string {
+  return `The save for ${agentLabel} could not be confirmed — check Training before trying again. Your draft is still here.`;
+}
+
 function _lessonLength(lesson: string): number {
   return lesson.trim().length;
 }
@@ -197,7 +214,7 @@ function _LessonLengthNote({
 
 export function TeachingNotice({ notice, onTaught, className }: TeachingNoticeProps) {
   const [current, setCurrent] = useState<TeachingNoticeData>(notice);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<SaveErrorState | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const lessonInputId = useId();
@@ -215,6 +232,56 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
   const [widening, setWidening] = useState(false);
   // Goal-scoped saves need an explicit human confirmation of goal + recipient.
   const [goalConfirmed, setGoalConfirmed] = useState(false);
+  const reviewRef = useRef<HTMLDivElement>(null);
+  const focusReviewRef = useRef(false);
+
+  useEffect(() => {
+    if (current.status === 'suggested' && focusReviewRef.current) {
+      focusReviewRef.current = false;
+      reviewRef.current?.focus();
+    }
+  }, [current.status]);
+
+  // Picking an employee from `needs_agent` only opens the review card; it must
+  // never save on its own. Goal-scoped or malformed notices stay blocked so a
+  // picker choice can never widen or ambiguously save a goal lesson.
+  const selectAgent = (agent: TeachingAgentBrief) => {
+    const agentId = _trimmed(agent?.id);
+    if (!agentId || busyId !== null || submittingRef.current) return;
+    if (current.status !== 'needs_agent') return;
+    if (_classifyGoalReference(current).kind !== 'global') return;
+    if (_lessonLength(current.lesson) > MAX_LESSON_CHARS) return;
+    setDraft(current.lesson);
+    setEditing(false);
+    setSaveError(null);
+    setGoalConfirmed(false);
+    focusReviewRef.current = true;
+    setCurrent({
+      ...current,
+      status: 'suggested',
+      agent: { ...agent, id: agentId },
+      message: `Save this as a permanent lesson for ${_agentLabel(agent)}?`,
+    });
+  };
+
+  const changeRecipient = (agent: TeachingAgentBrief) => {
+    const agentId = _trimmed(agent?.id);
+    if (!agentId || busyId !== null || submittingRef.current) return;
+    if (current.status !== 'suggested') return;
+    if (_classifyGoalReference(current).kind !== 'global') return;
+    if (_trimmed(current.agent?.id) === agentId) return;
+    setCurrent({
+      ...current,
+      agent: { ...agent, id: agentId },
+    });
+    setGoalConfirmed(false);
+    // A definite rejection belongs to the recipient we just left: clear it so
+    // the new recipient starts as a normal Save lesson, never a "Try again".
+    // An unconfirmed save stays warned and tied to the employee it targeted.
+    setSaveError((previous) => (
+      previous?.kind === 'unconfirmed' ? previous : null
+    ));
+  };
 
   const widenToAllWork = async () => {
     const agentId = _trimmed(current.agent?.id);
@@ -280,6 +347,8 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
       if (!goalConfirmed) return;
     }
 
+    const attemptedAgentLabel = _agentLabel(_agentForTarget(current, targetAgentId));
+
     submittingRef.current = true;
     setBusyId(targetAgentId);
     setUndoError(null);
@@ -305,13 +374,23 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
         // A transport failure is ambiguous: the lesson may already be saved.
         // Keep editing state, draft, recipient, scope and canvas; never retry
         // on its own.
-        setSaveError(SAVE_UNCONFIRMED_MESSAGE);
+        setSaveError({
+          kind: 'unconfirmed',
+          message: SAVE_UNCONFIRMED_MESSAGE,
+          agentId: targetAgentId,
+          agentLabel: attemptedAgentLabel,
+        });
         return;
       }
       if (result?.status !== 'ok') {
         // Explicitly rejected or skipped: the lesson was not saved. Keep the
         // card, draft, recipient and canvas intact so the user can retry or cancel.
-        setSaveError(SAVE_REJECTED_MESSAGE);
+        setSaveError({
+          kind: 'rejected',
+          message: SAVE_REJECTED_MESSAGE,
+          agentId: targetAgentId,
+          agentLabel: attemptedAgentLabel,
+        });
         return;
       }
       const expected = goalRef.kind === 'goal'
@@ -320,7 +399,12 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
       if (!_echoesExactScope(result, expected)) {
         // Success is claimed but the backend did not echo the exact scope and
         // goal id we asked for: never claim saved, point at Training.
-        setSaveError(SAVE_UNCONFIRMED_MESSAGE);
+        setSaveError({
+          kind: 'unconfirmed',
+          message: SAVE_UNCONFIRMED_MESSAGE,
+          agentId: targetAgentId,
+          agentLabel: attemptedAgentLabel,
+        });
         return;
       }
       const pickedAgent =
@@ -502,6 +586,21 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
       && !busy
       && !invalidGoal
       && goalReady;
+    const canSwitchRecipient = goalRef.kind === 'global'
+      && (current.agents || []).length > 0;
+    const saveErrorMatchesRecipient = Boolean(
+      saveError && saveError.agentId === _trimmed(current.agent?.id),
+    );
+    const saveErrorText = saveError
+      ? (saveError.kind === 'unconfirmed'
+          ? _unconfirmedMessageFor(saveError.agentLabel)
+          : saveError.message)
+      : null;
+    const saveButtonLabel = busy
+      ? 'Saving…'
+      : saveErrorMatchesRecipient
+        ? 'Try again'
+        : 'Save lesson';
 
     const startEdit = () => {
       setDraft(current.lesson);
@@ -528,7 +627,9 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
 
     return (
       <div
-        className={`mt-2 max-w-full rounded-lg border border-sky-300 bg-sky-50 px-3 py-2.5 text-sm text-sky-950 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-50 ${className || ''}`}
+        ref={reviewRef}
+        tabIndex={-1}
+        className={`mt-2 max-w-full rounded-lg border border-sky-300 bg-sky-50 px-3 py-2.5 text-sm text-sky-950 focus:outline-none dark:border-sky-700 dark:bg-sky-950 dark:text-sky-50 ${className || ''}`}
         data-testid="teaching-suggestion"
       >
         <div className="break-words text-sm font-semibold">Save as a permanent lesson?</div>
@@ -555,6 +656,39 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             </span>
           )}
         </div>
+        {canSwitchRecipient && (
+          <div
+            className="mt-2 flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Choose recipient"
+            data-testid="teaching-agent-options"
+          >
+            <span className="text-sm font-medium text-sky-950 dark:text-sky-50">
+              Choose recipient
+            </span>
+            {(current.agents || []).map((agent) => {
+              const selected = _trimmed(agent.id) === _trimmed(current.agent?.id);
+              return (
+                <Button
+                  key={agent.id}
+                  type="button"
+                  size="sm"
+                  variant={selected ? 'default' : 'outline'}
+                  className={selected ? SKY_CONTROL : SKY_OUTLINE}
+                  disabled={busy}
+                  aria-pressed={selected}
+                  onClick={() => changeRecipient(agent)}
+                  data-testid={`teaching-agent-option-${agent.id}`}
+                >
+                  {agent.name || agent.id}
+                  {_tierLabel(agent) ? (
+                    <span className="ml-1 text-sm">{_tierLabel(agent)}</span>
+                  ) : null}
+                </Button>
+              );
+            })}
+          </div>
+        )}
         {invalidGoal && (
           <div
             className="mt-1.5 whitespace-pre-wrap break-words text-sm text-sky-900 dark:text-sky-100 [overflow-wrap:anywhere]"
@@ -581,13 +715,13 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             </span>
           </label>
         )}
-        {saveError && (
+        {saveErrorText && (
           <div
             className="mt-1.5 whitespace-pre-wrap break-words text-sm text-red-700 dark:text-red-300 [overflow-wrap:anywhere]"
             role="alert"
             data-testid="teaching-notice"
           >
-            <span data-testid="teaching-save-error">{saveError}</span>
+            <span data-testid="teaching-save-error">{saveErrorText}</span>
           </div>
         )}
         {editing ? (
@@ -644,7 +778,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
                 onClick={() => save(current.agent?.id || '', draft)}
                 data-testid="teaching-save"
               >
-                {busy ? 'Saving…' : saveError ? 'Try again' : 'Save lesson'}
+                {saveButtonLabel}
               </Button>
               <Button
                 type="button"
@@ -668,7 +802,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
                 onClick={() => save(current.agent?.id || '', current.lesson)}
                 data-testid="teaching-save"
               >
-                {busy ? 'Saving…' : saveError ? 'Try again' : 'Save lesson'}
+                {saveButtonLabel}
               </Button>
               <Button
                 type="button"
@@ -736,7 +870,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             role="alert"
             data-testid="teaching-notice"
           >
-            <span data-testid="teaching-save-error">{saveError}</span>
+            <span data-testid="teaching-save-error">{saveError.message}</span>
           </div>
         )}
         {current.lesson ? (
@@ -755,7 +889,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
                 variant="outline"
                 className={`border-amber-300 bg-white text-amber-950 hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-50 dark:hover:bg-amber-900/60 ${AMBER_CONTROL}`}
                 disabled={busyId !== null || goalScoped || lessonTooLong}
-                onClick={() => save(agent.id, current.lesson)}
+                onClick={() => selectAgent(agent)}
                 data-testid={`teaching-agent-option-${agent.id}`}
               >
                 {busyId === agent.id ? 'Saving…' : agent.name || agent.id}
