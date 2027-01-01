@@ -18,7 +18,7 @@
  * Shared by both chat surfaces (`GlobalChat/ChatMessage` and the canvas
  * side-chat in `pages/canvas/[id].tsx`) so they can never drift.
  */
-import React, { useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { deleteTeachingPoint, teachAgent } from '@/lib/maturity-api';
 import { useUserRole } from '@/lib/user-role';
@@ -215,6 +215,50 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
   const [widening, setWidening] = useState(false);
   // Goal-scoped saves need an explicit human confirmation of goal + recipient.
   const [goalConfirmed, setGoalConfirmed] = useState(false);
+  const reviewRef = useRef<HTMLDivElement>(null);
+  const focusReviewRef = useRef(false);
+
+  useEffect(() => {
+    if (current.status === 'suggested' && focusReviewRef.current) {
+      focusReviewRef.current = false;
+      reviewRef.current?.focus();
+    }
+  }, [current.status]);
+
+  // Picking an employee from `needs_agent` only opens the review card; it must
+  // never save on its own. Goal-scoped or malformed notices stay blocked so a
+  // picker choice can never widen or ambiguously save a goal lesson.
+  const selectAgent = (agent: TeachingAgentBrief) => {
+    const agentId = _trimmed(agent?.id);
+    if (!agentId || busyId !== null || submittingRef.current) return;
+    if (current.status !== 'needs_agent') return;
+    if (_classifyGoalReference(current).kind !== 'global') return;
+    if (_lessonLength(current.lesson) > MAX_LESSON_CHARS) return;
+    setDraft(current.lesson);
+    setEditing(false);
+    setSaveError(null);
+    setGoalConfirmed(false);
+    focusReviewRef.current = true;
+    setCurrent({
+      ...current,
+      status: 'suggested',
+      agent: { ...agent, id: agentId },
+      message: `Save this as a permanent lesson for ${_agentLabel(agent)}?`,
+    });
+  };
+
+  const changeRecipient = (agent: TeachingAgentBrief) => {
+    const agentId = _trimmed(agent?.id);
+    if (!agentId || busyId !== null || submittingRef.current) return;
+    if (current.status !== 'suggested') return;
+    if (_classifyGoalReference(current).kind !== 'global') return;
+    if (_trimmed(current.agent?.id) === agentId) return;
+    setCurrent({
+      ...current,
+      agent: { ...agent, id: agentId },
+    });
+    setGoalConfirmed(false);
+  };
 
   const widenToAllWork = async () => {
     const agentId = _trimmed(current.agent?.id);
@@ -502,6 +546,8 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
       && !busy
       && !invalidGoal
       && goalReady;
+    const canSwitchRecipient = goalRef.kind === 'global'
+      && (current.agents || []).length > 0;
 
     const startEdit = () => {
       setDraft(current.lesson);
@@ -528,7 +574,9 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
 
     return (
       <div
-        className={`mt-2 max-w-full rounded-lg border border-sky-300 bg-sky-50 px-3 py-2.5 text-sm text-sky-950 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-50 ${className || ''}`}
+        ref={reviewRef}
+        tabIndex={-1}
+        className={`mt-2 max-w-full rounded-lg border border-sky-300 bg-sky-50 px-3 py-2.5 text-sm text-sky-950 focus:outline-none dark:border-sky-700 dark:bg-sky-950 dark:text-sky-50 ${className || ''}`}
         data-testid="teaching-suggestion"
       >
         <div className="break-words text-sm font-semibold">Save as a permanent lesson?</div>
@@ -555,6 +603,39 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             </span>
           )}
         </div>
+        {canSwitchRecipient && (
+          <div
+            className="mt-2 flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Choose recipient"
+            data-testid="teaching-agent-options"
+          >
+            <span className="text-sm font-medium text-sky-950 dark:text-sky-50">
+              Choose recipient
+            </span>
+            {(current.agents || []).map((agent) => {
+              const selected = _trimmed(agent.id) === _trimmed(current.agent?.id);
+              return (
+                <Button
+                  key={agent.id}
+                  type="button"
+                  size="sm"
+                  variant={selected ? 'default' : 'outline'}
+                  className={selected ? SKY_CONTROL : SKY_OUTLINE}
+                  disabled={busy}
+                  aria-pressed={selected}
+                  onClick={() => changeRecipient(agent)}
+                  data-testid={`teaching-agent-option-${agent.id}`}
+                >
+                  {agent.name || agent.id}
+                  {_tierLabel(agent) ? (
+                    <span className="ml-1 text-sm">{_tierLabel(agent)}</span>
+                  ) : null}
+                </Button>
+              );
+            })}
+          </div>
+        )}
         {invalidGoal && (
           <div
             className="mt-1.5 whitespace-pre-wrap break-words text-sm text-sky-900 dark:text-sky-100 [overflow-wrap:anywhere]"
@@ -755,7 +836,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
                 variant="outline"
                 className={`border-amber-300 bg-white text-amber-950 hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-50 dark:hover:bg-amber-900/60 ${AMBER_CONTROL}`}
                 disabled={busyId !== null || goalScoped || lessonTooLong}
-                onClick={() => save(agent.id, current.lesson)}
+                onClick={() => selectAgent(agent)}
                 data-testid={`teaching-agent-option-${agent.id}`}
               >
                 {busyId === agent.id ? 'Saving…' : agent.name || agent.id}
