@@ -249,6 +249,35 @@ describe('AgentWorkspace event handling', () => {
     expect(screen.getByText(/Agent Status: failed/)).toBeInTheDocument();
   });
 
+  test('agent_status_change ignores another session and accepts the current one', async () => {
+    mockFetchSessionTrace = jest.fn().mockResolvedValue({ runs: [], session_id: 'session-a' });
+    const onRunSettled = jest.fn();
+    const workspace = () => <AgentWorkspace sessionId="session-a" onRunSettled={onRunSettled} />;
+    const { rerender } = renderWithProviders(workspace());
+    await screen.findByText('Execution Steps (0)');
+
+    wsMock().emit({
+      type: 'agent_status_change',
+      status: 'failed',
+      session_id: 'session-b',
+      agent_id: 'agent-b',
+    });
+    rerender(workspace());
+    expect(screen.getByText(/Agent Status: idle/)).toBeInTheDocument();
+    expect(onRunSettled).not.toHaveBeenCalled();
+
+    wsMock().emit({
+      type: 'agent_status_change',
+      status: 'completed',
+      session_id: 'session-a',
+      agent_id: 'agent-a',
+    });
+    rerender(workspace());
+    expect(screen.getByText(/Agent Status: completed/)).toBeInTheDocument();
+    expect(onRunSettled).toHaveBeenCalledTimes(1);
+  });
+
+
   test('canvas:update auto-switches to the artifacts tab', () => {
     mockWsState = {
       isConnected: false,
