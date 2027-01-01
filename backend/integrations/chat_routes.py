@@ -656,6 +656,21 @@ def _request_has_media_or_attachments(request: "ChatMessageRequest") -> bool:
     )
 
 
+_EXPLICIT_FORMULA_ONLY_RE = re.compile(
+    r"\b(?:formula|formulae|formulas)\b", re.IGNORECASE,
+)
+
+
+def _recall_notice_status(notice: Any) -> Optional[str]:
+    if not isinstance(notice, dict):
+        return None
+    metadata = notice.get("metadata")
+    if not isinstance(metadata, dict):
+        return None
+    status = metadata.get("status")
+    return status if isinstance(status, str) else None
+
+
 async def _training_recall_response(
     *,
     request: "ChatMessageRequest",
@@ -3143,6 +3158,90 @@ async def send_chat_message(
                                     "revision": None,
                                 },
                             }
+
+                _formula_outcome = _recall_notice is not None
+                _formula_missed = (
+                    _recall_notice is None
+                    or _recall_notice_status(_recall_notice)
+                    in ("unavailable", "clarification")
+                )
+                _explicit_formula_only = bool(
+                    _EXPLICIT_FORMULA_ONLY_RE.search(
+                        str(getattr(request, "message", "") or "")
+                    )
+                )
+                if _formula_missed and not (
+                    _formula_outcome and _explicit_formula_only
+                ):
+                    # Ordinary lessons: a separate read-only lookup that runs
+                    # after formula recall missed this text-only turn.  An
+                    # actual ordinary match (or conflict) wins over the miss;
+                    # otherwise the original formula outcome is kept.  A
+                    # recognized lookup failure is answered honestly here,
+                    # never handed to the reply model or lesson suggestions.
+                    try:
+                        import core.chat_lesson_lookup as _lesson_service
+                    except Exception as lesson_import_err:  # noqa: BLE001
+                        logger.debug(
+                            "ordinary-lesson import skipped: %s",
+                            lesson_import_err,
+                        )
+                        _lesson_service = None
+                    _lookup_lesson = getattr(
+                        _lesson_service, "lookup_lesson", None
+                    )
+                    _ordinary_notice: Optional[Dict[str, Any]] = None
+                    if callable(_lookup_lesson):
+                        try:
+                            _ordinary_notice = _lookup_lesson(
+                                db,
+                                user=current_user,
+                                agent_id=_effective_agent_id,
+                                message=request.message,
+                            )
+                        except Exception as lesson_err:  # noqa: BLE001
+                            logger.error(
+                                "Ordinary lesson lookup failed: %s",
+                                type(lesson_err).__name__,
+                            )
+                            _ordinary_notice = None
+                        if not isinstance(_ordinary_notice, dict):
+                            _ordinary_notice = None
+                        if _ordinary_notice is None:
+                            _ordinary_recognized = False
+                            _is_lesson_lookup = getattr(
+                                _lesson_service, "is_lesson_lookup", None
+                            )
+                            if callable(_is_lesson_lookup):
+                                try:
+                                    _ordinary_recognized = bool(
+                                        _is_lesson_lookup(request.message)
+                                    )
+                                except Exception as classify_err:  # noqa: BLE001
+                                    logger.debug(
+                                        "ordinary-lesson recognition skipped: %s",
+                                        classify_err,
+                                    )
+                            if _ordinary_recognized:
+                                _ordinary_notice = {
+                                    "message": (
+                                        "Ordinary lesson lookup is unavailable "
+                                        "right now; no lesson answer was "
+                                        "retrieved."
+                                    ),
+                                    "metadata": {
+                                        "status": "unavailable",
+                                        "lesson_id": None,
+                                        "agent_id": _effective_agent_id,
+                                        "revision": None,
+                                    },
+                                }
+                    if (
+                        _ordinary_notice is not None
+                        and _recall_notice_status(_ordinary_notice)
+                        != "unavailable"
+                    ) or not _formula_outcome:
+                        _recall_notice = _ordinary_notice
 
             if _recall_notice is not None:
                 _recall_response = await _training_recall_response(
