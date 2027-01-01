@@ -16,6 +16,7 @@ import { BarChartCanvas } from "@/components/canvas/BarChart";
 import { PieChartCanvas } from "@/components/canvas/PieChart";
 import { InteractiveForm } from "@/components/canvas/InteractiveForm";
 import { OfficeFileCanvas } from "@/components/canvas/OfficeFileCanvas";
+import { isFileBackedOfficeCanvas } from "@/components/canvas/officeFileStatus";
 import { PdfFileCanvas } from "@/components/canvas/PdfFileCanvas";
 import { EmailRecipientField } from "@/components/canvas/EmailRecipientField";
 import { CanvasTypeBadge } from "@/components/canvas/CanvasTypeBadge";
@@ -1143,6 +1144,7 @@ export function CanvasPanel({
     if (!state || !state.visible) return null;
     // This immutable snapshot has no editable body to preview or export.
     const trainingSnapshot = isTrainingSessionSnapshot(state.component, state.data);
+    const fileBackedOffice = isFileBackedOfficeCanvas(state);
 
     return (
         <div data-testid={CANVAS.CONTAINER} className="flex flex-col h-full bg-white dark:bg-[#020617] relative animate-in fade-in duration-500 overflow-hidden">
@@ -1158,7 +1160,7 @@ export function CanvasPanel({
                             {state.title || "Agent Artifact"}
                         </h3>
                         <div className="flex items-center gap-2">
-                            {state.version && (
+                            {state.version && !fileBackedOffice && (
                                 <span className="text-[10px] text-zinc-500 font-mono">v{state.version}</span>
                             )}
                             <CanvasTypeBadge
@@ -1337,7 +1339,7 @@ export function CanvasPanel({
                         <span data-testid="canvas-autosave-status" className="text-[10px] text-zinc-500 flex items-center gap-1 font-medium">
                             Unsaved changes — auto-saving…
                         </span>
-                    ) : starterPending ? null : (
+                    ) : starterPending || fileBackedOffice ? null : (
                         <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
                             <Check className="h-3 w-3" /> Saved
                         </span>
@@ -1527,8 +1529,17 @@ function CanvasContent({
         // as WS canvas:update snapshots that OfficeFileCanvas re-renders from.
         case "office_excel":
         case "office_word":
-        case "office_pptx":
-            return <OfficeFileCanvas canvasId={canvasId} data={data} showPreview={showPreview} />;
+        case "office_pptx": {
+            const filePath = data.file_path || data.office_file || "";
+            return (
+                <OfficeFileCanvas
+                    key={`${canvasId ?? "no-canvas"}:${filePath}`}
+                    canvasId={canvasId}
+                    data={data}
+                    showPreview={showPreview}
+                />
+            );
+        }
 
         // PDF canvas (real file, same family): local page-map edits commit
         // through /api/canvas/pdf/{id}/pages as audited versions; the viewer

@@ -94,12 +94,15 @@ def required_actions(objective: str) -> List[str]:
     not manufactured here.
     """
     try:
-        from core.turn_decision import extract_request_assignments
+        from core.turn_decision import (
+            _mask_quoted_search_literals,
+            extract_request_assignments,
+        )
 
         obligations = extract_request_assignments(str(objective or ""))
+        text = _mask_quoted_search_literals(str(objective or ""))
     except Exception:  # noqa: BLE001 — contract remains usable
         return []
-    text = str(objective or "")
 
     def _prohibited(action_text: str) -> bool:
         # The assignment table is shape-based; an explicit prohibition

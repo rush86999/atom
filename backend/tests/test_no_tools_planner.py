@@ -23,6 +23,11 @@ _COORDINATED_NO_TOOLS = (
     "Do not send email, forward, publish or contact anyone."
 )
 
+_BARE_NO_TOOLS_OR_SEARCH = (
+    "Synthetic arithmetic only. Reply in chat only. No tools or search. "
+    "Compute 25 plus 17."
+)
+
 
 @pytest.mark.asyncio
 async def test_explicit_no_tools_skips_discovery_and_llm(monkeypatch):
@@ -50,6 +55,24 @@ async def test_coordinated_no_tools_skips_discovery_and_llm(monkeypatch):
 
     plan = await planner.plan_tool_use(
         _COORDINATED_NO_TOOLS,
+        history=[],
+        user_id="user-1",
+        llm_service=_ExplodingLLM(),
+        evidence_requirement=requirement,
+        planning_timeout=0.01,
+    )
+
+    assert plan is None
+    assert requirement == {"required": True, "obligation": True, "source_kinds": ["memory"]}
+
+
+@pytest.mark.asyncio
+async def test_bare_no_tools_or_search_skips_planning_and_llm(monkeypatch):
+    monkeypatch.setattr(planner, "get_connected_services", _reach_discovery)
+    requirement = {"required": True, "obligation": True, "source_kinds": ["memory"]}
+
+    plan = await planner.plan_tool_use(
+        _BARE_NO_TOOLS_OR_SEARCH,
         history=[],
         user_id="user-1",
         llm_service=_ExplodingLLM(),
@@ -105,6 +128,26 @@ async def test_required_read_fallback_is_blocked_by_coordinated_no_tools():
 
 
 @pytest.mark.asyncio
+async def test_required_read_fallback_is_blocked_by_bare_no_tools_or_search():
+    requirement = {
+        "required": True,
+        "obligation": True,
+        "source_kinds": ["memory"],
+        "source_kind": "memory",
+    }
+
+    plan = planner.enforce_required_read(
+        None,
+        evidence_requirement=requirement,
+        connected=["memory"],
+        message=_BARE_NO_TOOLS_OR_SEARCH,
+    )
+
+    assert plan is None
+    assert requirement["obligation"] is True
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "message",
     [
@@ -151,7 +194,9 @@ async def test_no_tools_in_history_does_not_suppress_current_lookup(monkeypatch)
         "For this exercise only, do not use any tools.",
         "No tools.",
         "No tools or external actions.",
+        "No tools or search.",
         _COORDINATED_NO_TOOLS,
+        _BARE_NO_TOOLS_OR_SEARCH,
         "Do not use any tools or search the web.",
         "Don't use tools or look things up.",
         "Do not search the web or use any tools.",
@@ -176,6 +221,12 @@ def test_inline_and_plain_no_tools_controls_are_recognized(message):
         "Do not use tools unless you need to look up the invoice.",
         "Do not use tools or search the web for other clients' invoices.",
         "Do not use tools or search — use the web search tool instead.",
+        'The task is titled "No tools or search" — compute 25 plus 17.',
+        "Create a reminder titled 'No tools or search'.",
+        "No tools or search results were found.",
+        "No tools or search were used for this arithmetic.",
+        "No tools or searches were performed.",
+        "Find invoices for clients with no tools or search coverage.",
     ],
 )
 def test_quoted_and_prose_no_tools_controls_are_ignored(message):
