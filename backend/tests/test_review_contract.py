@@ -10,6 +10,7 @@ import json
 from core.review_contract import (
     accepted_subjects,
     build_accepted_contract,
+    required_actions,
     same_contract_inputs,
     strip_catalogued_names,
 )
@@ -53,6 +54,34 @@ def test_ask_amount_task_records_the_asks_own_field_label():
     assert contract["subjects"] == []
     assert contract["requested_fields"] == ["Ask Amount"]
     assert "price" not in [f.casefold() for f in contract["requested_fields"]]
+
+
+def test_required_actions_ignores_do_not_inside_search_value():
+    objective = (
+        'Search messages with exact subject '
+        '"Do not send the report" and email the report.'
+    )
+    assert required_actions(objective) == ["email the report"]
+
+
+def test_required_actions_ignores_never_inside_search_value():
+    objective = (
+        'Search for messages with exact subject '
+        '"Never send it" and email the report.'
+    )
+    assert required_actions(objective) == ["email the report"]
+
+
+def test_required_actions_excludes_real_outside_prohibition():
+    objective = (
+        'Search for messages with exact subject '
+        '"Never send it". Do not email the report.'
+    )
+    assert required_actions(objective) == []
+
+
+def test_required_actions_keeps_real_requested_action():
+    assert required_actions("Please email the report.") == ["email the report"]
 
 
 def test_captured_o1010_subjects_are_identifiers_only():

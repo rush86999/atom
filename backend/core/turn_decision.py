@@ -1493,6 +1493,48 @@ _SCHEDULING_REQUEST_RE = re.compile(
 )
 
 
+#: A quoted value of an explicit exact-subject/title search declaration
+#: is DATA, not an imperative. Reuses the existing exact-subject parser
+#: vocabulary ("exact subject", optional "line", optional `:`/`=` and the
+#: straight/curly double-quoted forms) and extends it to "exact title" for
+#: document searches. Arbitrary quotes, malformed/mismatched quotes and
+#: unquoted wording never match, so they stay subject to action detection.
+_QUOTED_SEARCH_LITERAL_RE = re.compile(
+    r"""(?P<prefix>\bexact\s+(?:subject(?:\s+line)?|title)\s*[:=]?\s*)"""
+    r"""(?P<literal>"[^"\r\n]+"|“[^”\r\n]+”)""",
+    re.IGNORECASE,
+)
+
+
+def _quoted_search_literal_spans(text: str) -> List[Tuple[int, int]]:
+    """Offsets of quoted exact-subject/title values in seek-shaped text."""
+    raw = str(text or "")
+    return [
+        (int(match.start("literal")), int(match.end("literal")))
+        for match in _QUOTED_SEARCH_LITERAL_RE.finditer(raw)
+        if _looks_seek_shaped(raw[:match.start()])
+    ]
+
+
+def _mask_quoted_search_literals(text: str) -> str:
+    """Blank quoted search literal values while preserving every offset.
+
+    Only the bounded quoted VALUE of an explicit exact-subject/title
+    declaration in an explicit seek-shaped context is spaced out; the
+    declaration words and all surrounding instructions keep their original
+    positions so action detection, negation clauses and snippets continue
+    to use the same offsets.
+    """
+    raw = str(text or "")
+    spans = _quoted_search_literal_spans(raw)
+    if not spans:
+        return raw
+    chars = list(raw)
+    for start, end in spans:
+        chars[start:end] = " " * (end - start)
+    return "".join(chars)
+
+
 def _is_source_consultation_match(text: str, match: Any) -> bool:
     """Is this compound-veto match the SOURCE noun "email", not a send?"""
     parts = str(match.group(0) or "").strip().split()
@@ -1511,8 +1553,9 @@ def _compound_action_present(text: str) -> bool:
     ambiguity handled here is the source noun "email" followed by a
     preposition ("my email for ..."), which is a consultation, not a send.
     """
-    for match in _COMPOUND_ACTION_VETO_RE.finditer(text):
-        if _is_source_consultation_match(text, match):
+    action_text = _mask_quoted_search_literals(text)
+    for match in _COMPOUND_ACTION_VETO_RE.finditer(action_text):
+        if _is_source_consultation_match(action_text, match):
             continue
         return True
     return False
@@ -2285,6 +2328,12 @@ def extract_request_assignments(
     import re as _re
 
     text = str(message or "")
+    literal_spans = _quoted_search_literal_spans(text)
+
+    def _inside_search_literal(start: int, end: int) -> bool:
+        return any(start < lit_end and end > lit_start
+                   for lit_start, lit_end in literal_spans)
+
     assignments: List[Dict[str, Any]] = []
     unresolved: List[Dict[str, Any]] = []
     source_refs: List[str] = []
@@ -2306,6 +2355,8 @@ def extract_request_assignments(
             r"(?P<target>[a-z0-9][a-z0-9 /'-]{1,60}?)\s+to\s+"
             r"(?P<value>[^;\n]+?)(?=[.;](?:\s|$)|$)",
             text, _re.IGNORECASE):
+        if _inside_search_literal(m.start(), m.end()):
+            continue
         value = m.group("value").strip().rstrip(".")
         if not value:
             continue
@@ -2326,6 +2377,8 @@ def extract_request_assignments(
     for m in _re.finditer(
             r"\badd\s+(?:the\s+)?(?P<label>[a-z0-9][a-z0-9 /'-]{2,60})",
             text, _re.IGNORECASE):
+        if _inside_search_literal(m.start(), m.end()):
+            continue
         label = m.group("label").strip()
         # "add X to THIS/the quotation/the canvas" — a LOCATION, not a
         # value: the value is an unresolved obligation (fetch or ask).
@@ -2361,10 +2414,15 @@ def extract_request_assignments(
     conjunction_re = _re.compile(r"\b(?:and|or|nor)\b", _re.I)
     future_conjunction_re = _re.compile(
         r"(?:,\s*(?:and|or|nor)\b|\b(?:or|nor)\b)", _re.I)
+    # Quoted exact-subject/title search values are DATA: mask them with
+    # offset-preserving spaces for action and negation-clause detection
+    # only, so literal verbs/negation cues neither become obligations nor
+    # widen a prohibition onto real actions outside the quotes.
+    action_text = _mask_quoted_search_literals(text)
     # Pre-scan clause boundaries and negative cues ONCE; per-action
     # negation checks advance cursors instead of rescanning the full prefix.
-    reset_ends = [m.end() for m in negation_reset_re.finditer(text)]
-    negation_cues = list(negation_re.finditer(text))
+    reset_ends = [m.end() for m in negation_reset_re.finditer(action_text)]
+    negation_cues = list(negation_re.finditer(action_text))
     reset_cursor = 0
     cue_cursor = 0
     clause_start = 0
@@ -2393,7 +2451,7 @@ def extract_request_assignments(
         _sync_negation_context(start)
         if last_cue_end < 0:
             return False
-        between = text[last_cue_end:start]
+        between = action_text[last_cue_end:start]
         if not between.strip(" \t"):
             return True
         # "ever" is unambiguous only when bounded to the cue or a real
@@ -2406,13 +2464,14 @@ def extract_request_assignments(
         # compound action-verb grammar. A cue followed by a non-action
         # ("Do not wait and send it") does not negate the later action.
         verb_pos = last_cue_end
-        while verb_pos < len(text) and text[verb_pos] in " \t":
+        while (verb_pos < len(action_text)
+               and action_text[verb_pos] in " \t"):
             verb_pos += 1
-        ever = ever_re.match(text, verb_pos)
+        ever = ever_re.match(action_text, verb_pos)
         if ever:
             verb_pos = ever.end()
         if (verb_pos == last_cue_end
-                or not _COMPOUND_ACTION_VERB_RE.match(text, verb_pos)):
+                or not _COMPOUND_ACTION_VERB_RE.match(action_text, verb_pos)):
             return False
         connector = list_connector_re.search(between)
         if not connector:
@@ -2447,7 +2506,7 @@ def extract_request_assignments(
                     and "," not in before):
                 return False
             return True
-        tail = text[end:]
+        tail = action_text[end:]
         stop = negation_reset_re.search(tail)
         if stop:
             tail = tail[:stop.start()]
@@ -2467,7 +2526,7 @@ def extract_request_assignments(
         return False
 
     additional_actions: List[Dict[str, Any]] = []
-    for m in _COMPOUND_ACTION_VETO_RE.finditer(text):
+    for m in _COMPOUND_ACTION_VETO_RE.finditer(action_text):
         if any(start <= m.start() < end or start < m.end() <= end
                for start, end in occupied):
             continue
