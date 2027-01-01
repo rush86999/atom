@@ -7423,7 +7423,7 @@ _REVIEW_HEADING_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _PLAIN_CONTEXT_PREFIX_RE = re.compile(
-    r"^[ \t]*(?:fictional|sample|mock)\b",
+    r"^[ \t]*(?:(?:fictional|sample|mock)\b|(?:internal\s+)?editorial\b)",
     re.IGNORECASE,
 )
 _HEADING_IMPERATIVE_RE = re.compile(
@@ -7470,6 +7470,14 @@ _DELEGATED_REVIEW_RE = re.compile(
     r"|\b(?:ask|asks|asked|asking|request|requests|requested|requesting|"
     r"invite|invites|invited|inviting)\b(?:\s+[\w'’-]+){1,4}\s+to\s+"
     r"review\b",
+    re.IGNORECASE,
+)
+_EDITORIAL_REVIEW_NOUN_RE = re.compile(
+    r"\b(?:(?:a|an|the|this|that|some|separate|closing|final|short|brief|"
+    r"additional)\s+){0,4}"
+    r"(?:internal|editorial)\s+review\s+"
+    r"(?:note|notes|comment|comments|section|sections|box|boxes|checklist|"
+    r"checklists)\b",
     re.IGNORECASE,
 )
 
@@ -7572,12 +7580,12 @@ def _inline_correction_request(text: str) -> bool:
 
 
 def _draft_only_review_mentions(normalized: str) -> bool:
-    """Whether review appears only as a status or a delegated ask in a draft.
+    """Whether review appears only in draft context, not as an assessment ask.
 
-    A drafting request can state that items need review and tell the drafted
-    text to request review without asking Atom to assess those items. Direct
-    assessment verbs, or a remaining request-shaped "review", keep the task a
-    review.
+    A drafting request can state that items need review, tell the drafted text
+    to request review, or name an editorial/review note without asking Atom to
+    assess anything. Direct assessment verbs, or a remaining request-shaped
+    "review", keep the task a review.
     """
     if _NON_REVIEW_ASSESSMENT_RE.search(normalized):
         return False
@@ -7585,6 +7593,7 @@ def _draft_only_review_mentions(normalized: str) -> bool:
         return False
     residual = _STATUS_REVIEW_RE.sub(" ", normalized)
     residual = _DELEGATED_REVIEW_RE.sub(" ", residual)
+    residual = _EDITORIAL_REVIEW_NOUN_RE.sub(" ", residual)
     return not re.search(r"\breview\b", residual)
 
 
@@ -7615,7 +7624,9 @@ def _assessment_request(text: str) -> bool:
                 and not _HEADING_IMPERATIVE_RE.search(checked_label)
                 and _LATER_DRAFTING_COMMAND_RE.search(later_text)):
             start, end = heading.span("review")
-            return bool(re.search(pattern, normalized[:start] + normalized[end:]))
+            normalized = normalized[:start] + normalized[end:]
+            if not re.search(pattern, normalized):
+                return False
     if _draft_only_review_mentions(normalized):
         return False
     return True

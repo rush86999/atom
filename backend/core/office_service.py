@@ -128,8 +128,57 @@ def _parse_markdown_table(lines, start):
     return (rows if len(rows) >= 2 else None), idx
 
 
-def _markdown_blocks(markdown: str):
-    """Yield (kind, payload) blocks: heading, paragraph, bullets, table."""
+def _is_markdown_separator(line: str) -> bool:
+    """Whether a line is a horizontal rule / section separator (``---`` etc.)."""
+    return bool(re.match(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$", str(line or "")))
+
+
+def _inline_markdown_runs(text: str):
+    """Split prose into ``(text, bold)`` runs, consuming ``**bold**`` markers.
+
+    Only double-asterisk bold is interpreted; URLs, underscores, and unmatched
+    markers remain literal text.
+    """
+    pattern = re.compile(r"\*\*(.+?)\*\*", re.S)
+    pos = 0
+    for match in pattern.finditer(text):
+        if match.start() > pos:
+            yield text[pos:match.start()], False
+        if match.group(1):
+            yield match.group(1), True
+        pos = match.end()
+    if pos < len(text):
+        yield text[pos:], False
+
+
+def _is_synthetic_draft_title(title: Optional[str], markdown: str) -> bool:
+    """Detect the ``Draft — <message preview>`` title synthesized by chat.
+
+    An explicit title is authored by the user and must be preserved even when
+    it differs from the leading heading. The synthetic preview is only a
+    truncated copy of the draft head, so the draft's own leading heading wins.
+    """
+    raw = str(title or "").strip()
+    for prefix in ("Draft — ", "Draft – ", "Draft - ", "Draft: "):
+        if raw.startswith(prefix):
+            preview = raw[len(prefix):].strip()
+            break
+    else:
+        return False
+    if not preview:
+        return False
+    source = str(markdown or "").lstrip()
+    source = re.sub(r"^```[\w+-]*\s*\n?", "", source)
+    return source.startswith(preview)
+
+
+def _markdown_blocks(markdown: str, prose: bool = False):
+    """Yield (kind, payload) blocks: heading, paragraph, bullets, table.
+
+    ``prose=True`` opts into Chat Word typography: horizontal separators become
+    spacing blocks and fenced code stays an unparsed code block. The default
+    path is unchanged for every existing caller.
+    """
     lines = str(markdown or "").replace("\r\n", "\n").split("\n")
     i = 0
     while i < len(lines):
@@ -138,10 +187,25 @@ def _markdown_blocks(markdown: str):
         if not stripped:
             i += 1
             continue
+        if prose and (stripped.startswith("```") or stripped.startswith("~~~")):
+            fence = stripped[:3]
+            i += 1
+            code_lines = []
+            while i < len(lines) and not lines[i].strip().startswith(fence):
+                code_lines.append(lines[i])
+                i += 1
+            if i < len(lines):
+                i += 1
+            yield "code", "\n".join(code_lines)
+            continue
         rows, nxt = _parse_markdown_table(lines, i)
         if rows:
             yield "table", rows
             i = nxt
+            continue
+        if prose and _is_markdown_separator(stripped):
+            yield "separator", None
+            i += 1
             continue
         if stripped.startswith("#"):
             level = min(len(stripped) - len(stripped.lstrip("#")), 3)
@@ -166,6 +230,8 @@ def _markdown_blocks(markdown: str):
         while i < len(lines):
             nxt_line = lines[i].strip()
             if not nxt_line or nxt_line.startswith("#") or nxt_line.startswith(("- ", "* ", "+ ")):
+                break
+            if prose and (_is_markdown_separator(nxt_line) or nxt_line.startswith(("```", "~~~"))):
                 break
             if _parse_markdown_table(lines, i)[0]:
                 break
@@ -603,6 +669,13 @@ class ExcelManager:
 class WordManager:
     """Manages Word document operations using python-docx."""
 
+    @staticmethod
+    def _add_prose_runs(paragraph, text: str) -> None:
+        for chunk, bold in _inline_markdown_runs(str(text)):
+            run = paragraph.add_run(chunk)
+            if bold:
+                run.bold = True
+
     def read_document(self, file_path: str) -> Dict[str, Any]:
         """Read content from a Word document."""
         try:
@@ -657,6 +730,8 @@ class WordManager:
         format_spec: Optional[Dict[str, Any]] = None,
         literal_evidence: bool = False,
         literal_public_sources: Optional[List[str]] = None,
+        *,
+        chat_prose: bool = False,
     ) -> Dict[str, Any]:
         """Create a REAL .docx from a markdown draft.
 
@@ -673,12 +748,22 @@ class WordManager:
         title and source labels stay in their own separate paragraphs. This
         opt-in mode is gated by the caller to authorized, typed local artifact
         evidence; every other pathway keeps the default Markdown rendering.
+
+        ``chat_prose=True`` opts Chat Word conversion into prose typography:
+        ``**bold**`` becomes real bold runs, ``---``/``***`` separators become
+        spacing rather than literal text, fenced code is preserved verbatim,
+        and a synthetic ``Draft — <preview>`` title yields to the draft's own
+        leading heading while explicit user titles remain. No other caller is
+        affected unless it passes this keyword.
         """
         try:
             file_path = _validate_office_path(file_path)
         except ValueError as e:
             return {"success": False, "error": str(e)}
         literal_mode = literal_evidence is True
+        prose_mode = bool(chat_prose) and not literal_mode
+        initial_markdown = markdown
+        render_title: Optional[str] = title
         teaching_findings: List[Dict[str, str]] = []
         literal_text: Optional[str] = None
         expected_literal_paragraphs: List[str] = []
@@ -756,21 +841,42 @@ class WordManager:
                     # Direct paragraph API, no Markdown parsing or rewriting.
                     document.add_paragraph().add_run(literal_text)
             else:
-                blocks = list(_markdown_blocks(markdown))
+                blocks = list(_markdown_blocks(markdown, prose=prose_mode))
                 first_heading = next(
                     (payload[1] for kind, payload in blocks if kind == "heading" and payload[1]),
                     "",
                 )
-                if title and str(title).strip().lower() != str(first_heading).strip().lower():
-                    document.add_heading(str(title), level=0)
+                if prose_mode and _is_synthetic_draft_title(render_title, initial_markdown):
+                    # The synthetic chat preview is not a user title; the
+                    # leading heading already supplies the document title.
+                    render_title = None
+                if render_title and str(render_title).strip().lower() != str(first_heading).strip().lower():
+                    document.add_heading(str(render_title), level=0)
             for kind, payload in blocks:
                 if kind == "heading":
                     level, text = payload
                     if text:
-                        document.add_heading(text, level=level)
+                        if prose_mode:
+                            heading_para = document.add_heading("", level=level)
+                            self._add_prose_runs(heading_para, text)
+                        else:
+                            document.add_heading(text, level=level)
                 elif kind == "bullets":
                     for item in payload:
-                        document.add_paragraph(item, style="List Bullet")
+                        if prose_mode:
+                            bullet_para = document.add_paragraph(style="List Bullet")
+                            self._add_prose_runs(bullet_para, item)
+                        else:
+                            document.add_paragraph(item, style="List Bullet")
+                elif kind == "code":
+                    for code_line in str(payload if payload is not None else "").split("\n"):
+                        code_para = document.add_paragraph()
+                        code_run = code_para.add_run(code_line)
+                        code_run.font.name = "Courier New"
+                elif kind == "separator":
+                    # A Markdown horizontal rule is visual grouping in Word,
+                    # never a paragraph whose literal text is "---".
+                    document.add_paragraph()
                 elif kind == "table":
                     from docx.oxml import OxmlElement
                     from docx.oxml.ns import qn
@@ -839,7 +945,11 @@ class WordManager:
                 else:
                     text = str(payload or "").strip()
                     if text:
-                        document.add_paragraph(text)
+                        if prose_mode:
+                            body_para = document.add_paragraph()
+                            self._add_prose_runs(body_para, text)
+                        else:
+                            document.add_paragraph(text)
             if public_sources:
                 document.add_heading(public_heading, level=2)
                 for citation in public_sources:
@@ -853,7 +963,10 @@ class WordManager:
                 for item in dict.fromkeys(source_list):
                     document.add_paragraph(item, style="List Bullet")
             props = document.core_properties
-            props.title = title or "Atom generated document"
+            if prose_mode and render_title is None and first_heading:
+                props.title = first_heading
+            else:
+                props.title = render_title or "Atom generated document"
             props.subject = "Generated by Atom"
             # Word's core-property fields are capped at 255 characters. Long
             # multi-source provenance used to fail document.save() outright.

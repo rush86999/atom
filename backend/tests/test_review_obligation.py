@@ -287,6 +287,62 @@ def test_pending_accepted_review_stays_review_on_draft_only_turn():
     ) is True
 
 
+EDITORIAL_ARTICLE_ASK = (
+    "Internal editorial review. Text only. Do not use tools or search. "
+    "Do not send, publish or contact anyone. Draft a short original customer "
+    "article about preparing for service. End with a separate internal review "
+    "note containing a mentor question about required intake details. "
+    "Under 160 words."
+)
+
+
+def test_internal_editorial_review_article_request_is_draft_only():
+    assert len(EDITORIAL_ARTICLE_ASK.split()) < 160
+    assert review_requested(None, EDITORIAL_ARTICLE_ASK) is False
+
+
+def test_isolated_editorial_review_nouns_are_draft_only():
+    for message in (
+        "Internal editorial review. Draft a short customer article.",
+        "Editorial review. Draft a short customer article.",
+        "Draft a short customer article. End with an internal review note.",
+        "Draft a short customer article and add a separate internal review note.",
+        "Draft a short customer article with editorial review comments.",
+    ):
+        assert review_requested(None, message) is False
+
+
+def test_editorial_draft_never_hides_real_review_or_table_request():
+    for message in (
+        "Internal editorial review. Review the intake table and draft a "
+        "short customer article.",
+        "Draft a short customer article. End with an internal review note. "
+        "Assess the intake table.",
+        "Internal editorial review. Draft a short customer article from the "
+        "table. Review the rows against policy.",
+        "Review notes and the intake table, then draft a customer article.",
+        "Draft a review of supplier performance.",
+        "Draft a review note about supplier performance.",
+    ):
+        assert review_requested(None, message) is True
+
+
+def test_editorial_draft_confirmation_and_pending_review_are_mixed_safely():
+    pending_review = {
+        "status": "pending",
+        "original_message": "Review the intake table against policy.",
+    }
+    assert review_requested(pending_review, EDITORIAL_ARTICLE_ASK) is True
+    assert review_requested(pending_review, "go ahead") is True
+
+    pending_editorial = {
+        "status": "pending",
+        "original_message": EDITORIAL_ARTICLE_ASK,
+    }
+    assert review_requested(pending_editorial, "go ahead") is False
+    assert review_requested(None, "go ahead") is False
+
+
 INLINE_CODE_CORRECTION = (
     "Review this synthetic Python snippet only. "
     "def eligible(x): return x <= 50 . "
