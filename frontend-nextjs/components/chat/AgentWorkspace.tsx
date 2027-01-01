@@ -551,13 +551,12 @@ const AgentWorkspace: React.FC<AgentWorkspaceProps> = ({
             // Handle flat or nested status
             const payload = lastMessage.data ?? lastMessage;
             const status = payload.status || "unknown";
-            setAgentStatus(status);
-
-            const agentId = payload.agent_id ?? lastMessage.agent_id;
-            if (agentId) setActiveAgentId(agentId);
-
-            const evtSession = payload.session_id;
+            const evtSession = payload.session_id ?? lastMessage.session_id;
             if (!(evtSession && sessionId && evtSession !== sessionId)) {
+                setAgentStatus(status);
+                const agentId = payload.agent_id ?? lastMessage.agent_id;
+                if (agentId) setActiveAgentId(agentId);
+
                 const executionId: string = payload.execution_id ?? "live";
                 const runStatus = runStatusFromWire(status);
 
