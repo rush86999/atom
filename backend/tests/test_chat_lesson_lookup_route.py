@@ -5,8 +5,11 @@ import sys
 import types
 import uuid
 
+import pytest
+
 import core
 import core.chat_training_recall as recall_service
+from tests.test_chat_lesson_lookup import LABOUR, USER, env  # noqa: F401
 from tests.test_chat_teaching_route import route_env  # noqa: F401
 
 
@@ -466,3 +469,110 @@ def test_public_chat_ordinary_lookup_does_not_write_foreign_session(
     assert response.status_code == 403, response.text
     assert foreign["user_id"] == "another-user"
     assert foreign["history"] == [{"message": "foreign turn"}]
+
+
+def _install_env_lesson_lookup(monkeypatch, env):
+    from core import chat_lesson_lookup as real_lookup
+
+    def lookup(db, *, user, agent_id=None, message):
+        return real_lookup.lookup_lesson(
+            env.db, user=USER, agent_id=agent_id, message=message)
+
+    _install_lesson_lookup(monkeypatch, lookup)
+
+
+def test_public_chat_natural_language_recalls_same_service_desk_lesson(
+        route_env, env, monkeypatch):
+    import core.chat_teaching as chat_teaching
+    from integrations import chat_routes as cr
+
+    _install_recall(monkeypatch, lambda *args, **kwargs: None)
+    _install_env_lesson_lookup(monkeypatch, env)
+
+    async def forbidden_model(*_args, **_kwargs):
+        raise AssertionError("natural lesson recall must not call the model")
+
+    monkeypatch.setattr(
+        cr.chat_orchestrator, "process_chat_message", forbidden_model)
+
+    suggestion_calls = []
+    monkeypatch.setattr(
+        chat_teaching, "suggest_lesson",
+        lambda *args, **kwargs: suggestion_calls.append((args, kwargs)) or {},
+        raising=False)
+
+    messages = [
+        "How should we show labour on repair estimates according to the rule "
+        "I taught Service Desk?",
+        "Remind me what I taught Service Desk about labour on repair estimates",
+    ]
+    recalled = []
+    for message in messages:
+        response = route_env["client"].post(
+            "/api/chat/message",
+            json={
+                "message": message,
+                "user_id": "user-1",
+                "session_id": f"natural-lesson-{uuid.uuid4().hex[:8]}",
+            },
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["intent"] == "training_recall"
+        assert body["model"] is None
+        assert body["provider"] is None
+        assert LABOUR in body["message"]
+        assert "Saved lesson only. No action taken." in body["message"]
+        lesson = body["metadata"]["training_recall"]
+        assert lesson["metadata"] == {
+            "status": "recalled",
+            "agent_id": "svc",
+            "lesson_id": "svc-labour",
+            "revision": "1",
+        }
+        recalled.append(body)
+
+    assert recalled[0]["message"] == recalled[1]["message"]
+    assert (recalled[0]["metadata"]["training_recall"]
+            == recalled[1]["metadata"]["training_recall"])
+    assert suggestion_calls == []
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "How should we show labour on repair estimates according to the rule "
+        "I taught Sales?",
+        "Remind me what I taught Sales about labour on repair estimates",
+        "How should we show warranty on repair estimates according to the "
+        "rule I taught Service Desk?",
+        "Remind me what I taught Service Desk about warranty on repair estimates",
+    ],
+)
+def test_public_chat_natural_language_wrong_employee_or_subject_hides_lesson(
+        route_env, env, monkeypatch, message):
+    from integrations import chat_routes as cr
+
+    _install_recall(monkeypatch, lambda *args, **kwargs: None)
+    _install_env_lesson_lookup(monkeypatch, env)
+
+    async def forbidden_model(*_args, **_kwargs):
+        raise AssertionError("rejected lesson lookup must not call the model")
+
+    monkeypatch.setattr(
+        cr.chat_orchestrator, "process_chat_message", forbidden_model)
+
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": message,
+            "user_id": "user-1",
+            "session_id": f"natural-miss-{uuid.uuid4().hex[:8]}",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["intent"] == "training_recall"
+    assert LABOUR not in response.text
+    assert (body["metadata"]["training_recall"]["metadata"]["status"]
+            == "unavailable")

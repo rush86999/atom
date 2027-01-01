@@ -115,6 +115,23 @@ def _lesson(text, *, id="lesson-1", revision=1, **extra):
 LABOUR = "For repair estimates, add 1.5 hours of labour per estimate."
 SALES = "Never discount list price without checking with the sales lead."
 USER = {"tenant_id": "t1", "workspace_id": "w1"}
+NATURAL_SERVICE_DESK_FORMS = (
+    "How should we show labour on repair estimates according to the rule "
+    "I taught Service Desk?",
+    "What is the rule I taught Service Desk about labour on repair "
+    "estimates?",
+    "Remind me what I taught Service Desk about labour on repair estimates?",
+    "Based on what I taught Service Desk how should we show labour on "
+    "repair estimates?",
+)
+NATURAL_YOU_FORMS = (
+    "How should we show labour on repair estimates according to the rule "
+    "I taught you?",
+    "What is the rule I taught you about labour on repair estimates?",
+    "Remind me what I taught you about labour on repair estimates?",
+    "Based on what I taught you how should we show labour on repair "
+    "estimates?",
+)
 
 
 @pytest.fixture
@@ -211,6 +228,166 @@ class TestExactPrompt:
         assert env.store == before
         assert env.db.writes == 0
         assert env.db.queries >= 1
+
+
+class TestNaturalQuestionForms:
+    @pytest.mark.parametrize("message", NATURAL_SERVICE_DESK_FORMS)
+    def test_service_desk_forms_recall_exactly(self, env, message):
+        assert lookup.is_lesson_lookup(message) is True
+        result = lookup.lookup_lesson(env.db, user=USER, message=message)
+        assert result["metadata"] == {
+            "status": "recalled",
+            "agent_id": "svc",
+            "lesson_id": "svc-labour",
+            "revision": "1",
+        }
+        assert result["message"] == (
+            f"`{LABOUR}`\n"
+            "Service Desk · Revision 1 · Saved lesson only. No action taken."
+        )
+        assert env.db.writes == 0
+
+    @pytest.mark.parametrize("message", NATURAL_YOU_FORMS)
+    def test_forms_include_you_bound_and_unbound(self, env, message):
+        assert lookup.is_lesson_lookup(message) is True
+        bound = lookup.lookup_lesson(
+            env.db, user=USER, agent_id="svc", message=message)
+        assert bound["metadata"]["status"] == "recalled"
+        assert bound["metadata"]["agent_id"] == "svc"
+        assert LABOUR in bound["message"]
+        unbound = lookup.lookup_lesson(env.db, user=USER, message=message)
+        assert unbound["metadata"]["status"] == "recalled"
+        assert unbound["metadata"]["agent_id"] == "svc"
+        assert LABOUR in unbound["message"]
+
+    @pytest.mark.parametrize(
+        "message,lesson,lesson_id",
+        [
+            (
+                "How should we show chemical containers according to the "
+                "rule I taught Service Desk?",
+                "Always label hazardous chemical containers with the batch date.",
+                "chem",
+            ),
+            (
+                "What is the rule I taught Service Desk about delivery dates?",
+                "Never promise delivery dates before stock is checked.",
+                "delivery",
+            ),
+            (
+                "Remind me what I taught you about weather delays?",
+                "Weather delays must be reported to dispatch the same day.",
+                "weather",
+            ),
+            (
+                "Based on what I taught Service Desk how should we show "
+                "fragile items?",
+                "Mark fragile items with the red handling label.",
+                "fragile",
+            ),
+        ],
+    )
+    def test_forms_are_domain_neutral(self, env, message, lesson, lesson_id):
+        env.store["svc"] = [_lesson(lesson, id=lesson_id)]
+        result = lookup.lookup_lesson(env.db, user=USER, message=message)
+        assert result["metadata"]["status"] == "recalled"
+        assert result["metadata"]["lesson_id"] == lesson_id
+        assert result["message"].startswith(f"`{lesson}`")
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            message.replace("Service Desk", "Sales")
+            for message in NATURAL_SERVICE_DESK_FORMS
+        ],
+    )
+    def test_named_employee_is_exact_and_does_not_fall_back(
+        self, env, message,
+    ):
+        result = lookup.lookup_lesson(env.db, user=USER, message=message)
+        assert result["metadata"]["status"] == "unavailable"
+        assert LABOUR not in result["message"]
+        assert [agent_id for agent_id, _ in env.calls] == ["sales"]
+
+    def test_bound_you_form_does_not_fall_back_to_peer(self, env):
+        env.store["svc"] = []
+        env.store["sales"] = [_lesson(LABOUR, id="sales-labour")]
+        result = lookup.lookup_lesson(
+            env.db, user=USER, agent_id="svc",
+            message=(
+                "How should we show labour on repair estimates according to "
+                "the rule I taught you?"
+            ),
+        )
+        assert result["metadata"]["status"] == "unavailable"
+        assert LABOUR not in result["message"]
+        assert [agent_id for agent_id, _ in env.calls] == ["svc"]
+
+    @pytest.mark.parametrize("message", NATURAL_SERVICE_DESK_FORMS)
+    def test_forms_require_all_subject_terms(self, env, message):
+        env.store["svc"] = [
+            _lesson("Never discount labour.", id="labour-only")
+        ]
+        result = lookup.lookup_lesson(env.db, user=USER, message=message)
+        assert result["metadata"]["status"] == "unavailable"
+        assert "Never discount labour." not in result["message"]
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "please remind me what I taught Service Desk about labour on "
+            "repair estimates.",
+            "PLEASE WHAT IS THE RULE I TAUGHT SERVICE DESK ABOUT LABOUR ON "
+            "REPAIR ESTIMATES?",
+            "Based on what I taught Service Desk, how should we show labour "
+            "on repair estimates?",
+        ],
+    )
+    def test_forms_allow_please_case_and_punctuation(self, env, message):
+        result = lookup.lookup_lesson(env.db, user=USER, message=message)
+        assert result["metadata"]["status"] == "recalled"
+        assert LABOUR in result["message"]
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "How should we show labour on repair estimates?",
+            "How should we show labour on repair estimates according to the "
+            "rule?",
+            "What is the rule I taught Service Desk?",
+            "Remind me what I taught Service Desk?",
+            "What is the rule about labour on repair estimates?",
+            "What is the rule I taught Service Desk about everything?",
+            "How should we show labour on repair estimates according to the "
+            "rule I taught the class?",
+            "How should we show labour on repair estimates according to the "
+            "rule I taught Service Desk and send the quote?",
+            "What is the rule I taught Service Desk about labour and what "
+            "about repair estimates?",
+            "What is the rule I taught Service Desk about labour and also "
+            "what about repair estimates?",
+            "Remind me what I taught Service Desk about labour and then how "
+            "should we show it?",
+            "Remind me what I taught Service Desk about labour then email it?",
+            "Remind me what I taught Service Desk about labour and also email "
+            "it?",
+            "Based on what I taught Service Desk how should we show labour "
+            "and create an estimate?",
+            "Based on what I taught Service Desk how should we show labour "
+            "on repair estimates and what about warranty?",
+            "What is the rule I taught Service Desk about labour? Send it",
+            "/remind me what I taught Service Desk about labour on repair "
+            "estimates",
+        ],
+    )
+    def test_forms_reject_unattributed_action_and_compound(
+        self, env, message,
+    ):
+        before = copy.deepcopy(env.store)
+        assert lookup.is_lesson_lookup(message) is False
+        assert lookup.lookup_lesson(env.db, user=USER, message=message) is None
+        assert env.calls == []
+        assert env.store == before
 
 
 class TestLessonLifecycle:

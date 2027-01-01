@@ -40,9 +40,28 @@ _LOOKUP_RE = re.compile(
     r"^(?:please\s+)?what\s+(?:did\s+i\s+teach|have\s+i\s+taught)\b(?P<rest>.*)$",
     re.IGNORECASE,
 )
+_RULE_LOOKUP_RE = re.compile(
+    r"^(?:please\s+)?(?:"
+    r"what\s+is\s+the\s+rule\s+i\s+taught"
+    r"|remind\s+me\s+what\s+i\s+taught"
+    r")\b(?P<rest>.*)$",
+    re.IGNORECASE,
+)
+_HOW_SHOW_RE = re.compile(
+    r"^(?:please\s+)?how\s+should\s+we\s+show\s+(?P<subject>.+?)\s+"
+    r"according\s+to\s+the\s+rule\s+i\s+taught\s+(?P<target>.+)$",
+    re.IGNORECASE,
+)
+_BASED_SHOW_RE = re.compile(
+    r"^(?:please\s+)?based\s+on\s+what\s+i\s+taught\s+(?P<target>.+?)\s+"
+    r"how\s+should\s+we\s+show\s+(?P<subject>.+)$",
+    re.IGNORECASE,
+)
 _ABOUT_RE = re.compile(r"\s+about(?:\s+|$)", re.IGNORECASE)
 _COMPOUND_QUESTION_RE = re.compile(
-    r"\band\s+(?:what|which|how|when|where|who|why)\b", re.IGNORECASE
+    r"\b(?:and|then|also)\s+(?:(?:also|then)\s+)?"
+    r"(?:what|which|how|when|where|who|why)\b",
+    re.IGNORECASE,
 )
 # A lookup must not swallow a second, action-shaped request.  Only verbs after
 # a conjunction/semicolon count; an action word inside the subject is fine.
@@ -148,21 +167,26 @@ def _parse_lookup(message: Any) -> dict[str, Any] | None:
         return None
     if re.search(r"\.\s+\S", text):
         return None
-    match = _LOOKUP_RE.match(text)
-    if not match:
-        return None
+    match = _LOOKUP_RE.match(text) or _RULE_LOOKUP_RE.match(text)
     if _COMPOUND_QUESTION_RE.search(text) or _COMPOUND_ACTION_RE.search(text):
         return None
-    rest = match.group("rest").strip()
-    if not rest or re.match(r"^about\b", rest, re.IGNORECASE):
-        return None
-    about = _ABOUT_RE.search(rest)
-    if about:
-        target_raw = rest[:about.start()]
-        subject_raw = rest[about.end():].strip()
+    if match:
+        rest = match.group("rest").strip()
+        if not rest or re.match(r"^about\b", rest, re.IGNORECASE):
+            return None
+        about = _ABOUT_RE.search(rest)
+        if about:
+            target_raw = rest[:about.start()]
+            subject_raw = rest[about.end():].strip()
+        else:
+            target_raw = rest
+            subject_raw = ""
     else:
-        target_raw = rest
-        subject_raw = ""
+        match = _HOW_SHOW_RE.match(text) or _BASED_SHOW_RE.match(text)
+        if not match:
+            return None
+        target_raw = match.group("target")
+        subject_raw = match.group("subject").strip()
     target = _clean_target(target_raw)
     if (
         not target or len(target) > _MAX_TARGET_CHARS
