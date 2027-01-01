@@ -12727,9 +12727,17 @@ async def execute_tool_plan(
             if _read_now:
                 plan._result_meta["read_outcomes"] = _read_now
             listing += ingest_note
+            receipt = (
+                f"query='{query}'"
+                if exact_subject is None
+                else (
+                    f"exact subject equality, subject={exact_subject!r}, "
+                    f"matches={len(emails)}"
+                )
+            )
             if read_mode:
                 return _with_grounding(
-                    f"LIVE TOOL RESULTS (outlook.read_emails, query='{query}') — "
+                    f"LIVE TOOL RESULTS (outlook.read_emails, {receipt}) — "
                     f"FULL message bodies (quoted/forwarded thread content "
                     f"included); use these to answer:\n{listing}"
                 )
@@ -12745,7 +12753,7 @@ async def execute_tool_plan(
                 ) if exact_subject is None else None
             ) or _styled_base_section(_graph_styled_fallback(emails))
             return _with_grounding(
-                f"LIVE TOOL RESULTS (outlook.search_emails, query='{query}') — "
+                f"LIVE TOOL RESULTS (outlook.search_emails, {receipt}) — "
                 f"use these to answer:\n{listing}"
                 f"{styled_section}"
             )
