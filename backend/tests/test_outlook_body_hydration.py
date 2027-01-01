@@ -223,7 +223,7 @@ class TestReadIntent:
 
 def test_explicit_subject_search_filters_before_body_hydration():
     from urllib.parse import parse_qs, urlsplit
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, Mock
 
     from integrations.outlook_service import outlook_service
 
@@ -239,13 +239,15 @@ def test_explicit_subject_search_filters_before_body_hydration():
         "body": {"contentType": "text", "content": "Expected synthetic evidence"},
     })
     ordinary_search = AsyncMock(return_value=[unrelated])
+    styled = Mock(return_value={'subject': 'Unrelated cached subject', 'html': '<p>Unrelated cached body</p>'})
     ingested = AsyncMock(return_value=["Unrelated cached synthetic evidence"])
-    plan = ToolPlan(use_tool=True, service="outlook", intent="read", query=subject)
+    plan = ToolPlan(use_tool=True, service="outlook", intent="search", query=subject)
     with (
         patch.object(outlook_service, "_make_graph_request", graph),
         patch.object(outlook_service, "search_emails", ordinary_search),
         patch.object(outlook_service, "get_email_by_id", fetch_body),
         patch.object(planner, "_ingested_mailbox_lines", ingested),
+        patch.object(planner, "_latest_styled_ingested", styled),
     ):
         result = asyncio.run(execute_tool_plan(
             plan, "synthetic-user", context={"message": f'Use the email with exact subject “{subject}”.'},
@@ -258,6 +260,7 @@ def test_explicit_subject_search_filters_before_body_hydration():
     assert "$search" not in params
     ordinary_search.assert_not_awaited()
     ingested.assert_not_awaited()
+    styled.assert_not_called()
     assert [call.kwargs["email_id"] for call in fetch_body.await_args_list] == ["matching"]
     assert "Expected synthetic evidence" in result
     assert "Unrelated" not in result

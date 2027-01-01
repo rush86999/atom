@@ -26656,6 +26656,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                 tenant_id=getattr(
                                     self, "tenant_id", "default"),
                                 context={
+                                    "message": _gate_msg,
                                     "history": planner_history
                                     or history,
                                     # calculation lanes record onto the
@@ -27912,7 +27913,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                                     "agent_id": agent_id,
                                     "conversation_id": session_id,
                                     "execution_id": execution_id,
-                                    "message": message,
+                                    "message": _gate_msg,
                                     "history": (planner_history
                                                 or history or [])[-6:],
                                     "workspace_id": workspace_id,

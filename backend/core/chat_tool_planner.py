@@ -12742,7 +12742,7 @@ async def execute_tool_plan(
             styled_section = _styled_base_section(
                 _latest_styled_ingested(
                     user_id, _candidate_addresses(user_id, query, context)
-                )
+                ) if exact_subject is None else None
             ) or _styled_base_section(_graph_styled_fallback(emails))
             return _with_grounding(
                 f"LIVE TOOL RESULTS (outlook.search_emails, query='{query}') — "
