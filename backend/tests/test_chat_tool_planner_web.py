@@ -1026,3 +1026,580 @@ async def test_provider_and_default_off_paths_unchanged(monkeypatch):
     resolve.assert_not_called()
     get.assert_not_called()
     assert "web_search:" in _catalog_line([], f"read {APPROVED_PAGE}")
+
+
+# ── explicit single public-page-only scope ──────────────────────────────
+
+TERMS_PAGE = "https://example.org/terms"
+PAGE_ONLY_PROMPT = (
+    f"Read this public page {TERMS_PAGE} and report conditions. "
+    "Use only that page. If unavailable say so."
+)
+SYNTHETIC_PAGE_PROMPT = (
+    f"Read this public page {TERMS_PAGE} and list four services. "
+    "Use only that page. Cite the source URL. If unavailable say so. "
+    "Do not submit forms or contact anyone."
+)
+
+
+def _memory_plan():
+    return ToolPlan(
+        use_tool=True, service="memory", intent="search",
+        query="internal policy docs", reason="workspace lookup")
+
+
+async def _plan_with_proposal(proposal, prompt=PAGE_ONLY_PROMPT,
+                              connected=None):
+    from core.chat_tool_planner import plan_tool_use
+
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=proposal)
+    with patch("core.chat_tool_planner.get_connected_services",
+               return_value=["memory"] if connected is None else connected):
+        return await plan_tool_use(prompt, [], "user-1", llm)
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_only_forces_exact_web_fetch_with_provider():
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.use_tool
+    assert plan.service == "web_fetch" and plan.intent == "search"
+    assert plan.query == TERMS_PAGE
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_only_uses_existing_approved_page(monkeypatch):
+    _enable_approved_pages(monkeypatch, [TERMS_PAGE])
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.use_tool
+    assert plan.service == "web_fetch" and plan.intent == "search"
+    assert plan.query == TERMS_PAGE
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_only_declines_unavailable_page(monkeypatch):
+    _enable_approved_pages(monkeypatch, ["https://example.com/about"])
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.use_tool is False
+    assert plan.service is None and plan.query is None
+    assert plan.reason and "web_fetch" in plan.reason
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_only_declines_without_any_provider(monkeypatch):
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.delenv("ATOM_PUBLIC_PAGE_URLS", raising=False)
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.use_tool is False
+    assert plan.reason and "web_fetch" in plan.reason
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_scope_preserves_negated_mixed_and_nonread():
+    from core.chat_tool_planner import (
+        _explicit_single_public_page_only_url,
+        plan_tool_use,
+    )
+
+    mixed_internal_docs_prompt = (
+        f"Read {TERMS_PAGE} and check our internal docs for conflicts. "
+        "Use only that page for the page wording.")
+    prompts = [
+        # Negative read: the page is mentioned, not requested for reading.
+        f"Do not read {TERMS_PAGE}. Use only that page as a citation.",
+        # Negated exclusivity (and a mixed workspace request).
+        (f"Read {TERMS_PAGE} and report conditions, but don't use only "
+         "that page; also search my workspace."),
+        # Mixed workspace + web: page scope must not swallow workspace work.
+        (f"Read {TERMS_PAGE} and search my workspace for related policy. "
+         "Use only that page for the terms."),
+        mixed_internal_docs_prompt,
+        # Drafting / translating tasks with a generic URL mention.
+        (f"Draft an email mentioning {TERMS_PAGE}. "
+         "Use only that page as a style reference."),
+        (f"Translate the page at {TERMS_PAGE} into French using only that page."),
+        (f"Include {TERMS_PAGE} in the draft footer. Use only that page."),
+        # More than one URL is not a single-page scope.
+        (f"Read {TERMS_PAGE} and summarize https://example.org/privacy. "
+         "Use only that page."),
+    ]
+
+    async def _baseline_plan(prompt):
+        llm = MagicMock()
+        llm.generate_structured_response = AsyncMock(return_value=_memory_plan())
+        with patch("core.chat_tool_planner.get_connected_services",
+                   return_value=["memory"]), \
+             patch("core.chat_tool_planner."
+                   "_apply_explicit_single_public_page_scope",
+                   new=lambda plan, message: plan):
+            return await plan_tool_use(prompt, [], "user-1", llm)
+
+    for prompt in prompts:
+        assert _explicit_single_public_page_only_url(prompt) is None, prompt
+        plan = await _plan_with_proposal(_memory_plan(), prompt=prompt)
+        baseline = await _baseline_plan(prompt)
+        assert baseline is not None and baseline.use_tool, prompt
+        assert plan is not None and plan.use_tool, prompt
+        assert plan.service != "web_fetch", prompt
+        assert (plan.service, plan.intent, plan.query) == (
+            baseline.service, baseline.intent, baseline.query), prompt
+
+    # Mixed internal-docs + page request keeps the baseline documents route.
+    plan = await _plan_with_proposal(
+        _memory_plan(), prompt=mixed_internal_docs_prompt)
+    baseline = await _baseline_plan(mixed_internal_docs_prompt)
+    assert baseline is not None and baseline.service == "documents"
+    assert plan is not None and plan.service == "documents"
+    assert plan.query == baseline.query
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_synthetic_prompt_approved_provider_and_absent(
+        monkeypatch):
+    from core.chat_tool_planner import _explicit_single_public_page_only_url
+
+    assert _explicit_single_public_page_only_url(
+        SYNTHETIC_PAGE_PROMPT) == TERMS_PAGE
+
+    # Approved public page (keyless opt-in).
+    _enable_approved_pages(monkeypatch, [TERMS_PAGE])
+    approved = await _plan_with_proposal(
+        _memory_plan(), prompt=SYNTHETIC_PAGE_PROMPT)
+    assert approved is not None and approved.use_tool
+    assert approved.service == "web_fetch" and approved.intent == "search"
+    assert approved.query == TERMS_PAGE
+
+    # Configured web provider (Tavily key), no approved-page opt-in.
+    monkeypatch.delenv("ATOM_PUBLIC_PAGE_URLS", raising=False)
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-key")
+    provider = await _plan_with_proposal(
+        _memory_plan(), prompt=SYNTHETIC_PAGE_PROMPT)
+    assert provider is not None and provider.use_tool
+    assert provider.service == "web_fetch" and provider.intent == "search"
+    assert provider.query == TERMS_PAGE
+
+    # Neither approved nor provider-configured: honest typed decline.
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.delenv("ATOM_PUBLIC_PAGE_URLS", raising=False)
+    absent = await _plan_with_proposal(
+        _memory_plan(), prompt=SYNTHETIC_PAGE_PROMPT)
+    assert absent is not None and absent.use_tool is False
+    assert absent.service is None and absent.query is None
+    assert absent.reason and "web_fetch" in absent.reason
+
+
+# ── explicit single-page scope: ordering + mixed-source vocabulary ──────
+
+WORKDRIVE_MIXED_PROMPT = (
+    f"Read {TERMS_PAGE} and compare it with the contract in WorkDrive. "
+    "Use only that page for public claims."
+)
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_scope_skips_planner_when_resolved():
+    from core.chat_tool_planner import plan_tool_use
+
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock()
+    with patch("core.chat_tool_planner.get_connected_services", return_value=[]):
+        plan = await plan_tool_use(PAGE_ONLY_PROMPT, [], "user-1", llm)
+    assert plan is not None and plan.use_tool
+    assert (plan.service, plan.intent, plan.query) == (
+        "web_fetch", "search", TERMS_PAGE)
+    llm.generate_structured_response.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_scope_precedes_unavailable_and_repair_paths():
+    from core.chat_tool_planner import plan_tool_use
+
+    # Planner unavailable: the fully resolved page request still applies.
+    with patch("core.chat_tool_planner.get_connected_services", return_value=[]):
+        plan = await plan_tool_use(PAGE_ONLY_PROMPT, [], "user-1", None)
+    assert plan is not None and plan.use_tool
+    assert plan.service == "web_fetch" and plan.query == TERMS_PAGE
+
+    # Unavailable-service plan / unrelated repair decline never run first.
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=ToolPlan(
+        use_tool=True, service="zoho_workdrive", intent="search",
+        query="contract", reason="not connected"))
+    repair_decline = ToolPlan(use_tool=False, reason="no tool needed")
+    with patch("core.chat_tool_planner.get_connected_services",
+               return_value=[]), \
+         patch("core.chat_tool_planner._repair_plan_via_llm",
+               new_callable=AsyncMock, return_value=repair_decline) as repair:
+        plan = await plan_tool_use(PAGE_ONLY_PROMPT, [], "user-1", llm)
+    assert plan is not None and plan.use_tool
+    assert plan.service == "web_fetch" and plan.query == TERMS_PAGE
+    llm.generate_structured_response.assert_not_awaited()
+    repair.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_scope_declines_without_planning(monkeypatch):
+    _enable_approved_pages(monkeypatch, ["https://example.com/about"])
+    from core.chat_tool_planner import plan_tool_use
+
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=_memory_plan())
+    with patch("core.chat_tool_planner.get_connected_services", return_value=[]):
+        plan = await plan_tool_use(PAGE_ONLY_PROMPT, [], "user-1", llm)
+    assert plan is not None and plan.use_tool is False
+    assert plan.reason and "web_fetch" in plan.reason
+    llm.generate_structured_response.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_explicit_no_tools_prohibition_precedes_page_scope():
+    from core.chat_tool_planner import plan_tool_use
+
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=_memory_plan())
+    prompt = f"{PAGE_ONLY_PROMPT} Do not use any tools."
+    with patch("core.chat_tool_planner.get_connected_services", return_value=[]):
+        assert await plan_tool_use(prompt, [], "user-1", llm) is None
+    llm.generate_structured_response.assert_not_awaited()
+
+
+def test_mixed_source_comparison_is_not_exclusive_page_scope():
+    from core.chat_tool_planner import _explicit_single_public_page_only_url
+
+    assert _explicit_single_public_page_only_url(
+        WORKDRIVE_MIXED_PROMPT) is None
+    for source in ("WorkDrive", "Zoho WorkDrive", "Salesforce", "Slack",
+                   "Google Drive", "OneDrive", "Dropbox"):
+        prompt = (
+            f"Read {TERMS_PAGE} and compare it with the contract in {source}. "
+            "Use only that page for public claims.")
+        assert _explicit_single_public_page_only_url(prompt) is None, source
+    # Exclusive single-page prompts remain resolved.
+    assert _explicit_single_public_page_only_url(
+        PAGE_ONLY_PROMPT) == TERMS_PAGE
+    assert _explicit_single_public_page_only_url(
+        SYNTHETIC_PAGE_PROMPT) == TERMS_PAGE
+
+
+CALENDAR_PAGE_PROMPT = (
+    "Read https://example.org/events and extract the calendar dates. "
+    "Use only that page."
+)
+
+
+def test_page_only_prompt_catalog_word_does_not_become_another_source():
+    from core.chat_tool_planner import (
+        _explicit_single_public_page_only_url,
+        _requests_other_source,
+    )
+
+    assert not _requests_other_source(CALENDAR_PAGE_PROMPT)
+    assert _explicit_single_public_page_only_url(
+        CALENDAR_PAGE_PROMPT) == "https://example.org/events"
+
+
+@pytest.mark.asyncio
+async def test_page_only_calendar_prompt_plans_exact_web_fetch():
+    plan = await _plan_with_proposal(
+        _memory_plan(), prompt=CALENDAR_PAGE_PROMPT)
+    assert plan is not None and plan.use_tool
+    assert (plan.service, plan.intent, plan.query) == (
+        "web_fetch", "search", "https://example.org/events")
+
+
+def test_real_mixed_source_requests_survive_catalog_evidence_check():
+    from core.chat_tool_planner import _explicit_single_public_page_only_url
+
+    for prompt in (
+        f"Read {TERMS_PAGE} and search Salesforce for the contract. "
+        "Use only that page for the terms.",
+        f"Read {TERMS_PAGE} and check my Google Calendar for conflicts. "
+        "Use only that page for the terms.",
+        f"Read {TERMS_PAGE} and compare it with the calendar in Outlook. "
+        "Use only that page for the terms.",
+        f"Read {TERMS_PAGE} and look in WorkDrive for the contract. "
+        "Use only that page for the terms.",
+        f"Read {TERMS_PAGE} and use Google Drive for the attachments. "
+        "Use only that page for the terms.",
+    ):
+        assert _explicit_single_public_page_only_url(prompt) is None, prompt
+
+
+@pytest.mark.parametrize("verb", ["get", "pull"])
+def test_direct_get_or_pull_service_in_mixed_page_request_is_not_page_scope(
+        verb):
+    from core.chat_tool_planner import (
+        _explicit_single_public_page_only_url,
+        _requests_other_source,
+    )
+
+    prompt = (
+        f"Read {TERMS_PAGE} and {verb} Salesforce opportunities. "
+        "Use only that page for public claims."
+    )
+    assert _requests_other_source(prompt), prompt
+    assert _explicit_single_public_page_only_url(prompt) is None, prompt
+
+
+@pytest.mark.parametrize("verb", ["get", "pull"])
+def test_page_only_get_or_pull_descriptive_calendar_wording_stays_page_only(
+        verb):
+    from core.chat_tool_planner import (
+        _explicit_single_public_page_only_url,
+        _requests_other_source,
+    )
+
+    page = "https://example.org/events"
+    for prompt in (
+        f"Read {page} and {verb} calendar dates. Use only that page.",
+        f"Read {page} and {verb} the calendar dates. Use only that page.",
+    ):
+        assert not _requests_other_source(prompt), prompt
+        assert _explicit_single_public_page_only_url(prompt) == page, prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verb", ["get", "pull"])
+async def test_direct_get_or_pull_mixed_prompt_matches_unscoped_baseline(
+        verb):
+    from core.chat_tool_planner import plan_tool_use
+
+    prompt = (
+        f"Read {TERMS_PAGE} and {verb} Salesforce opportunities. "
+        "Use only that page for public claims."
+    )
+    proposal = ToolPlan(
+        use_tool=True, service="salesforce", intent="search",
+        query="opportunities", reason="Salesforce lookup")
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=proposal)
+    with patch("core.chat_tool_planner.get_connected_services",
+               return_value=["salesforce"]), \
+         patch("core.chat_tool_planner."
+               "_apply_explicit_single_public_page_scope",
+               new=lambda plan, message: plan):
+        baseline = await plan_tool_use(prompt, [], "user-1", llm)
+    plan = await _plan_with_proposal(
+        proposal, prompt=prompt, connected=["salesforce"])
+    assert baseline is not None and baseline.use_tool
+    assert plan is not None and plan.use_tool
+    assert (plan.service, plan.intent, plan.query) == (
+        baseline.service, baseline.intent, baseline.query)
+    assert plan.service != "web_fetch"
+
+
+# ── explicit single-page scope through executor ─────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("context", [None, {}])
+async def test_explicit_single_page_failed_fetch_is_visible_without_search(
+        context):
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.service == "web_fetch"
+    fetch = AsyncMock(return_value={
+        "url": TERMS_PAGE, "content": "", "error": "Could not fetch: 403"})
+    search = AsyncMock(return_value={
+        "answer": "Search must not be used for scoped page reads.",
+        "results": [{"title": "Elsewhere", "url": "https://example.org/else",
+                     "content": "wrong source"}],
+    })
+    with patch("integrations.mcp_service.mcp_service.web_fetch", new=fetch), \
+         patch("integrations.mcp_service.mcp_service.web_search", new=search):
+        block = await execute_tool_plan(plan, "user-1", context=context)
+    assert block and TERMS_PAGE in block
+    assert "page unreadable" in block.lower()
+    assert "unavailable" in block.lower()
+    assert "403" in block
+    assert "Search must not be used" not in block
+    assert "wrong source" not in block
+    fetch.assert_awaited_once_with(TERMS_PAGE, "default")
+    search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_accepts_matching_page_without_context():
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.service == "web_fetch"
+    fetch = AsyncMock(return_value={
+        "url": TERMS_PAGE,
+        "content": "Terms page: returns accepted within 30 days.",
+        "source": "tavily_extract",
+    })
+    search = AsyncMock()
+    with patch("integrations.mcp_service.mcp_service.web_fetch", new=fetch), \
+         patch("integrations.mcp_service.mcp_service.web_search", new=search):
+        block = await execute_tool_plan(plan, "user-1", context=None)
+    assert block and TERMS_PAGE in block
+    assert "returns accepted within 30 days" in block
+    assert "page unreadable" not in block.lower()
+    fetch.assert_awaited_once_with(TERMS_PAGE, "default")
+    search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_rejects_mismatched_final_url():
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.service == "web_fetch"
+    fetch = AsyncMock(return_value={
+        "url": "https://example.org/other",
+        "content": "WRONG PAGE BODY",
+        "source": "tavily_extract",
+    })
+    search = AsyncMock(return_value={
+        "answer": "Search must not be used for scoped page reads.",
+        "results": [{"title": "Elsewhere", "url": "https://example.org/else",
+                     "content": "wrong source"}],
+    })
+    with patch("integrations.mcp_service.mcp_service.web_fetch", new=fetch), \
+         patch("integrations.mcp_service.mcp_service.web_search", new=search):
+        block = await execute_tool_plan(plan, "user-1", context={})
+    assert block and TERMS_PAGE in block
+    assert "mismatch" in block.lower()
+    assert "unavailable" in block.lower()
+    assert "WRONG PAGE BODY" not in block
+    assert "Search must not be used" not in block
+    fetch.assert_awaited_once_with(TERMS_PAGE, "default")
+    search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unscoped_web_fetch_still_falls_back_to_search():
+    plan = ToolPlan(
+        use_tool=True, service="web_fetch", intent="search", query=TERMS_PAGE)
+    fetch = AsyncMock(return_value={
+        "url": TERMS_PAGE, "content": "", "error": "Could not fetch: 403"})
+    search = AsyncMock(return_value={
+        "answer": "Ordinary search fallback still works.",
+        "results": [{"title": "Terms", "url": TERMS_PAGE,
+                     "content": "Snippet text"}],
+    })
+    with patch("integrations.mcp_service.mcp_service.web_fetch", new=fetch), \
+         patch("integrations.mcp_service.mcp_service.web_search", new=search):
+        block = await execute_tool_plan(plan, "user-1", context={})
+    assert block
+    assert "web_fetch→web_search fallback" in block
+    assert "Ordinary search fallback still works." in block
+    assert "403" in block
+    fetch.assert_awaited_once_with(TERMS_PAGE, "default")
+    search.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_unscoped_web_fetch_accepts_provider_final_url():
+    plan = ToolPlan(
+        use_tool=True, service="web_fetch", intent="search", query=TERMS_PAGE)
+    fetch = AsyncMock(return_value={
+        "url": "https://example.org/landing",
+        "content": "Unscoped provider page text.",
+    })
+    search = AsyncMock()
+    with patch("integrations.mcp_service.mcp_service.web_fetch", new=fetch), \
+         patch("integrations.mcp_service.mcp_service.web_search", new=search):
+        block = await execute_tool_plan(plan, "user-1", context={})
+    assert block and "Unscoped provider page text." in block
+    search.assert_not_awaited()
+
+
+# ── real MCPService.web_fetch provenance through planner execution ───────
+
+
+def _mocked_tavily_client(results):
+    """Minimal httpx.AsyncClient stand-in for Tavily extract responses."""
+    class _Response:
+        status_code = 200
+
+        def json(self):
+            return {"results": results}
+
+    class _Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return _Response()
+
+        async def get(self, *args, **kwargs):
+            raise RuntimeError("direct fetch disabled in this test")
+
+    return _Client
+
+
+@pytest.mark.asyncio
+async def test_real_mcp_web_fetch_preserves_extracted_result_url():
+    from integrations.mcp_service import MCPService
+
+    extracted_url = "https://example.org/redirected-events"
+    client = _mocked_tavily_client([{
+        "url": extracted_url,
+        "raw_content": "Events page: January 12, February 9.",
+    }])
+    with patch("integrations.mcp_service.httpx.AsyncClient", client):
+        fetched = await MCPService().web_fetch(TERMS_PAGE, None)
+    assert fetched["url"] == extracted_url
+    assert fetched["source"] == "tavily_extract"
+    assert "January 12" in fetched["content"]
+
+
+@pytest.mark.asyncio
+async def test_real_mcp_web_fetch_rejects_provider_result_without_source_url():
+    from integrations.mcp_service import MCPService
+
+    client = _mocked_tavily_client([{
+        "raw_content": "UNATTRIBUTED PAGE BODY",
+    }])
+    with patch("integrations.mcp_service.httpx.AsyncClient", client):
+        fetched = await MCPService().web_fetch(TERMS_PAGE, None)
+    assert "UNATTRIBUTED PAGE BODY" not in str(fetched.get("content") or "")
+    assert fetched.get("error")
+
+
+@pytest.mark.asyncio
+async def test_explicit_page_planner_rejects_real_mcp_extract_wrong_page():
+    from core.chat_tool_planner import execute_tool_plan
+
+    plan = await _plan_with_proposal(_memory_plan())
+    client = _mocked_tavily_client([{
+        "url": "https://example.org/other",
+        "raw_content": "WRONG PAGE BODY",
+    }])
+    with patch("integrations.mcp_service.httpx.AsyncClient", client), \
+         patch("integrations.mcp_service.get_byok_manager",
+               return_value=MagicMock(get_tenant_api_key=MagicMock(
+                   return_value=None))), \
+         patch("integrations.mcp_service.mcp_service.web_search",
+               new=AsyncMock()) as search:
+        block = await execute_tool_plan(plan, "user-1", context={})
+    assert block and TERMS_PAGE in block
+    assert "mismatch" in block.lower()
+    assert "page unreadable" in block.lower()
+    assert "WRONG PAGE BODY" not in block
+    search.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_explicit_page_planner_rejects_missing_or_wrong_page_source():
+    plan = await _plan_with_proposal(_memory_plan())
+    for payload in (
+        {"url": TERMS_PAGE, "content": "UNATTRIBUTED PAGE BODY"},
+        {"url": TERMS_PAGE, "content": "SEARCH SNIPPET BODY",
+         "source": "web_search"},
+    ):
+        fetch = AsyncMock(return_value=payload)
+        search = AsyncMock()
+        with patch("integrations.mcp_service.mcp_service.web_fetch",
+                   new=fetch), \
+             patch("integrations.mcp_service.mcp_service.web_search",
+                   new=search):
+            block = await execute_tool_plan(plan, "user-1", context={})
+        assert block and TERMS_PAGE in block
+        assert "mismatch" in block.lower()
+        assert "page unreadable" in block.lower()
+        assert payload["content"] not in block
+        search.assert_not_awaited()

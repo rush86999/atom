@@ -1312,8 +1312,9 @@ Rules:
 # "web research lead's bandsaw … compare it to our bandsaw" got use_tool=false
 # from the planner and the reply claimed the agent had no research ability.
 _NEGATED_WEB_RESEARCH_RE = re.compile(
-    r"\b(?:no|not|don'?t|do\s*not|doesn'?t|never|without|skip(?:ping)?|"
-    r"avoid|stop|except|instead\s+of)\b[^.!?;]{0,30}$",
+    r"\b(?:no|not|don['’]?t|do\s*not|doesn['’]?t|didn['’]?t|"
+    r"shouldn['’]?t|won['’]?t|can['’]?t|cannot|never|without|"
+    r"skip(?:ping)?|avoid|stop|except|instead\s+of)\b[^.!?;]{0,30}$",
     re.IGNORECASE,
 )
 _EXPLICIT_WEB_RESEARCH_RE = re.compile(
@@ -1325,19 +1326,66 @@ _EXPLICIT_WEB_RESEARCH_RE = re.compile(
     r"|\bonline\s+research\b",
     re.IGNORECASE,
 )
+# Direct imperatives naming the public web (or "research the web for ..."),
+# anchored to the start of a sentence so discussion of the technique
+# ("explain how to research the public web", "... a public website") does
+# not trigger the floor. "public website" never matches `public\s+web\b`.
+_DIRECT_WEB_RESEARCH_COMMAND_RE = re.compile(
+    r"(?:^|[.!?]\s+|\n)\s*"
+    r"(?:(?:please|kindly)\s+)?"
+    r"(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?"
+    r"((?:research|search)\s+the\s+public\s+web\b"
+    r"|research\s+the\s+web\s+for\b)",
+    re.IGNORECASE,
+)
+_WEB_RESEARCH_DISCUSSION_RE = re.compile(
+    r"\bhow\s+to\b[^.!?;]{0,30}$"
+    r"|\b(?:explain(?:ing)?|describ(?:e|ing)|discuss(?:ing)?|"
+    r"learn(?:ing)?|understand(?:ing)?|write|writing|talk(?:ing)?)"
+    r"\s+(?:about\s+)?$"
+    r"|\bwhat\s+(?:is|are)\s+(?:(?:public|online|the)\s+)?$",
+    re.IGNORECASE,
+)
+_WEB_RESEARCH_CLAUSE_BOUNDARY_RE = re.compile(
+    r"[,;.!?\n]|\b(?:and\s+)?then\b", re.IGNORECASE)
+
+
+def _web_research_discussion_prefix(text: str, start: int) -> str:
+    """Only the current clause can mark this mention as discussion.
+
+    Comma-enclosed asides are parentheticals, not clause breaks: in
+    "Explain how to, for example, search the web for sources" the "how to"
+    still governs the mention after ", for example,". Drop those asides
+    before locating the real clause boundary so discussion stays discussion.
+    """
+    before = text[max(0, start - 40):start]
+    before = re.sub(r",\s*[^,;!?\n]{1,40}?,\s*", " ", before)
+    cuts = [
+        m.end() for m in _WEB_RESEARCH_CLAUSE_BOUNDARY_RE.finditer(before)]
+    return before[cuts[-1]:] if cuts else before
 
 
 def _explicit_web_research_requested(message: str) -> bool:
     """True when the user's message itself instructs web research, and the
     mention is not negated ("don't web research" / "no web research" must
-    NOT trigger the floor)."""
+    NOT trigger the floor). Curly apostrophes are normalized so negations
+    like "don’t search the web" are preserved."""
     if not message:
         return False
-    for m in _EXPLICIT_WEB_RESEARCH_RE.finditer(message):
-        before = message[max(0, m.start() - 40):m.start()]
-        if _NEGATED_WEB_RESEARCH_RE.search(before):
-            continue
-        return True
+    text = str(message).replace("\u2019", "'").replace(
+        "\u2018", "'").replace("\u02bc", "'")
+    for pattern, group in (
+            (_EXPLICIT_WEB_RESEARCH_RE, 0),
+            (_DIRECT_WEB_RESEARCH_COMMAND_RE, 1)):
+        for m in pattern.finditer(text):
+            start = m.start(group)
+            before = text[max(0, start - 40):start]
+            if _NEGATED_WEB_RESEARCH_RE.search(before):
+                continue
+            if _WEB_RESEARCH_DISCUSSION_RE.search(
+                    _web_research_discussion_prefix(text, start)):
+                continue
+            return True
     return False
 
 
@@ -2085,6 +2133,424 @@ def _gate_approved_public_page_plan(
     return plan
 
 
+# ── Explicit single public-page scope ───────────────────────────────────
+# A message that explicitly asks to READ one URL and restricts the source to
+# that page ("use only that page") must not fall through to a workspace plan.
+# This gate only constrains the FINAL plan. Availability is still owned by the
+# existing approved-public-page and configured-web-provider mechanisms; when
+# web_fetch is not already allowed, the scope is declined honestly rather than
+# widened to internal sources or by enabling a provider/approval.
+_PAGE_SCOPE_DET = (
+    r"(?:that|this|the|linked|provided|above|given|same|public|attached)"
+)
+_PAGE_SCOPE_NOUN = (
+    r"(?:pages?|urls?|links?|sites?|websites?|web\s*pages?|webpages?|sources?)"
+)
+_PAGE_SCOPE_EXCLUSIVE_RES = (
+    re.compile(
+        rf"\bonly\s+(?:on\s+|from\s+)?{_PAGE_SCOPE_DET}\s+"
+        rf"(?:[\w-]+\s+){{0,2}}{_PAGE_SCOPE_NOUN}\b",
+        re.IGNORECASE),
+    re.compile(
+        rf"\bonly\s+(?:use|using|read|reading|open|fetch|consult|"
+        rf"rely\s+on|based\s+on)\s+(?:on\s+|from\s+)?{_PAGE_SCOPE_DET}\s+"
+        rf"(?:[\w-]+\s+){{0,2}}{_PAGE_SCOPE_NOUN}\b",
+        re.IGNORECASE),
+    re.compile(
+        rf"\b{_PAGE_SCOPE_DET}\s+(?:[\w-]+\s+){{0,2}}{_PAGE_SCOPE_NOUN}\s+"
+        r"(?:only|alone|exclusively)\b",
+        re.IGNORECASE),
+    re.compile(
+        rf"\b(?:based\s+)?(?:solely|exclusively)\s+(?:on|from|upon|using)\s+"
+        rf"{_PAGE_SCOPE_DET}\s+(?:[\w-]+\s+){{0,2}}{_PAGE_SCOPE_NOUN}\b",
+        re.IGNORECASE),
+    re.compile(
+        rf"\b(?:limit|restrict|confine)\s+(?:yourself\s+|the\s+"
+        rf"(?:answer|response)\s+|answers?\s+|responses?\s+)?to\s+"
+        rf"(?:only\s+)?{_PAGE_SCOPE_DET}\s+(?:[\w-]+\s+){{0,2}}"
+        rf"{_PAGE_SCOPE_NOUN}\b",
+        re.IGNORECASE),
+    re.compile(
+        r"\bonly\s+(?:on\s+|from\s+|at\s+)?https?://",
+        re.IGNORECASE),
+    re.compile(
+        r"\b(?:do\s+not|don['’]?t|never|without|no)\s+"
+        r"(?:use|using|search|searching|check|checking|read|reading|"
+        r"consult|consulting|include|including|draw\s+on|look\s+at)?\s*"
+        r"(?:any\s+)?(?:other|additional|external|separate|internal|"
+        r"workspace)\s+(?:sources?|pages?|urls?|links?|sites?|websites?|"
+        r"documents?|docs?|files?|records?|data|results?)\b",
+        re.IGNORECASE),
+    re.compile(
+        rf"\b{_PAGE_SCOPE_DET}\s+(?:[\w-]+\s+){{0,2}}{_PAGE_SCOPE_NOUN}\s+"
+        r"and\s+nothing\s+else\b",
+        re.IGNORECASE),
+    re.compile(
+        rf"\b(?:the\s+)?only\s+source\s+(?:is|being)\s+"
+        rf"{_PAGE_SCOPE_DET}\s+(?:[\w-]+\s+){{0,2}}{_PAGE_SCOPE_NOUN}\b",
+        re.IGNORECASE),
+)
+_LOCAL_NEGATION_RE = re.compile(
+    r"\b(?:no|not|never|don['’]?t|do\s+not|doesn['’]?t|does\s+not|"
+    r"didn['’]?t|did\s+not|without|avoid|skip|stop|refrain\s+from|"
+    r"instead\s+of|rather\s+than)\b[^.!?;\n]{0,30}$",
+    re.IGNORECASE,
+)
+_PAGE_READ_ACTION_RE = re.compile(
+    r"\b(?:read|open|fetch|retrieve|visit|access|load|browse|review|"
+    r"summari[sz]e|inspect|examine|consult|parse|extract|quote|check|"
+    r"scan|analy[sz]e|report|look\s+(?:at|through|over)|go\s+through|"
+    r"pull\s+(?:up|from))\b",
+    re.IGNORECASE,
+)
+_PAGE_READ_OTHER_TARGET_RE = re.compile(
+    r"\b(?:draft|e-?mails?|messages?|letters?|memos?|notes?|documents?|"
+    r"docs?|files?|spreadsheets?|workbooks?|sentences?|paragraphs?|"
+    r"translations?|polic(?:y|ies)|workspace|memory|inbox|mailbox|"
+    r"records?)\b",
+    re.IGNORECASE,
+)
+_DRAFT_TRANSLATE_TASK_RE = re.compile(
+    r"\b(?:draft|drafting|compose|composing|translate|translating|"
+    r"translation|rewrite|rewriting|rephrase|rephrasing|paraphrase|"
+    r"paraphrasing|proofread|write\s+(?:a|an|the|me\s+a))\b",
+    re.IGNORECASE,
+)
+_NEGATED_OTHER_SOURCE_RE = re.compile(
+    r"\b(?:do\s+not|don['’]?t|never|without|no)\s+"
+    r"(?:(?:use|using|search|searching|check|checking|read|reading|"
+    r"consult|consulting|include|including|draw\s+on|look\s+at)\s+)?"
+    r"(?:any\s+)?(?:the\s+)?"
+    r"(?:(?:other|additional|external|separate|internal|workspace|our|my|"
+    r"company)\s+){0,2}"
+    r"(?:sources?|pages?|urls?|links?|sites?|websites?|documents?|docs?|"
+    r"files?|records?|e-?mails?|notes?|workspace|memory|polic(?:y|ies)|"
+    r"spreadsheets?|workbooks?)\b",
+    re.IGNORECASE,
+)
+_OTHER_SOURCE_GENERIC = (
+    r"workspace|memory"
+    r"|internal\s+(?:docs?|documents?|files?|records?|e-?mails?|"
+    r"notes?|knowledge|data|polic(?:y|ies)|sources?)"
+    r"|(?:our|my|company)\s+(?:internal\s+)?(?:docs?|documents?|"
+    r"files?|records?|e-?mails?|notes?|knowledge|data|polic(?:y|ies)|"
+    r"spreadsheets?|workbooks?|inbox|mailbox|workspace)"
+    r"|datasets?|spreadsheets?|workbooks?"
+)
+_OTHER_SOURCE_RE_CACHE: Optional[re.Pattern] = None
+_CATALOG_SOURCE_RE_CACHE: Optional[re.Pattern] = None
+
+#: Catalog aliases that are also ordinary page words. A direct `get`/`pull`
+#: aimed at one of these alone ("get calendar dates") describes PAGE CONTENT,
+#: not a request for the connected integration; explicit service names
+#: ("Google Calendar", "Salesforce") still count as a second source.
+_GENERIC_DIRECT_SOURCE_ALIASES = frozenset({
+    "calendar", "drive", "crm", "mail", "chat", "books", "inventory",
+    "search", "fetch", "memory", "documents", "datasets",
+})
+
+
+def _shared_source_terms() -> set:
+    """Source names from the planner's shared catalog/service vocabulary."""
+    terms = set(_SERVICE_DESCRIPTIONS) | set(_INTENT_ACTIONS)
+    for group in (
+        _STORAGE_SERVICES, _COMMUNICATION_SERVICES, _MAILBOX_SERVICES,
+        _ITEM_SEARCH_SERVICES, _LOCAL_STORE_SERVICES,
+        tuple(_PROVIDER_ALIASES), tuple(_PROVIDER_ALIASES.values()),
+    ):
+        terms.update(group)
+    try:
+        from integrations.universal_integration_service import (
+            SEARCHABLE_SERVICES,
+        )
+        terms.update(SEARCHABLE_SERVICES)
+    except Exception:  # noqa: BLE001 — planner's own sets still cover sources
+        pass
+    excluded = {"", "default", *_PLATFORM_SERVICES}
+    out = set()
+    for term in terms:
+        text = str(term or "").strip().lower()
+        if text and text not in excluded:
+            out.add(text)
+    return out
+
+
+def _shared_source_alternation(include_generic_aliases: bool = True) -> str:
+    variants = set()
+    for term in _shared_source_terms():
+        parts = [p for p in re.split(r"[_\-\s]+", term) if p]
+        if not parts:
+            continue
+        spellings = [parts, parts[1:]] if len(parts) > 1 else [parts]
+        for chosen in spellings:
+            if not chosen:
+                continue
+            if (not include_generic_aliases and all(
+                    part in _GENERIC_DIRECT_SOURCE_ALIASES
+                    for part in chosen)):
+                continue
+            variants.add(" ".join(chosen))
+            variants.add("".join(chosen))
+        if (include_generic_aliases or not all(
+                part in _GENERIC_DIRECT_SOURCE_ALIASES for part in parts)):
+            variants.add(term)
+    return "|".join(
+        r"\s+".join(re.escape(part) for part in variant.split())
+        for variant in sorted(variants, key=len, reverse=True)
+    )
+
+
+def _other_source_request_re() -> re.Pattern:
+    global _OTHER_SOURCE_RE_CACHE  # noqa: PLW0603
+    if _OTHER_SOURCE_RE_CACHE is None:
+        pattern = (
+            r"\b(?:search|check|look\s+(?:up|in|through|at)|read|open|"
+            r"consult|query|use|using|include|compare|combine|"
+            r"cross[- ]?check|draw\s+on|summari[sz]e|extract|pull|get)\b"
+            r"[^.!?;\n]{0,80}\b(?:"
+            + _OTHER_SOURCE_GENERIC + r")\b"
+        )
+        _OTHER_SOURCE_RE_CACHE = re.compile(pattern, re.IGNORECASE)
+    return _OTHER_SOURCE_RE_CACHE
+
+
+def _catalog_source_mention_re() -> re.Pattern:
+    """A catalog SERVICE name counts as a second source only when the wording
+    actually frames it as one.
+
+    Bare catalog vocabulary is not evidence of another source: "Read <page>
+    and extract the calendar dates. Use only that page." mentions "calendar"
+    only because it is a word in the page-content ask, not because Google
+    Calendar is requested. Match a catalog name only behind source evidence:
+    a location/prepositional frame ("in WorkDrive", "from Salesforce"), a
+    possessive/connected frame ("my calendar", "our Salesforce"), or a direct
+    request aimed at the service ("search Salesforce", "check Google Drive").
+    Real mixed-source requests keep matching; ordinary page words do not.
+    """
+    global _CATALOG_SOURCE_RE_CACHE  # noqa: PLW0603
+    if _CATALOG_SOURCE_RE_CACHE is None:
+        catalog = _shared_source_alternation()
+        direct_catalog = _shared_source_alternation(
+            include_generic_aliases=False)
+        evidence = (
+            r"(?:in|from|on|inside|within|via|using|with|against|through|"
+            r"across|into|to|at)\s+"
+            r"(?:(?:the|my|our|your|their|a|an)\s+)?(?:connected\s+)?"
+            r"|\b(?:my|our|your|their|connected)\s+"
+            r"|\b(?:search|check|consult|query|open|cross[- ]?check|"
+            r"look\s+(?:in|inside|through)|pull\s+from)\s+"
+            r"(?:(?:the|my|our|your|their|a|an)\s+)?"
+        )
+        pattern = (
+            # A request verb somewhere in the sentence, followed by an
+            # evidence frame directly introducing the catalog service.
+            r"\b(?:search|check|look\s+(?:up|in|through|at)|read|open|"
+            r"consult|query|use|using|include|compare|combine|"
+            r"cross[- ]?check|draw\s+on|summari[sz]e|extract|pull|get)\b"
+            r"[^.!?;\n]{0,80}?(?:"
+            + evidence
+            + r")(?:"
+            + catalog
+            + r")\b"
+            # Or a direct source request with no earlier request verb.
+            r"|\b(?:search|check|consult|query|open|cross[- ]?check|"
+            r"look\s+(?:in|inside|through)|pull\s+from|use|using|include|"
+            r"compare|combine|read|summari[sz]e|draw\s+on)\s+"
+            r"(?:(?:my|our|your|their|connected)\s+)?(?:"
+            + catalog
+            + r")\b"
+            # Direct get/pull aimed at an explicit service name ("get
+            # Salesforce opportunities", "pull WorkDrive files") is a
+            # second-source request. Restricted to non-generic service
+            # names so descriptive page wording ("get calendar dates")
+            # stays page content, not Google Calendar.
+            r"|\b(?:get|pull)\s+"
+            r"(?:(?:the|my|our|your|their|connected)\s+)?(?:"
+            + direct_catalog
+            + r")\b"
+        )
+        _CATALOG_SOURCE_RE_CACHE = re.compile(pattern, re.IGNORECASE)
+    return _CATALOG_SOURCE_RE_CACHE
+
+
+def _negated_near(text: str, start: int) -> bool:
+    before = text[:start]
+    cut = max((before.rfind(ch) for ch in ".!?;\n,"), default=-1)
+    clause = before[cut + 1:][-40:]
+    return bool(_LOCAL_NEGATION_RE.search(clause))
+
+
+def _has_explicit_exclusive_source_instruction(message: str) -> bool:
+    for rx in _PAGE_SCOPE_EXCLUSIVE_RES:
+        for match in rx.finditer(message):
+            if _negated_near(message, match.start()):
+                continue
+            return True
+    return False
+
+
+def _requests_other_source(message: str) -> bool:
+    scrubbed = re.sub(r"https?://\S+", " URL ", message or "",
+                      flags=re.IGNORECASE)
+    scrubbed = _NEGATED_OTHER_SOURCE_RE.sub(" ", scrubbed)
+    for sentence in re.split(r"[.!?;\n]+", scrubbed):
+        for request_re in (
+                _other_source_request_re(), _catalog_source_mention_re()):
+            for match in request_re.finditer(sentence):
+                if _negated_near(sentence, match.start()):
+                    continue
+                return True
+    return False
+
+
+def _message_has_positive_page_read(message: str, url: str) -> bool:
+    if _DRAFT_TRANSLATE_TASK_RE.search(message):
+        return False
+    for found in re.finditer(re.escape(url), message):
+        before = message[:found.start()]
+        boundary = max((before.rfind(ch) for ch in ".!?;\n"), default=-1)
+        prefix = before[boundary + 1:][-220:]
+        for match in _PAGE_READ_ACTION_RE.finditer(prefix):
+            if _negated_near(prefix, match.start()):
+                continue
+            between = prefix[match.end():]
+            if _PAGE_READ_OTHER_TARGET_RE.search(between):
+                continue
+            return True
+        after = message[found.end():]
+        cut = len(after)
+        for idx, ch in enumerate(after):
+            if ch in ".!?;\n":
+                cut = idx
+                break
+        suffix = after[:cut][:160]
+        match = re.match(
+            r"^\s*(?:[-—–:,;]\s*)?(?:(?:please|then|and|also)\s+)*"
+            r"(?P<verb>read|open|fetch|retrieve|visit|summari[sz]e|review|"
+            r"inspect|extract|quote|check|report)\b",
+            suffix, re.IGNORECASE)
+        if match:
+            verb_start = match.start("verb")
+            if _LOCAL_NEGATION_RE.search(suffix[max(0, verb_start - 35):
+                                                verb_start]):
+                continue
+            tail = suffix[match.end("verb"):]
+            if _PAGE_READ_OTHER_TARGET_RE.search(tail[:80]):
+                continue
+            return True
+    return False
+
+
+def _explicit_single_public_page_only_url(
+    message: Optional[str],
+) -> Optional[str]:
+    if not isinstance(message, str) or not message:
+        return None
+    try:
+        from core.approved_public_pages import urls_in_text
+
+        found = urls_in_text(message)
+    except Exception:  # noqa: BLE001 — scope gate is best-effort
+        return None
+    unique = list(dict.fromkeys(found))
+    if len(unique) != 1:
+        return None
+    url = unique[0]
+    if not _message_has_positive_page_read(message, url):
+        return None
+    if not _has_explicit_exclusive_source_instruction(message):
+        return None
+    if _requests_other_source(message):
+        return None
+    return url
+
+
+def _web_fetch_allowed_for_message(message: str) -> bool:
+    try:
+        return "web_fetch" in _available_platform_services(message)
+    except Exception:  # noqa: BLE001 — never expand availability
+        return False
+
+
+_EXPLICIT_PAGE_SCOPE_BASIS = "explicit-page-scope"
+# Provenance values a page-reading leg may stamp on page evidence. Missing or
+# non-page sources (e.g. a search snippet) cannot satisfy an exact-page scope.
+_PAGE_EVIDENCE_SOURCES = frozenset({
+    "tavily_extract", "direct_fetch", "approved_public_page",
+})
+
+
+def _apply_explicit_single_public_page_scope(
+    plan: Optional[ToolPlan], message: str,
+) -> Optional[ToolPlan]:
+    """Constrain an explicit single-page-only read to exact web_fetch.
+
+    The URL must already be allowed by the existing approved-public-page list
+    or a configured web provider. Otherwise return a typed decline with an
+    honest reason; never widen to workspace/internal sources.
+    """
+    url = _explicit_single_public_page_only_url(message)
+    if not url:
+        return plan
+    if _web_fetch_allowed_for_message(message):
+        reason = (
+            "explicit single-page scope: use only the requested public page "
+            f"via web_fetch ({url})")
+        if plan is None:
+            plan = ToolPlan()
+        plan.use_tool = True
+        plan.service = "web_fetch"
+        plan.intent = "search"
+        plan.query = url
+        plan.reason = reason
+        plan.relevance_verdict = "relevant"
+        plan.relevance_basis = _EXPLICIT_PAGE_SCOPE_BASIS
+        return plan
+    reason = (
+        f"explicit single-page scope requested for {url}, but web_fetch is "
+        "unavailable for that URL (not available: not an approved public "
+        "page and no web provider is configured); declining rather than "
+        "using other sources")
+    if plan is None:
+        plan = ToolPlan()
+    plan.use_tool = False
+    plan.service = None
+    plan.intent = "search"
+    plan.query = None
+    plan.reason = reason
+    plan.relevance_verdict = None
+    plan.relevance_basis = None
+    return plan
+
+
+def _explicit_single_page_scope_target(
+    plan: Optional[ToolPlan], query: Optional[str],
+    context: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Exact URL for a plan carrying the latest turn's single-page scope.
+
+    The scope gate stores it on existing plan fields so execution keeps the
+    constraint without needing context. A current context message is only a
+    fallback; prior-turn history is deliberately not consulted.
+    """
+    if getattr(plan, "service", None) != "web_fetch":
+        return None
+    reason = str(getattr(plan, "reason", "") or "")
+    if (getattr(plan, "relevance_basis", None) == _EXPLICIT_PAGE_SCOPE_BASIS
+            or reason.startswith("explicit single-page scope")):
+        target = str(query or "").strip()
+        if target:
+            return target
+    message = (
+        str((context or {}).get("message") or "").strip()
+        if isinstance(context, dict) else "")
+    if message:
+        url = _explicit_single_public_page_only_url(message)
+        if url:
+            return url
+    return None
+
+
 async def plan_tool_use(
     message: str,
     history: List[Dict[str, Any]],
@@ -2124,6 +2590,24 @@ async def plan_tool_use(
     if _explicit_no_tools_requested(message):
         # Explicit prohibition wins before discovery or any LLM work.
         return None
+    # An explicit single-page-only read is fully resolved here (exact
+    # web_fetch, or the existing honest typed decline). Apply it before the
+    # planner call and before every planner return path — repair declines,
+    # unavailable providers/services and invalid proposals must not bypass it.
+    _scoped_page_plan = _apply_explicit_single_public_page_scope(None, message)
+    if _scoped_page_plan is not None:
+        try:
+            _scoped_meta = getattr(_scoped_page_plan, "_result_meta", None)
+            if not isinstance(_scoped_meta, dict):
+                _scoped_meta = {}
+                _scoped_page_plan._result_meta = _scoped_meta
+            _scoped_meta.setdefault("planning", {
+                "source": "explicit_public_page_scope",
+                "recovered": True,
+            })
+        except Exception:  # noqa: BLE001 — provenance must not break planning
+            pass
+        return _scoped_page_plan
     if llm_service is None:
         return None
     connected = get_connected_services(user_id)
@@ -2390,7 +2874,9 @@ async def plan_tool_use(
                                or "required_read_floor"),
                     recovered=True)
     if plan is None:
-        return None
+        plan = _apply_explicit_single_public_page_scope(None, message)
+        if plan is None:
+            return None
     if plan.use_tool:
         platform_services = (
             _available_platform_services(message)
@@ -2642,6 +3128,10 @@ async def plan_tool_use(
     # Keyless approved-page mode: gate AFTER every repair/floor so the final
     # query is exactly the requested approved URL; invented URLs are rejected.
     plan = _gate_approved_public_page_plan(plan, message)
+    # Explicit single-page-only reads are constrained last, after every repair,
+    # floor, calculation override and keyless gate: exact web_fetch when the
+    # URL/provider is already allowed, otherwise an honest typed decline.
+    plan = _apply_explicit_single_public_page_scope(plan, message)
     if plan is None:
         return None
 
@@ -11225,6 +11715,15 @@ def _approved_page_error_block(url: Optional[str], error: str) -> str:
     )
 
 
+def _explicit_page_unavailable_block(url: str, error: str) -> str:
+    return _with_grounding(
+        f"LIVE TOOL RESULTS (web_fetch, url={url}): page unreadable — "
+        f"{str(error or 'page unavailable')[:240]}; the requested page is "
+        "unavailable and the explicit single-page scope was not widened to "
+        "search"
+    )
+
+
 def _extract_public_page_text(html: str, fallback) -> str:
     """Prefer visible main/article text on HTML pages, else generic text."""
     import re
@@ -11752,6 +12251,12 @@ async def execute_tool_plan(
             return await _mailbox_ingest_block(service, user_id, query, context)
         return await _integration_ingest_block(service, user_id, query, context)
 
+    # Preserve an explicit single-page-only scope through execution. The
+    # planner stores it on existing plan fields; context is not required.
+    _page_scope_url = _explicit_single_page_scope_target(plan, query, context)
+    if _page_scope_url:
+        query = _page_scope_url
+
     # KEYLESS APPROVED PUBLIC PAGE: before any query rewrite, re-check the
     # exact configured URL and read it with a direct, bounded GET only.
     if service == "web_fetch" and not os.getenv("TAVILY_API_KEY"):
@@ -11782,7 +12287,7 @@ async def execute_tool_plan(
                 f"{_content[:6000]}"
             )
 
-    if service in ("web_search", "web_fetch"):
+    if service in ("web_search", "web_fetch") and not _page_scope_url:
         try:
             from core.intelligent_search import build_search_query
 
@@ -12010,9 +12515,44 @@ async def execute_tool_plan(
                 )
 
             # web_fetch: read the page; when unreadable, degrade to search.
-            res = await _mcp.web_fetch(query, tenant_id)
+            # An explicit single-page scope is preserved through execution:
+            # never widen to search, and reject a different final URL.
+            try:
+                res = await _mcp.web_fetch(query, tenant_id)
+            except Exception as fetch_err:
+                if not _page_scope_url:
+                    raise
+                logger.warning(
+                    f"explicit-scope web_fetch failed: {fetch_err}")
+                return _explicit_page_unavailable_block(
+                    _page_scope_url, f"{type(fetch_err).__name__}: {fetch_err}")
+            if _page_scope_url and not isinstance(res, dict):
+                res = {}
             err = str(res.get("error") or "").strip()
             content = str(res.get("content") or "").strip()
+            if _page_scope_url:
+                if not content:
+                    return _explicit_page_unavailable_block(
+                        _page_scope_url, err or "no readable text extracted")
+                actual_url = str(res.get("url") or "").strip()
+                if actual_url != _page_scope_url:
+                    return _explicit_page_unavailable_block(
+                        _page_scope_url,
+                        "source mismatch: expected "
+                        f"{_page_scope_url}, received "
+                        f"{actual_url or 'no matching URL'}")
+                evidence_source = str(res.get("source") or "").strip()
+                if evidence_source not in _PAGE_EVIDENCE_SOURCES:
+                    return _explicit_page_unavailable_block(
+                        _page_scope_url,
+                        "source mismatch: page evidence is missing a "
+                        "recognized page-reading source"
+                        + (f" (received {evidence_source!r})"
+                           if evidence_source else " (missing source)"))
+                return _with_grounding(
+                    f"LIVE TOOL RESULTS (web_fetch, url={_page_scope_url}) — the actual "
+                    f"content of this website; use it to answer:\n{content[:6000]}"
+                )
             if not content:
                 # Site unreadable (bot-blocked 403, JS-only page, offline) —
                 # a web_search about the same company usually still answers

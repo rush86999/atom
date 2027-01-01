@@ -47,6 +47,68 @@ def test_detector_fires_on_common_phrasings():
     assert _explicit_web_research_requested("research it over the web")
 
 
+def test_detector_fires_on_direct_public_web_imperatives():
+    assert _explicit_web_research_requested(
+        "Research the public web using only the official product help center")
+    assert _explicit_web_research_requested(
+        "Search the public web for the Hydmech DM10 specifications")
+    assert _explicit_web_research_requested(
+        "Research the web for the Hydmech DM10 specifications")
+    assert _explicit_web_research_requested(
+        "Please research the public web using only the official product "
+        "help center")
+
+
+def test_detector_ignores_web_research_discussion_and_public_website():
+    assert not _explicit_web_research_requested(
+        "Explain how to research the public web")
+    assert not _explicit_web_research_requested(
+        "Explain how to research the public web or public website")
+    assert not _explicit_web_research_requested(
+        "Explain how to research a public website")
+    assert not _explicit_web_research_requested(
+        "Explain how to search the web for bandsaw specs")
+    assert not _explicit_web_research_requested(
+        "What is public web research?")
+
+
+def test_detector_ignores_discussion_with_parenthetical_commas():
+    assert not _explicit_web_research_requested(
+        "Explain how to, for example, search the web for sources.")
+    assert not _explicit_web_research_requested(
+        "Explain how to, in practice, search the web for sources.")
+    assert not _explicit_web_research_requested(
+        "Explain how to, e.g., search the web for sources.")
+    # A real command after a completed discussion clause still fires.
+    assert _explicit_web_research_requested(
+        "Explain how to install it, then search the web for current "
+        "instructions.")
+
+
+@pytest.mark.asyncio
+async def test_parenthetical_discussion_keeps_declined_plan_without_tool_call():
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=_declined())
+    with patch("core.chat_tool_planner.get_connected_services",
+               return_value=[]), \
+         patch("core.chat_tool_planner._repair_plan_via_llm",
+               new_callable=AsyncMock) as repair:
+        result = await plan_tool_use(
+            "Explain how to, for example, search the web for sources.",
+            [], "u1", llm)
+    assert result is not None and result.use_tool is False
+    repair.assert_not_awaited()
+
+
+def test_detector_fires_after_discussion_clause():
+    assert _explicit_web_research_requested(
+        "Explain how to install it, then search the web for current "
+        "instructions.")
+    assert _explicit_web_research_requested(
+        "Explain how to install it then search the web for current "
+        "instructions.")
+
+
 def test_detector_ignores_negated_instructions():
     assert not _explicit_web_research_requested(
         "don't web research, just use the file in WorkDrive")
@@ -54,6 +116,17 @@ def test_detector_ignores_negated_instructions():
         "no web research needed, answer from memory")
     assert not _explicit_web_research_requested(
         "without web research, draft the reply from the catalog")
+
+
+def test_detector_preserves_curly_apostrophe_negation():
+    assert not _explicit_web_research_requested(
+        "don\u2019t web research, just use the file in WorkDrive")
+    assert not _explicit_web_research_requested(
+        "don\u2019t search the web for bandsaw specs")
+    assert not _explicit_web_research_requested(
+        "don\u2019t research the public web using the help center")
+    assert not _explicit_web_research_requested(
+        "Don\u2019t search the public web for bandsaw specs")
 
 
 def test_detector_ignores_non_web_research_asks():
@@ -85,6 +158,29 @@ async def test_declined_plan_on_explicit_ask_gets_llm_repair():
                new_callable=AsyncMock, return_value=repaired) as repair:
         result = await plan_tool_use(
             "web research the lead's bandsaw hydmech.com DM-10 and compare",
+            [], "u1", llm)
+    assert result is repaired
+    repair.assert_awaited_once()
+    assert "EXPLICITLY asked for web research" in repair.call_args.args[1]
+
+
+@pytest.mark.asyncio
+async def test_declined_plan_on_direct_public_web_ask_gets_llm_repair():
+    """A direct public-web imperative recovers through the repair pass and
+    keeps the repaired web query unchanged."""
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=_declined())
+    repaired = ToolPlan(
+        use_tool=True, service="web_search", intent="search",
+        query="synthetic public query official help center",
+        reason="explicit public web ask")
+    with patch("core.chat_tool_planner.get_connected_services",
+               return_value=[]), \
+         patch("core.chat_tool_planner._repair_plan_via_llm",
+               new_callable=AsyncMock, return_value=repaired) as repair:
+        result = await plan_tool_use(
+            "Research the public web using only the official product help "
+            "center for the synthetic public query",
             [], "u1", llm)
     assert result is repaired
     repair.assert_awaited_once()
@@ -360,6 +456,27 @@ async def test_floor_skips_llm_repair_when_provider_gave_no_plan():
             "web research the lead's bandsaw and compare to ours", [], "u1",
             llm)
     assert result is not None and result.service == "web_search"
+    repair.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_public_web_ask_recovers_when_provider_unavailable():
+    """No decision from the provider on a direct public-web imperative ->
+    deterministic web_search rung with no extra repair call."""
+    llm = MagicMock()
+    with patch("core.chat_tool_planner._structured_with_fallback",
+               new_callable=AsyncMock, return_value=None), \
+         patch("core.chat_tool_planner.get_connected_services",
+               return_value=[]), \
+         patch("core.chat_tool_planner._repair_plan_via_llm",
+               new_callable=AsyncMock) as repair:
+        result = await plan_tool_use(
+            "Search the public web for the synthetic public query",
+            [{"message": "synthetic public query official help center"}],
+            "u1", llm)
+    assert result is not None and result.use_tool
+    assert result.service == "web_search"
+    assert "synthetic" in (result.query or "").lower()
     repair.assert_not_awaited()
 
 
