@@ -268,6 +268,110 @@ describe('TeachingNotice goal scope', () => {
 });
 
 /**
+ * A suggested / needs_agent notice is not saved yet, and the inline save has
+ * no goal scope to send — so saving a goal-scoped one would silently widen it
+ * to global. Block that save (explicit or inferred scope) with an explanation
+ * and no network call; global notices keep their normal editable save.
+ */
+describe('TeachingNotice goal-scoped save guard', () => {
+  const goalSuggested = (overrides: Partial<TeachingNoticeData> = {}) => notice({
+    scope: 'goal',
+    goal_id: 'g1',
+    goal_title: 'Acme quote',
+    ...overrides,
+  });
+
+  it('blocks saving a goal-scoped suggestion and explains why without calling teachAgent', () => {
+    render(<TeachingNotice notice={goalSuggested()} />);
+
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+    expect(screen.getByTestId('teaching-goal-save-blocked')).toHaveTextContent(/goal/i);
+    expect(screen.getByTestId('teaching-goal-save-blocked')).toHaveTextContent(/global/i);
+    const save = screen.getByTestId('teaching-save');
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(mockTeach).not.toHaveBeenCalled();
+    expect(screen.getByTestId('teaching-suggestion')).toBeInTheDocument();
+  });
+
+  it('blocks inferred goal-scoped suggestions even after editing the lesson text', () => {
+    render(<TeachingNotice notice={goalSuggested({ goal_inferred: true })} />);
+
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('inferred');
+    expect(screen.getByTestId('teaching-save')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'Edited goal-scoped lesson' },
+    });
+    expect(screen.getByTestId('teaching-save')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    expect(mockTeach).not.toHaveBeenCalled();
+  });
+
+  it('blocks saving a goal-scoped needs_agent notice from every agent option', () => {
+    render(<TeachingNotice notice={notice({
+      status: 'needs_agent',
+      agent: undefined,
+      scope: 'goal',
+      goal_id: 'g1',
+      goal_title: 'Acme quote',
+      goal_inferred: true,
+      message: 'Pick one below.',
+      agents: [
+        { id: 'a1', name: 'Sales Assistant', status: 'student' },
+        { id: 'a2', name: 'Finance Intern', status: 'intern' },
+      ],
+    })} />);
+
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('inferred');
+    expect(screen.getByTestId('teaching-goal-save-blocked')).toHaveTextContent(/global/i);
+    for (const id of ['a1', 'a2']) {
+      const option = screen.getByTestId(`teaching-agent-option-${id}`);
+      expect(option).toBeDisabled();
+      fireEvent.click(option);
+    }
+    expect(mockTeach).not.toHaveBeenCalled();
+  });
+
+  it('still allows a global suggested lesson to be edited and saved globally', async () => {
+    render(<TeachingNotice notice={notice({ scope: 'global' })} />);
+
+    expect(screen.queryByTestId('teaching-goal-save-blocked')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'Close the books on the fifth business day' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledWith(
+      'a1', 'Close the books on the fifth business day', undefined, undefined,
+    ));
+    expect(await screen.findByTestId('teaching-saved')).toBeInTheDocument();
+  });
+
+  it('keeps an already saved goal-scoped lesson and its explicit widen action intact', async () => {
+    mockIsSupervisor = true;
+    render(<TeachingNotice notice={notice({
+      status: 'saved',
+      message: '✓ Learned — scoped to this goal.',
+      teaching_point_id: 'tp-1',
+      scope: 'goal',
+      goal_id: 'g1',
+      goal_title: 'Acme quote',
+    })} />);
+
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+    expect(screen.queryByTestId('teaching-goal-save-blocked')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('teaching-widen'));
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledWith(
+      'a1', 'Always CC the lead on quotes',
+    ));
+    expect(screen.getByTestId('teaching-undo')).toBeInTheDocument();
+  });
+});
+
+/**
  * Inline correction and recipient/scope clarity. A detected business fact can
  * be corrected before it becomes a permanent lesson, but only the explicit
  * Save lesson action writes; cancel, dismiss, blank input, and typing do not.

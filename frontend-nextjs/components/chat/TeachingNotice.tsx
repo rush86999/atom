@@ -96,6 +96,13 @@ function _goalScopeLabel(notice: TeachingNoticeData): string {
   return notice.goal_title ? `this goal: ${notice.goal_title}` : 'this goal only';
 }
 
+function _isGoalScoped(notice: TeachingNoticeData): boolean {
+  return notice.scope === 'goal' || Boolean(notice.goal_inferred);
+}
+
+const GOAL_SCOPE_BLOCKED_MESSAGE =
+  'This lesson is scoped to this goal — saving it here would make it global, so saving is blocked.';
+
 export function TeachingNotice({ notice, onTaught, className }: TeachingNoticeProps) {
   const [current, setCurrent] = useState<TeachingNoticeData>(notice);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -162,6 +169,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
   const save = async (agentId: string, rawLesson: string = current.lesson) => {
     const lessonToSave = rawLesson.trim();
     if (!agentId || !lessonToSave || busyId !== null || submittingRef.current) return;
+    if (_isGoalScoped(current)) return;
 
     submittingRef.current = true;
     setBusyId(agentId);
@@ -234,7 +242,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
     const savedLearner = _agentLabel(current.agent);
     return (
       <div
-        className={`mt-2 max-w-full break-words rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-50 ${className || ''}`}
+        className={`mt-2 max-w-full break-words rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-50 ${className || ''}`}
         role="status"
         data-testid="teaching-saved"
       >
@@ -336,8 +344,9 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
     const hasAgent = Boolean(current.agent?.id);
     const learner = _agentLabel(current.agent);
     const busy = busyId !== null;
-    const canSaveCurrent = hasAgent && current.lesson.trim().length > 0 && !busy;
-    const canSaveDraft = hasAgent && draft.trim().length > 0 && !busy;
+    const goalScoped = _isGoalScoped(current);
+    const canSaveCurrent = hasAgent && current.lesson.trim().length > 0 && !busy && !goalScoped;
+    const canSaveDraft = hasAgent && draft.trim().length > 0 && !busy && !goalScoped;
 
     const startEdit = () => {
       setDraft(current.lesson);
@@ -361,7 +370,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
 
     return (
       <div
-        className={`mt-2 max-w-full rounded-lg border border-sky-300 bg-sky-50 px-3 py-2.5 text-sm text-sky-950 dark:border-sky-700 dark:bg-sky-950/60 dark:text-sky-50 ${className || ''}`}
+        className={`mt-2 max-w-full rounded-lg border border-sky-300 bg-sky-50 px-3 py-2.5 text-sm text-sky-950 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-50 ${className || ''}`}
         data-testid="teaching-suggestion"
       >
         <div className="break-words text-sm font-semibold">Save as a permanent lesson?</div>
@@ -377,7 +386,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             )}
           </span>
           <span aria-hidden="true" className="text-sky-800 dark:text-sky-100">·</span>
-          {current.scope === 'goal' ? (
+          {goalScoped ? (
             <span className={SKY_BADGE} data-testid="teaching-scope">
               {_goalScopeLabel(current)}
               {current.goal_inferred ? ' (inferred)' : ''}
@@ -388,6 +397,15 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             </span>
           )}
         </div>
+        {goalScoped && (
+          <div
+            className="mt-1.5 whitespace-pre-wrap break-words text-sm text-sky-900 dark:text-sky-100 [overflow-wrap:anywhere]"
+            role="status"
+            data-testid="teaching-goal-save-blocked"
+          >
+            {GOAL_SCOPE_BLOCKED_MESSAGE}
+          </div>
+        )}
         {editing ? (
           <div className="mt-2">
             <label
@@ -405,7 +423,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
               disabled={busy}
               autoFocus
               aria-describedby={`${lessonInputId}-hint`}
-              className="mt-1 block w-full min-w-0 rounded-md border border-sky-400 bg-white px-3 py-2 text-sm leading-5 text-sky-950 shadow-sm placeholder:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 focus-visible:ring-offset-sky-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-sky-500 dark:bg-sky-950/70 dark:text-sky-50 dark:placeholder:text-sky-200 dark:focus-visible:ring-sky-200 dark:focus-visible:ring-offset-sky-950"
+              className="mt-1 block w-full min-w-0 rounded-md border border-sky-400 bg-white px-3 py-2 text-base leading-5 text-sky-950 shadow-sm placeholder:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 focus-visible:ring-offset-sky-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-sky-500 dark:bg-sky-950/70 dark:text-sky-50 dark:placeholder:text-sky-200 dark:focus-visible:ring-sky-200 dark:focus-visible:ring-offset-sky-950"
             />
             <p
               id={`${lessonInputId}-hint`}
@@ -486,9 +504,10 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
   }
 
   if (current.status === 'needs_agent') {
+    const goalScoped = _isGoalScoped(current);
     return (
       <div
-        className={`mt-2 max-w-full break-words rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-50 ${className || ''}`}
+        className={`mt-2 max-w-full break-words rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-50 ${className || ''}`}
         role="status"
         data-testid="teaching-needs-agent"
       >
@@ -500,9 +519,19 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             className="inline-block max-w-full whitespace-normal break-words rounded bg-amber-100 px-1.5 py-0.5 text-sm font-medium text-amber-900 dark:bg-amber-900/70 dark:text-amber-50"
             data-testid="teaching-scope"
           >
-            {_globalScopeLabel()}
+            {goalScoped
+              ? `${_goalScopeLabel(current)}${current.goal_inferred ? ' (inferred)' : ''}`
+              : _globalScopeLabel()}
           </span>
         </div>
+        {goalScoped && (
+          <div
+            className="mt-1.5 whitespace-pre-wrap break-words text-sm text-amber-900 dark:text-amber-100 [overflow-wrap:anywhere]"
+            data-testid="teaching-goal-save-blocked"
+          >
+            {GOAL_SCOPE_BLOCKED_MESSAGE}
+          </div>
+        )}
         {current.lesson ? (
           <div className="mt-1 whitespace-pre-wrap break-words text-sm italic [overflow-wrap:anywhere]">
             &quot;{current.lesson}&quot;
@@ -517,7 +546,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
                 size="sm"
                 variant="outline"
                 className={`border-amber-300 bg-white text-amber-950 hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-50 dark:hover:bg-amber-900/60 ${AMBER_CONTROL}`}
-                disabled={busyId !== null}
+                disabled={busyId !== null || goalScoped}
                 onClick={() => save(agent.id, current.lesson)}
                 data-testid={`teaching-agent-option-${agent.id}`}
               >
