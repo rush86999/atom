@@ -531,6 +531,19 @@ def _legacy_failed_single_registered_read_step(
     return operation_id
 
 
+def legacy_failed_single_registered_read_operation_id(
+        record: Dict[str, Any],
+        assignment: Dict[str, Any]) -> Optional[str]:
+    """Resolve a stale legacy failed single read without mutating state."""
+    if not isinstance(record, dict) or not isinstance(assignment, dict):
+        return None
+    steps = assignment.get("steps") or []
+    if not isinstance(steps, list) or len(steps) != 1:
+        return None
+    return _legacy_failed_single_registered_read_step(
+        record, assignment, steps[0])
+
+
 def _step_attempt_limit(assignment, step):
     """Effective attempt ceiling, honouring the assignment's budget."""
     return int(

@@ -283,14 +283,14 @@ graph TD
     A[Push to main] --> B[CI Workflow]
     B --> C{Tests Pass?}
     C -->|No| D[Fail CI]
-    C -->|Yes| Approval[Authorize staging delivery]
+    C -->|Yes| Approval[Authorize staging<br/>delivery]
     Approval --> E[Build Docker Image]
     E --> F[Push to Registry]
     F --> G[Deploy to Staging]
     G --> H{Smoke Tests Pass?}
-    H -->|No| I[Configured recovery procedure]
-    H -->|Yes| J[Deployment Complete]
-    I --> R[Deployment failed; verify recovery]
+    H -->|No| I[Configured<br/>recovery procedure]
+    H -->|Yes| J[Deployment<br/>complete]
+    I --> R[Deployment failed<br/>Verify recovery]
 ```
 
 ### Step-by-Step Procedure
@@ -391,14 +391,14 @@ graph TD
     B --> C[Deploy to Production]
     C --> D[Canary 10%]
     D --> E{Error Rate OK?}
-    E -->|No| F[Deployment failed; configured recovery]
+    E -->|No| F[Deployment failed<br/>Configured recovery]
     E -->|Yes| G[Canary 50%]
     G --> H{Error Rate OK?}
     H -->|No| F
     H -->|Yes| I[Canary 100%]
     I --> J{Smoke Tests Pass?}
     J -->|No| F
-    J -->|Yes| K[Deployment Complete]
+    J -->|Yes| K[Deployment<br/>complete]
 ```
 
 ### Step-by-Step Procedure

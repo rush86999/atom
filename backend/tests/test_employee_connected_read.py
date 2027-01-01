@@ -881,6 +881,23 @@ def test_unlinked_review_arithmetic_survives_retry_in_public_history(
         assert persisted["status"] == "running"
         if legacy_state == "stale-detached":
             assert persisted["steps"][0]["operation_id"] is None
+
+    detail = client.get(f"/api/assignments/{run_id}")
+    assert detail.status_code == 200, detail.text
+    projected_status = detail.json()["assignment"]["status"]
+    assert projected_status == "failed"
+    lifecycle = route_env["lifecycle"]
+    before_list = copy.deepcopy(lifecycle.get_task(run_id))
+    listed = client.get("/api/assignments?include_terminal=true")
+    assert listed.status_code == 200, listed.text
+    listed_item, = [
+        item for item in listed.json() if item["run_id"] == run_id]
+    assert listed_item["assignment"]["state"] == projected_status
+    after_list = lifecycle.get_task(run_id)
+    assert after_list["task_version"] == before_list["task_version"]
+    assert after_list["assignment"] == before_list["assignment"]
+    assert after_list["operations"] == before_list["operations"]
+
     step, = start.json()["assignment"]["assignment"]["steps"]
     assert step["status"] == "failed"
     assert step["failure"]["message"].endswith(
@@ -1797,6 +1814,18 @@ def test_ambiguous_legacy_failed_read_stays_unresolved(
         not operation.get("resolution")
         for operation in payload["operations"])
     assert len(reads) == 3
+
+    listed = client.get("/api/assignments?include_terminal=true")
+    assert listed.status_code == 200, listed.text
+    listed_item, = [
+        item for item in listed.json() if item["run_id"] == run_id]
+    assert listed_item["assignment"]["state"] == (
+        payload["assignment"]["status"])
+    assert listed_item["assignment"]["state"] == "running"
+    after_list = lifecycle.get_task(run_id)
+    assert after_list["task_version"] == retained["task_version"]
+    assert after_list["assignment"] == retained["assignment"]
+    assert after_list["operations"] == retained["operations"]
 
     disposition_path = (
         f"/api/assignments/{run_id}/disposition/{step['step_id']}")

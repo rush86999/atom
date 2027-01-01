@@ -1,6 +1,6 @@
 # GitHub Actions reference
 
-Source cut: `167c995699cce6b303518fd3be15957b9bb16136`. This reference describes
+Source cut: `d1705eaeb27cdff00f26c29244be502642b78154`. This reference describes
 checked-in workflow definitions, not a report that every run or every app goal
 has passed. Recheck the YAML and exact commit's
 [Actions](https://github.com/rush86999/atom/actions) when the implementation
@@ -47,8 +47,11 @@ flowchart TB
   quick["quickstart"]
   core["backend-core: shared-DB S1/S2"]
   coreisolated["backend-core-isolated"]
+  balanced["backend-core-balanced"]
   extra["backend-core-extra"]
+  extramiddle["backend-core-extra-middle"]
   extraisolated["backend-core-extra-isolated"]
+  extratail["backend-core-extra-tail"]
   oracle["backend-oracle"]
   docker["backend-docker"]
   backend["backend-tests"]
@@ -57,8 +60,11 @@ flowchart TB
   install --> quick
   core --> backend
   coreisolated --> backend
+  balanced --> backend
   extra --> backend
+  extramiddle --> backend
   extraisolated --> backend
+  extratail --> backend
   oracle --> backend
   docker --> backend
 ```
@@ -71,11 +77,14 @@ flowchart TB
 | `quickstart` | Aggregate all install entries; `always()` runs the result check and explicitly refuses a non-success matrix result. |
 | `backend-core` | The shared-resource cohort: every `sqlite:///test_ci.db` step (S1), every step with no explicit `DATABASE_URL` that resolves to `backend/test_integration.db` (S2), the lane-preservation contract and the remaining un-isolated controls listed in the YAML. It does not run or certify every repository test. |
 | `backend-core-isolated` | The T/U-class core steps that declare their own absolute `runner.temp` state or a unique scratch database filename. `MINI-03` and its real-process record restart stay adjacent here. |
-| `backend-core-extra` | First contiguous shard of the original extra-lane order (15 steps, ending at the shared email-draft controls). |
-| `backend-core-extra-isolated` | Remaining 29 contiguous extra-lane steps, ending with the whole-file generic approved-material consumption controls and the owner-scoped audit evidence and correction controls. |
+| `backend-core-balanced` | Focused controls for qualified models, workflow events, reviewed lesson corrections, never-autonomous task baskets and Canvas authority. |
+| `backend-core-extra` | The first backend extra lane. Its current test selections are listed in `ci.yml`. |
+| `backend-core-extra-middle` | Canvas Office export and shared email draft controls, plus controlled coordination checks. |
+| `backend-core-extra-isolated` | Extra tests with isolated state. See the named steps in `ci.yml` for current coverage. |
+| `backend-core-extra-tail` | Additional isolated controls, including specialist collaboration authority. |
 | `backend-oracle` | Explicit oracle/governance/consumer boundary selections in the YAML. This does not close whole-app ORACLE coverage. |
 | `backend-docker` | Hosted real-Docker acceptance for reviewed executable skills: the focused unit test plus the full-service service-restart journey. The container path has no host fallback, `ATOM_REQUIRE_DOCKER_SANDBOX=1` makes an unavailable daemon fail, and the step fails closed unless the emitted receipt proves a real `skill_*` container and a durable receipt re-read after the service restart. |
-| `backend-tests` | Aggregate all six backend lanes (`backend-core`, `backend-core-isolated`, `backend-core-extra`, `backend-core-extra-isolated`, `backend-oracle`, `backend-docker`); `always()` plus explicit result checks require every lane to succeed. |
+| `backend-tests` | Aggregate all nine backend lanes shown above. Explicit result checks require every lane to succeed. |
 | `e2e-journey` | Boot the backend and frontend and run the selected API/browser journeys. See the gating distinctions below. |
 | `frontend-typecheck` | Install frontend dependencies, attempt the web type check, and run the named frontend regression tests plus the menu bar companion install, strict TypeScript/Vite build and Jest controls. The web type-check step itself is currently best-effort; the companion build is gating. |
 
@@ -125,7 +134,7 @@ immutable fixtures (`ci_backend_before_parallel.json`,
   with `always()`. Missing screenshots do not imply successful browser coverage.
 - Backend tests and app boots use runner-owned scratch database paths specified
   in the YAML. Do not point reproduction scripts at a developer or production DB.
-- `backend-tests` is green only when every one of the six backend lanes returns
+- `backend-tests` is green only when every one of the nine backend lanes returns
   `success`. `always()` keeps the aggregate running after a failure, and the
   explicit result checks refuse `failure`, `cancelled`, `skipped` and an empty
   result. A shard that never starts keeps the aggregate pending rather than

@@ -71,6 +71,78 @@ const colLetter = (idx: number): string => {
     return s;
 };
 
+// Compare the document a snapshot actually represents, not transport extras
+// like the rendered preview HTML. A docx user save preserves paragraphs/tables
+// while changing text + file identity; agent edits can change any of them.
+const sameSourceIdentity = (a: OfficeFileContent, b: OfficeFileContent): boolean => {
+    const identityOf = (snap: OfficeFileContent) => {
+        const raw = snap.source_identity as Record<string, unknown> | undefined;
+        if (!raw || typeof raw !== "object") return null;
+        const fileName = typeof raw.file_name === "string" ? raw.file_name : undefined;
+        const sha256 = typeof raw.sha256 === "string" ? raw.sha256
+            : typeof raw.file_sha256 === "string" ? raw.file_sha256 : undefined;
+        const size = typeof raw.size === "number" ? raw.size
+            : typeof raw.file_size === "number" ? raw.file_size : undefined;
+        if (fileName === undefined && sha256 === undefined && size === undefined) return null;
+        return { fileName, sha256, size };
+    };
+    const ia = identityOf(a);
+    const ib = identityOf(b);
+    if (!ia || !ib) return true;
+    if (ia.fileName !== undefined && ib.fileName !== undefined && ia.fileName !== ib.fileName) return false;
+    if (ia.sha256 !== undefined && ib.sha256 !== undefined && ia.sha256 !== ib.sha256) return false;
+    if (ia.size !== undefined && ib.size !== undefined && ia.size !== ib.size) return false;
+    return true;
+};
+
+const sameParagraphs = (
+    a: NonNullable<OfficeFileContent["paragraphs"]>,
+    b: NonNullable<OfficeFileContent["paragraphs"]>,
+): boolean => {
+    const normalize = (paragraphs: NonNullable<OfficeFileContent["paragraphs"]>) =>
+        paragraphs
+            .map((p, i) => ({ index: p.index ?? i, text: p.text ?? "", style: p.style }))
+            .sort((p, q) => p.index - q.index);
+    const pa = normalize(a);
+    const pb = normalize(b);
+    return pa.length === pb.length && pa.every((p, i) => {
+        const q = pb[i];
+        return p.index === q.index
+            && p.text === q.text
+            && (p.style === undefined || q.style === undefined || p.style === q.style);
+    });
+};
+
+const sameTables = (
+    a: NonNullable<OfficeFileContent["tables"]>,
+    b: NonNullable<OfficeFileContent["tables"]>,
+): boolean => {
+    const normalize = (tables: NonNullable<OfficeFileContent["tables"]>) =>
+        tables
+            .map((table, i) => ({
+                index: table.index ?? i,
+                rows: (table.rows || []).map((row) =>
+                    (row || []).map((cell) => (cell == null ? "" : String(cell)))
+                ),
+            }))
+            .sort((p, q) => p.index - q.index);
+    return JSON.stringify(normalize(a)) === JSON.stringify(normalize(b));
+};
+
+const isSameOfficeDocument = (a: OfficeFileContent | null, b: OfficeFileContent | null): boolean => {
+    if (!a || !b) return false;
+    if (a.format && b.format && a.format !== b.format) return false;
+    const pathA = a.file_path || a.office_file || "";
+    const pathB = b.file_path || b.office_file || "";
+    if (pathA && pathB && pathA !== pathB) return false;
+    if ((a.text ?? "") !== (b.text ?? "")) return false;
+    if (a.paragraphs !== undefined && b.paragraphs !== undefined
+        && !sameParagraphs(a.paragraphs, b.paragraphs)) return false;
+    if (a.tables !== undefined && b.tables !== undefined
+        && !sameTables(a.tables, b.tables)) return false;
+    return sameSourceIdentity(a, b);
+};
+
 export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }: OfficeFileCanvasProps) {
     const filePath = data.file_path || data.office_file || "";
     const format = data.format || filePath.split(".").pop() || "";
@@ -78,6 +150,12 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
     const [content, setContent] = useState<OfficeFileContent>(data);
     // Queued snapshot that arrived while the user was mid-edit.
     const [pending, setPending] = useState<OfficeFileContent | null>(null);
+    const contentRef = useRef(content);
+    contentRef.current = content;
+    const pendingRef = useRef<OfficeFileContent | null>(null);
+    // Last docx snapshot the backend confirmed for a user save, used to drop
+    // both the in-flight WS echo and a delayed copy arriving during the next edit.
+    const lastConfirmedDocSnapshotRef = useRef<OfficeFileContent | null>(null);
     const [agentNotice, setAgentNotice] = useState(false);
     const [savingKeys, setSavingKeys] = useState<Set<string>>(new Set());
     const [error, setError] = useState<string | null>(null);
@@ -87,6 +165,19 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
     // Docx full-text editor state (commits as one `document` edit on blur/save).
     const [docText, setDocText] = useState<string>(data.text ?? "");
     const [docDirty, setDocDirty] = useState(false);
+    const [docSavingText, setDocSavingText] = useState<string | null>(null);
+    // Refs make blur/click ordering and in-flight saves observe the latest
+    // local text synchronously, without waiting for a React render.
+    const docTextRef = useRef(docText);
+    const docDirtyRef = useRef(false);
+    const docEditSeqRef = useRef(0);
+    const docActiveSaveRef = useRef<{ text: string; promise: Promise<void> } | null>(null);
+    const docPendingSaveRef = useRef(false);
+    const snapshotEpochRef = useRef(0);
+    const pendingVersionRef = useRef(0);
+    const docPendingManualRef = useRef(false);
+    const contentHtmlRef = useRef(content.html);
+    contentHtmlRef.current = content.html;
 
     // Active sheet for xlsx.
     const [activeSheet, setActiveSheet] = useState<string>(data.active_sheet || data.sheets?.[0]?.name || "");
@@ -190,13 +281,17 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                             while (lines.length < p.index) lines.push("");
                             lines[p.index] = p.text;
                         }
+                        const hydratedText = lines.join("\n");
                         setContent((prev) => ({
                             ...prev,
-                            text: lines.join("\n"),
+                            text: hydratedText,
                             tables: res.data?.tables || [],
                             source_identity: res.data?.source_identity,
                         }));
-                        setDocText(lines.join("\n"));
+                        if (!docDirtyRef.current) {
+                            docTextRef.current = hydratedText;
+                            setDocText(hydratedText);
+                        }
                     }
                 } else if (format === "pptx") {
                     const res = await apiClient.get("/api/v1/office/pptx", {
@@ -233,16 +328,40 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
     // Apply incoming snapshots (new `data` prop from WS / present), unless the
     // user has uncommitted work in a field — then queue + notify instead.
     const applySnapshot = useCallback((snap: OfficeFileContent) => {
+        snapshotEpochRef.current += 1;
+        contentRef.current = snap;
         setContent(snap);
-        setDocText(snap.text ?? "");
+        const nextText = snap.text ?? "";
+        docTextRef.current = nextText;
+        setDocText(nextText);
+        docDirtyRef.current = false;
         setDocDirty(false);
         if (snap.active_sheet) setActiveSheet(snap.active_sheet);
         else if (!snap.active_sheet && snap.sheets?.[0]) setActiveSheet((prev) => prev || snap.sheets![0].name);
     }, []);
 
+    const clearPending = useCallback(() => {
+        pendingRef.current = null;
+        docPendingManualRef.current = false;
+        setPending(null);
+        setAgentNotice(false);
+    }, []);
+
     useEffect(() => {
-        const midEdit = focusedRef.current !== null || docDirty;
+        const midEdit = focusedRef.current !== null || docDirtyRef.current || docDirty;
         if (midEdit) {
+            if (
+                format === "docx"
+                && lastConfirmedDocSnapshotRef.current
+                && isSameOfficeDocument(data, lastConfirmedDocSnapshotRef.current)
+            ) {
+                // A delayed echo of our own confirmed save is not an agent edit.
+                return;
+            }
+            pendingVersionRef.current += 1;
+            docPendingManualRef.current =
+                format === "docx" && docActiveSaveRef.current !== null;
+            pendingRef.current = data;
             setPending(data);
             setAgentNotice(true);
         } else {
@@ -253,11 +372,16 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
 
     const releaseFocus = () => {
         focusedRef.current = null;
-        // Apply a queued agent snapshot once the user is out of edit mode.
-        if (pending && !docDirty) {
+        // Apply a queued agent snapshot once the user is out of edit mode and
+        // no document save is still in flight.
+        if (
+            pending
+            && !docDirtyRef.current
+            && !docActiveSaveRef.current
+            && !(format === "docx" && docPendingManualRef.current)
+        ) {
             applySnapshot(pending);
-            setPending(null);
-            setAgentNotice(false);
+            clearPending();
         }
     };
 
@@ -282,8 +406,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                 const snap = res.data?.content;
                 if (snap?.format) {
                     applySnapshot({ ...snap, file_path: filePath, html: snap.html || content.html });
-                    setPending(null);
-                    setAgentNotice(false);
+                    clearPending();
                 }
             } catch (e: any) {
                 setError(e?.response?.data?.detail || e?.message || "Failed to save edit");
@@ -295,8 +418,145 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                 });
             }
         },
-        [canvasId, filePath, content.html, applySnapshot]
+        [canvasId, filePath, content.html, applySnapshot, clearPending]
     );
+
+    // Word saves are serialized and newest-text-wins: a blur/click duplicate
+    // for the same text joins the in-flight request, while text typed during
+    // that request queues one follow-up save after it settles. Responses and
+    // failures from an older request never overwrite newer local text.
+    const commitDocx = useCallback((): Promise<void> => {
+        if (!docDirtyRef.current) return Promise.resolve();
+        if (!filePath) {
+            setError("No file bound to this canvas");
+            return Promise.resolve();
+        }
+        const active = docActiveSaveRef.current;
+        if (active) {
+            if (active.text !== docTextRef.current) docPendingSaveRef.current = true;
+            return active.promise;
+        }
+
+        const handle: { text: string; promise: Promise<void> } = {
+            text: docTextRef.current,
+            promise: Promise.resolve(),
+        };
+        docActiveSaveRef.current = handle;
+
+        const run = async () => {
+            try {
+                while (docDirtyRef.current) {
+                    const text = docTextRef.current;
+                    handle.text = text;
+                    const editSeq = docEditSeqRef.current;
+                    const snapshotEpoch = snapshotEpochRef.current;
+                    const pendingVersionAtStart = pendingVersionRef.current;
+                    docPendingSaveRef.current = false;
+                    setError(null);
+                    setSavingKeys((prev) => new Set(prev).add("docx:all"));
+                    setDocSavingText(text);
+                    try {
+                        const res = await apiClient.post("/api/v1/office/sync-update", {
+                            canvas_id: canvasId,
+                            file_path: filePath,
+                            user_id: "canvas_user", // server attributes from the auth token
+                            edit_type: "document",
+                            data: { content: text },
+                        });
+                        const payload = res.data;
+                        const snap = payload?.content;
+                        const indicatesFailure = payload?.success === false
+                            || payload?.ok === false
+                            || payload?.status === "failed"
+                            || payload?.status === "error"
+                            || Boolean(payload?.error);
+                        if (indicatesFailure) {
+                            const raw = payload?.detail ?? payload?.message ?? payload?.error;
+                            throw new Error(typeof raw === "string" && raw.trim() ? raw : "Save failed");
+                        }
+                        const stale = editSeq !== docEditSeqRef.current
+                            || snapshotEpoch !== snapshotEpochRef.current;
+                        let confirmedForIdentity: OfficeFileContent;
+                        if (snap?.format) {
+                            const previous = contentRef.current;
+                            confirmedForIdentity = {
+                                ...snap,
+                                file_path: filePath,
+                                html: snap.html || contentHtmlRef.current,
+                                // Older/partial snapshots may omit structure that
+                                // a docx user save preserves; compare against the
+                                // last known tables only when it is missing.
+                                text: snap.text !== undefined ? snap.text : text,
+                                tables: snap.tables !== undefined
+                                    ? snap.tables : previous.tables,
+                            };
+                        } else if (payload?.success === true) {
+                            const previous = contentRef.current;
+                            confirmedForIdentity = {
+                                format: previous.format || "docx",
+                                file_path: filePath,
+                                text,
+                                tables: previous.tables,
+                                html: contentHtmlRef.current,
+                            };
+                        } else {
+                            // Empty/unconfirmed responses keep the editor dirty
+                            // so the user can retry.
+                            throw new Error("Save not confirmed");
+                        }
+                        lastConfirmedDocSnapshotRef.current = confirmedForIdentity;
+                        if (!stale) {
+                            if (snap?.format) {
+                                // Apply the authoritative snapshot.
+                                applySnapshot({
+                                    ...snap,
+                                    file_path: filePath,
+                                    html: snap.html || contentHtmlRef.current,
+                                });
+                            } else {
+                                // Explicit success without a snapshot is a
+                                // confirmed save.
+                                docDirtyRef.current = false;
+                                setDocDirty(false);
+                            }
+                            if (pendingVersionRef.current === pendingVersionAtStart) {
+                                // The confirmed save supersedes any agent update
+                                // queued before this request started.
+                                clearPending();
+                            }
+                        }
+                        const pendingNow = pendingRef.current;
+                        if (
+                            pendingNow
+                            && pendingVersionRef.current !== pendingVersionAtStart
+                            && isSameOfficeDocument(pendingNow, confirmedForIdentity)
+                        ) {
+                            // The pending update is merely this save's own WS
+                            // echo (possibly with different preview HTML).
+                            clearPending();
+                        }
+                    } catch (e: any) {
+                        setError(e?.response?.data?.detail || e?.message || "Failed to save edit");
+                    } finally {
+                        setSavingKeys((prev) => {
+                            const next = new Set(prev);
+                            next.delete("docx:all");
+                            return next;
+                        });
+                        setDocSavingText((prev) => (prev === text ? null : prev));
+                    }
+                    if (!docPendingSaveRef.current || !docDirtyRef.current) break;
+                }
+            } finally {
+                if (docActiveSaveRef.current === handle) docActiveSaveRef.current = null;
+                setDocSavingText(null);
+            }
+        };
+
+        const promise = run();
+        handle.promise = promise;
+        return promise;
+    }, [canvasId, filePath, applySnapshot, clearPending]);
 
     const isSaving = (key: string) => savingKeys.has(key);
 
@@ -311,33 +571,73 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
 
     return (
         <div className="flex flex-col h-full overflow-hidden bg-white dark:bg-[#020617]">
-            {/* Status strip: save-in-flight / errors / agent-update notice */}
-            <div className="flex items-center gap-3 px-3 py-1.5 border-b border-zinc-100 dark:border-white/5 bg-zinc-50/50 dark:bg-white/[0.02] shrink-0">
-                <span className="text-[10px] text-zinc-400 font-mono truncate flex-1">{filePath}</span>
-                {savingKeys.size > 0 && (
-                    <span className="text-[10px] text-indigo-500 flex items-center gap-1">
-                        <Loader2 className="h-3 w-3 animate-spin" /> Saving…
-                    </span>
+            {/* Status strip: save-in-flight / errors / agent-update notice.
+                Wraps at narrow widths (390px) so file status and actions stay
+                readable; every action/status uses a 14px label and 36px+ tap
+                target, with explicit light/dark contrast. */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 border-b border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] shrink-0">
+                <span
+                    className="min-w-0 flex-1 basis-32 truncate text-xs text-zinc-500 dark:text-zinc-400 font-mono"
+                    title={filePath}
+                >
+                    {filePath}
+                </span>
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5"
+                >
+                    {savingKeys.size > 0 && (
+                        <span className="text-sm text-indigo-600 dark:text-indigo-300 flex items-center gap-1.5 whitespace-nowrap">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving…
+                        </span>
+                    )}
+                    {format === "docx" && docDirty && docSavingText !== docText && (
+                        <span
+                            data-testid="office-docx-unsaved"
+                            title="Your edits are only in the editor and have not been saved to the file"
+                            className="text-sm text-amber-700 dark:text-amber-300 flex items-center gap-1 font-medium"
+                        >
+                            Unsaved changes
+                        </span>
+                    )}
+                    {!error && savingKeys.size === 0 && !agentNotice && !(format === "docx" && docDirty) && (
+                        <span className="text-sm text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium whitespace-nowrap">
+                            <Check className="h-3.5 w-3.5" /> Synced to file
+                        </span>
+                    )}
+                </div>
+                {format === "docx" && docDirty && (
+                    <button
+                        type="button"
+                        data-testid="office-docx-save"
+                        onClick={() => { void commitDocx(); }}
+                        disabled={docSavingText === docText}
+                        title={error ? "Retry saving to file" : "Save document to file"}
+                        className="text-sm min-h-[36px] px-3 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-medium inline-flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                        {error ? "Retry" : "Save"}
+                    </button>
                 )}
                 {agentNotice && (
                     <button
+                        type="button"
                         onClick={() => {
                             if (pending) applySnapshot(pending);
-                            setPending(null);
-                            setAgentNotice(false);
+                            clearPending();
                         }}
-                        className="text-[10px] px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-900/50 hover:bg-amber-100 transition-colors"
+                        className="text-sm min-h-[36px] px-3 py-1.5 rounded bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-900/50 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
                     >
-                        Agent updated this file — click to load
+                        Agent updated this file — load
                     </button>
                 )}
-                {!error && savingKeys.size === 0 && !agentNotice && (
-                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
-                        <Check className="h-3 w-3" /> Synced to file
-                    </span>
-                )}
                 {error && (
-                    <span className="text-[10px] text-red-500 truncate max-w-[50%]" title={error}>
+                    <span
+                        role="alert"
+                        aria-live="assertive"
+                        className="text-sm text-red-600 dark:text-red-400 min-w-0 max-w-full break-words"
+                        title={error}
+                    >
                         {error}
                     </span>
                 )}
@@ -345,7 +645,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                     || (content.recalc_status && !["complete", "not_applicable"].includes(content.recalc_status))) && (
                     <span
                         data-testid="office-formula-gaps"
-                        className="text-[10px] text-amber-600 dark:text-amber-400"
+                        className="text-sm min-w-0 break-words text-amber-700 dark:text-amber-300"
                         title={(content.formula_gaps || []).map((g) => `${g.sheet}!${g.cell} ${g.formula || ""}`).join("\n")}
                     >
                         {content.recalc_status && !["complete", "not_applicable"].includes(content.recalc_status)
@@ -376,10 +676,10 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                                 setError(e?.response?.data?.detail || e?.message || "Download failed");
                             }
                         }}
-                        className="text-[10px] px-2 py-0.5 rounded border border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/5 flex items-center gap-1"
+                        className="text-sm min-h-[36px] px-3 py-1.5 rounded border border-zinc-200 dark:border-white/10 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-white/10 inline-flex items-center justify-center gap-1.5"
                         title="Download the authoritative file"
                     >
-                        <Download className="h-3 w-3" /> Download
+                        <Download className="h-3.5 w-3.5" /> Download
                     </button>
                 )}
             </div>
@@ -403,12 +703,13 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                         text={docText}
                         tables={content.tables || []}
                         setText={(t) => {
+                            docTextRef.current = t;
+                            docEditSeqRef.current += 1;
+                            docDirtyRef.current = true;
                             setDocText(t);
                             setDocDirty(true);
                         }}
-                        commit={() => {
-                            if (docDirty) commitEdit("docx:all", "document", { content: docText });
-                        }}
+                        commit={() => { void commitDocx(); }}
                         onFocusKey={() => (focusedRef.current = "docx:all")}
                         onBlur={releaseFocus}
                     />
