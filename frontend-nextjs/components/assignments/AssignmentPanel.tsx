@@ -1280,6 +1280,23 @@ function isDisplayedResultStep(step: AssignmentStep): boolean {
     );
 }
 
+function verifiedAggregateResult(detail: AssignmentDetail): string | null {
+  if (detail.assignment.status !== "completed") return null;
+  const steps = detail.assignment.steps.filter((step) =>
+    step.status === "applied"
+    && step.historical_result !== true
+    && Boolean(step.aggregate_proof));
+  if (steps.length !== 1) return null;
+  const raw = steps[0].result_value;
+  const value = typeof raw === "number" && Number.isSafeInteger(raw) ? String(raw)
+    : typeof raw === "string" && /^-?\d+(?:\.\d+)?$/.test(raw.trim()) ? raw.trim()
+    : null;
+  if (!value) return null;
+  const unit = textValue(steps[0].result_unit);
+  if (value.length > 64 || (unit && unit.length > 32)) return null;
+  return unit ? `${value} ${unit}` : value;
+}
+
 function hasCurrentDisplayedFreightLessonReceipt(
   detail: AssignmentDetail,
 ): boolean {
@@ -4873,6 +4890,7 @@ export function AssignmentPanel({
         detail.assignment.objective,
       )
     : [];
+  const verifiedResult = detail ? verifiedAggregateResult(detail) : null;
   const modelSetupRequired = detail?.employee_job?.routing_notice?.state
     === "configuration_required"
     && detail?.assignment?.status === "blocked"
@@ -7245,6 +7263,11 @@ export function AssignmentPanel({
                 {overviewStatusLabel}
               </span>
             </div>
+            {verifiedResult ? (
+              <p className="mt-2 break-words font-semibold tabular-nums [overflow-wrap:anywhere]" data-testid="assignment-verified-result">
+                Verified result: {verifiedResult}
+              </p>
+            ) : null}
             <p
               className="mt-2 break-words text-base leading-7 text-foreground [overflow-wrap:anywhere]"
               data-testid="assignment-overview-next-action"
@@ -7303,6 +7326,11 @@ export function AssignmentPanel({
                     ))}
                   </ul>
                 </div>
+              </div>
+            ) : null}
+            {verifiedResult ? (
+              <div data-testid="assignment-overview-review-evidence">
+                <ReviewEvidence key={detail.run_id} detail={detail} />
               </div>
             ) : null}
           </section>
@@ -7818,7 +7846,7 @@ export function AssignmentPanel({
                 ) : null}
               </div>
             </details>
-            <ReviewEvidence key={detail.run_id} detail={detail} />
+            {verifiedResult ? null : <ReviewEvidence key={detail.run_id} detail={detail} />}
 
           {step ? (
             <div className="rounded-lg border border-border bg-muted/30 p-3 text-base leading-6 text-foreground">

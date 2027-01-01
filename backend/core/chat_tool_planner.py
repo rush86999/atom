@@ -12289,13 +12289,46 @@ async def execute_tool_plan(
 
             original_message = (context or {}).get("message")
             exact_subject = None
+            exact_subjects = []
+            exact_subject_requested = False
             if isinstance(original_message, str):
                 subjects = re.findall(
                     r'\bexact\s+subject(?:\s+line)?\s*[:=]?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”)',
                     original_message, re.IGNORECASE,
                 )
-                if len(subjects) == 1:
-                    exact_subject = next(part for part in subjects[0] if part).strip() or None
+                exact_subjects = [
+                    next(part for part in subject if part).strip()
+                    for subject in subjects
+                ]
+                exact_subjects = [subject for subject in exact_subjects if subject]
+                if len(exact_subjects) == 1:
+                    exact_subject = exact_subjects[0]
+                exact_subject_requested = any(
+                    not re.search(
+                        r"\b(?:not|never|no|without|don['’]?t|do\s+not|does\s+not)\b"
+                        r"[^.!?\r\n]{0,40}$",
+                        original_message[:match.start()],
+                        re.IGNORECASE,
+                    )
+                    for match in re.finditer(
+                        r'\bexact\s+subject(?:\s+(?:line|equality|match|matching))?\b',
+                        original_message,
+                        re.IGNORECASE,
+                    )
+                )
+
+            if len(exact_subjects) > 1:
+                return _with_grounding(
+                    "Your request contains multiple quoted exact subjects, so I did not search. "
+                    "Please provide exactly one exact subject in quotes so I know which "
+                    "subject to match."
+                )
+            if exact_subject_requested and not exact_subject:
+                return _with_grounding(
+                    "You requested exact subject equality, but no quoted exact subject was provided. "
+                    "To avoid running a broad search, please provide the exact subject in quotes "
+                    '(for example: exact subject "Fixture 27").'
+                )
 
             tokens = [
                 t.strip('"$€£¥₹₩₽₺%,;:()') for t in query.split()

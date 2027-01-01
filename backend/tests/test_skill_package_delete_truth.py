@@ -22,6 +22,8 @@ No test touches ``backend/data`` or a live database.
 from __future__ import annotations
 
 import json
+import tempfile
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -43,13 +45,26 @@ class _Interrupted(BaseException):
     """Stands in for a process death between effect and receipt finalize."""
 
 
+@lru_cache(maxsize=1)
+def _blank_skill_delete_db():
+    with tempfile.TemporaryDirectory(prefix="skill-delete-schema-") as directory:
+        path = Path(directory) / "blank.db"
+        engine = create_engine(f"sqlite:///{path}")
+        try:
+            Base.metadata.create_all(engine)
+        finally:
+            engine.dispose()
+        return path.read_bytes()
+
+
 @pytest.fixture
 def scratch(tmp_path, monkeypatch):
+    db_path = tmp_path / "skill-delete-truth.db"
+    db_path.write_bytes(_blank_skill_delete_db())
     engine = create_engine(
-        f"sqlite:///{tmp_path / 'skill-delete-truth.db'}",
+        f"sqlite:///{db_path}",
         connect_args={"check_same_thread": False},
     )
-    Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine)()
     admin = User(
         id="u-admin", email="admin@example.com", hashed_password="h",

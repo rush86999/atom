@@ -293,3 +293,74 @@ def test_exact_subject_miss_does_not_open_or_ingest_other_mail():
         assert expected_status in result
         fetch_body.assert_not_awaited()
         broad.assert_not_awaited()
+
+
+def test_unquoted_exact_subject_equality_request_asks_for_quoted_subject_before_search():
+    from unittest.mock import AsyncMock
+    from integrations.outlook_service import outlook_service
+
+    graph = AsyncMock()
+    search = AsyncMock()
+    fetch_body = AsyncMock()
+    ingest = AsyncMock()
+    with (
+        patch.object(outlook_service, "_make_graph_request", graph),
+        patch.object(outlook_service, "search_emails", search),
+        patch.object(outlook_service, "get_email_by_id", fetch_body),
+        patch.object(planner, "_ingested_mailbox_lines", ingest),
+        patch.object(planner, "_mailbox_ingest_core", ingest),
+        patch.object(planner, "_memory_search_block", ingest),
+    ):
+        result = asyncio.run(execute_tool_plan(
+            ToolPlan(use_tool=True, service="outlook", intent="search", query="Fixture 27"),
+            "synthetic-user",
+            context={
+                "message": (
+                    "Search only for exact subject equality with Fixture 27. Report the count."
+                ),
+            },
+        ))
+
+    graph.assert_not_awaited()
+    search.assert_not_awaited()
+    fetch_body.assert_not_awaited()
+    ingest.assert_not_awaited()
+    assert "exact subject equality" in result.lower()
+    assert "quotes" in result.lower()
+    assert "matches=" not in result
+
+
+def test_multiple_quoted_exact_subjects_ask_for_one_subject_before_search():
+    from unittest.mock import AsyncMock
+    from integrations.outlook_service import outlook_service
+
+    graph = AsyncMock()
+    search = AsyncMock()
+    fetch_body = AsyncMock()
+    ingest = AsyncMock()
+    with (
+        patch.object(outlook_service, "_make_graph_request", graph),
+        patch.object(outlook_service, "search_emails", search),
+        patch.object(outlook_service, "get_email_by_id", fetch_body),
+        patch.object(planner, "_ingested_mailbox_lines", ingest),
+        patch.object(planner, "_mailbox_ingest_core", ingest),
+        patch.object(planner, "_memory_search_block", ingest),
+    ):
+        result = asyncio.run(execute_tool_plan(
+            ToolPlan(use_tool=True, service="outlook", intent="search", query="Fixture"),
+            "synthetic-user",
+            context={
+                "message": (
+                    'Search exact subject "Fixture 26" or exact subject '
+                    '“Fixture 27”. Report the count.'
+                ),
+            },
+        ))
+
+    graph.assert_not_awaited()
+    search.assert_not_awaited()
+    fetch_body.assert_not_awaited()
+    ingest.assert_not_awaited()
+    assert "multiple" in result.lower()
+    assert "quotes" in result.lower()
+    assert "matches=" not in result

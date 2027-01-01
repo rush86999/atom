@@ -14541,6 +14541,80 @@ function completedQuoteDetail(canDownloadEmailDrafts: boolean) {
   return { quote, longObjective };
 }
 
+type CompletedQuoteDetail = ReturnType<typeof completedQuoteDetail>["quote"];
+
+function prepareVerifiedAggregateStep(
+  detail: CompletedQuoteDetail,
+): CompletedQuoteDetail["assignment"]["steps"][number] {
+  const step = detail.assignment.steps[0]!;
+  step.status = "applied";
+  step.adapter = "dataset.aggregate";
+  step.historical_result = false;
+  step.aggregate_proof = {
+    operation: "sum",
+    sources: [{ sheet: "Quote items", version: "v1", selected_count: 2 }],
+  };
+  step.result_value = "42.5";
+  step.result_unit = "kg";
+  return step;
+}
+
+test.each<[string, (detail: CompletedQuoteDetail) => void]>([
+  ["historical result", (detail) => {
+    prepareVerifiedAggregateStep(detail).historical_result = true;
+  }],
+  ["not applied", (detail) => {
+    prepareVerifiedAggregateStep(detail).status = "awaiting_approval";
+  }],
+  ["missing aggregate proof", (detail) => {
+    Reflect.deleteProperty(prepareVerifiedAggregateStep(detail), "aggregate_proof");
+  }],
+  ["invalid decimal string", (detail) => {
+    prepareVerifiedAggregateStep(detail).result_value = "12.5.6";
+  }],
+  ["unsafe integer", (detail) => {
+    prepareVerifiedAggregateStep(detail).result_value = Number.MAX_SAFE_INTEGER + 1;
+  }],
+  ["multiple aggregate proofs", (detail) => {
+    detail.assignment.steps.push({
+      ...prepareVerifiedAggregateStep(detail),
+      result_value: 7,
+    });
+  }],
+])("completed overview omits a verified result for %s", async (_name, mutate) => {
+  const { quote } = completedQuoteDetail(true);
+  mutate(quote);
+  (getAssignment as jest.Mock).mockResolvedValue(quote);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const overview = await screen.findByTestId("assignment-overview");
+  expect(within(overview).queryByTestId("assignment-verified-result"))
+    .not.toBeInTheDocument();
+});
+
+test("completed overview renders one verified aggregate result and moves review evidence after actions", async () => {
+  const { quote } = completedQuoteDetail(true);
+  const step = prepareVerifiedAggregateStep(quote);
+  step.aggregate_proof = {
+    operation: "sum",
+    sources: [{ sheet: "Quote lines", version: "v2", selected_count: 3 }],
+  };
+  step.result_value = "420.5";
+  step.result_unit = "kg";
+  (getAssignment as jest.Mock).mockResolvedValue(quote);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+  const overview = await screen.findByTestId("assignment-overview");
+  const result = within(overview).getByTestId("assignment-verified-result");
+  expect(result).toHaveTextContent("Verified result: 420.5 kg");
+  const nextAction = within(overview).getByTestId("assignment-overview-next-action");
+  expect(result.compareDocumentPosition(nextAction) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  const actions = within(overview).getByTestId("assignment-overview-actions");
+  const evidence = within(overview).getByTestId("assignment-overview-review-evidence");
+  expect(actions.compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy();
+  expect(screen.getAllByTestId("assignment-review-evidence")).toHaveLength(1);
+});
+
 test("completed quote surfaces permitted ready downloads once in overview and keeps artifact evidence", async () => {
   const { quote, longObjective } = completedQuoteDetail(true);
   (getAssignment as jest.Mock).mockResolvedValue(quote);
