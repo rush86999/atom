@@ -5037,6 +5037,27 @@ async def export_execution_result(
 
 # Scheduling Endpoints
 
+def _resolve_visible_workflow_for_schedule(
+    workflow_id: str,
+    user: User,
+    db: Optional[Session] = None,
+) -> Optional[Dict[str, Any]]:
+    """Resolve a workflow visible for scheduling, including template stores.
+
+    Shared by schedule admission and the read-only weekly-match lookup so both
+    routes see the same catalog, DB template and file-backed template
+    definitions without performing any admission or mutation work here.
+    """
+    workflow = _find_visible_workflow(workflow_id, user)
+    if workflow:
+        return workflow
+    # DB templates (WorkflowTemplate) and file-backed templates live outside
+    # workflows.json — the same fallback execute_workflow uses, so templates
+    # are schedulable and matchable. Pass the request principal and session so
+    # private rows from another user remain absent (reported as not found).
+    return _load_template_definition(workflow_id, user, db)
+
+
 async def _admit_workflow_schedule(
     workflow_id: str,
     schedule_config: Dict[str, Any],
@@ -5046,13 +5067,8 @@ async def _admit_workflow_schedule(
     """Shared schedule admission used by create and resume."""
     # R67: scheduling defers execution with no per-run auth — gate critical
     # MCP steps up front so members cannot queue terminal workflows.
-    workflow = _find_visible_workflow(workflow_id, user)
-    if not workflow:
-        # DB templates (WorkflowTemplate) live outside workflows.json — the
-        # same fallback execute_workflow uses, so templates are schedulable.
-        # Pass the request principal and session so private rows from another
-        # user cannot be scheduled (and are reported as not found).
-        workflow = _load_template_definition(workflow_id, user, db)
+    workflow = _resolve_visible_workflow_for_schedule(
+        workflow_id, user, db)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
     critical = False
@@ -5217,6 +5233,9 @@ async def schedule_workflow(
                 _caller_frozen_scope(user),
                 authorized=RBACService.check_permission(
                     user, Permission.WORKFLOW_MANAGE),
+                critical=bool(
+                    isinstance(admission, dict)
+                    and admission.get("critical")),
             )
         except ScheduleControlError as exc:
             raise _schedule_control_http_error(exc) from exc
@@ -5284,6 +5303,7 @@ async def get_workflow_weekly_match(
     minute: int,
     timezone: str,
     user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+    db: Optional[Session] = Depends(get_db),
 ):
     from ai.workflow_scheduler import (
         ScheduleControlError,
@@ -5291,7 +5311,8 @@ async def get_workflow_weekly_match(
         workflow_scheduler,
     )
 
-    workflow = _find_visible_workflow(workflow_id, user)
+    workflow = _resolve_visible_workflow_for_schedule(
+        workflow_id, user, db)
     if not workflow:
         raise HTTPException(status_code=404, detail="Workflow not found")
     try:

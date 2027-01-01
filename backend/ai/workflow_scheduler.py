@@ -699,6 +699,7 @@ class WorkflowScheduler:
         trigger_config: Dict[str, Any],
         frozen_scope: Dict[str, str],
         authorized: bool = False,
+        critical: bool = False,
     ) -> str:
         """Create the deterministic weekly job once, or verify/reuse it."""
         require_scheduler_store_ready()
@@ -725,6 +726,30 @@ class WorkflowScheduler:
                     "A different schedule already uses this weekly job ID",
                     409,
                 )
+            if critical:
+                try:
+                    existing_job = self.scheduler.get_job(existing_id)
+                except JobLookupError:
+                    existing_job = None
+                existing_args = getattr(existing_job, "args", None)
+                existing_authorized = False
+                if (isinstance(existing_args, (list, tuple))
+                        and len(existing_args) == 3
+                        and type(existing_args[2]) is bool):
+                    existing_authorized = existing_args[2]
+                if not existing_authorized:
+                    # Reusing this job would leave a critical workflow
+                    # permanently unauthorized even though the caller now
+                    # holds WORKFLOW_MANAGE. Refuse without mutating the
+                    # existing job (including its paused state or authority).
+                    raise ScheduleControlError(
+                        "schedule_conflict",
+                        "This critical weekly workflow is already scheduled "
+                        "without WORKFLOW_MANAGE authorization and that job "
+                        "cannot be reused; remove the existing schedule and "
+                        "reschedule it to authorize future runs.",
+                        409,
+                    )
             return existing_id
         return job_id
 

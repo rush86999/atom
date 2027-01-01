@@ -535,3 +535,177 @@ async def test_weekly_match_requires_exact_current_scope(tmp_path, monkeypatch):
         ) == {"job_id": None}
     finally:
         scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_weekly_reuse_of_unauthorized_job_for_critical_workflow_conflicts(
+        tmp_path, monkeypatch):
+    user = _user()
+    workflow = _weekly_workflow("wf-weekly-critical-reuse")
+    scheduler = _make_scheduler(tmp_path / "weekly-critical.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    manage = {"granted": False}
+
+    async def admit(workflow_id, schedule_config, user, db):
+        return {"workflow": workflow, "critical": True}
+
+    monkeypatch.setattr(endpoints, "_admit_workflow_schedule", admit)
+    monkeypatch.setattr(
+        endpoints, "_find_visible_workflow",
+        lambda workflow_id, user: workflow
+        if workflow_id == workflow["id"] else None,
+    )
+
+    def check_permission(actor, permission):
+        if permission == endpoints.Permission.WORKFLOW_MANAGE:
+            return manage["granted"]
+        return True
+
+    monkeypatch.setattr(
+        endpoints.RBACService, "check_permission", check_permission)
+    try:
+        created = await _post_weekly(workflow, user)
+        job_id = created["job_id"]
+        assert scheduler.scheduler.get_job(job_id).args[2] is False
+        paused = await endpoints.pause_workflow_schedule(
+            workflow["id"], job_id, user)
+        assert paused["state"] == "paused"
+
+        # The caller now has WORKFLOW_MANAGE, but reusing the job created
+        # without that authority would still never run this critical workflow.
+        manage["granted"] = True
+        with pytest.raises(HTTPException) as exc:
+            await _post_weekly(workflow, user)
+        assert exc.value.status_code == 409
+        detail = str(exc.value.detail)
+        assert "WORKFLOW_MANAGE" in detail
+        assert "reschedule" in detail.lower()
+
+        assert len(scheduler.scheduler.get_jobs()) == 1
+        remaining = scheduler.scheduler.get_job(job_id)
+        assert remaining is not None
+        assert remaining.next_run_time is None
+        assert remaining.args[2] is False
+        assert await endpoints.get_workflow_schedule_state(
+            workflow["id"], job_id, user) == paused
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("template_source", ["db", "file"])
+async def test_weekly_template_path_create_controls_and_match(
+        tmp_path, monkeypatch, template_source):
+    user = _user()
+    workflow_id = f"wf-weekly-{template_source}-template"
+    template = {
+        "id": workflow_id,
+        "name": f"{template_source} weekly template",
+        "description": "",
+        "version": "1",
+        "steps": [{
+            "id": "step-1",
+            "type": "action",
+            "service": "goal_management",
+            "action": "create_goal",
+            "parameters": {
+                "title": "Weekly review",
+                "target_date": "2027-01-08",
+            },
+        }],
+    }
+    if template_source == "db":
+        template["_template_catalog"] = True
+
+    scheduler = _make_scheduler(
+        tmp_path / f"weekly-{template_source}-template.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    db_token = object()
+    loaded = []
+    admitted = []
+
+    def load_template(workflow_id_arg, user_arg=None, db_arg=None):
+        if workflow_id_arg != workflow_id:
+            return None
+        loaded.append((workflow_id_arg, user_arg, db_arg))
+        return template
+
+    async def admit(workflow_id_arg, schedule_config, user_arg, db_arg):
+        admitted.append((workflow_id_arg, schedule_config))
+        resolved = endpoints._resolve_visible_workflow_for_schedule(
+            workflow_id_arg, user_arg, db_arg)
+        if resolved is None:
+            raise HTTPException(status_code=404, detail="Workflow not found")
+        return {"workflow": resolved, "critical": False}
+
+    monkeypatch.setattr(
+        endpoints, "_find_visible_workflow",
+        lambda workflow_id_arg, user_arg: None,
+    )
+    monkeypatch.setattr(
+        endpoints, "_load_template_definition", load_template)
+    monkeypatch.setattr(endpoints, "_admit_workflow_schedule", admit)
+    monkeypatch.setattr(
+        endpoints.RBACService, "check_permission",
+        lambda actor, permission: True,
+    )
+    try:
+        created = await _post_weekly(template, user)
+        job_id = created["job_id"]
+        assert scheduler.scheduler.get_job(job_id) is not None
+        assert admitted
+
+        paused = await endpoints.pause_workflow_schedule(
+            workflow_id, job_id, user)
+        assert paused["state"] == "paused"
+        assert await endpoints.get_workflow_schedule_state(
+            workflow_id, job_id, user) == paused
+
+        # weekly-match resolves the same template while staying read-only:
+        # it neither runs admission nor changes the paused job.
+        admission_calls = len(admitted)
+        load_calls = len(loaded)
+        assert await endpoints.get_workflow_weekly_match(
+            workflow_id, 0, 9, 0, "America/Toronto", user, db_token,
+        ) == {"job_id": job_id}
+        assert len(admitted) == admission_calls
+        assert len(loaded) == load_calls + 1
+        assert loaded[-1] == (workflow_id, user, db_token)
+        remaining = scheduler.scheduler.get_job(job_id)
+        assert remaining is not None and remaining.next_run_time is None
+        assert len(scheduler.scheduler.get_jobs()) == 1
+
+        resumed = await endpoints.resume_workflow_schedule(
+            workflow_id, job_id, user, db_token)
+        assert resumed["job_id"] == job_id
+        assert resumed["state"] == "active"
+        assert resumed["next_run_time"] is not None
+        assert await endpoints.get_workflow_schedule_state(
+            workflow_id, job_id, user) == resumed
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_weekly_match_missing_template_remains_not_found(
+        tmp_path, monkeypatch):
+    user = _user()
+    scheduler = _make_scheduler(tmp_path / "weekly-missing-template.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    monkeypatch.setattr(
+        endpoints, "_find_visible_workflow",
+        lambda workflow_id, user: None,
+    )
+    monkeypatch.setattr(
+        endpoints, "_load_template_definition",
+        lambda workflow_id, user=None, db=None: None,
+    )
+    try:
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_workflow_weekly_match(
+                "wf-missing-template", 0, 9, 0, "America/Toronto", user,
+                None,
+            )
+        assert exc.value.status_code == 404
+    finally:
+        scheduler.shutdown()
