@@ -683,6 +683,11 @@ async def teach_agent(
         # this path too, or the UI toggle would silently do nothing for
         # mature hires.
         playbook_id = _capture_playbook_draft() if req.as_playbook else None
+        _scope_copy = (
+            f" — it applies only to goal {_scope_payload['goal_id']}"
+            if _scope_payload.get("scope") == "goal" and _scope_payload.get("goal_id")
+            else " — it applies to all their work"
+        )
         return router.success_response(
             data={**delivery["data"],
                   **({"playbook_id": playbook_id} if playbook_id else {}),
@@ -690,7 +695,7 @@ async def teach_agent(
                   **(_format_payload if req.format_spec is not None else {}),
                   **_scope_payload},
             message=(f"Lesson recorded as standing guidance for {delivery['agent_name']} "
-                     f"({(delivery.get('agent_status') or '').upper()}) — it applies to all their work")
+                     f"({(delivery.get('agent_status') or '').upper()}){_scope_copy}")
                     + (" (playbook draft created — approve it in Playbooks)" if playbook_id else ""),
         )
 
