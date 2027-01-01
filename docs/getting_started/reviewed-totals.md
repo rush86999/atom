@@ -19,8 +19,9 @@ downloads. Atom does not select a recipient, attach the document or send a messa
    lesson revision before assigning the work.
 3. In **Assignments**, choose that employee. Under **Let the employee
    decide the next work**, select **Use reviewed service rate**. Enter one
-   service line with the same qualification, currency and billing unit.
-   Enter the quantity, confirm freight and choose the tax treatment.
+   service ID with the same qualification, currency and billing unit.
+   Enter the customer if the rate is customer-specific. Enter the quantity,
+   confirm freight and choose the tax treatment.
 4. In **Completed work**, expand **Rate evidence details** to check the
    lesson and email source revisions. Compare the total in the Word
    quote with the unsent reply before sharing either.

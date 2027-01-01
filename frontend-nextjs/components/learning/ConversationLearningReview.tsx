@@ -973,7 +973,7 @@ function CommercialTermsFields({
             className="text-slate-500"
             id={`${prefix}-service-unit-price-effective-hint`}
           >
-            Leave a date blank for no bound. Date-only bounds use UTC.
+            Dates take effect at midnight UTC. Leave an open end blank.
           </p>
         </fieldset>
       ) : null}

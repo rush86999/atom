@@ -3074,6 +3074,7 @@ export function AssignmentPanel({
   >([emptyQuoteLine()]);
   const [reviewedServiceRateEnabled, setReviewedServiceRateEnabled] =
     useState(false);
+  const [reviewedServiceCustomer, setReviewedServiceCustomer] = useState("");
   const [requesterQuoteItemColumn, setRequesterQuoteItemColumn] = useState("");
   const [requesterQuoteCurrency, setRequesterQuoteCurrency] = useState("");
   const [requesterQuoteCurrencyConfirmed, setRequesterQuoteCurrencyConfirmed] =
@@ -3907,7 +3908,6 @@ export function AssignmentPanel({
     && isQuoteLineComplete(reviewedServiceRateLine, false)
     && reviewedServiceRateLine.price_basis.trim() === "rate"
     && isThreeLetterCurrency(requesterQuoteCurrency)
-    && qualification.trim() === reviewedServiceRateLine.item_id.trim()
     && Boolean(catalogQuoteFreightValue)
     && catalogQuoteFreightReady
     && (requesterQuoteBeforeTax || requesterQuoteTaxMode !== "")
@@ -3917,6 +3917,7 @@ export function AssignmentPanel({
   useEffect(() => {
     if (reviewedServiceRateEligible || !reviewedServiceRateEnabled) return;
     setReviewedServiceRateEnabled(false);
+    setReviewedServiceCustomer("");
     setTeachingTerms("");
     setStartDraft((draft) =>
       draft.deliverableKind === "document_reply"
@@ -3972,9 +3973,9 @@ export function AssignmentPanel({
       if (reviewedServiceRateActive && !reviewedServiceRateReady) {
         setError(
           "Use exactly one service line, complete its service ID, positive "
-          + "quantity and unit, choose rate as the price basis, enter a "
-          + "three-letter currency, and set Required qualification to the "
-          + "same service ID."
+          + "quantity and unit, choose rate as the price basis, and enter a "
+          + "three-letter currency. Its service ID is used automatically as "
+          + "Required qualification."
         );
         setBusy(false);
         return;
@@ -4107,7 +4108,19 @@ export function AssignmentPanel({
         const servicePayload = reviewedServiceRateActive ? {
           objective: startDraft.objective,
           agent_id: selectedAgentId || agentId || undefined,
-          task_context: { qualification: qualification.trim() },
+          task_context: {
+            ...(businessContext.trim()
+              ? { business_category: businessContext.trim() }
+              : {}),
+            ...(emailAudienceEligible && emailAudience.trim()
+              ? { audience: emailAudience.trim() }
+              : {}),
+            ...(taskScope.trim() ? { task_scope: taskScope.trim() } : {}),
+            qualification: reviewedServiceRateLine!.item_id.trim(),
+            ...(reviewedServiceCustomer.trim()
+              ? { customer: reviewedServiceCustomer.trim() }
+              : {}),
+          },
           quote_lines: [{
             item_id: reviewedServiceRateLine!.item_id.trim(),
             quantity: reviewedServiceRateLine!.quantity.trim(),
@@ -4241,7 +4254,7 @@ export function AssignmentPanel({
         setRequesterQuoteTaxRate("");
         setRequesterQuoteTaxAmount("");
         if (guidedQuoteTermsActive) setTeachingTerms("");
-        if (reviewedServiceRateActive) setQualification("");
+        if (reviewedServiceRateActive) setReviewedServiceCustomer("");
         setSelected(result.run_id);
         await refreshList();
         await refreshDetail(result.run_id);
@@ -6181,6 +6194,7 @@ export function AssignmentPanel({
                     onChange={(e) => {
                       const checked = e.target.checked;
                       setReviewedServiceRateEnabled(checked);
+                      setReviewedServiceCustomer("");
                       setTeachingTerms("");
                       if (checked) {
                         setCatalogQuoteEnabled(false);
@@ -6263,12 +6277,18 @@ export function AssignmentPanel({
                 ) : null}
                   </>
                 ) : (
-                  <p>
-                    Enter one service line with the rate price basis, unit, and
-                    three-letter currency. Set Required qualification to the
-                    same service ID. No source is read; no action or outbound
-                    message is authorized.
-                  </p>
+                  <div className="space-y-2">
+                    <p>Use the service ID and billing unit from the approved lesson.</p>
+                    <label className="block">
+                      Customer (if the rate is customer-specific)
+                      <input
+                        value={reviewedServiceCustomer}
+                        onChange={(event) => setReviewedServiceCustomer(event.target.value)}
+                        className="block min-h-11 w-full rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                        data-testid="assignment-reviewed-service-customer"
+                      />
+                    </label>
+                  </div>
                 )}
                 <QuoteLinesEditor
                   lines={requesterQuoteLines}
@@ -6514,8 +6534,8 @@ export function AssignmentPanel({
                   >
                     Use exactly one service line, complete its service ID,
                     positive quantity and unit, choose rate as the price basis,
-                    enter a three-letter currency, and set Required
-                    qualification to the same service ID.
+                    and enter a three-letter currency. Its service ID is used
+                    automatically as Required qualification.
                   </p>
                 ) : null}
               </div>
@@ -6594,7 +6614,7 @@ export function AssignmentPanel({
         >
           <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">
             <span>Task rules (optional)</span>
-            {qualification.trim() ||
+            {(!reviewedServiceRateActive && qualification.trim()) ||
             taskScope.trim() ||
             (!guidedQuoteTermsActive && teachingTerms.trim()) ? (
               <span
@@ -6627,14 +6647,16 @@ export function AssignmentPanel({
               </label>
             ) : null}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <input
-                value={qualification}
-                onChange={(e) => setQualification(e.target.value)}
-                placeholder="Required qualification"
-                className="min-h-11 w-full rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-                aria-label="Required qualification"
-                data-testid="assignment-qualification-input"
-              />
+              {!reviewedServiceRateActive ? (
+                <input
+                  value={qualification}
+                  onChange={(e) => setQualification(e.target.value)}
+                  placeholder="Required qualification"
+                  className="min-h-11 w-full rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                  aria-label="Required qualification"
+                  data-testid="assignment-qualification-input"
+                />
+              ) : null}
               <input
                 value={taskScope}
                 onChange={(e) => setTaskScope(e.target.value)}

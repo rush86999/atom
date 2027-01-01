@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
@@ -12,6 +13,49 @@ from core.student_learning_service import get_agent_lessons
 from core.employee_work_requests import QuoteLine
 
 _EMAIL_THREAD_SCOPE = "email_canvas_workspace"
+_WINDOW_KEYS = ("effective_from", "effective_to")
+
+
+def _utc_instant(value: Any) -> Optional[datetime]:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return moment.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _window_allows(lesson_context: Mapping[str, Any], now: str) -> bool:
+    start_raw = lesson_context.get("effective_from")
+    end_raw = lesson_context.get("effective_to")
+    if start_raw in (None, "") and end_raw in (None, ""):
+        return True
+    if start_raw in (None, ""):
+        start = None
+    else:
+        start = _utc_instant(start_raw)
+        if start is None:
+            return False
+    if end_raw in (None, ""):
+        end = None
+    else:
+        end = _utc_instant(end_raw)
+        if end is None:
+            return False
+    current = _utc_instant(now)
+    if current is None:
+        return False
+    if start is not None and end is not None and start >= end:
+        return False
+    if start is not None and current < start:
+        return False
+    return end is None or current < end
 
 
 def _conversation_learning(entry: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -99,6 +143,8 @@ def resolve_reviewed_service_price(
             continue
         if lesson_context.get("qualification") != line.item_id:
             continue
+        if not _window_allows(lesson_context, now):
+            continue
 
         terms = learning.get("commercial_terms")
         if not isinstance(terms, Mapping):
@@ -122,11 +168,15 @@ def resolve_reviewed_service_price(
         if not binding:
             continue
 
+        scope = {
+            key: value for key, value in lesson_context.items()
+            if key not in _WINDOW_KEYS
+        }
         evaluation = evaluate_lesson_context(
-            lesson_context,
+            scope,
             task_context,
             workspace_id=workspace_id,
-            now=now,
+            now=None,
         )
         if not isinstance(evaluation, Mapping) or evaluation.get("status") != "applicable":
             continue

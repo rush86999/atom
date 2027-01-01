@@ -257,3 +257,22 @@ def test_skips_rejected_lessons(monkeypatch):
     _install(monkeypatch, [rejected, accepted])
     result = _resolve()
     assert result is not None and result["receipt"]["lesson_id"] == "lesson-2"
+
+
+@pytest.mark.parametrize(("start", "end", "now", "eligible"), [
+    ("2025-01-01T00:00:00Z", "2025-01-02T00:00:00Z",
+     "2025-01-01T02:00:00+02:00", True),
+    ("2025-01-01T00:00:00-05:00", "2025-01-02T00:00:00Z",
+     "2025-01-01T03:00:00Z", False),
+    ("2025-01-01", "2025-01-02", "2025-01-01T19:00:00-05:00", False),
+    ("2025-01-01", "2025-01-02", "2025-01-01T23:59:59Z", True),
+    ("2025-01-03", "2025-01-02", "2025-01-02T00:00:00Z", False),
+    ("invalid", None, "2025-01-01T00:00:00Z", False),
+])
+def test_reviewed_price_window_uses_utc_instants(
+        monkeypatch, start, end, now, eligible):
+    lesson = _lesson()
+    lesson["details"]["conversation_learning"]["context"].update(
+        effective_from=start, effective_to=end)
+    _install(monkeypatch, [lesson])
+    assert (_resolve(now=now) is not None) is eligible
