@@ -1573,9 +1573,20 @@ _connected_cache: Dict[str, Any] = {}
 _NO_TOOLS_QUOTED_SPAN = re.compile(
     r'''"[^"\n]*"|“[^”\n]*”|`[^`\n]*`|(?<![\w'])'[^'\n]{1,120}'(?![\w'])'''
 )
+_NO_TOOLS_LOOKUP = (
+    r"(?:(?:web\s+)?(?:search|browse|query)"
+    r"(?:\s+(?:the\s+)?(?:web|internet|online))?"
+    r"|look\s+(?:(?:it|them|things?|that|this|anything|something)\s+)?up"
+    r"|(?:the\s+)?(?:web|internet)|external\s+actions?)"
+)
 _NO_TOOLS_DIRECTIVE = re.compile(
-    r"""(?ix)\s*(?:(?:please\s+)?(?:do\s+not|don['’]?t)\s+use\s+(?:any\s+)?tools?"""
-    r"""|no\s+tools?(?:\s+or\s+external\s+actions?)?)\s*[.!;]?\Z"""
+    r"""(?ix)\s*(?:
+        (?:please\s+)?(?:do\s+not|don['’]?t)\s+(?:
+            use\s+(?:any\s+)?tools?(?:\s+or\s+""" + _NO_TOOLS_LOOKUP + r""")*
+            |""" + _NO_TOOLS_LOOKUP + r"""\s+or\s+use\s+(?:any\s+)?tools?
+        )
+        |no\s+tools?(?:\s+or\s+external\s+actions?)?
+    )\s*[.!;]?\Z"""
 )
 
 
