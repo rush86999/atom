@@ -219,3 +219,72 @@ class TestReadIntent:
                          query="Q" * 80, reason="t"),
                 "u1", "default", context={}))
         assert "not retrievable" in block
+
+
+def test_explicit_subject_search_filters_before_body_hydration():
+    from urllib.parse import parse_qs, urlsplit
+    from unittest.mock import AsyncMock
+
+    from integrations.outlook_service import outlook_service
+
+    subject = "Fixture review: O'Brien 27"
+    expected = _hit("matching", subject, "Expected synthetic evidence", "2027-01-01T01:00:00")
+    unrelated = _hit("unrelated", "Different review", "Unrelated synthetic evidence", "2027-01-01T02:00:00")
+    graph_response = {
+        "value": [{"id": row["id"], "subject": row["subject"], "bodyPreview": row["body_preview"]}
+                  for row in (unrelated, expected)],
+    }
+    graph = AsyncMock(return_value=graph_response)
+    fetch_body = AsyncMock(return_value={
+        "body": {"contentType": "text", "content": "Expected synthetic evidence"},
+    })
+    ordinary_search = AsyncMock(return_value=[unrelated])
+    ingested = AsyncMock(return_value=["Unrelated cached synthetic evidence"])
+    plan = ToolPlan(use_tool=True, service="outlook", intent="read", query=subject)
+    with (
+        patch.object(outlook_service, "_make_graph_request", graph),
+        patch.object(outlook_service, "search_emails", ordinary_search),
+        patch.object(outlook_service, "get_email_by_id", fetch_body),
+        patch.object(planner, "_ingested_mailbox_lines", ingested),
+    ):
+        result = asyncio.run(execute_tool_plan(
+            plan, "synthetic-user", context={"message": f'Use the email with exact subject “{subject}”.'},
+        ))
+
+    graph.assert_awaited_once()
+    assert graph.await_args.args[0] == "synthetic-user"
+    params = parse_qs(urlsplit(graph.await_args.args[1]).query)
+    assert params["$filter"] == ["subject eq 'Fixture review: O''Brien 27'"]
+    assert "$search" not in params
+    ordinary_search.assert_not_awaited()
+    ingested.assert_not_awaited()
+    assert [call.kwargs["email_id"] for call in fetch_body.await_args_list] == ["matching"]
+    assert "Expected synthetic evidence" in result
+    assert "Unrelated" not in result
+
+
+def test_exact_subject_miss_does_not_open_or_ingest_other_mail():
+    from unittest.mock import AsyncMock
+    from integrations.outlook_service import outlook_service
+
+    for response, expected_status in (
+        ({"value": [{"id": "near", "subject": "Re: Fixture 27"}]}, "no exact subject match"),
+        (None, "exact subject lookup unavailable"),
+    ):
+        fetch_body = AsyncMock()
+        broad = AsyncMock()
+        with (
+            patch.object(outlook_service, "_make_graph_request", AsyncMock(return_value=response)),
+            patch.object(outlook_service, "search_emails", broad),
+            patch.object(outlook_service, "get_email_by_id", fetch_body),
+            patch.object(planner, "_ingested_mailbox_lines", broad),
+            patch.object(planner, "_mailbox_ingest_core", broad),
+            patch.object(planner, "_memory_search_block", broad),
+        ):
+            result = asyncio.run(execute_tool_plan(
+                ToolPlan(use_tool=True, service="outlook", intent="search", query="Fixture 27"),
+                "synthetic-user", context={"message": 'Read the email with exact subject "Fixture 27".'},
+            ))
+        assert expected_status in result
+        fetch_body.assert_not_awaited()
+        broad.assert_not_awaited()

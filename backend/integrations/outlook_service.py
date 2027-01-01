@@ -3841,6 +3841,24 @@ class OutlookService(IntegrationService):
             return {"emails": [], "has_more": False, "next_page_token": None,
                     "pages_fetched": 0}
 
+    async def search_emails_by_exact_subject(
+        self, user_id: str, subject: str,
+    ) -> Optional[List[Dict[str, Any]]]:
+        """Read only metadata for a bounded exact-subject mailbox query."""
+        escaped = subject.replace("'", "''")
+        params = urllib.parse.urlencode({
+            "$filter": f"subject eq '{escaped}'",
+            "$top": 8,
+            "$select": "id,subject,from,receivedDateTime,bodyPreview,webLink,conversationId",
+        })
+        result = await self._make_graph_request(user_id, f"/me/messages?{params}")
+        if result is None:
+            return None
+        return [
+            email for email in self._graph_message_dicts(result)
+            if email.get("id") and email.get("subject") == subject
+        ][:8]
+
     async def search_emails(
         self, user_id: str, query: str, max_results: int = 50, token: Optional[str] = None,
         quote: bool = True, sender: Optional[str] = None,

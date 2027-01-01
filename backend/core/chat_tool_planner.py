@@ -12287,6 +12287,16 @@ async def execute_tool_plan(
                     "bodies to answer:\n" + "\n".join(lines)
                 )
 
+            original_message = (context or {}).get("message")
+            exact_subject = None
+            if isinstance(original_message, str):
+                subjects = re.findall(
+                    r'\bexact\s+subject(?:\s+line)?\s*[:=]?\s*(?:"([^"\r\n]+)"|“([^”\r\n]+)”)',
+                    original_message, re.IGNORECASE,
+                )
+                if len(subjects) == 1:
+                    exact_subject = next(part for part in subjects[0] if part).strip() or None
+
             tokens = [
                 t.strip('"$€£¥₹₩₽₺%,;:()') for t in query.split()
                 if len(t.strip('"$€£¥₹₩₽₺%,;:()')) >= 2
@@ -12401,9 +12411,20 @@ async def execute_tool_plan(
                 # Multi-term matches first, then newest — stable and cheap.
                 return (-entry["score"], entry["received"], )
 
-            merged = await _collect()
-            ranked = sorted(merged.values(), key=_rank)
-            emails = [x["email"] for x in ranked[:8]]
+            if exact_subject is None:
+                merged = await _collect()
+                ranked = sorted(merged.values(), key=_rank)
+                emails = [x["email"] for x in ranked[:8]]
+            else:
+                emails = await outlook_service.search_emails_by_exact_subject(
+                    user_id, exact_subject,
+                )
+                if not emails:
+                    status = (
+                        "exact subject lookup unavailable" if emails is None
+                        else "no exact subject match"
+                    )
+                    return _with_grounding(f"LIVE TOOL RESULTS ({tool_label}): {status}.")
 
             # FULL BODIES for the top hits: Graph $search omits the body
             # entirely (bodyPreview is only the first 255 chars), so quoted
@@ -12424,7 +12445,10 @@ async def execute_tool_plan(
 
             # DETERMINISTIC FIRST: ranked ingested-copy lookup — shared with
             # the universal communication path (gmail/slack/telegram/…).
-            store_lines = await _ingested_mailbox_lines(user_id, query, context)
+            store_lines = (
+                await _ingested_mailbox_lines(user_id, query, context)
+                if exact_subject is None else []
+            )
 
             ingest_note = ""
             if not emails and not store_lines:
