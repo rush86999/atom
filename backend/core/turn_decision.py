@@ -495,12 +495,12 @@ _ARITHMETIC_ONLY_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 _ARITHMETIC_PERCENT_CLAUSE_RE = re.compile(
-    r"(?:^|(?<=[.!?;:]\s)|(?<=\n))\s*"
+    r"(?:^|(?<=[.!?][ \t\r\n]))[ \t\r\n]*"
     r"(?:at\s+(?:(?:[a-z]{3}|[$€£¥₹])\s*)?"
     r"\d+(?:\.\d+)?\s+inclusive\s+and\s+above\s+)?"
     r"add\s+\d+(?:\.\d+)?%\s+of\s+"
     r"(?:the\s+)?(?:full\s+)?(?:eligible\s+)?(?:total|amount)\b"
-    r"(?=\s*(?:[.!?;:](?=\s|$)|\n|$))",
+    r"(?=[ \t\r\n]*(?:[.!?](?=[ \t\r\n]|\Z)|\Z))",
     re.IGNORECASE,
 )
 
@@ -1525,14 +1525,24 @@ _QUOTED_SEARCH_LITERAL_RE = re.compile(
 )
 
 
+_QUOTED_SEARCH_CLAUSE_BREAK_RE = re.compile(
+    r"[.!?;,\n]|\b(?:and|but|then|however|instead|rather|or|nor)\b",
+    re.IGNORECASE,
+)
+
+
 def _quoted_search_literal_spans(text: str) -> List[Tuple[int, int]]:
     """Offsets of quoted exact-subject/title values in seek-shaped text."""
     raw = str(text or "")
-    return [
-        (int(match.start("literal")), int(match.end("literal")))
-        for match in _QUOTED_SEARCH_LITERAL_RE.finditer(raw)
-        if _looks_seek_shaped(raw[:match.start()])
-    ]
+    spans: List[Tuple[int, int]] = []
+    for match in _QUOTED_SEARCH_LITERAL_RE.finditer(raw):
+        prefix = raw[:match.start()]
+        breaks = list(_QUOTED_SEARCH_CLAUSE_BREAK_RE.finditer(prefix))
+        clause_prefix = prefix[breaks[-1].end():] if breaks else prefix
+        if _looks_seek_shaped(clause_prefix):
+            spans.append(
+                (int(match.start("literal")), int(match.end("literal"))))
+    return spans
 
 
 def _mask_quoted_search_literals(text: str) -> str:
