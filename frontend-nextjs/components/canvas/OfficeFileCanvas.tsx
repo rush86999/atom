@@ -96,6 +96,8 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
     const docActiveSaveRef = useRef<{ text: string; promise: Promise<void> } | null>(null);
     const docPendingSaveRef = useRef(false);
     const snapshotEpochRef = useRef(0);
+    const pendingVersionRef = useRef(0);
+    const docPendingManualRef = useRef(false);
     const contentHtmlRef = useRef(content.html);
     contentHtmlRef.current = content.html;
 
@@ -262,6 +264,9 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
     useEffect(() => {
         const midEdit = focusedRef.current !== null || docDirtyRef.current || docDirty;
         if (midEdit) {
+            pendingVersionRef.current += 1;
+            docPendingManualRef.current =
+                format === "docx" && docActiveSaveRef.current !== null;
             setPending(data);
             setAgentNotice(true);
         } else {
@@ -274,8 +279,14 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
         focusedRef.current = null;
         // Apply a queued agent snapshot once the user is out of edit mode and
         // no document save is still in flight.
-        if (pending && !docDirtyRef.current && !docActiveSaveRef.current) {
+        if (
+            pending
+            && !docDirtyRef.current
+            && !docActiveSaveRef.current
+            && !(format === "docx" && docPendingManualRef.current)
+        ) {
             applySnapshot(pending);
+            docPendingManualRef.current = false;
             setPending(null);
             setAgentNotice(false);
         }
@@ -347,6 +358,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                     handle.text = text;
                     const editSeq = docEditSeqRef.current;
                     const snapshotEpoch = snapshotEpochRef.current;
+                    const pendingVersionAtStart = pendingVersionRef.current;
                     docPendingSaveRef.current = false;
                     setError(null);
                     setSavingKeys((prev) => new Set(prev).add("docx:all"));
@@ -374,8 +386,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                             || snapshotEpoch !== snapshotEpochRef.current;
                         if (!stale) {
                             if (snap?.format) {
-                                // Apply the authoritative snapshot but keep any
-                                // queued agent update/notice intact for the user.
+                                // Apply the authoritative snapshot.
                                 applySnapshot({
                                     ...snap,
                                     file_path: filePath,
@@ -389,6 +400,13 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                                 setDocDirty(false);
                             } else {
                                 throw new Error("Save not confirmed");
+                            }
+                            if (pendingVersionRef.current === pendingVersionAtStart) {
+                                // The confirmed save supersedes any agent update
+                                // queued before this request started.
+                                docPendingManualRef.current = false;
+                                setPending(null);
+                                setAgentNotice(false);
                             }
                         }
                     } catch (e: any) {
@@ -480,6 +498,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                         type="button"
                         onClick={() => {
                             if (pending) applySnapshot(pending);
+                            docPendingManualRef.current = false;
                             setPending(null);
                             setAgentNotice(false);
                         }}

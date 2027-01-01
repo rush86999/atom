@@ -446,10 +446,114 @@ describe("OfficeFileCanvas", () => {
         expect(screen.queryByTestId("office-docx-unsaved")).not.toBeInTheDocument(),
       );
 
+      expect(
+        screen.queryByRole("button", { name: /agent updated this file/i }),
+      ).not.toBeInTheDocument();
+      const savedArea = screen.getByDisplayValue("Newer edit");
+      fireEvent.focus(savedArea);
+      fireEvent.blur(savedArea);
+      expect(savedArea).toHaveValue("Newer edit");
+      expect(screen.queryByDisplayValue("Agent edit")).not.toBeInTheDocument();
+    });
+
+    it("discards an agent update queued before saving starts when the save confirms", async () => {
+      postMock.mockResolvedValueOnce({
+        data: {
+          content: {
+            format: "docx",
+            file_path: "/data/office/r.docx",
+            text: "Saved text",
+          },
+        },
+      });
+      const { rerender } = render(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ format: "docx", file_path: "/data/office/r.docx", text: "Base" }}
+        />
+      );
+
+      const area = screen.getByDisplayValue("Base");
+      fireEvent.focus(area);
+      fireEvent.change(area, { target: { value: "Saved text" } });
+      rerender(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ format: "docx", file_path: "/data/office/r.docx", text: "Stale agent" }}
+        />
+      );
+      expect(
+        screen.getByRole("button", { name: /agent updated this file/i }),
+      ).toBeInTheDocument();
+
+      fireEvent.blur(area);
+
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByText("Synced to file")).toBeInTheDocument());
+      expect(
+        screen.queryByRole("button", { name: /agent updated this file/i }),
+      ).not.toBeInTheDocument();
+      expect(area).toHaveValue("Saved text");
+
+      fireEvent.focus(area);
+      fireEvent.blur(area);
+      expect(area).toHaveValue("Saved text");
+      expect(screen.queryByDisplayValue("Stale agent")).not.toBeInTheDocument();
+    });
+
+    it("preserves an agent update arriving during a successful save for manual review without auto-loading it on blur", async () => {
+      let resolveSave!: (value: any) => void;
+      postMock.mockImplementationOnce(
+        () => new Promise((resolve) => { resolveSave = resolve; }),
+      );
+      const { rerender } = render(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ format: "docx", file_path: "/data/office/r.docx", text: "Base" }}
+        />
+      );
+
+      const area = screen.getByDisplayValue("Base");
+      fireEvent.change(area, { target: { value: "First edit" } });
+      fireEvent.blur(area);
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+
+      rerender(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ format: "docx", file_path: "/data/office/r.docx", text: "Agent during save" }}
+        />
+      );
+      expect(
+        screen.getByRole("button", { name: /agent updated this file/i }),
+      ).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSave({
+          data: {
+            content: {
+              format: "docx",
+              file_path: "/data/office/r.docx",
+              text: "First edit",
+            },
+          },
+        });
+      });
+
+      expect(area).toHaveValue("First edit");
+      expect(
+        screen.getByRole("button", { name: /agent updated this file/i }),
+      ).toBeInTheDocument();
+
+      fireEvent.focus(area);
+      fireEvent.blur(area);
+      expect(area).toHaveValue("First edit");
+      expect(screen.queryByDisplayValue("Agent during save")).not.toBeInTheDocument();
+
       fireEvent.click(
         screen.getByRole("button", { name: /agent updated this file/i }),
       );
-      expect(screen.getByDisplayValue("Agent edit")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("Agent during save")).toBeInTheDocument();
     });
 
     it("keeps edits dirty when a save response is unconfirmed, then retries successfully", async () => {
