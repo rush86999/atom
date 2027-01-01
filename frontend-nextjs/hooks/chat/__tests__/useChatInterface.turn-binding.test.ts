@@ -2571,4 +2571,247 @@ describe('useChatInterface — turn binding', () => {
       expect(merged.scheduleReviewMessageId).toBe(MESSAGE_ID);
     });
   });
+
+  describe('header title fallback and durable history refresh', () => {
+    it('uses a short normalized first user prompt when the session has no custom title', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'title-user', message: '  Plan\n\tmy   week  ' },
+                {
+                  id: 'title-assistant',
+                  execution_id: 'exec-title',
+                  response: { message: 'Sure', success: true },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: '' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() =>
+        expect(result.current.messages.some((m: any) => m.id === 'title-assistant')).toBe(true),
+      );
+      await waitFor(() => expect(result.current.sessionTitle).toBe('Plan my week'));
+    });
+
+    it('keeps an explicit custom title over the first prompt', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'custom-user', message: 'First prompt' },
+                {
+                  id: 'custom-assistant',
+                  execution_id: 'exec-custom-title',
+                  response: { message: 'Answer', success: true },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'My custom title' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() => expect(result.current.sessionTitle).toBe('My custom title'));
+    });
+
+    it('ignores a default New Chat placeholder from the session endpoint and shows the first user prompt', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'default-title-user', message: 'Actual first prompt' },
+                {
+                  id: 'default-title-assistant',
+                  execution_id: 'exec-default-title',
+                  response: { message: 'Answer', success: true },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({
+            status: 200,
+            data: { title: 'New Chat', title_is_default: true },
+          });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() =>
+        expect(result.current.messages.some((m: any) => m.id === 'default-title-assistant')).toBe(true),
+      );
+      await waitFor(() =>
+        expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/chat/sessions/'))).toBe(true),
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.sessionTitle).toBe('Actual first prompt');
+    });
+
+    it('preserves an explicit custom New Chat title when it is not the default placeholder', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'custom-new-chat-user', message: 'First prompt' },
+                {
+                  id: 'custom-new-chat-assistant',
+                  execution_id: 'exec-custom-new-chat',
+                  response: { message: 'Answer', success: true },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({
+            status: 200,
+            data: { title: 'New Chat', title_is_default: false },
+          });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() => expect(result.current.sessionTitle).toBe('New Chat'));
+      await waitFor(() =>
+        expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/chat/sessions/'))).toBe(true),
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.sessionTitle).toBe('New Chat');
+    });
+
+    it('never uses the synthetic welcome or a previous conversation as the fallback title', async () => {
+      let resolveBetaHistory!: (v: any) => void;
+      const pendingBetaHistory = new Promise<any>((res) => { resolveBetaHistory = res; });
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/sess-alpha')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'alpha-user', message: 'Alpha question' },
+                {
+                  id: 'alpha-assistant',
+                  execution_id: 'exec-alpha',
+                  response: { message: 'Alpha answer', success: true },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/history/sess-beta')) return pendingBetaHistory;
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: '' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result, rerender } = renderHook(
+        ({ sid }: { sid: string | null }) =>
+          useChatInterface({ sessionId: sid, initialAgentId: null }),
+        { initialProps: { sid: 'sess-alpha' as string | null } },
+      );
+      await waitFor(() => expect(result.current.sessionTitle).toBe('Alpha question'));
+
+      act(() => { rerender({ sid: 'sess-beta' }); });
+      expect(result.current.sessionTitle).not.toBe('Alpha question');
+      expect(result.current.sessionTitle).toBe('Current Session');
+
+      await act(async () => {
+        resolveBetaHistory({
+          status: 200,
+          data: {
+            messages: [
+              { id: 'beta-user', message: 'Beta question' },
+              {
+                id: 'beta-assistant',
+                execution_id: 'exec-beta',
+                response: { message: 'Beta answer', success: true },
+              },
+            ],
+          },
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(result.current.sessionTitle).toBe('Beta question'));
+
+      const fresh = mountChat({ sessionId: null });
+      await waitFor(() =>
+        expect(fresh.result.current.messages.some((m: any) => m.id === 'welcome')).toBe(true),
+      );
+      expect(fresh.result.current.sessionTitle).toBe('New Chat');
+    });
+
+    it('notifies the parent on a durable reply for an existing session, not on streamed tokens', async () => {
+      const onSessionCreated = jest.fn();
+      const { result } = mountChat({ onSessionCreated });
+      await waitFor(() =>
+        expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/chat/history/'))).toBe(true),
+      );
+      onSessionCreated.mockClear();
+
+      emitBurst([
+        token('exec-existing-session', 'partial '),
+        token('exec-existing-session', 'draft'),
+      ]);
+      emit(tokenDone('exec-existing-session', 'partial draft'));
+      expect(onSessionCreated).not.toHaveBeenCalledWith(SESSION);
+
+      let resolvePost!: (v: any) => void;
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return new Promise((res) => { resolvePost = res; });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      await act(async () => { result.current.setInput('Follow up question'); });
+      act(() => { void result.current.handleSend(); });
+      await waitFor(() => expect(mockPost).toHaveBeenCalledWith(
+        '/api/chat/message', expect.anything(), expect.anything(),
+      ));
+      expect(onSessionCreated).not.toHaveBeenCalledWith(SESSION);
+
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: true,
+            message: 'Durable answer',
+            session_id: SESSION,
+            execution_id: 'exec-existing-session',
+          },
+        });
+      });
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+      expect(onSessionCreated).toHaveBeenCalledWith(SESSION);
+    });
+  });
 });

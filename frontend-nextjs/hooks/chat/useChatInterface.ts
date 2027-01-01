@@ -12,14 +12,44 @@ import { explicitPartialOutcome } from "@/hooks/chat/partialOutcome";
 import { resolveSession } from "@/hooks/chat/turnBinding";
 import { scheduleRequest } from "@/components/chat/ScheduleReview";
 
+type SessionCreatedMeta = {
+    /** False when the session id is only being adopted/announced and there is
+     * no newly persisted reply yet (e.g. a stream's first frame). The sidebar
+     * refreshes only after the authoritative POST has persisted the reply. */
+    refreshHistory?: boolean;
+};
+
 interface UseChatInterfaceProps {
     sessionId: string | null;
     initialAgentId?: string | null;
     /** Goal run this chat was opened from (?goal_run_id=…) — carried into
      * the request context so /teach scopes to the goal being worked. */
     initialGoalRunId?: string | null;
-    onSessionCreated?: (sessionId: string) => void;
+    onSessionCreated?: (sessionId: string, meta?: SessionCreatedMeta) => void;
 }
+
+const HEADER_PROMPT_TITLE_MAX_LENGTH = 60;
+
+/** Short, whitespace-normalized title used in the chat header when the
+ * session has no explicit custom title. */
+const headerPromptTitle = (value: unknown): string => {
+    if (typeof value !== "string") return "";
+    const normalized = value.replace(/\s+/g, " ").trim();
+    if (!normalized) return "";
+    if (normalized.length <= HEADER_PROMPT_TITLE_MAX_LENGTH) return normalized;
+    return `${normalized.slice(0, HEADER_PROMPT_TITLE_MAX_LENGTH - 3).trimEnd()}...`;
+};
+
+const currentUserIdSafe = (): string => {
+    try {
+        return getCurrentUserId() ?? "";
+    } catch {
+        return "";
+    }
+};
+
+const titleOwnerKey = (sessionId: string | null, userId: string = currentUserIdSafe()): string =>
+    `${userId}\u0000${resolveSession(sessionId) ?? ""}`;
 
 /**
  * A chat message plus the turn-ownership fields streamed frames need in order
@@ -200,7 +230,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     const [messages, setMessages] = useState<TurnBoundMessage[]>([]);
     const [pendingApproval, setPendingApproval] = useState<{ action_id: string; tool: string; reason: string } | null>(null);
     const [currentStreamId, setCurrentStreamId] = useState<string | null>(null);
-    const [sessionTitle, setSessionTitle] = useState("Current Session");
+    // Custom/fetched title is stored with the session+user it belongs to so a
+    // previous conversation's title can never bleed into a newly selected one
+    // (even before the session-switch effect runs).
+    const [customTitle, setCustomTitle] = useState<{ ownerKey: string; title: string } | null>(null);
     // The hire this chat is scoped to (from ?agent_id=…). Surfaced in the UI
     // so the user can always see WHO they're talking to.
     const [chatAgent, setChatAgent] = useState<{ name: string; category: string | null; status: string | null } | null>(null);
@@ -258,6 +291,9 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     const _titleRequestSeqRef = useRef(0);
     const turnRef = useRef<{ localExecution: () => string | null } | null>(null);
     const sessionIdRef = useRef(sessionId);
+    // Session/user whose transcript is currently in `messages`. A fallback
+    // title is only derived when this matches the selected conversation.
+    const _messagesOwnerKeyRef = useRef<string | null>(null);
 
     // Turn ownership (which execution this panel's POST is waiting on, which
     // session it is showing, how many frames it declined to bind) lives in
@@ -302,19 +338,26 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             : prev);
     }, []);
 
-    const announceSession = useCallback((sid: string) => {
-        if (onSessionCreated && sid && sid !== "new" && sid !== "unknown") {
+    const announceSession = useCallback((sid: string, meta?: SessionCreatedMeta) => {
+        const realSession = !!sid && sid !== "new" && sid !== "unknown";
+        if (onSessionCreated && realSession) {
             _announcedSessionRef.current = sid;
         }
-        onSessionCreated?.(sid);
+        if (meta && realSession) {
+            onSessionCreated?.(sid, meta);
+        } else {
+            onSessionCreated?.(sid);
+        }
     }, [onSessionCreated]);
 
     const loadSessionHistory = useCallback(async (sid: string, opts?: { silent?: boolean; selfAdoption?: boolean }) => {
         const requestSeq = ++_historyRequestSeqRef.current;
         const silent = opts?.silent === true;
         const isSelfAdoption = opts?.selfAdoption === true;
+        const requestUserId = getCurrentUserId();
         const isCurrent = () => _historyRequestSeqRef.current === requestSeq
-            && resolveSession(sessionIdRef.current) === resolveSession(sid);
+            && resolveSession(sessionIdRef.current) === resolveSession(sid)
+            && getCurrentUserId() === requestUserId;
         try {
             if (!silent) {
                 setIsProcessing(true);
@@ -323,7 +366,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             const { apiClient } = await import('../../lib/api-client');
             let response: any;
             try {
-                response = await apiClient.get(`/api/chat/history/${sid}?user_id=${getCurrentUserId()}`, {
+                response = await apiClient.get(`/api/chat/history/${sid}?user_id=${requestUserId}`, {
                     timeout: 8000,
                     // @ts-ignore
                     retry: false
@@ -601,29 +644,38 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     }, [onSessionCreated, toast]);
 
     const handleTitleSave = async () => {
-        if (!sessionId || !tempTitle.trim()) {
+        const targetSessionId = sessionId;
+        if (!targetSessionId || !resolveSession(targetSessionId) || !tempTitle.trim()) {
             setIsEditingTitle(false);
             return;
         }
+        const targetUserId = getCurrentUserId();
+        const targetOwnerKey = titleOwnerKey(targetSessionId, targetUserId);
+        const isTargetCurrent = () => resolveSession(sessionIdRef.current) === resolveSession(targetSessionId)
+            && getCurrentUserId() === targetUserId;
 
         try {
             const { apiClient } = await import('../../lib/api-client');
-            const response = await apiClient.patch(`/api/chat/sessions/${sessionId}`, {
+            const response = await apiClient.patch(`/api/chat/sessions/${targetSessionId}`, {
                 title: tempTitle,
-                user_id: getCurrentUserId(),
+                user_id: targetUserId,
             }) as any;
+            if (!isTargetCurrent()) return;
             const data = response.data || response;
             if (data.success) {
-                setSessionTitle(tempTitle);
+                // A rename supersedes any earlier title fetch still in flight.
+                _titleRequestSeqRef.current += 1;
+                setCustomTitle({ ownerKey: targetOwnerKey, title: tempTitle });
                 toast({ title: "Renamed", description: "Session renamed successfully." });
             } else {
                 toast({ variant: "error", title: "Error", description: "Failed to rename session." });
             }
         } catch (error) {
+            if (!isTargetCurrent()) return;
             console.error("Rename failed", error);
             toast({ variant: "error", title: "Error", description: "Failed to rename session." });
         } finally {
-            setIsEditingTitle(false);
+            if (isTargetCurrent()) setIsEditingTitle(false);
         }
     };
 
@@ -999,10 +1051,6 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             }
 
             if (data.success && data.message) {
-                if (data.session_id && data.session_id !== sessionId && data.session_id !== "new") {
-                    announceSession(data.session_id);
-                }
-
                 // A forked background run: bind the pending indicator to
                 // this run's ids (resolved by the chat_continuation
                 // handler below).
@@ -1116,6 +1164,24 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 // Mark this generation as REST-fulfilled so the WebSocket
                 // streaming:complete path doesn't append a duplicate.
                 _restFulfilledRef.current = true;
+                // This turn is now durable. Tell the parent even when the
+                // session already existed (empty/auto-created sessions keep
+                // the same id), so the history sidebar can refresh its
+                // title/count once — never from streaming tokens or drafts.
+                const durableSessionId = optionalHistoryString(data.session_id);
+                if (durableSessionId
+                    && durableSessionId !== sessionId
+                    && durableSessionId !== "new"
+                    && durableSessionId !== "unknown") {
+                    announceSession(durableSessionId);
+                } else {
+                    const currentSessionId = optionalHistoryString(sessionId);
+                    if (currentSessionId
+                        && currentSessionId !== "new"
+                        && currentSessionId !== "unknown") {
+                        onSessionCreated?.(currentSessionId);
+                    }
+                }
                 // The agent just co-edited (or acted on) the open canvas. The
                 // WS canvas:update broadcast is the primary live carrier, but
                 // a stale socket can silently drop it — re-broadcast the
@@ -1360,11 +1426,14 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         _announcedSessionRef.current = null;
 
         const fetchTitle = (sid: string) => {
+            const requestUserId = getCurrentUserId();
+            const ownerKey = titleOwnerKey(sid, requestUserId);
             const isCurrentTitle = () => _titleRequestSeqRef.current === titleRequestSeq
-                && resolveSession(sessionIdRef.current) === resolveSession(sid);
+                && resolveSession(sessionIdRef.current) === resolveSession(sid)
+                && getCurrentUserId() === requestUserId;
             import('../../lib/api-client').then(({ apiClient }) => {
                 if (!isCurrentTitle()) return;
-                apiClient.get(`/api/chat/sessions/${sid}?user_id=${getCurrentUserId()}`, {
+                apiClient.get(`/api/chat/sessions/${sid}?user_id=${requestUserId}`, {
                     timeout: 5000,
                     // @ts-ignore
                     retry: false
@@ -1372,7 +1441,19 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     .then((resp: any) => {
                         if (!isCurrentTitle()) return;
                         const data = resp.data || resp;
-                        if (data.title) setSessionTitle(data.title);
+                        const isDefaultTitle = data?.title_is_default === true;
+                        const explicitTitle = !isDefaultTitle
+                            && typeof data?.title === "string"
+                            && data.title.trim()
+                            ? data.title
+                            : null;
+                        if (explicitTitle) {
+                            setCustomTitle({ ownerKey, title: explicitTitle });
+                        } else {
+                            // No custom title: fall back to the first user
+                            // prompt of THIS conversation (derived below).
+                            setCustomTitle(prev => (prev && prev.ownerKey === ownerKey ? null : prev));
+                        }
                     }).catch((e: any) => console.log("Bg fetch title error", e));
             });
         };
@@ -1382,6 +1463,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             // created/adopted for its own turn. Keep the optimistic prompt,
             // streamed draft and processing lock; refresh history silently so
             // its merge converges with (never clears) that turn.
+            _messagesOwnerKeyRef.current = titleOwnerKey(realSession);
             loadSessionHistory(realSession, { silent: true, selfAdoption: true });
             fetchTitle(realSession);
             return;
@@ -1405,17 +1487,16 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         if (realSession) {
             // BUG-106: Clear messages immediately so the previous session's
             // conversation doesn't flash during the async history fetch.
+            _messagesOwnerKeyRef.current = titleOwnerKey(realSession);
             setMessages([]);
             setIsProcessing(false);
-            // Do not keep showing the previous conversation's title while the
-            // new session's title is loading (or if that request is rejected).
-            setSessionTitle("Current Session");
             // A background run bound to the OLD session must not leak into
             // this one.
             setBackgroundRun(null);
             loadSessionHistory(realSession);
             fetchTitle(realSession);
         } else {
+            _messagesOwnerKeyRef.current = titleOwnerKey(null);
             setIsProcessing(false);
             setBackgroundRun(null);
             setMessages([
@@ -1426,7 +1507,6 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     timestamp: new Date(),
                 }
             ]);
-            setSessionTitle("New Chat");
         }
     }, [sessionId, initialAgentId, loadSessionHistory]);
 
@@ -1478,7 +1558,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     const turn = useTurnStream<TurnBoundMessage>({
         sessionId,
         isBusy: isProcessing,
-        onSessionAdopted: (sid) => { announceSession(sid); },
+        onSessionAdopted: (sid) => { announceSession(sid, { refreshHistory: false }); },
         onContinuation: (msg) => {
             // A background turn continuation landed (an edit finished after the
             // interactive turn ended): refresh history so the late assistant
@@ -1700,6 +1780,20 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             subscribe("workspace:default");
         }
     }, [isConnected, subscribe]);
+
+    // Header title: explicit custom title first; otherwise a short normalized
+    // first USER prompt from THIS conversation only. Synthetic welcome rows,
+    // other conversations' messages, and stale responses never qualify.
+    const currentTitleOwnerKey = titleOwnerKey(sessionId, currentUserIdSafe());
+    const activeCustomTitle = customTitle && customTitle.ownerKey === currentTitleOwnerKey
+        ? customTitle.title
+        : "";
+    const ownedMessages = _messagesOwnerKeyRef.current === currentTitleOwnerKey ? messages : [];
+    const firstUserPrompt = ownedMessages.find(m => m.type === "user" && m.id !== "welcome");
+    const fallbackTitle = headerPromptTitle(firstUserPrompt?.content);
+    const sessionTitle = activeCustomTitle
+        || fallbackTitle
+        || (resolveSession(sessionId) ? "Current Session" : "New Chat");
 
     return {
         input,
