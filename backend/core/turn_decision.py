@@ -481,10 +481,29 @@ _CHAT_DELIVERY_ONLY_RE = re.compile(
     r"keep\s+(?:(?:this|it|that)\b|"
     r"(?:the\s+)?(?:reply|answer|response|output)\b)\s+in\s+(?:the\s+)?"
     r"|(?:reply|respond|answer)\s+in\s+(?:the\s+)?"
-    r")(?P<chat>chat)\b"
+    r")(?P<chat>chat)\b(?:\s+only)?"
     r"(?=\s*(?:[.!?;:,\n]|$|\b(?:and|then|but|please)\b))",
     re.IGNORECASE,
 )
+
+# Standalone percent arithmetic is an exercise only when the message opens
+# with the arithmetic-only label and the WHOLE clause is the bounded
+# threshold-percentage operation. Any edit target or extra coordination
+# keeps the clause a real action.
+_ARITHMETIC_ONLY_LABEL_RE = re.compile(
+    r"^\s*(?:synthetic\s+)?arithmetic\s+only\s*(?:[.!?:;]\s*|\n|$)",
+    re.IGNORECASE,
+)
+_ARITHMETIC_PERCENT_CLAUSE_RE = re.compile(
+    r"(?:^|(?<=[.!?;:]\s)|(?<=\n))\s*"
+    r"(?:at\s+(?:(?:[a-z]{3}|[$€£¥₹])\s*)?"
+    r"\d+(?:\.\d+)?\s+inclusive\s+and\s+above\s+)?"
+    r"add\s+\d+(?:\.\d+)?%\s+of\s+"
+    r"(?:the\s+)?(?:full\s+)?(?:eligible\s+)?(?:total|amount)\b"
+    r"(?=\s*(?:[.!?;:](?=\s|$)|\n|$))",
+    re.IGNORECASE,
+)
+
 # "Chat draft only." and "Draft in chat only." are standalone delivery
 # labels, not source requests. Keep the same clause boundaries and tight
 # terminator so lookups, history, plurals, negatives, and extended wording
@@ -2419,6 +2438,14 @@ def extract_request_assignments(
     # only, so literal verbs/negation cues neither become obligations nor
     # widen a prohibition onto real actions outside the quotes.
     action_text = _mask_quoted_search_literals(text)
+    delivery_spans = [
+        match.span()
+        for pattern in (_CHAT_DELIVERY_ONLY_RE, _CHAT_DRAFT_ONLY_RE)
+        for match in pattern.finditer(text)]
+    arithmetic_spans = (
+        [match.span()
+         for match in _ARITHMETIC_PERCENT_CLAUSE_RE.finditer(text)]
+        if _ARITHMETIC_ONLY_LABEL_RE.match(text) else [])
     # Pre-scan clause boundaries and negative cues ONCE; per-action
     # negation checks advance cursors instead of rescanning the full prefix.
     reset_ends = [m.end() for m in negation_reset_re.finditer(action_text)]
@@ -2529,6 +2556,12 @@ def extract_request_assignments(
     for m in _COMPOUND_ACTION_VETO_RE.finditer(action_text):
         if any(start <= m.start() < end or start < m.end() <= end
                for start, end in occupied):
+            continue
+        if any(start < m.end() and end > m.start()
+               for start, end in arithmetic_spans):
+            continue
+        if any(start <= m.start() and m.end() <= end
+               for start, end in delivery_spans):
             continue
         if _is_negated_action(m.start(), m.end()):
             continue
