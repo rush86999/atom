@@ -8,7 +8,8 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ChatInput } from '../ChatInput';
 import { AGENT_CHAT } from '@/src/lib/testIds';
 
@@ -183,12 +184,8 @@ describe('ChatInput', () => {
       />
     );
 
-    // Find the close button in attachment chips
-    const buttons = screen.getAllByRole('button');
-    const closeButton = buttons.find(btn => btn.querySelector('svg'));
-    if (closeButton) {
-      fireEvent.click(closeButton);
-    }
+    // Find the close button in attachment chips by its accessible name
+    fireEvent.click(screen.getByRole('button', { name: 'Remove test.pdf' }));
 
     expect(mockSetActiveAttachments).toHaveBeenCalled();
   });
@@ -610,5 +607,162 @@ describe('drafting while processing', () => {
 
     // The Stop control remains available.
     expect(screen.getByRole('button', { name: /stop agent/i })).toBeInTheDocument();
+  });
+});
+
+// ── mobile composer layout and accessibility ────────────────────────────────
+
+describe('mobile composer layout and accessibility', () => {
+  const props = (overrides: Record<string, unknown> = {}) => ({
+    input: '',
+    setInput: jest.fn(),
+    pendingImages: [],
+    setPendingImages: jest.fn(),
+    isProcessing: false,
+    isUploading: false,
+    activeAttachments: [],
+    setActiveAttachments: jest.fn(),
+    handleSend: jest.fn().mockResolvedValue(true),
+    handleStop: jest.fn(),
+    setIsVoiceModeOpen: jest.fn(),
+    uploadFile: jest.fn().mockResolvedValue({ id: 'doc-1', title: 'notes.txt' }),
+    toast: jest.fn(),
+    messagesCount: 0,
+    ...overrides,
+  });
+
+  test('gives the composer a full row and a toolbar below in narrow containers, one row when wide', () => {
+    const { container } = render(<ChatInput {...props()} />);
+    const styles = container.querySelector('style')?.textContent ?? '';
+    const narrowStart = styles.indexOf('@container chat-composer (max-width: 639px)');
+
+    expect(container.querySelector('.chat-composer')).toBeInTheDocument();
+    expect(styles).toContain('container-type: inline-size');
+    expect(narrowStart).toBeGreaterThan(-1);
+
+    const wideStyles = styles.slice(0, narrowStart);
+    const narrowStyles = styles.slice(narrowStart);
+
+    // Wide layout keeps the legacy single row: image, file, voice, input, send.
+    expect(wideStyles).toMatch(/\.chat-composer-row\s*\{[^}]*grid-template-columns:\s*auto auto auto minmax\(0,\s*1fr\) auto;/);
+    expect(wideStyles).toMatch(/\.chat-composer-input\s*\{[^}]*grid-column:\s*4;[^}]*grid-row:\s*1;/);
+    expect(wideStyles).toMatch(/\.chat-composer-image\s*\{\s*grid-column:\s*1;\s*grid-row:\s*1;\s*\}/);
+    expect(wideStyles).toMatch(/\.chat-composer-file\s*\{\s*grid-column:\s*2;\s*grid-row:\s*1;\s*\}/);
+    expect(wideStyles).toMatch(/\.chat-composer-voice\s*\{\s*grid-column:\s*3;\s*grid-row:\s*1;\s*\}/);
+    expect(wideStyles).toMatch(/\.chat-composer-send\s*\{\s*grid-column:\s*5;\s*grid-row:\s*1;\s*\}/);
+
+    // Narrow layout gives the textarea its own full-width first row and puts
+    // the icon toolbar on a second row beneath it, keeping the send button in
+    // the final column.
+    expect(narrowStyles).toMatch(/\.chat-composer-row\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*44px\)\s*minmax\(0,\s*1fr\)\s*44px;/);
+    expect(narrowStyles).toMatch(/\.chat-composer-input\s*\{\s*grid-column:\s*1 \/ -1;\s*grid-row:\s*1;\s*\}/);
+    expect(narrowStyles).toMatch(/\.chat-composer-image\s*\{\s*grid-column:\s*1;\s*grid-row:\s*2;\s*\}/);
+    expect(narrowStyles).toMatch(/\.chat-composer-file\s*\{\s*grid-column:\s*2;\s*grid-row:\s*2;\s*\}/);
+    expect(narrowStyles).toMatch(/\.chat-composer-voice\s*\{\s*grid-column:\s*3;\s*grid-row:\s*2;\s*\}/);
+    expect(narrowStyles).toMatch(/\.chat-composer-send\s*\{\s*grid-column:\s*5;\s*grid-row:\s*2;\s*\}/);
+    expect(narrowStyles).toMatch(/\.chat-composer-row\s*\{[^}]*align-items:\s*center;[^}]*gap:\s*0\.25rem;/);
+
+    const textarea = screen.getByPlaceholderText('Type a message...');
+    expect(textarea).toHaveClass('chat-composer-input', 'text-base');
+    expect(textarea).toHaveAttribute('aria-label', 'Message');
+  });
+
+  test('server-renders composer CSS without quoted grid areas or escaped quotes', () => {
+    const element = <ChatInput {...props()} />;
+    const { container } = render(element);
+    const styles = container.querySelector('style')?.textContent ?? '';
+    const serverHtml = renderToString(element);
+
+    expect(styles.length).toBeGreaterThan(0);
+    // React escapes quotes in text children during SSR, which broke hydration.
+    // The stylesheet must stay quote-free and use coordinate placement.
+    expect(styles).not.toMatch(/["']/);
+    expect(styles).not.toContain('grid-template-areas');
+    expect(styles).not.toMatch(/\bgrid-area\s*:/);
+    expect(styles).toMatch(/\bgrid-column\s*:/);
+    expect(styles).toMatch(/\bgrid-row\s*:/);
+
+    // The server payload contains the stylesheet byte-for-byte, without
+    // HTML entities such as &quot; that would diverge from the client DOM.
+    expect(serverHtml).toContain(styles);
+    expect(serverHtml).not.toContain('&quot;');
+    const parsed = document.createElement('div');
+    parsed.innerHTML = serverHtml;
+    expect(parsed.querySelector('style')?.textContent).toBe(styles);
+  });
+
+  test('labels all icon-only controls', () => {
+    render(
+      <ChatInput
+        {...props({
+          activeAttachments: [{ id: '1', title: 'spec.pdf' }],
+          pendingImages: ['data:image/png;base64,AAA'],
+        })}
+      />
+    );
+
+    expect(screen.getByRole('button', { name: 'Attach image' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Attach file' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Voice Mode' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove spec.pdf' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove image' })).toBeInTheDocument();
+  });
+
+  test('labels the stop control while processing', () => {
+    render(<ChatInput {...props({ isProcessing: true })} />);
+    expect(screen.getByRole('button', { name: 'Stop Agent' })).toBeInTheDocument();
+  });
+
+  test('keeps every control at least 44px for touch', () => {
+    render(
+      <ChatInput
+        {...props({
+          input: 'Hello',
+          activeAttachments: [{ id: '1', title: 'spec.pdf' }],
+          pendingImages: ['data:image/png;base64,AAA'],
+        })}
+      />
+    );
+
+    [
+      'Attach image',
+      'Attach file',
+      'Voice Mode',
+      'Send message',
+      'Remove spec.pdf',
+      'Remove image',
+    ].forEach((name) => {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+    });
+  });
+
+  test('uses 16px composer type and a concise, readable review hint', () => {
+    render(<ChatInput {...props()} />);
+
+    expect(screen.getByPlaceholderText('Type a message...')).toHaveClass('text-base');
+
+    const hint = screen.getByText(/AI can make mistakes/i);
+    expect(hint).toHaveTextContent('AI can make mistakes. Review generated code and plans.');
+    expect(hint).toHaveClass('text-xs');
+    expect(hint.className).not.toContain('text-[10px]');
+  });
+
+  test('preserves file upload wiring and attachment updates', async () => {
+    const uploadFile = jest.fn().mockResolvedValue({ id: 'doc-1', title: 'notes.txt' });
+    const setActiveAttachments = jest.fn();
+    const toast = jest.fn();
+    const { container } = render(
+      <ChatInput {...props({ uploadFile, setActiveAttachments, toast })} />
+    );
+
+    const file = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+    const fileInput = container.querySelector('#chat-file-upload') as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => expect(uploadFile).toHaveBeenCalledWith(file));
+    await waitFor(() => expect(setActiveAttachments).toHaveBeenCalledWith(expect.any(Function)));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'File Uploaded' }));
   });
 });

@@ -242,12 +242,30 @@ describe("ScheduleReview", () => {
     expect(mockPost).not.toHaveBeenCalled();
   });
 
-  test("offers review first and performs no network work before the click", async () => {
+  test("offers review first, labels the parsed request as original, and performs no network work before the click", async () => {
     render(<ScheduleReview request={REQUEST} />);
 
-    expect(screen.getByText("Review an existing schedule or set up a new one.")).toBeTruthy();
-    expect(screen.getByText("Weekly Report")).toBeTruthy();
-    expect(screen.getByText(/Every Monday at 9:00 AM \(America\/Toronto\)/)).toBeTruthy();
+    const offer = screen.getByTestId("schedule-review-offer");
+    expect(
+      within(offer).getByText("Review to check the current schedule. Nothing changes here."),
+    ).toBeTruthy();
+    expect(
+      within(offer).queryByText("Review an existing schedule or set up a new one."),
+    ).toBeNull();
+    expect(
+      within(offer).queryByText("Nothing changes until you review and confirm."),
+    ).toBeNull();
+
+    const originalRequest = within(offer).getByRole("group", { name: "Original request" });
+    expect(within(originalRequest).getByText("Original request")).toBeTruthy();
+    expect(within(originalRequest).getByText("Weekly Report")).toBeTruthy();
+    expect(
+      within(originalRequest).getByText(/Every Monday at 9:00 AM \(America\/Toronto\)/),
+    ).toBeTruthy();
+    // The offer states the parsed request only; it must not look like a
+    // verified or saved schedule status.
+    expect(within(originalRequest).queryByText(/Verified|Active|Paused/)).toBeNull();
+    expect(within(offer).queryByText(/Verified|Active|Paused/)).toBeNull();
     expect(screen.getByRole("button", { name: /review schedule/i })).toBeTruthy();
     // The preview must not imply that no schedule exists yet.
     expect(screen.queryByText(/No existing schedule/i)).toBeNull();
@@ -265,9 +283,14 @@ describe("ScheduleReview", () => {
     const offerHeading = screen.getByRole("heading", { name: "Schedule a workflow" });
     expect(offerHeading.className).toContain("text-lg");
     expect(offerHeading.className).toContain("dark:text-neutral-50");
-    expect(screen.getByText("Nothing changes until you review and confirm.").className).toContain(
-      "text-sm",
+    const offerHelper = screen.getByText(
+      "Review to check the current schedule. Nothing changes here.",
     );
+    expect(offerHelper.className).toContain("text-sm");
+    expect(offerHelper.className).toContain("dark:text-neutral-300");
+    const originalRequestLabel = screen.getByText("Original request");
+    expect(originalRequestLabel.className).toContain("text-sm");
+    expect(originalRequestLabel.className).toContain("dark:text-neutral-300");
     expect(screen.getByText("Weekly Report").className).toContain("text-base");
     const reviewButton = screen.getByRole("button", { name: /review schedule/i });
     expect(reviewButton.className).toContain("min-h-11");
@@ -280,6 +303,7 @@ describe("ScheduleReview", () => {
     expect(screen.getByRole("heading", { name: "Review schedule" }).className).toContain(
       "text-lg",
     );
+    expect(screen.queryByText("Original request")).toBeNull();
 
     for (const label of ["Workflow", "Weekday", "Time", "Time zone"]) {
       const node = screen.getByText(label);
@@ -361,6 +385,10 @@ describe("ScheduleReview", () => {
     const auditDetails = screen.getByTestId("schedule-revision").closest("details");
     expect(auditDetails).not.toBeNull();
     expect(auditDetails?.open).toBe(false);
+    expect(auditDetails?.className).toContain("group");
+    const reviewAuditSummary = within(auditDetails as HTMLElement).getByText("Audit details");
+    expect(reviewAuditSummary.tagName).toBe("SUMMARY");
+    expect(reviewAuditSummary.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(screen.getByTestId("schedule-revision").textContent).toBe("4");
 
     // Selection starts the read-only lookup automatically, but Confirm stays
@@ -1273,6 +1301,24 @@ describe("ScheduleReview audit history", () => {
     }
     await waitFor(() => expect(details.open).toBe(open));
   }
+
+  test("marks the Audit details summary as expandable with a theme-aware chevron", async () => {
+    const details = await openExistingPausedJob();
+    expect(details.className).toContain("group");
+    const summary = within(details).getByText("Audit details");
+    expect(summary.tagName).toBe("SUMMARY");
+    expect(summary.className).toContain("min-h-11");
+    expect(summary.className).toContain("text-sm");
+    expect(summary.className).toContain("list-none");
+    expect(summary.className).toContain("dark:text-neutral-200");
+    const chevron = summary.querySelector('svg[aria-hidden="true"]');
+    expect(chevron).not.toBeNull();
+    expect(chevron?.getAttribute("aria-hidden")).toBe("true");
+    expect(chevron?.getAttribute("class")).toContain("text-neutral-600");
+    expect(chevron?.getAttribute("class")).toContain("dark:text-neutral-300");
+    expect(chevron?.getAttribute("class")).toContain("group-open:rotate-180");
+    expect(mockPost).not.toHaveBeenCalled();
+  });
 
   test("keeps IDs collapsed and loads history only after an explicit open", async () => {
     const details = await openExistingPausedJob();
@@ -2282,13 +2328,30 @@ describe("ScheduleReview existing schedules list", () => {
     await waitForConfirmEnabled();
 
     const details = screen.getByTestId("schedule-weekly-list") as HTMLDetailsElement;
+    expect(details.className).toContain("group");
     const summary = within(details).getByText("Find existing schedules");
     expect(summary.tagName).toBe("SUMMARY");
     expect(summary.className).toContain("min-h-11");
     expect(summary.className).toContain("text-sm");
+    expect(summary.className).toContain("list-none");
     expect(summary.className).toContain("dark:text-neutral-200");
+    const chevron = summary.querySelector('svg[aria-hidden="true"]');
+    expect(chevron).not.toBeNull();
+    expect(chevron?.getAttribute("aria-hidden")).toBe("true");
+    expect(chevron?.getAttribute("class")).toContain("text-neutral-600");
+    expect(chevron?.getAttribute("class")).toContain("dark:text-neutral-300");
+    expect(chevron?.getAttribute("class")).toContain("group-open:rotate-180");
 
     await openList();
+    const listNote = await screen.findByText(
+      "Read-only. Choosing a schedule only checks it.",
+    );
+    expect(listNote.className).toContain("text-sm");
+    expect(listNote.className).toContain("dark:text-neutral-300");
+    expect(
+      screen.queryByText(/Choosing a schedule checks that exact weekly schedule and job/i),
+    ).toBeNull();
+    expect(screen.queryByText(/Nothing is created or changed/i)).toBeNull();
     const list = await screen.findByRole("list", { name: "Existing weekly schedules" });
     expect(list.className).toContain("max-h-64");
     expect(list.className).toContain("overflow-y-auto");
@@ -2311,6 +2374,10 @@ describe("ScheduleReview existing schedules list", () => {
     const listItemDetails = listItem.querySelector("details") as HTMLDetailsElement;
     expect(listItemDetails).not.toBeNull();
     expect(listItemDetails.open).toBe(false);
+    expect(listItemDetails.className).toContain("group");
+    const jobDetailsSummary = within(listItemDetails).getByText("Job details");
+    expect(jobDetailsSummary.tagName).toBe("SUMMARY");
+    expect(jobDetailsSummary.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(listItemDetails.querySelector(".break-all")?.textContent).toContain(
       "job/very-long-id",
     );
@@ -2588,6 +2655,51 @@ describe("ScheduleReview linked message", () => {
     expect(screen.getByTestId("schedule-job-id").textContent).toBe(linkedJob.job_id);
     expect(screen.getByRole("button", { name: /resume schedule/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /check status/i })).toBeTruthy();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("keeps the Monday 9 AM request labeled as original while the linked schedule shows Wednesday 11:45", async () => {
+    const wednesdayJob = {
+      workflow_id: weeklyReport.id,
+      job_id: "job/wed linked",
+      state: "active" as const,
+      next_run_time: "2027-01-06T16:45:00.000Z",
+    };
+    const wednesdayPayload = {
+      workflow_id: weeklyReport.id,
+      job_id: wednesdayJob.job_id,
+      day_of_week: 2,
+      hour: 11,
+      minute: 45,
+      timezone: "America/Toronto",
+    };
+    mockGet
+      .mockResolvedValueOnce(wrap(wednesdayPayload))
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap(wednesdayJob));
+
+    render(<ScheduleReview request={REQUEST} messageId={MESSAGE_ID} />);
+    const offer = screen.getByTestId("schedule-review-offer");
+    const originalRequest = within(offer).getByRole("group", { name: "Original request" });
+    expect(within(originalRequest).getByText("Original request")).toBeTruthy();
+    expect(within(originalRequest).getByText("Weekly Report")).toBeTruthy();
+    expect(
+      within(originalRequest).getByText(/Every Monday at 9:00 AM \(America\/Toronto\)/),
+    ).toBeTruthy();
+    expect(within(offer).queryByText(/Wednesday at 11:45 AM/)).toBeNull();
+    expect(within(offer).queryByText(/Verified|Active|Paused/)).toBeNull();
+    expect(mockGet).not.toHaveBeenCalled();
+    expect(mockPost).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(screen.queryByText("Original request")).toBeNull();
+    expect(screen.getByTestId("schedule-review-status").textContent).toContain(
+      "Weekly Report — Every Wednesday at 11:45 AM (America/Toronto)",
+    );
+    expect(screen.getByTestId("schedule-state").textContent).toBe("Active");
+    expect(screen.getByText("Verified with the scheduler")).toBeTruthy();
     expect(mockPost).not.toHaveBeenCalled();
   });
 

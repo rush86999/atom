@@ -1239,6 +1239,27 @@ const ACTIVE_BADGE_CLASS =
   "inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200";
 const PAUSED_BADGE_CLASS =
   "inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-sm font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200";
+const DISCLOSURE_SUMMARY_CLASS =
+  "inline-flex min-h-11 w-full cursor-pointer list-none items-center justify-between gap-2 rounded-sm text-sm font-medium leading-5 text-neutral-700 outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden dark:text-neutral-200 dark:focus-visible:ring-blue-400 dark:focus-visible:ring-offset-neutral-900";
+const DISCLOSURE_CHEVRON_CLASS =
+  "h-4 w-4 shrink-0 text-neutral-600 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none dark:text-neutral-300";
+
+function DisclosureChevron(): React.ReactElement {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      className={DISCLOSURE_CHEVRON_CLASS}
+      data-testid="disclosure-chevron"
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 7.5 10 12.5 15 7.5" />
+    </svg>
+  );
+}
 
 /* -------------------------------------------------------------------------- */
 /* Component                                                                  */
@@ -1688,6 +1709,7 @@ export function ScheduleReview({
   if (!intent) return null;
 
   const headingId = `${baseId}-heading`;
+  const originalRequestLabelId = `${baseId}-original-request`;
   const workflowFieldId = `${baseId}-workflow`;
   const weekdayFieldId = `${baseId}-weekday`;
   const timeFieldId = `${baseId}-time`;
@@ -2346,19 +2368,19 @@ export function ScheduleReview({
     selectedWorkflow && weeklyListVisiblePhase ? (
       <div className={PANEL_CLASS}>
         <details
-          className="min-w-0"
+          className="group min-w-0"
           open={weeklyListOpen}
           onToggle={(event) => handleToggleWeeklyList(event.currentTarget.open)}
           data-testid="schedule-weekly-list"
         >
-          <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium leading-5 text-neutral-700 dark:text-neutral-200">
+          <summary className={DISCLOSURE_SUMMARY_CLASS}>
             Find existing schedules
+            <DisclosureChevron />
           </summary>
           {weeklyListOpen && (
             <div className="mt-1 min-w-0 space-y-2">
               <p className={MUTED_CLASS}>
-                Read-only. Choosing a schedule checks that exact weekly schedule and job. Nothing
-                is created or changed.
+                Read-only. Choosing a schedule only checks it.
               </p>
               {weeklyList.status === "loading" && (
                 <p role="status" className={MUTED_CLASS}>
@@ -2412,9 +2434,10 @@ export function ScheduleReview({
                               Use schedule
                             </span>
                           </button>
-                          <details className="mt-0.5">
-                            <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium leading-5 text-neutral-600 dark:text-neutral-300">
+                          <details className="group mt-0.5">
+                            <summary className={DISCLOSURE_SUMMARY_CLASS}>
                               Job details
+                              <DisclosureChevron />
                             </summary>
                             <p className="pb-1 text-sm leading-5 text-neutral-600 dark:text-neutral-300">
                               Job ID:{" "}
@@ -2466,13 +2489,20 @@ export function ScheduleReview({
         {phase === "offer" && (
           <div className="space-y-3" data-testid="schedule-review-offer">
             <p className={MUTED_CLASS}>
-              Review an existing schedule or set up a new one.
+              Review to check the current schedule. Nothing changes here.
             </p>
-            <p className={MUTED_CLASS}>
-              Nothing changes until you review and confirm.
-            </p>
-            <div className={PANEL_CLASS}>
-              <p className="text-base font-medium leading-6 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
+            <div
+              className={PANEL_CLASS}
+              role="group"
+              aria-labelledby={originalRequestLabelId}
+            >
+              <p
+                id={originalRequestLabelId}
+                className="text-sm font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300"
+              >
+                Original request
+              </p>
+              <p className="mt-1 text-base font-medium leading-6 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
                 {intent.workflowName}
               </p>
               <p className={`mt-0.5 ${MUTED_CLASS}`}>
@@ -2615,9 +2645,10 @@ export function ScheduleReview({
                     >
                       Runs “{selectedWorkflow.name}” {summaryText}.
                     </p>
-                    <details className="mt-1">
-                      <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium leading-5 text-neutral-600 dark:text-neutral-300">
+                    <details className="group mt-1">
+                      <summary className={DISCLOSURE_SUMMARY_CLASS}>
                         Audit details
+                        <DisclosureChevron />
                       </summary>
                       <div className="space-y-1 text-sm leading-5 text-neutral-600 dark:text-neutral-300">
                         <p>
@@ -2805,7 +2836,7 @@ export function ScheduleReview({
                     {selectedWorkflow ? selectedWorkflow.name : intent.workflowName} — {summaryText}
                   </p>
                   <details
-                    className="mt-1"
+                    className="group mt-1"
                     open={auditOpen}
                     onToggle={(event) => {
                       const isOpen = event.currentTarget.open;
@@ -2817,8 +2848,9 @@ export function ScheduleReview({
                     }}
                     data-testid="schedule-audit-details"
                   >
-                    <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium leading-5 text-neutral-600 dark:text-neutral-300">
+                    <summary className={DISCLOSURE_SUMMARY_CLASS}>
                       Audit details
+                      <DisclosureChevron />
                     </summary>
                     <div className="mt-1 min-w-0" data-testid="schedule-history">
                       <p className="text-sm font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">

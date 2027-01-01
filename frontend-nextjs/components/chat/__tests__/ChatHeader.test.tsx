@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { ChatHeader } from '../ChatHeader';
 
 describe('ChatHeader', () => {
@@ -382,5 +382,86 @@ describe('ChatHeader', () => {
 
     const input = screen.getByDisplayValue('Original Title');
     expect(input).toBeInTheDocument();
+  });
+});
+
+// ── mobile header layout and accessibility ──────────────────────────────────
+
+describe('ChatHeader mobile accessibility', () => {
+  const props = (overrides: Record<string, unknown> = {}) => ({
+    sessionTitle: 'Test Session',
+    sessionId: 'session-123',
+    isEditingTitle: false,
+    tempTitle: '',
+    setTempTitle: jest.fn(),
+    setIsEditingTitle: jest.fn(),
+    handleTitleSave: jest.fn(),
+    onRenameClick: jest.fn(),
+    ...overrides,
+  });
+
+  test('keeps the session ID inside a closed, optional details disclosure', () => {
+    const { container } = render(<ChatHeader {...props()} />);
+    const details = container.querySelector('details');
+
+    expect(details).toBeInTheDocument();
+    expect(details).not.toHaveAttribute('open');
+
+    const summary = within(details as HTMLElement).getByText('Session details');
+    expect(summary.tagName).toBe('SUMMARY');
+    expect(summary).toHaveClass('h-11');
+
+    const id = within(details as HTMLElement).getByText('ID: session-123');
+    expect(id).toHaveClass('break-all');
+  });
+
+  test('keeps the New Session fallback inside the details disclosure', () => {
+    const { container } = render(<ChatHeader {...props({ sessionId: null })} />);
+    const details = container.querySelector('details') as HTMLElement;
+
+    expect(within(details).getByText('ID: New Session')).toBeInTheDocument();
+    expect(details).not.toHaveAttribute('open');
+  });
+
+  test('keeps rename reachable with an accessible label and touch target', () => {
+    const onRenameClick = jest.fn();
+    render(<ChatHeader {...props({ onRenameClick })} />);
+
+    const rename = screen.getByRole('button', { name: 'Rename session' });
+    expect(rename).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+    fireEvent.click(rename);
+    expect(onRenameClick).toHaveBeenCalledTimes(1);
+  });
+
+  test('contains long titles without crowding the rename control', () => {
+    const longTitle = 'A'.repeat(200);
+    render(<ChatHeader {...props({ sessionTitle: longTitle })} />);
+
+    const title = screen.getByRole('heading', { name: longTitle });
+    expect(title).toHaveClass('truncate');
+    expect(title).toHaveAttribute('title', longTitle);
+    expect(title.parentElement).toHaveClass('min-w-0', 'flex-1');
+    expect(screen.getByRole('button', { name: 'Rename session' })).toBeInTheDocument();
+  });
+
+  test('labels and sizes the title editing controls', () => {
+    const setIsEditingTitle = jest.fn();
+    render(
+      <ChatHeader
+        {...props({ isEditingTitle: true, tempTitle: 'Draft title', setIsEditingTitle })}
+      />
+    );
+
+    const input = screen.getByRole('textbox', { name: 'Session title' });
+    expect(input).toHaveClass('min-w-0', 'flex-1', 'text-base');
+
+    const save = screen.getByRole('button', { name: 'Save title' });
+    const cancel = screen.getByRole('button', { name: 'Cancel rename' });
+    [save, cancel].forEach((button) => {
+      expect(button).toHaveClass('min-h-[44px]', 'min-w-[44px]');
+    });
+
+    fireEvent.click(cancel);
+    expect(setIsEditingTitle).toHaveBeenCalledWith(false);
   });
 });
