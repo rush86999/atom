@@ -49,6 +49,14 @@ callback delivery have their own readbacks.
 
 ## Follow a reply through Atom
 
+1. The owner binds an enrolled mailbox, expected sender and deadline to
+   the question, then sends a request containing the reply marker.
+2. Microsoft Graph notifies Atom. Atom checks the enrollment and reads
+   the message before checking it against the bound question.
+3. The first eligible answer applies to the original assignment. The
+   assignment can continue once its remaining prerequisites are met.
+   A duplicate or nonmatching reply leaves the answer unchanged.
+
 ```mermaid
 sequenceDiagram
     participant Owner
@@ -63,7 +71,7 @@ sequenceDiagram
     Graph-->>Intake: Return message evidence
     Intake->>Intake: Store verified observation and match the bound wait
     alt First eligible answer
-        Intake->>Assignment: Resume the original assignment with the answer
+        Intake->>Assignment: Apply the answer to the original assignment
     else Already applied
         Intake-->>Graph: Acknowledge without a second resumption
     else Reply fails the wait match
