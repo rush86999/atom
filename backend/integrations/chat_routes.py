@@ -656,6 +656,21 @@ def _request_has_media_or_attachments(request: "ChatMessageRequest") -> bool:
     )
 
 
+_EXPLICIT_FORMULA_ONLY_RE = re.compile(
+    r"\b(?:formula|formulae|formulas)\b", re.IGNORECASE,
+)
+
+
+def _recall_notice_status(notice: Any) -> Optional[str]:
+    if not isinstance(notice, dict):
+        return None
+    metadata = notice.get("metadata")
+    if not isinstance(metadata, dict):
+        return None
+    status = metadata.get("status")
+    return status if isinstance(status, str) else None
+
+
 async def _training_recall_response(
     *,
     request: "ChatMessageRequest",
@@ -3144,10 +3159,25 @@ async def send_chat_message(
                                 },
                             }
 
-                if _recall_notice is None:
+                _formula_outcome = _recall_notice is not None
+                _formula_missed = (
+                    _recall_notice is None
+                    or _recall_notice_status(_recall_notice)
+                    in ("unavailable", "clarification")
+                )
+                _explicit_formula_only = bool(
+                    _EXPLICIT_FORMULA_ONLY_RE.search(
+                        str(getattr(request, "message", "") or "")
+                    )
+                )
+                if _formula_missed and not (
+                    _formula_outcome and _explicit_formula_only
+                ):
                     # Ordinary lessons: a separate read-only lookup that runs
-                    # only after formula recall declined this text-only turn.
-                    # A recognized lookup failure is answered honestly here,
+                    # after formula recall missed this text-only turn.  An
+                    # actual ordinary match (or conflict) wins over the miss;
+                    # otherwise the original formula outcome is kept.  A
+                    # recognized lookup failure is answered honestly here,
                     # never handed to the reply model or lesson suggestions.
                     try:
                         import core.chat_lesson_lookup as _lesson_service
@@ -3206,7 +3236,12 @@ async def send_chat_message(
                                         "revision": None,
                                     },
                                 }
-                    _recall_notice = _ordinary_notice
+                    if (
+                        _ordinary_notice is not None
+                        and _recall_notice_status(_ordinary_notice)
+                        != "unavailable"
+                    ) or not _formula_outcome:
+                        _recall_notice = _ordinary_notice
 
             if _recall_notice is not None:
                 _recall_response = await _training_recall_response(

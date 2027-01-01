@@ -485,7 +485,10 @@ def _candidate_lesson(
     text = raw_text.strip()
     if (
         not text or len(text) > _MAX_LESSON_CHARS
-        or any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
+        or any(
+            (ord(ch) < 32 and ch not in "\n\t") or ord(ch) == 127
+            for ch in text
+        )
     ):
         return None
     topic = entry.get("topic")
@@ -544,13 +547,19 @@ def _result(
 
 
 def _literal_lesson_text(text: str) -> str:
-    """Wrap lesson text as a Markdown code span so it renders literally.
+    """Wrap lesson text in Markdown code so it renders literally.
 
-    Code spans prevent the lesson's own punctuation (including link or image
-    syntax) from rendering as links/embeds while keeping the exact text.
+    Code spans/blocks prevent the lesson's own punctuation (including link,
+    image or HTML syntax) from rendering as markup while keeping the exact
+    text.  Whitespace-bearing lessons use a fenced block so newlines and tabs
+    survive instead of being flattened into a single inline code span.
     """
     runs = re.findall(r"`+", text)
-    fence = "`" * (max((len(run) for run in runs), default=0) + 1)
+    longest = max((len(run) for run in runs), default=0)
+    if "\n" in text or "\t" in text:
+        fence = "`" * max(3, longest + 1)
+        return f"{fence}\n{text}\n{fence}"
+    fence = "`" * (longest + 1)
     if text.startswith("`") or text.endswith("`"):
         return f"{fence} {text} {fence}"
     return f"{fence}{text}{fence}"

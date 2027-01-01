@@ -9,7 +9,7 @@ import pytest
 
 import core
 import core.chat_training_recall as recall_service
-from tests.test_chat_lesson_lookup import LABOUR, USER, env  # noqa: F401
+from tests.test_chat_lesson_lookup import LABOUR, USER, _lesson, env  # noqa: F401
 from tests.test_chat_teaching_route import route_env  # noqa: F401
 
 
@@ -576,3 +576,185 @@ def test_public_chat_natural_language_wrong_employee_or_subject_hides_lesson(
     assert LABOUR not in response.text
     assert (body["metadata"]["training_recall"]["metadata"]["status"]
             == "unavailable")
+
+
+@pytest.mark.parametrize(
+    "message,lesson,lesson_id",
+    [
+        (
+            "What have I taught you about freight?",
+            "Charge freight at the flat rate shown on the dispatch sheet.",
+            "ordinary-freight",
+        ),
+        (
+            "What have I taught you about reorder quantities?",
+            "Cap reorder quantities at the weekly forecast.",
+            "ordinary-reorder",
+        ),
+    ],
+)
+def test_public_chat_ordinary_lookup_after_real_formula_miss(
+        route_env, env, monkeypatch, message, lesson, lesson_id):
+    import core.chat_training_recall as real_recall
+    from integrations import chat_routes as cr
+
+    env.store["svc"] = [_lesson(lesson, id=lesson_id)]
+    # Keep the real recall_training, but mock an empty approved-formula store
+    # so the freight/reorder wording misses the formula path as unavailable.
+    monkeypatch.setattr(
+        real_recall, "resolve_execution_scope", lambda user: USER)
+    monkeypatch.setattr(
+        real_recall, "_agent_candidates", lambda *args, **kwargs: [])
+    _install_env_lesson_lookup(monkeypatch, env)
+
+    formula = real_recall.recall_training(
+        env.db, user=USER, agent_id="svc", message=message)
+    assert formula is not None
+    assert formula["metadata"]["status"] == "unavailable"
+
+    async def forbidden_model(*_args, **_kwargs):
+        raise AssertionError("ordinary lesson recall must not call the model")
+
+    monkeypatch.setattr(
+        cr.chat_orchestrator, "process_chat_message", forbidden_model)
+
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": message,
+            "user_id": "user-1",
+            "session_id": f"ordinary-after-formula-{uuid.uuid4().hex[:8]}",
+            "agent_id": "svc",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["intent"] == "training_recall"
+    assert body["model"] is None
+    assert body["provider"] is None
+    assert lesson in body["message"]
+    assert "Saved lesson only. No action taken." in body["message"]
+    assert "approved training" not in body["message"].lower()
+    meta = body["metadata"]["training_recall"]["metadata"]
+    assert meta["status"] == "recalled"
+    assert meta["lesson_id"] == lesson_id
+    assert meta["agent_id"] == "svc"
+
+
+def test_public_chat_explicit_formula_question_keeps_formula_outcome(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    formula_result = {
+        "message": (
+            "Approved training is unavailable for that request: I can't "
+            "verify a matching rule."),
+        "metadata": {
+            "status": "unavailable",
+            "lesson_id": None,
+            "agent_id": "agent-1",
+            "revision": None,
+        },
+    }
+    lookup_calls = []
+    _install_recall(monkeypatch, lambda *args, **kwargs: formula_result)
+    _install_lesson_lookup(
+        monkeypatch,
+        lambda *args, **kwargs: lookup_calls.append(kwargs) or
+        _ordinary_result("ordinary answer must not replace explicit formula"),
+    )
+
+    async def forbidden_model(*_args, **_kwargs):
+        raise AssertionError("formula question must not call the model")
+
+    monkeypatch.setattr(
+        cr.chat_orchestrator, "process_chat_message", forbidden_model)
+
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": (
+                "What have I taught you about the freight formula?"),
+            "user_id": "user-1",
+            "session_id": f"formula-only-{uuid.uuid4().hex[:8]}",
+            "agent_id": "agent-1",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["message"] == formula_result["message"]
+    assert body["metadata"]["training_recall"] == formula_result
+    assert lookup_calls == []
+
+
+def test_public_chat_formula_conflict_and_outcome_preserved_on_ordinary_miss(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    ambiguous_formula = {
+        "message": "More than one approved training rule matches.",
+        "metadata": {
+            "status": "ambiguous",
+            "lesson_id": None,
+            "agent_id": "agent-1",
+            "revision": None,
+        },
+    }
+    lookup_calls = []
+    _install_recall(monkeypatch, lambda *args, **kwargs: ambiguous_formula)
+    _install_lesson_lookup(
+        monkeypatch,
+        lambda *args, **kwargs: lookup_calls.append(kwargs) or
+        _ordinary_result("ordinary answer must not replace formula conflict"),
+    )
+
+    async def forbidden_model(*_args, **_kwargs):
+        raise AssertionError("formula conflict must not call the model")
+
+    monkeypatch.setattr(
+        cr.chat_orchestrator, "process_chat_message", forbidden_model)
+
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": "What have I taught you about freight?",
+            "user_id": "user-1",
+            "session_id": f"formula-conflict-{uuid.uuid4().hex[:8]}",
+            "agent_id": "agent-1",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["message"] == ambiguous_formula["message"]
+    assert lookup_calls == []
+
+    formula_miss = {
+        "message": "Approved training is unavailable for that request.",
+        "metadata": {
+            "status": "unavailable",
+            "lesson_id": None,
+            "agent_id": "agent-1",
+            "revision": None,
+        },
+    }
+    ordinary_miss = {
+        "message": "I can't verify a recorded human-taught lesson.",
+        "metadata": {
+            "status": "unavailable",
+            "lesson_id": None,
+            "agent_id": "agent-1",
+            "revision": None,
+        },
+    }
+    _install_recall(monkeypatch, lambda *args, **kwargs: formula_miss)
+    _install_lesson_lookup(monkeypatch, lambda *args, **kwargs: ordinary_miss)
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": "What have I taught you about freight?",
+            "user_id": "user-1",
+            "session_id": f"formula-miss-{uuid.uuid4().hex[:8]}",
+            "agent_id": "agent-1",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["message"] == formula_miss["message"]

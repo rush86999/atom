@@ -406,6 +406,74 @@ class TestLessonLifecycle:
         )
         assert "1.5 hours" not in result["message"]
 
+    def test_multiline_initial_save_renders_literally(self, env):
+        lesson = (
+            "First line <script>alert(1)</script>\n"
+            "\tSecond line [link](https://example.test/link) and `code`"
+        )
+        env.store["svc"] = [_lesson(lesson, id="multiline-initial")]
+        result = lookup.lookup_lesson(
+            env.db, user=USER, agent_id="svc",
+            message="what have I taught you about first line?")
+        assert result["metadata"] == {
+            "status": "recalled",
+            "agent_id": "svc",
+            "lesson_id": "multiline-initial",
+            "revision": "1",
+        }
+        assert result["message"] == (
+            f"```\n{lesson}\n```\n"
+            "Service Desk · Revision 1 · Saved lesson only. No action taken."
+        )
+        assert "\n\tSecond line" in result["message"]
+
+    def test_multiline_edit_shows_new_wording_and_revision(self, env):
+        edited = (
+            "For repair estimates,\n"
+            "\tadd 2 hours of labour per estimate."
+        )
+        env.store["svc"][0]["lesson"] = edited
+        env.store["svc"][0]["revision"] = 2
+        result = lookup.lookup_lesson(
+            env.db, user=USER,
+            message="what did I teach Service Desk about labour on repair estimates?")
+        assert result["metadata"]["status"] == "recalled"
+        assert result["metadata"]["revision"] == "2"
+        assert result["message"] == (
+            f"```\n{edited}\n```\n"
+            "Service Desk · Revision 2 · Saved lesson only. No action taken."
+        )
+        assert "1.5 hours" not in result["message"]
+
+    def test_multiline_lesson_cannot_close_fence_or_inject_markup(self, env):
+        lesson = (
+            "Line one\n"
+            "```\n"
+            "<img src=x onerror=alert(1)>\n"
+            "\tLine two"
+        )
+        env.store["svc"] = [_lesson(lesson, id="multiline-fence")]
+        result = lookup.lookup_lesson(
+            env.db, user=USER, agent_id="svc",
+            message="what have I taught you about line one?")
+        assert result["metadata"]["status"] == "recalled"
+        assert result["message"] == (
+            f"````\n{lesson}\n````\n"
+            "Service Desk · Revision 1 · Saved lesson only. No action taken."
+        )
+
+    @pytest.mark.parametrize("bad", ["\x00", "\r", "\x1b", "\x7f", "\x08", "\x0b"])
+    def test_multiline_lesson_still_rejects_other_control_characters(
+        self, env, bad,
+    ):
+        lesson = f"First line{bad}\n\tSecond line"
+        env.store["svc"] = [_lesson(lesson, id="bad-control")]
+        result = lookup.lookup_lesson(
+            env.db, user=USER, agent_id="svc",
+            message="what have I taught you about first line?")
+        assert result["metadata"]["status"] == "unavailable"
+        assert "First line" not in result["message"]
+
     def test_withdrawn_lesson_is_not_recalled(self, env):
         env.store["svc"] = []
         result = lookup.lookup_lesson(
