@@ -441,6 +441,110 @@ def _strip_untrusted_schedule_review_marker(response: Any) -> Any:
     return response
 
 
+_SCHEDULE_REVIEW_MEDIA_DETAIL = (
+    "Schedule review is a text-only review turn; media and "
+    "attachments are not supported."
+)
+_SCHEDULE_REVIEW_DURABLE_DETAIL = (
+    "Schedule review could not be confirmed as recorded durably; "
+    "the save outcome is uncertain, so check chat history before "
+    "retrying."
+)
+_SCHEDULE_REVIEW_FAILED_CODE = "schedule_review_failed"
+_SCHEDULE_REVIEW_SAFE_DETAILS = frozenset({
+    _SCHEDULE_REVIEW_MEDIA_DETAIL,
+    _SCHEDULE_REVIEW_DURABLE_DETAIL,
+    "Access denied",
+    "Chat history is temporarily unavailable; retry.",
+})
+
+
+def _schedule_review_default_error_detail(status_code: int) -> str:
+    if status_code == 400:
+        return "Schedule review request was rejected."
+    if status_code == 403:
+        return "Access denied"
+    if status_code == 404:
+        return "Schedule review session was not found."
+    if status_code == 503:
+        return (
+            "Schedule review is temporarily unavailable; retry with a new "
+            "request ID."
+        )
+    return "Schedule review failed."
+
+
+def _schedule_review_failure_status_and_detail(
+    error: HTTPException,
+) -> tuple[int, str]:
+    """Return a validated status and a safe, persistable detail string.
+
+    Never persist ``str(error)`` or an arbitrary exception detail: only the
+    fixed review messages this module itself raises are eligible for exact
+    preservation; anything else is replaced by a status-appropriate generic.
+    """
+    try:
+        status_code = int(getattr(error, "status_code", 0) or 0)
+    except (TypeError, ValueError):
+        status_code = 503
+    if not 400 <= status_code <= 599:
+        status_code = 503
+    raw_detail = getattr(error, "detail", None)
+    if (
+        isinstance(raw_detail, str)
+        and raw_detail in _SCHEDULE_REVIEW_SAFE_DETAILS
+    ):
+        return status_code, raw_detail
+    return status_code, _schedule_review_default_error_detail(status_code)
+
+
+def _complete_schedule_review_failure(
+    db: _Session,
+    treq: Any,
+    error: HTTPException,
+    *,
+    session_id: Optional[str],
+) -> None:
+    """Pin a terminal non-success for a failed keyed review-only turn.
+
+    The reservation must not remain in-progress forever. ``transport.complete``
+    marks the key COMPLETED with a failure projection so the same key replays
+    this status/detail without re-execution; a new key is required to recover.
+    """
+    if not treq:
+        return
+    try:
+        record, _tenant = treq
+        status_code, safe_detail = _schedule_review_failure_status_and_detail(
+            error
+        )
+        from core import chat_transport as _transport
+
+        _transport.complete(
+            db,
+            record,
+            finalized={
+                "success": False,
+                "message": safe_detail,
+                "session_id": session_id or "",
+                "intent": SCHEDULE_REVIEW_INTENT,
+                "confidence": 0.0,
+                "suggested_actions": [],
+                "requires_confirmation": False,
+                "next_steps": [],
+                "timestamp": datetime.utcnow().isoformat(),
+                "error_code": _SCHEDULE_REVIEW_FAILED_CODE,
+                "failure_reason": str(status_code),
+                "outcome": "failed",
+            },
+        )
+    except Exception as complete_error:  # noqa: BLE001 — never mask original
+        logger.warning(
+            "schedule review failure pin skipped (%s)",
+            type(complete_error).__name__,
+        )
+
+
 async def _schedule_review_response(
     *,
     request: "ChatMessageRequest",
@@ -476,10 +580,7 @@ async def _schedule_review_response(
     if _request_has_media_or_attachments(request):
         raise HTTPException(
             status_code=400,
-            detail=(
-                "Schedule review is a text-only review turn; media and "
-                "attachments are not supported."
-            ),
+            detail=_SCHEDULE_REVIEW_MEDIA_DETAIL,
         )
 
     session_context = {
@@ -508,21 +609,13 @@ async def _schedule_review_response(
         )
         raise HTTPException(
             status_code=503,
-            detail=(
-                "Schedule review could not be confirmed as recorded durably; "
-                "the save outcome is uncertain, so check chat history before "
-                "retrying."
-            ),
+            detail=_SCHEDULE_REVIEW_DURABLE_DETAIL,
         ) from record_err
 
     if not durable_id:
         raise HTTPException(
             status_code=503,
-            detail=(
-                "Schedule review could not be confirmed as recorded durably; "
-                "the save outcome is uncertain, so check chat history before "
-                "retrying."
-            ),
+            detail=_SCHEDULE_REVIEW_DURABLE_DETAIL,
         )
 
     return ChatMessageResponse(
@@ -2519,6 +2612,31 @@ async def send_chat_message(
                 )
                 if (
                     _replay_ctx.get("schedule_review") is True
+                    and _stored.get("success") is False
+                    and _stored.get("intent") == SCHEDULE_REVIEW_INTENT
+                    and _stored.get("error_code") == _SCHEDULE_REVIEW_FAILED_CODE
+                ):
+                    # A terminal review-only failure replays as the same
+                    # error status/detail -- never as success and never by
+                    # executing the review again. The key is spent; recovery
+                    # requires a fresh request ID.
+                    try:
+                        _failure_status = int(_stored.get("failure_reason"))
+                    except (TypeError, ValueError):
+                        _failure_status = 503
+                    if not 400 <= _failure_status <= 599:
+                        _failure_status = 503
+                    _failure_detail = _stored.get("message")
+                    if not isinstance(_failure_detail, str) or not _failure_detail:
+                        _failure_detail = _schedule_review_default_error_detail(
+                            _failure_status
+                        )
+                    raise HTTPException(
+                        status_code=_failure_status,
+                        detail=_failure_detail,
+                    )
+                if (
+                    _replay_ctx.get("schedule_review") is True
                     and _stored.get("success") is True
                     and _stored.get("intent") == SCHEDULE_REVIEW_INTENT
                     and not _request_has_media_or_attachments(request)
@@ -2589,13 +2707,22 @@ async def send_chat_message(
         )
         if (_schedule_review_ctx is not None
                 and _schedule_review_ctx.get("schedule_review") is True):
-            _review_response = await _schedule_review_response(
-                request=request,
-                db=db,
-                current_user=current_user,
-                active_user_id=active_user_id,
-                session_id=session_id,
-            )
+            try:
+                _review_response = await _schedule_review_response(
+                    request=request,
+                    db=db,
+                    current_user=current_user,
+                    active_user_id=active_user_id,
+                    session_id=session_id,
+                )
+            except HTTPException as _review_error:
+                _complete_schedule_review_failure(
+                    db,
+                    _treq,
+                    _review_error,
+                    session_id=session_id,
+                )
+                raise
             _complete_transport_request(db, _treq, _review_response)
             return _review_response
 

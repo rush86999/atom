@@ -352,3 +352,163 @@ def test_cold_cache_rehydrate_does_not_duplicate_persisted_session(
             .all()
         )
         assert len(rows) == 1
+
+
+def test_schedule_review_503_replays_failure_without_reexecution_and_new_key_recovers(
+        route_env, monkeypatch):
+    import json
+
+    from core.models import ChatRequestRecord
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    updates = _spy_updates(monkeypatch, cr)
+    original_record = cr.chat_orchestrator.record_schedule_review_turn
+    attempts = []
+
+    def flaky_record(session, message):
+        attempts.append(message)
+        if len(attempts) == 1:
+            raise RuntimeError("SENSITIVE_DATABASE_EXCEPTION_TEXT_DO_NOT_STORE")
+        return original_record(session, message)
+
+    monkeypatch.setattr(
+        cr.chat_orchestrator, "record_schedule_review_turn", flaky_record)
+
+    session_id = f"review-503-{uuid.uuid4().hex[:8]}"
+    request_id = f"req-{uuid.uuid4().hex}"
+    payload = {
+        "message": "Please review this schedule without executing it.",
+        "user_id": "user-1",
+        "session_id": session_id,
+        "request_id": request_id,
+        "context": {"schedule_review": True},
+    }
+
+    first = route_env["client"].post("/api/chat/message", json=payload)
+    assert first.status_code == 503, first.text
+    first_detail = first.json()["detail"]
+    assert "durably" in first_detail.lower() or "unavailable" in first_detail.lower()
+
+    second = route_env["client"].post("/api/chat/message", json=payload)
+    assert second.status_code == 503, second.text
+    assert second.json()["detail"] == first_detail
+    assert len(attempts) == 1
+    assert updates == []
+
+    with route_env["factory"]() as db:
+        row = (
+            db.query(ChatRequestRecord)
+            .filter(ChatRequestRecord.request_id == request_id)
+            .one()
+        )
+        assert row.state == "completed"
+        assert "SENSITIVE_DATABASE_EXCEPTION_TEXT_DO_NOT_STORE" not in (
+            row.finalized_response or "")
+        stored = json.loads(row.finalized_response)
+        assert stored["success"] is False
+        assert stored["outcome"] == "failed"
+        assert stored["failure_reason"] == "503"
+        assert stored["message"] == first_detail
+
+    recovered = route_env["client"].post(
+        "/api/chat/message",
+        json={**payload, "request_id": f"req-{uuid.uuid4().hex}"},
+    )
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["message"] == cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
+    assert len(attempts) == 2
+    assert len(updates) == 1
+
+
+def test_schedule_review_keyed_media_rejection_replays_400_without_execution(
+        route_env, monkeypatch):
+    import json
+
+    from core.models import ChatRequestRecord
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    updates = _spy_updates(monkeypatch, cr)
+    request_id = f"req-{uuid.uuid4().hex}"
+    payload = {
+        "message": "review this image without running anything",
+        "user_id": "user-1",
+        "session_id": f"review-media-{uuid.uuid4().hex[:8]}",
+        "request_id": request_id,
+        "context": {"schedule_review": True},
+        "images": ["data:image/png;base64,AAAA"],
+    }
+
+    first = route_env["client"].post("/api/chat/message", json=payload)
+    assert first.status_code == 400, first.text
+    first_detail = first.json()["detail"]
+    assert "media" in first_detail.lower()
+
+    second = route_env["client"].post("/api/chat/message", json=payload)
+    assert second.status_code == 400, second.text
+    assert second.json()["detail"] == first_detail
+    assert updates == []
+
+    with route_env["factory"]() as db:
+        row = (
+            db.query(ChatRequestRecord)
+            .filter(ChatRequestRecord.request_id == request_id)
+            .one()
+        )
+        assert row.state == "completed"
+        stored = json.loads(row.finalized_response)
+        assert stored["success"] is False
+        assert stored["failure_reason"] == "400"
+        assert "data:image" not in (row.finalized_response or "")
+
+
+def test_schedule_review_keyed_ownership_failure_replays_403_without_reexecution(
+        route_env, monkeypatch):
+    import json
+
+    from core.models import ChatRequestRecord
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    updates = _spy_updates(monkeypatch, cr)
+    session_id = f"review-foreign-keyed-{uuid.uuid4().hex[:8]}"
+    foreign = {
+        "id": session_id,
+        "user_id": "another-user",
+        "history": [{"message": "foreign turn"}],
+    }
+    cr.chat_orchestrator.conversation_sessions[session_id] = foreign
+    request_id = f"req-{uuid.uuid4().hex}"
+    payload = {
+        "message": "review foreign schedule",
+        "user_id": "user-1",
+        "session_id": session_id,
+        "request_id": request_id,
+        "context": {"schedule_review": True},
+    }
+    try:
+        first = route_env["client"].post("/api/chat/message", json=payload)
+        assert first.status_code == 403, first.text
+        first_detail = first.json()["detail"]
+        second = route_env["client"].post("/api/chat/message", json=payload)
+        assert second.status_code == 403, second.text
+        assert second.json()["detail"] == first_detail
+    finally:
+        cr.chat_orchestrator.conversation_sessions.pop(session_id, None)
+
+    assert foreign["user_id"] == "another-user"
+    assert foreign["history"] == [{"message": "foreign turn"}]
+    assert updates == []
+
+    with route_env["factory"]() as db:
+        row = (
+            db.query(ChatRequestRecord)
+            .filter(ChatRequestRecord.request_id == request_id)
+            .one()
+        )
+        assert row.state == "completed"
+        stored = json.loads(row.finalized_response)
+        assert stored["success"] is False
+        assert stored["failure_reason"] == "403"
+        assert stored["message"] == "Access denied"
