@@ -174,6 +174,31 @@ cap. This guide does not promise a hard daily/monthly limit from unverified
 environment-variable examples, or a fixed cost/latency improvement. Any live
 cost or quality claim needs its own measured, authorized qualification.
 
+### Require one model for employee planning
+
+By default, an employee can try another eligible model when a preferred
+model cannot plan the next step. If your deployment requires one specific
+model for employee proposals and plan changes, set both variables in the
+backend environment and restart the backend. For example, to restrict
+those calls to one installed Ollama model, use
+
+```dotenv
+ATOM_EMPLOYEE_PROVIDER_MODEL=ollama:qwen2.5-coder:14b
+ATOM_EMPLOYEE_REQUIRE_MODEL=1
+```
+
+Replace the example with the provider and full model ID you have configured.
+The first colon separates the provider from the model ID. The model must
+still meet the task's capability requirements. A missing or conflicting
+selection stops that planning call. A failed call cannot retry on a different
+model. Review the assignment's routing details before resuming work.
+
+Test with a fictional task and check the recorded provider and model for
+both the initial proposal and a follow-up step. This setting covers employee
+planning only. Chat responses, embeddings and other model features have
+separate routing rules. To restore normal selection, remove both settings
+and restart the backend.
+
 ## Troubleshooting
 
 | Symptom | Check before changing configuration |

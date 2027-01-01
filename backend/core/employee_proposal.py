@@ -2192,6 +2192,7 @@ async def propose_employee_work(
                 strict_pin=strict_pin,
                 qualification_authority=(
                     qualification_authority if provider_model else None),
+                employee_planning=True,
             )
             budget = max(0.0, float(deadline_seconds or 0.0))
             result = (
