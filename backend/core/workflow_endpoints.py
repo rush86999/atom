@@ -5209,6 +5209,104 @@ def _record_schedule_history_event(
     return False
 
 
+class _ScheduleReviewMessageInvalid(Exception):
+    """The supplied review message is not a trusted current-scope review."""
+
+
+class _ScheduleReviewStoreUnavailable(Exception):
+    """The review message authority could not be read."""
+
+
+@contextmanager
+def _schedule_review_db(db: Any):
+    if db is not None and hasattr(db, "query"):
+        yield db
+        return
+    from core.database import get_db_session
+
+    with get_db_session() as session:
+        yield session
+
+
+def _verify_schedule_review_message(
+    db: Any, message_id: Any, scope: Dict[str, str],
+):
+    """Verify one durable assistant review message in the current scope.
+
+    Validation is strict and read-only: the message must be a durable
+    assistant ChatMessage with a trusted ``schedule_review_request`` marker in
+    its own metadata_json, its exact tenant must equal the current scope
+    tenant, and its durable ChatSession must be owned by the current actor.
+    Message text is never inspected or used as authority.
+    """
+    if not isinstance(message_id, str) or not message_id.strip():
+        raise _ScheduleReviewMessageInvalid()
+    try:
+        with _schedule_review_db(db) as session:
+            from core.models import ChatMessage, ChatSession
+
+            message = session.query(ChatMessage).filter(
+                ChatMessage.id == message_id).first()
+            if message is None:
+                raise _ScheduleReviewMessageInvalid()
+            role = getattr(message, "role", None)
+            if not isinstance(role, str) or role.strip().lower() != "assistant":
+                raise _ScheduleReviewMessageInvalid()
+            raw_metadata = getattr(message, "metadata_json", None)
+            if isinstance(raw_metadata, dict):
+                metadata = raw_metadata
+            elif isinstance(raw_metadata, str):
+                try:
+                    metadata = json.loads(raw_metadata)
+                except (TypeError, ValueError) as exc:
+                    raise _ScheduleReviewMessageInvalid() from exc
+            else:
+                raise _ScheduleReviewMessageInvalid()
+            if not isinstance(metadata, dict):
+                raise _ScheduleReviewMessageInvalid()
+            marker = metadata.get("schedule_review_request")
+            if not isinstance(marker, str) or not marker.strip():
+                raise _ScheduleReviewMessageInvalid()
+            message_tenant = getattr(message, "tenant_id", None)
+            if (not isinstance(message_tenant, str)
+                    or message_tenant != scope["tenant_id"]):
+                raise _ScheduleReviewMessageInvalid()
+            message_workspace = getattr(message, "workspace_id", None)
+            if (message_workspace is not None
+                    and str(message_workspace).strip()
+                    and str(message_workspace) != scope["workspace_id"]):
+                raise _ScheduleReviewMessageInvalid()
+            message_user = getattr(message, "user_id", None)
+            if (message_user is not None and str(message_user).strip()
+                    and str(message_user) != scope["user_id"]):
+                raise _ScheduleReviewMessageInvalid()
+            conversation_id = getattr(message, "conversation_id", None)
+            if (not isinstance(conversation_id, str)
+                    or not conversation_id.strip()):
+                raise _ScheduleReviewMessageInvalid()
+            chat_session = session.query(ChatSession).filter(
+                ChatSession.id == conversation_id).first()
+            if chat_session is None:
+                raise _ScheduleReviewMessageInvalid()
+            owner = getattr(chat_session, "user_id", None)
+            if not isinstance(owner, str) or owner != scope["user_id"]:
+                raise _ScheduleReviewMessageInvalid()
+            for field in ("tenant_id", "workspace_id"):
+                value = getattr(chat_session, field, None)
+                if (value is not None and str(value).strip()
+                        and str(value) != scope[field]):
+                    raise _ScheduleReviewMessageInvalid()
+            return message
+    except _ScheduleReviewMessageInvalid:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Schedule review message authority unavailable for %s: %s",
+            message_id, exc,
+        )
+        raise _ScheduleReviewStoreUnavailable() from exc
+
+
 @router.post("/workflows/{workflow_id}/schedule")
 async def schedule_workflow(
     workflow_id: str,
@@ -5269,6 +5367,31 @@ async def schedule_workflow(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         scope = _caller_frozen_scope(user)
+        review_message_id = schedule_config.get("schedule_review_message_id")
+        if ("schedule_review_message_id" in schedule_config
+                and review_message_id is not None):
+            if (not isinstance(review_message_id, str)
+                    or not review_message_id.strip()):
+                raise HTTPException(
+                    status_code=400,
+                    detail="schedule_review_message_id must be a non-empty "
+                           "message id",
+                )
+            try:
+                _verify_schedule_review_message(db, review_message_id, scope)
+            except _ScheduleReviewMessageInvalid as exc:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Schedule review message not found",
+                ) from exc
+            except _ScheduleReviewStoreUnavailable as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail={
+                        "error": "schedule_review_unavailable",
+                        "message": "Schedule review message is unavailable",
+                    },
+                ) from exc
         try:
             job_id, created = workflow_scheduler.schedule_weekly_workflow(
                 workflow_id,
@@ -5295,6 +5418,28 @@ async def schedule_workflow(
         if created and _record_schedule_history_event(
                 scope, workflow_id, job_id, "created"):
             response["history_unavailable"] = True
+        if review_message_id is not None:
+            try:
+                from core.workflow_schedule_history import (
+                    record_schedule_review_link,
+                )
+
+                record_schedule_review_link(
+                    tenant_id=scope["tenant_id"],
+                    workspace_id=scope["workspace_id"],
+                    actor_id=scope["user_id"],
+                    workflow_id=workflow_id,
+                    job_id=job_id,
+                    message_id=review_message_id,
+                    trigger_config=trigger_config,
+                )
+            except Exception:
+                logger.warning(
+                    "Schedule review link unavailable after scheduling "
+                    "workflow %s job %s",
+                    workflow_id, job_id,
+                )
+                response["review_link_unavailable"] = True
         return response
 
     try:
@@ -5342,6 +5487,85 @@ async def schedule_workflow(
     except Exception as e:
         logger.error(f"Scheduling failed: {e}")
         raise HTTPException(status_code=500, detail="Internal error")
+
+@router.get("/schedule-reviews/{message_id}")
+async def get_schedule_review(
+    message_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+    db: Optional[Session] = Depends(get_db),
+):
+    """Read a confirmed review message's current verified weekly job pointer."""
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+    from core.workflow_schedule_history import (
+        ScheduleReviewUnavailable,
+        get_schedule_review_link,
+    )
+
+    scope = _caller_frozen_scope(user)
+    try:
+        _verify_schedule_review_message(db, message_id, scope)
+    except _ScheduleReviewMessageInvalid as exc:
+        raise HTTPException(
+            status_code=404, detail="Schedule review not found") from exc
+    except _ScheduleReviewStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "schedule_review_unavailable",
+                "message": "Schedule review is unavailable",
+            },
+        ) from exc
+    try:
+        link = get_schedule_review_link(
+            tenant_id=scope["tenant_id"],
+            workspace_id=scope["workspace_id"],
+            actor_id=scope["user_id"],
+            message_id=message_id,
+        )
+    except ScheduleReviewUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "schedule_review_unavailable",
+                "message": "Schedule review is unavailable",
+            },
+        ) from exc
+    if link is None:
+        raise HTTPException(
+            status_code=404, detail="Schedule review not found")
+    request_db = db if db is not None and hasattr(db, "query") else None
+    workflow = _resolve_visible_workflow_for_schedule(
+        link["workflow_id"], user, request_db)
+    if not workflow:
+        raise HTTPException(
+            status_code=404, detail="Schedule review not found")
+    try:
+        current_job_id = workflow_scheduler.find_weekly_workflow_schedule(
+            link["workflow_id"],
+            link["trigger_config"],
+            scope,
+        )
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=404, detail="Schedule review not found") from exc
+    if (not isinstance(current_job_id, str)
+            or current_job_id != link["job_id"]):
+        raise HTTPException(
+            status_code=404, detail="Schedule review not found")
+    return {
+        "workflow_id": link["workflow_id"],
+        "job_id": link["job_id"],
+        "day_of_week": link["day_of_week"],
+        "hour": link["hour"],
+        "minute": link["minute"],
+        "timezone": link["timezone"],
+    }
+
 
 @router.get("/workflows/{workflow_id}/schedule/weekly-match")
 async def get_workflow_weekly_match(

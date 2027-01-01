@@ -1173,3 +1173,511 @@ async def test_schedule_history_gap_persists_across_recovery_restart_and_scope(
             "resumed", "created"]
     finally:
         second.shutdown()
+
+
+def _wire_review_db(monkeypatch, tmp_path):
+    from contextlib import contextmanager
+    from sqlalchemy import Column, String, create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    try:
+        from sqlalchemy.orm import declarative_base
+    except ImportError:  # pragma: no cover - SQLAlchemy 1.3 compatibility
+        from sqlalchemy.ext.declarative import declarative_base
+
+    from core import database as core_database
+    import core.models as core_models
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'review.db'}")
+    Base = declarative_base()
+
+    class SyntheticChatSession(Base):
+        __tablename__ = "synthetic_chat_sessions"
+        id = Column(String, primary_key=True)
+        user_id = Column(String)
+        tenant_id = Column(String)
+        workspace_id = Column(String)
+
+    class SyntheticChatMessage(Base):
+        __tablename__ = "synthetic_chat_messages"
+        id = Column(String, primary_key=True)
+        conversation_id = Column(String)
+        role = Column(String)
+        content = Column(String)
+        tenant_id = Column(String)
+        workspace_id = Column(String)
+        user_id = Column(String)
+        metadata_json = Column(String)
+
+    core_models.AuditLog.__table__.create(engine, checkfirst=True)
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine)
+
+    @contextmanager
+    def get_session():
+        session = sessions()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    monkeypatch.setattr(core_database, "get_db_session", get_session)
+    monkeypatch.setattr(
+        core_models, "ChatMessage", SyntheticChatMessage)
+    monkeypatch.setattr(
+        core_models, "ChatSession", SyntheticChatSession)
+    return (
+        get_session, SyntheticChatSession, SyntheticChatMessage,
+    )
+
+
+def _add_review_message(
+    get_session, SessionModel, MessageModel, message_id,
+    *, role="assistant",
+    metadata='{"schedule_review_request": "confirmed"}',
+    tenant_id="t1", workspace_id="w1", owner_id="u1",
+    session_id=None,
+):
+    session_id = session_id or f"{message_id}-session"
+    with get_session() as db:
+        if db.query(SessionModel).filter(
+                SessionModel.id == session_id).first() is None:
+            db.add(SessionModel(
+                id=session_id,
+                user_id=owner_id,
+                tenant_id=tenant_id,
+                workspace_id=workspace_id,
+            ))
+        db.add(MessageModel(
+            id=message_id,
+            conversation_id=session_id,
+            role=role,
+            content="Schedule my weekly review",
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            user_id=owner_id,
+            metadata_json=metadata,
+        ))
+        db.commit()
+
+
+async def _post_weekly_with_review(
+    workflow, user, message_id, *, trigger=None, revision=None,
+):
+    body = {
+        "trigger_type": "cron",
+        "trigger_config": (
+            trigger if trigger is not None else _weekly_trigger()),
+        "expected_revision": (
+            revision if revision is not None
+            else endpoints._workflow_revision(workflow)),
+        "schedule_review_message_id": message_id,
+    }
+    return await endpoints.schedule_workflow(
+        workflow["id"], body, user, None)
+
+
+@pytest.mark.asyncio
+async def test_schedule_review_pointer_created_read_only_and_history_independent(
+        tmp_path, monkeypatch):
+    get_session, SessionModel, MessageModel = _wire_review_db(
+        monkeypatch, tmp_path)
+    user = _user()
+    workflow = _weekly_workflow("wf-review-create")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "review-create.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-create")
+        created = await _post_weekly_with_review(
+            workflow, user, "msg-create")
+        assert created["success"] is True
+        assert "review_link_unavailable" not in created
+        job_id = created["job_id"]
+        job = scheduler.scheduler.get_job(job_id)
+        assert job is not None
+        assert job.args[1] == _scoped_input(user)
+        assert "schedule_review_message_id" not in job.args[1]
+
+        expected = {
+            "workflow_id": workflow["id"],
+            "job_id": job_id,
+            "day_of_week": 0,
+            "hour": 9,
+            "minute": 0,
+            "timezone": "America/Toronto",
+        }
+        before = (
+            tuple(job.args), dict(job.kwargs), str(job.trigger),
+            job.next_run_time,
+        )
+        assert await endpoints.get_schedule_review(
+            "msg-create", user, None) == expected
+        # Reading the pointer never changes the verified job.
+        after_job = scheduler.scheduler.get_job(job_id)
+        assert (
+            tuple(after_job.args), dict(after_job.kwargs),
+            str(after_job.trigger), after_job.next_run_time,
+        ) == before
+        assert after_job.args[1] == _scoped_input(user)
+
+        history = await endpoints.get_workflow_schedule_history(
+            workflow["id"], job_id, user)
+        assert [event["action"] for event in history["events"]] == ["created"]
+        assert all(
+            "msg-create" not in str(event)
+            for event in history["events"])
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_schedule_review_pointer_recorded_on_reuse(
+        tmp_path, monkeypatch):
+    get_session, SessionModel, MessageModel = _wire_review_db(
+        monkeypatch, tmp_path)
+    user = _user()
+    workflow = _weekly_workflow("wf-review-reuse")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "review-reuse.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-reuse")
+        created = await _post_weekly(workflow, user)
+        job_id = created["job_id"]
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_schedule_review("msg-reuse", user, None)
+        assert exc.value.status_code == 404
+
+        reused = await _post_weekly_with_review(
+            workflow, user, "msg-reuse")
+        assert reused["success"] is True
+        assert reused["job_id"] == job_id
+        assert "review_link_unavailable" not in reused
+        assert len(scheduler.scheduler.get_jobs()) == 1
+        assert await endpoints.get_schedule_review(
+            "msg-reuse", user, None) == {
+                "workflow_id": workflow["id"],
+                "job_id": job_id,
+                "day_of_week": 0,
+                "hour": 9,
+                "minute": 0,
+                "timezone": "America/Toronto",
+            }
+        history = await endpoints.get_workflow_schedule_history(
+            workflow["id"], job_id, user)
+        assert [event["action"] for event in history["events"]] == ["created"]
+        from core.models import AuditLog
+        with get_session() as db:
+            review_events = db.query(AuditLog).filter(
+                AuditLog.resource == "msg-reuse",
+                AuditLog.event_type == "workflow_schedule_review_linked",
+            ).all()
+            assert len(review_events) == 1
+            assert review_events[0].metadata_json
+        # Replaying the same confirmed link against the newest pointer is
+        # idempotent.
+        again = await _post_weekly_with_review(
+            workflow, user, "msg-reuse")
+        assert again["job_id"] == job_id
+        assert len(scheduler.scheduler.get_jobs()) == 1
+        with get_session() as db:
+            assert db.query(AuditLog).filter(
+                AuditLog.resource == "msg-reuse",
+                AuditLog.event_type == "workflow_schedule_review_linked",
+            ).count() == 1
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_schedule_review_pointer_latest_and_idempotent_abaa(
+        tmp_path, monkeypatch):
+    get_session, SessionModel, MessageModel = _wire_review_db(
+        monkeypatch, tmp_path)
+    user = _user()
+    workflow = _weekly_workflow("wf-review-latest")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "review-latest.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-latest")
+        trigger_a = _weekly_trigger(hour=11, minute=45)
+        trigger_b = _weekly_trigger(hour=10, minute=45)
+        expected_a = {
+            "workflow_id": workflow["id"],
+            "day_of_week": 0,
+            "hour": 11,
+            "minute": 45,
+            "timezone": "America/Toronto",
+        }
+        expected_b = {
+            "workflow_id": workflow["id"],
+            "day_of_week": 0,
+            "hour": 10,
+            "minute": 45,
+            "timezone": "America/Toronto",
+        }
+
+        created_a = await _post_weekly_with_review(
+            workflow, user, "msg-latest", trigger=trigger_a)
+        assert await endpoints.get_schedule_review(
+            "msg-latest", user, None) == {
+                **expected_a, "job_id": created_a["job_id"]}
+
+        created_b = await _post_weekly_with_review(
+            workflow, user, "msg-latest", trigger=trigger_b)
+        assert await endpoints.get_schedule_review(
+            "msg-latest", user, None) == {
+                **expected_b, "job_id": created_b["job_id"]}
+
+        # Re-confirming A after B must supersede B; the older A event in
+        # history must not suppress the new newest pointer.
+        recreated_a = await _post_weekly_with_review(
+            workflow, user, "msg-latest", trigger=trigger_a)
+        assert recreated_a["job_id"] == created_a["job_id"]
+        assert await endpoints.get_schedule_review(
+            "msg-latest", user, None) == {
+                **expected_a, "job_id": created_a["job_id"]}
+
+        # A new pointer is appended only when it differs from the newest one.
+        repeated_a = await _post_weekly_with_review(
+            workflow, user, "msg-latest", trigger=trigger_a)
+        assert repeated_a["job_id"] == created_a["job_id"]
+        assert await endpoints.get_schedule_review(
+            "msg-latest", user, None) == {
+                **expected_a, "job_id": created_a["job_id"]}
+
+        from core.models import AuditLog
+        with get_session() as db:
+            review_events = db.query(AuditLog).filter(
+                AuditLog.resource == "msg-latest",
+                AuditLog.event_type == "workflow_schedule_review_linked",
+            ).all()
+            assert len(review_events) == 3
+            for event in review_events:
+                assert event.action == "schedule_review_linked"
+                assert event.resource == "msg-latest"
+                assert '"job_id"' in (event.metadata_json or "")
+        assert len(scheduler.scheduler.get_jobs()) == 2
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_schedule_review_invalid_messages_refused_before_job(
+        tmp_path, monkeypatch):
+    get_session, SessionModel, MessageModel = _wire_review_db(
+        monkeypatch, tmp_path)
+    user = _user()
+    workflow = _weekly_workflow("wf-review-invalid")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "review-invalid.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-user",
+            role="user")
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-no-marker",
+            metadata="{}")
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-dict-marker",
+            metadata='{"schedule_review_request": {"confirmed": true}}')
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-true-marker",
+            metadata='{"schedule_review_request": true}')
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-false-marker",
+            metadata='{"schedule_review_request": false}')
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-blank-marker",
+            metadata='{"schedule_review_request": "   "}')
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-tenant",
+            tenant_id="t2")
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-owner",
+            owner_id="u2")
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-workspace",
+            workspace_id="w2")
+
+        with pytest.raises(HTTPException) as exc:
+            await _post_weekly_with_review(workflow, user, "")
+        assert exc.value.status_code == 400
+        for bad_id in (
+            "missing-message", "msg-user", "msg-no-marker",
+            "msg-dict-marker", "msg-true-marker", "msg-false-marker",
+            "msg-blank-marker", "msg-tenant", "msg-owner",
+            "msg-workspace",
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await _post_weekly_with_review(workflow, user, bad_id)
+            assert exc.value.status_code == 404
+            assert exc.value.detail == "Schedule review message not found"
+            assert scheduler.scheduler.get_jobs() == []
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_schedule_review_message_field_ignored_without_revision_check(
+        tmp_path, monkeypatch):
+    _wire_review_db(monkeypatch, tmp_path)
+    user = _user()
+    workflow = _weekly_workflow("wf-review-nonweekly")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "review-nonweekly.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        body = {
+            "trigger_type": "interval",
+            "trigger_config": {"minutes": 60},
+            "input_data": {"message": "hello"},
+            "schedule_review_message_id": "not-validated-here",
+        }
+        response = await endpoints.schedule_workflow(
+            workflow["id"], body, user, None)
+        assert response["success"] is True
+        job = scheduler.scheduler.get_job(response["job_id"])
+        assert job is not None
+        assert "schedule_review_message_id" not in job.args[1]
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_schedule_review_pointer_write_failure_reports_without_retry(
+        tmp_path, monkeypatch):
+    get_session, SessionModel, MessageModel = _wire_review_db(
+        monkeypatch, tmp_path)
+    user = _user()
+    workflow = _weekly_workflow("wf-review-write-failure")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(
+        tmp_path / "review-write-failure.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-failure")
+
+        def broken_link(**kwargs):
+            raise RuntimeError("audit store unavailable")
+
+        monkeypatch.setattr(
+            "core.workflow_schedule_history.record_schedule_review_link",
+            broken_link,
+        )
+        created = await _post_weekly_with_review(
+            workflow, user, "msg-failure")
+        assert created["success"] is True
+        assert created["review_link_unavailable"] is True
+        job_id = created["job_id"]
+        assert [job.id for job in scheduler.scheduler.get_jobs()] == [job_id]
+        history = await endpoints.get_workflow_schedule_history(
+            workflow["id"], job_id, user)
+        assert [event["action"] for event in history["events"]] == ["created"]
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_schedule_review("msg-failure", user, None)
+        assert exc.value.status_code == 404
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_schedule_review_read_rejects_stale_foreign_and_store_errors(
+        tmp_path, monkeypatch):
+    get_session, SessionModel, MessageModel = _wire_review_db(
+        monkeypatch, tmp_path)
+    user = _user()
+    workflow = _weekly_workflow("wf-review-read")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "review-read.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        _add_review_message(
+            get_session, SessionModel, MessageModel, "msg-read")
+        created = await _post_weekly_with_review(
+            workflow, user, "msg-read")
+        job_id = created["job_id"]
+        job = scheduler.scheduler.get_job(job_id)
+        before = (
+            tuple(job.args), dict(job.kwargs), str(job.trigger),
+            job.next_run_time,
+        )
+        for stranger in (
+            _user(user_id="u2"), _user(tenant_id="t2"),
+            _user(workspace_id="w2"),
+        ):
+            with pytest.raises(HTTPException) as exc:
+                await endpoints.get_schedule_review(
+                    "msg-read", stranger, None)
+            assert exc.value.status_code == 404
+
+        monkeypatch.setattr(
+            endpoints, "_find_visible_workflow",
+            lambda workflow_id, actor: None)
+        monkeypatch.setattr(
+            endpoints, "_load_template_definition",
+            lambda workflow_id, actor=None, db=None: None)
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_schedule_review("msg-read", user, None)
+        assert exc.value.status_code == 404
+        monkeypatch.setattr(
+            endpoints, "_find_visible_workflow",
+            lambda workflow_id, actor: workflow
+            if workflow_id == workflow["id"] else None)
+
+        from core import workflow_schedule_history as history_module
+        original_get_link = history_module.get_schedule_review_link
+
+        def broken_link(**kwargs):
+            raise history_module.ScheduleReviewUnavailable("unavailable")
+
+        monkeypatch.setattr(
+            history_module, "get_schedule_review_link", broken_link)
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_schedule_review("msg-read", user, None)
+        assert exc.value.status_code == 503
+        monkeypatch.setattr(
+            history_module, "get_schedule_review_link", original_get_link)
+
+        def unavailable():
+            raise endpoints.SchedulerStoreUnavailable("unavailable")
+
+        monkeypatch.setattr(
+            scheduler_module, "require_scheduler_store_ready", unavailable)
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_schedule_review("msg-read", user, None)
+        assert exc.value.status_code == 503
+        monkeypatch.setattr(
+            scheduler_module, "require_scheduler_store_ready", lambda: None)
+
+        with get_session() as db:
+            message = db.query(MessageModel).filter(
+                MessageModel.id == "msg-read").one()
+            message.metadata_json = "{}"
+            db.commit()
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_schedule_review("msg-read", user, None)
+        assert exc.value.status_code == 404
+
+        with get_session() as db:
+            message = db.query(MessageModel).filter(
+                MessageModel.id == "msg-read").one()
+            message.metadata_json = (
+                '{"schedule_review_request": "confirmed"}')
+            db.commit()
+        scheduler.scheduler.remove_job(job_id)
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.get_schedule_review("msg-read", user, None)
+        assert exc.value.status_code == 404
+        remaining = scheduler.scheduler.get_job(job_id)
+        assert remaining is None
+        assert before[0] == tuple(job.args)
+    finally:
+        scheduler.shutdown()
