@@ -143,18 +143,37 @@ def test_generated_inventory_controller_survives_api_restart(tmp_path, monkeypat
     old = "for runtime in (FirecrackerRuntime, MiniAppDevRuntime):"
     assert bootstrap.count(old) == 1
     capture = '''
+from contextvars import ContextVar
+
 original_execute = FirecrackerRuntime.execute_python
+original_teardown = FirecrackerRuntime._teardown_vm
+reaped_guests = ContextVar("reaped_guests", default=None)
+
+async def record_teardown(self, proc):
+    await original_teardown(self, proc)
+    guest_processes = reaped_guests.get()
+    if guest_processes is not None:
+        assert proc.returncode is not None
+        guest_processes.append(proc.pid)
 
 async def record_guest(self, *args, **kwargs):
-    result = await original_execute(self, *args, **kwargs)
+    guest_processes = []
+    reset_token = reaped_guests.set(guest_processes)
+    try:
+        result = await original_execute(self, *args, **kwargs)
+    finally:
+        reaped_guests.reset(reset_token)
     if result.success:
+        assert len(guest_processes) == 1
         with open(os.environ["ATOM_FIRECRACKER_TEST_PROOF"], "a") as proof:
             proof.write(json.dumps({
                 "pid": os.getpid(), "vm_id": result.metadata["vm_id"],
+                "guest_process_pid": guest_processes[0],
                 "backend": result.metadata["backend"],
             }) + "\\n")
     return result
 
+FirecrackerRuntime._teardown_vm = record_teardown
 FirecrackerRuntime.execute_python = record_guest
 for runtime in (MiniAppDevRuntime,):'''
     monkeypatch.setattr(
@@ -326,7 +345,7 @@ for runtime in (MiniAppDevRuntime,):'''
             first_pid, second_pid
         }
         assert third_pid not in {receipt["pid"] for receipt in run_receipts}
-        assert len({receipt["vm_id"] for receipt in run_receipts}) == 3
+        assert len({receipt["guest_process_pid"] for receipt in run_receipts}) == 3
         assert {receipt["backend"] for receipt in run_receipts} == {"firecracker"}
         assert not Path(env["MINI04_EXECUTION_MARKER"]).exists()
         print(json.dumps({
@@ -335,6 +354,7 @@ for runtime in (MiniAppDevRuntime,):'''
             "corrected_controller_sha256": corrected_digest,
             "process_count": 3,
             "guest_count": len(run_receipts),
+            "guest_process_pids": [receipt["guest_process_pid"] for receipt in run_receipts],
             "installation_count": 2,
             "totals": [first_total, second_total, corrected_total],
             "history_versions": [[1, 2], [2, 3]],
