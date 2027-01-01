@@ -7,9 +7,12 @@ import apiClientDefault, { apiClient as apiClientNamed } from "@/lib/api-client"
  * Inline, self-contained schedule review card for chat.
  *
  * This file deliberately has no dependency on the workflows page or on a
- * persisted draft: the parsed request lives in component state only, no
- * network request happens before "Review schedule", and every write is an
- * explicit, non-retried user action whose result is verified with a GET.
+ * persisted draft: the parsed request lives in component state only. No
+ * network request happens before "Review schedule", and after an explicit
+ * workflow selection the read-only weekly-match lookup runs automatically
+ * (debounced for edits, with stale responses ignored). No write is ever
+ * automatic: every write is an explicit, non-retried user action whose
+ * result is verified with a GET.
  */
 
 export interface ScheduleIntent {
@@ -46,7 +49,7 @@ interface ParsedTime {
   minute: number;
 }
 
-type BusyAction = "review" | "lookup" | "schedule" | "verify" | "pause" | "resume" | null;
+type BusyAction = "review" | "schedule" | "verify" | "pause" | "resume" | null;
 type VerificationContext = "schedule" | "check" | "pause" | "resume";
 type LookupState = "unchecked" | "checking" | "none" | "error";
 type ExistingScheduleLookup = { kind: "none" } | { kind: "existing"; jobId: string };
@@ -64,6 +67,7 @@ const WORKFLOWS_URL = "/api/v1/workflows/workflows";
 const NO_RETRY: Record<string, unknown> = { retry: false };
 const DEFAULT_TIMEZONE = "UTC";
 const MAX_REQUEST_LENGTH = 500;
+const LOOKUP_DEBOUNCE_MS = 300;
 
 const WORKDAY_LABELS = [
   "Monday",
@@ -914,7 +918,7 @@ function formatNextRun(value: string, timeZone: string | null): string {
 }
 
 const WORKFLOW_MATCHING_NOTE =
-  "Select an existing workflow; matching by name is never automatic.";
+  "Select an existing workflow manually; matching by name is never automatic.";
 
 const TIMEZONE_SUGGESTIONS = Array.from(
   new Set([
@@ -998,6 +1002,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
 
   const [lookupState, setLookupState] = useState<LookupState>("unchecked");
   const [lookupError, setLookupError] = useState("");
+  const [lookupRetry, setLookupRetry] = useState(0);
+  const [lookupEdit, setLookupEdit] = useState(0);
   const [reviewNotice, setReviewNotice] = useState("");
 
   // Synchronous locks prevent a rapid double click from issuing a duplicate GET
@@ -1005,6 +1011,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   const busyRef = useRef(false);
   const requestGenerationRef = useRef(0);
   const checkGenerationRef = useRef(0);
+  // Workflow selection and manual retry check immediately; edits are debounced.
+  const lookupDelayRef = useRef(0);
 
   // A new parsed request (or a fresh mount) starts from the offer step. No
   // network work is started here and nothing is persisted outside the instance.
@@ -1028,6 +1036,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setLookupState("unchecked");
     setLookupError("");
     setReviewNotice("");
+    lookupDelayRef.current = 0;
     // intentKey captures every parsed field; `intent` itself is a new object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intentKey]);
@@ -1053,6 +1062,117 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   const parsedTime = useMemo(() => parseTimeInput(timeValue), [timeValue]);
   const canonicalTimezone = useMemo(() => canonicalizeIanaTimeZone(timezone), [timezone]);
   const timezoneIsInvalid = timezone.trim().length > 0 && canonicalTimezone === null;
+
+  // A lookup target exists only in review, after workflows have loaded, once
+  // the user has explicitly selected a workflow, and only for valid inputs.
+  const lookupTarget = useMemo(() => {
+    if (phase !== "review" || listStatus !== "ready") return null;
+    if (!selectedWorkflow || parsedTime === null || canonicalTimezone === null) return null;
+    return {
+      key: `${selectedWorkflow.id}\u0000${dayOfWeek}\u0000${parsedTime.hour}\u0000${parsedTime.minute}\u0000${canonicalTimezone}`,
+      workflowId: selectedWorkflow.id,
+      dayOfWeek,
+      hour: parsedTime.hour,
+      minute: parsedTime.minute,
+      timezone: canonicalTimezone,
+    };
+  }, [phase, listStatus, selectedWorkflow, parsedTime, canonicalTimezone, dayOfWeek]);
+  const lookupKey = lookupTarget?.key ?? "";
+
+  // Automatically run the existing read-only weekly-match lookup. The cleanup
+  // clears the pending debounce timer and invalidates any in-flight response,
+  // so edits, cancellation, request changes, and StrictMode remounts cannot
+  // apply stale results or fire duplicate requests. Failures stay failed until
+  // the user chooses to retry; this effect never writes.
+  useEffect(() => {
+    if (!lookupTarget) return;
+
+    const delay = lookupDelayRef.current;
+    const generation = requestGenerationRef.current;
+    const checkGeneration = (checkGenerationRef.current += 1);
+    let active = true;
+
+    setLookupState("checking");
+    setLookupError("");
+    setReviewNotice("");
+
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const response = await client.get(
+            weeklyMatchPath(lookupTarget.workflowId, {
+              dayOfWeek: lookupTarget.dayOfWeek,
+              hour: lookupTarget.hour,
+              minute: lookupTarget.minute,
+              timezone: lookupTarget.timezone,
+            }),
+            NO_RETRY,
+          );
+          if (
+            !active ||
+            generation !== requestGenerationRef.current ||
+            checkGeneration !== checkGenerationRef.current
+          ) {
+            return;
+          }
+
+          const found = parseScheduleLookup(unwrapPayload(response));
+          if (!found) {
+            setLookupState("error");
+            setLookupError("Could not check for an existing schedule: unexpected response.");
+            return;
+          }
+
+          if (found.kind === "none") {
+            setLookupState("none");
+            return;
+          }
+
+          // An existing schedule opens its verified status and is never POSTed again.
+          setLookupState("unchecked");
+          setPhase("scheduled");
+          setJobId(found.jobId);
+          setVerification(null);
+          setJobMessage("");
+          setJobMessageIsError(false);
+          busyRef.current = true;
+          setBusyAction("verify");
+          try {
+            await fetchVerification(lookupTarget.workflowId, found.jobId, generation, "check");
+          } finally {
+            if (generation === requestGenerationRef.current) {
+              busyRef.current = false;
+              setBusyAction(null);
+            }
+          }
+        } catch (error) {
+          if (
+            !active ||
+            generation !== requestGenerationRef.current ||
+            checkGeneration !== checkGenerationRef.current
+          ) {
+            return;
+          }
+          const detail = describeApiError(error);
+          setLookupState("error");
+          setLookupError(
+            `Could not check for an existing schedule${detail ? ` (${detail})` : ""}.`,
+          );
+        }
+      })();
+    }, delay);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      checkGenerationRef.current += 1;
+    };
+    // lookupKey captures every value that affects the lookup; lookupRetry only
+    // changes when the user explicitly retries a failed read-only check, and
+    // lookupEdit changes on every valid edit so a canonical-key-preserving edit
+    // still rechecks. This effect never writes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookupKey, lookupRetry, lookupEdit]);
 
   if (!intent) return null;
 
@@ -1082,6 +1202,19 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     lookupState === "none";
 
   const isChecking = busyAction === "verify";
+
+  const lookupHasValidInputs =
+    selectedWorkflow !== null && parsedTime !== null && canonicalTimezone !== null;
+  const lookupIsError = lookupHasValidInputs && lookupState === "error";
+  const lookupMessage = !selectedWorkflow
+    ? "Select a workflow to check for an existing schedule."
+    : !lookupHasValidInputs
+      ? "Enter a valid time and timezone to check."
+      : lookupState === "none"
+        ? "No existing schedule found."
+        : lookupIsError
+          ? lookupError
+          : "Checking for an existing schedule…";
 
   async function fetchVerification(
     workflowId: string,
@@ -1185,15 +1318,13 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     }
   }
 
-  function resetLookupForEdit(): void {
+  function resetLookupForEdit(delay: number): void {
+    lookupDelayRef.current = delay;
     checkGenerationRef.current += 1;
+    setLookupEdit((previous) => previous + 1);
     setLookupState("unchecked");
     setLookupError("");
     setReviewNotice("");
-    if (busyAction === "lookup") {
-      busyRef.current = false;
-      setBusyAction(null);
-    }
   }
 
   async function handleLoadWorkflows(): Promise<void> {
@@ -1201,6 +1332,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     busyRef.current = true;
     const generation = requestGenerationRef.current;
     checkGenerationRef.current += 1;
+    lookupDelayRef.current = 0;
 
     setBusyAction("review");
     setPhase("review");
@@ -1226,6 +1358,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   function handleCancel(): void {
     if (busyRef.current || phase !== "review") return;
     checkGenerationRef.current += 1;
+    lookupDelayRef.current = 0;
     setPhase("offer");
     setBusyAction(null);
     setWorkflows([]);
@@ -1240,81 +1373,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setReviewNotice("");
   }
 
-  async function handleCheckExisting(): Promise<void> {
-    if (busyRef.current || phase !== "review") return;
-    const workflow = selectedWorkflow;
-    const time = parsedTime;
-    const zone = canonicalTimezone;
-    if (!workflow || !time || !zone) return;
-
-    busyRef.current = true;
-    const generation = requestGenerationRef.current;
-    const checkGeneration = (checkGenerationRef.current += 1);
-
-    setBusyAction("lookup");
-    setLookupState("checking");
-    setLookupError("");
-    setReviewNotice("");
-
-    try {
-      const response = await client.get(
-        weeklyMatchPath(workflow.id, {
-          dayOfWeek,
-          hour: time.hour,
-          minute: time.minute,
-          timezone: zone,
-        }),
-        NO_RETRY,
-      );
-      if (
-        generation !== requestGenerationRef.current ||
-        checkGeneration !== checkGenerationRef.current
-      ) {
-        return;
-      }
-
-      const found = parseScheduleLookup(unwrapPayload(response));
-      if (!found) {
-        setLookupState("error");
-        setLookupError("Could not check for an existing schedule: unexpected response.");
-        return;
-      }
-
-      if (found.kind === "none") {
-        setLookupState("none");
-        return;
-      }
-
-      // An existing schedule opens its verified status and is never POSTed again.
-      setLookupState("unchecked");
-      setPhase("scheduled");
-      setJobId(found.jobId);
-      setVerification(null);
-      setJobMessage("");
-      setJobMessageIsError(false);
-      setBusyAction("verify");
-      await fetchVerification(workflow.id, found.jobId, generation, "check");
-    } catch (error) {
-      if (
-        generation !== requestGenerationRef.current ||
-        checkGeneration !== checkGenerationRef.current
-      ) {
-        return;
-      }
-      const detail = describeApiError(error);
-      setLookupState("error");
-      setLookupError(
-        `Could not check for an existing schedule${detail ? ` (${detail})` : ""}.`,
-      );
-    } finally {
-      if (
-        generation === requestGenerationRef.current &&
-        checkGeneration === checkGenerationRef.current
-      ) {
-        busyRef.current = false;
-        setBusyAction(null);
-      }
-    }
+  function handleRetryLookup(): void {
+    if (lookupState !== "error" || !lookupTarget) return;
+    lookupDelayRef.current = 0;
+    setLookupRetry((previous) => previous + 1);
   }
 
   async function handleConfirm(): Promise<void> {
@@ -1387,6 +1449,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       setVerification(null);
       if (getHttpStatus(error) === 409) {
         checkGenerationRef.current += 1;
+        lookupDelayRef.current = 0;
         setPhase("review");
         setBusyAction("review");
         setListStatus("loading");
@@ -1398,7 +1461,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         setJobMessage("");
         setJobMessageIsError(false);
         setReviewNotice(
-          "This workflow changed (HTTP 409). Review the workflow again and re-check before scheduling.",
+          "This workflow changed (HTTP 409). Select it again to review the latest version before scheduling.",
         );
         await fetchWorkflows(generation, true, workflows);
         return;
@@ -1517,7 +1580,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     <section
       className={CARD_CLASS}
       aria-labelledby={headingId}
-      aria-busy={busyAction !== null}
+      aria-busy={busyAction !== null || lookupState === "checking"}
       data-testid="schedule-review"
     >
       <div className={BODY_CLASS}>
@@ -1533,7 +1596,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         {phase === "offer" && (
           <div className="space-y-3" data-testid="schedule-review-offer">
             <p className={MUTED_CLASS}>
-              Review the workflow, day, time, and timezone first.
+              Nothing is scheduled until you review and confirm.
             </p>
             <div className={PANEL_CLASS}>
               <p className="text-sm font-medium leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
@@ -1552,9 +1615,6 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                 Review schedule
               </button>
             </div>
-            <p className={MUTED_CLASS}>
-              Nothing is scheduled until you review and confirm.
-            </p>
           </div>
         )}
 
@@ -1627,7 +1687,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                     value={selectedWorkflow ? selectedId : ""}
                     onChange={(event) => {
                       setSelectedId(event.target.value);
-                      resetLookupForEdit();
+                      resetLookupForEdit(0);
                     }}
                     disabled={busyAction !== null}
                     aria-describedby={descriptionId}
@@ -1707,7 +1767,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                         const next = Number(event.target.value);
                         if (Number.isInteger(next) && next >= 0 && next <= 6) {
                           setDayOfWeek(next);
-                          resetLookupForEdit();
+                          resetLookupForEdit(LOOKUP_DEBOUNCE_MS);
                         }
                       }}
                       disabled={busyAction !== null}
@@ -1731,7 +1791,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                       value={timeValue}
                       onChange={(event) => {
                         setTimeValue(event.target.value);
-                        resetLookupForEdit();
+                        resetLookupForEdit(LOOKUP_DEBOUNCE_MS);
                       }}
                       disabled={busyAction !== null}
                       aria-invalid={parsedTime === null}
@@ -1750,7 +1810,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                     value={timezone}
                     onChange={(event) => {
                       setTimezone(event.target.value);
-                      resetLookupForEdit();
+                      resetLookupForEdit(LOOKUP_DEBOUNCE_MS);
                     }}
                     list={timezoneListId}
                     placeholder="America/Toronto"
@@ -1778,7 +1838,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                   >
                     {timezoneIsInvalid
                       ? "Enter a valid IANA timezone, for example America/Toronto."
-                      : "Use an IANA name such as America/Toronto; the time is interpreted in this zone."}
+                      : "The time is interpreted in this time zone."}
                   </p>
                 </div>
 
@@ -1790,51 +1850,27 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                       </p>
                       <p
                         className={
-                          lookupState === "error"
+                          lookupIsError
                             ? "text-xs leading-5 text-red-700 dark:text-red-300"
                             : `mt-0.5 ${MUTED_CLASS}`
                         }
-                        role={lookupState === "error" ? "alert" : "status"}
+                        role={lookupIsError ? "alert" : "status"}
                         aria-live="polite"
                       >
-                        {!selectedWorkflow
-                          ? "Select a workflow first."
-                          : lookupState === "checking"
-                            ? "Checking for an existing schedule…"
-                            : lookupState === "none"
-                              ? "No existing schedule found."
-                              : lookupState === "error"
-                                ? lookupError
-                                : "Check for an existing schedule before confirming."}
+                        {lookupMessage}
                       </p>
                     </div>
-                    {selectedWorkflow && (
+                    {lookupIsError && lookupTarget && (
                       <button
                         type="button"
                         className={`${SECONDARY_BUTTON_CLASS} shrink-0`}
-                        onClick={() => void handleCheckExisting()}
-                        disabled={
-                          busyAction !== null ||
-                          parsedTime === null ||
-                          canonicalTimezone === null
-                        }
+                        onClick={handleRetryLookup}
+                        disabled={busyAction !== null}
                       >
-                        {busyAction === "lookup"
-                          ? "Checking for existing schedule…"
-                          : "Check for existing schedule"}
+                        Retry check
                       </button>
                     )}
                   </div>
-                </div>
-
-                <div className={PANEL_CLASS}>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
-                    Schedule summary
-                  </p>
-                  <p className="mt-1 text-sm leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
-                    {selectedWorkflow ? selectedWorkflow.name : "No workflow selected"} —{" "}
-                    {summaryText}
-                  </p>
                 </div>
 
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
@@ -1857,7 +1893,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                 </div>
 
                 <p className={MUTED_CLASS}>
-                  Confirm submits once. Failed or uncertain writes are never retried.
+                  Confirm submits once. Writes are never retried automatically.
                 </p>
               </>
             )}

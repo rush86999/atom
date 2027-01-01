@@ -103,6 +103,12 @@ const isFailedHistoryResponse = (response: any): boolean => {
 const optionalHistoryString = (value: unknown): string | undefined =>
     typeof value === "string" && value.trim() ? value : undefined;
 
+/** A persisted schedule-review marker is trusted only when it is a string
+ * that the same explicit-request parser accepts. Message text alone is never
+ * evidence of a review turn. */
+const readScheduleReviewRequest = (value: unknown): string | undefined =>
+    typeof value === "string" && scheduleRequest(value) ? value : undefined;
+
 const responseFailureType = (response: any): string | undefined =>
     optionalHistoryString(response?.error_code)
     || optionalHistoryString(response?.failure_reason)
@@ -145,6 +151,7 @@ const mergeSavedAssistant = (saved: TurnBoundMessage, live: TurnBoundMessage): T
     outcome: live.outcome ?? saved.outcome,
     documentSources: live.documentSources ?? saved.documentSources,
     reasoningTrace: live.reasoningTrace ?? saved.reasoningTrace,
+    scheduleReviewRequest: live.scheduleReviewRequest ?? saved.scheduleReviewRequest,
 });
 
 export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, onSessionCreated }: UseChatInterfaceProps) => {
@@ -402,6 +409,11 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         const assistantDocumentSources = normalizeDocumentSources(
                             historyItem.response?.metadata?.document_sources,
                         );
+                        const assistantScheduleReviewRequest = failed
+                            ? undefined
+                            : readScheduleReviewRequest(
+                                responseObject.metadata?.schedule_review_request,
+                            );
 
                         if (assistantContent && typeof assistantContent === 'string') {
                             const historyReasoningStep = reasoningTextToStep(historyItem.reasoning);
@@ -420,6 +432,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 ...(persistedModel ? { model: persistedModel } : {}),
                                 ...(persistedProvider ? { provider: persistedProvider } : {}),
                                 ...(assistantDocumentSources.length ? { documentSources: assistantDocumentSources } : {}),
+                                ...(assistantScheduleReviewRequest ? { scheduleReviewRequest: assistantScheduleReviewRequest } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });
                         } else if (assistantContent && typeof assistantContent === 'object' && assistantContent.message) {
@@ -438,6 +451,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 ...(persistedModel ? { model: persistedModel } : {}),
                                 ...(persistedProvider ? { provider: persistedProvider } : {}),
                                 ...(assistantDocumentSources.length ? { documentSources: assistantDocumentSources } : {}),
+                                ...(assistantScheduleReviewRequest ? { scheduleReviewRequest: assistantScheduleReviewRequest } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });
                         }
@@ -594,34 +608,12 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         const plainTextOnly = !(images && images.length)
             && pendingImages.length === 0
             && activeAttachments.length === 0;
-        const localScheduleRequest = options?.allowScheduleReview !== false
+        // Only the same explicit, unquoted plain-text request qualifies. The
+        // backend persists the non-executing review turn; the marker that
+        // renders the review card rides back in response metadata.
+        const scheduleReviewRequested = options?.allowScheduleReview !== false
             && plainTextOnly
-            && scheduleRequest(currentInput)
-            ? currentInput
-            : null;
-        if (localScheduleRequest) {
-            if (isProcessing) return false;
-            const seq = ++_localMessageSeqRef.current;
-            setMessages(prev => [...prev,
-                {
-                    id: `schedule-user-${seq}`,
-                    type: "user",
-                    content: localScheduleRequest,
-                    timestamp: new Date(),
-                    localOptimistic: true,
-                },
-                {
-                    id: `schedule-assistant-${seq}`,
-                    type: "assistant",
-                    content: "This schedule review is local and unsaved. Nothing is scheduled until you review and confirm it below to activate.",
-                    timestamp: new Date(),
-                    actions: [],
-                    scheduleReviewRequest: localScheduleRequest,
-                },
-            ]);
-            setInput("");
-            return true;
-        }
+            && scheduleRequest(currentInput);
 
         // Clear any prior provider-error banner before attempting another send.
         setProviderError(null);
@@ -721,6 +713,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     // sends. The backend plans against the durable audit
                     // trail, so this is an identifier + best-effort snapshot.
                     ...(getOpenCanvasChatContext() || {}),
+                    ...(scheduleReviewRequested ? { schedule_review: true } : {}),
                     conversation_history: messages.slice(-5).map(m => ({
                         role: m.type === "user" ? "user" : "assistant",
                         content: m.content
@@ -1007,6 +1000,9 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 const documentSources = normalizeDocumentSources(
                     data.metadata?.document_sources,
                 );
+                const scheduleReviewRequest = options?.allowScheduleReview !== false
+                    ? readScheduleReviewRequest(data.metadata?.schedule_review_request)
+                    : undefined;
                 const partialOutcome = explicitPartialOutcome(data.outcome);
                 const executionId = optionalHistoryString(data.execution_id);
                 const agentMsg: TurnBoundMessage = {
@@ -1026,6 +1022,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     ...(partialOutcome ? { outcome: partialOutcome } : {}),
                     ...(executionId ? { executionId } : {}),
                     ...(documentSources.length ? { documentSources } : {}),
+                    ...(scheduleReviewRequest ? { scheduleReviewRequest } : {}),
                     // Train-from-chat: the backend attaches `teaching` to the
                     // turn (a /teach confirmation, or a detected directive
                     // awaiting one-click confirmation). Rendered inline by
@@ -1067,6 +1064,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         ...(agentMsg.teaching ? { teaching: agentMsg.teaching } : {}),
                         ...(agentMsg.outcome ? { outcome: agentMsg.outcome } : {}),
                         ...(agentMsg.documentSources ? { documentSources: agentMsg.documentSources } : {}),
+                        ...(scheduleReviewRequest ? { scheduleReviewRequest } : {}),
                         ...(reasoningTrace.length ? { reasoningTrace } : {}),
                         // The HTTP response is the authoritative result: the
                         // streamed draft is no longer pending.

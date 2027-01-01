@@ -1,4 +1,4 @@
-import React from "react";
+import React, { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ScheduleReview, scheduleRequest } from "../ScheduleReview";
 import apiClient from "@/lib/api-client";
@@ -73,14 +73,10 @@ async function renderReview(
   return (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
 }
 
-async function checkNoExistingSchedule(): Promise<void> {
-  mockGet.mockResolvedValueOnce(wrap({ job_id: null }));
-  fireEvent.click(screen.getByRole("button", { name: /check for existing schedule/i }));
-  await waitFor(() =>
-    expect(
-      (screen.getByRole("button", { name: /confirm schedule/i }) as HTMLButtonElement).disabled,
-    ).toBe(false),
-  );
+async function waitForConfirmEnabled(): Promise<HTMLButtonElement> {
+  const confirm = screen.getByRole("button", { name: /confirm schedule/i }) as HTMLButtonElement;
+  await waitFor(() => expect(confirm.disabled).toBe(false));
+  return confirm;
 }
 
 afterEach(() => {
@@ -252,14 +248,16 @@ describe("ScheduleReview", () => {
     expect(screen.getByText("Weekly Report")).toBeTruthy();
     expect(screen.getByText(/Every Monday at 9:00 AM \(America\/Toronto\)/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /review schedule/i })).toBeTruthy();
+    // The preview must not imply that no schedule exists yet.
+    expect(screen.queryByText(/No existing schedule/i)).toBeNull();
 
     // Let effects/microtasks settle: the offer itself must stay offline.
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(mockGet).not.toHaveBeenCalled();
     expect(mockPost).not.toHaveBeenCalled();
   });
 
-  test("loads workflows only after Review, requires explicit selection, and shows the action description", async () => {
+  test("loads workflows only after Review, requires explicit selection, and auto-checks after selection", async () => {
     const select = await renderReview();
 
     expect(mockGet).toHaveBeenCalledTimes(1);
@@ -280,11 +278,19 @@ describe("ScheduleReview", () => {
     }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     expect(screen.getByText(/Select a workflow to see its action description/i)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /check for existing schedule/i })).toBeNull();
+    expect(screen.getByText(/Select a workflow to check for an existing schedule/i)).toBeTruthy();
+    expect(screen.queryByText(/No existing schedule/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /check for existing schedule|retry check/i })).toBeNull();
 
     fireEvent.click(confirm);
     expect(mockPost).not.toHaveBeenCalled();
 
+    // No lookup happens before an explicit workflow selection.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockGet).toHaveBeenCalledTimes(1);
+
+    const pendingLookup = new Promise(() => {});
+    mockGet.mockReturnValueOnce(pendingLookup);
     fireEvent.change(select, { target: { value: weeklyReport.id } });
 
     expect(select.value).toBe(weeklyReport.id);
@@ -300,21 +306,27 @@ describe("ScheduleReview", () => {
     expect(auditDetails?.open).toBe(false);
     expect(screen.getByTestId("schedule-revision").textContent).toBe("4");
 
-    // Selecting a workflow does not enable Confirm: an explicit check is required.
-    expect(
-      (screen.getByRole("button", { name: /confirm schedule/i }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(screen.getByRole("button", { name: /check for existing schedule/i })).toBeTruthy();
-    expect(screen.getByText(/Check for an existing schedule before confirming/i)).toBeTruthy();
+    // Selection starts the read-only lookup automatically, but Confirm stays
+    // disabled until that lookup reports no existing schedule.
+    expect(confirm.disabled).toBe(true);
+    expect(await screen.findByText(/Checking for an existing schedule/i)).toBeTruthy();
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      2,
+      LOOKUP_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(confirm.disabled).toBe(true);
+    expect(screen.queryByText(/No existing schedule/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /retry check/i })).toBeNull();
     expect(mockPost).not.toHaveBeenCalled();
   });
 
   test("lets the user edit weekday, time, and IANA timezone and rejects invalid zones", async () => {
     mockGet
       .mockResolvedValueOnce(wrap([weeklyReport]))
-      .mockResolvedValueOnce(
-        wrap({ job_id: null }),
-      )
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
       .mockResolvedValueOnce(wrap(activeJob));
     mockPost.mockResolvedValueOnce(wrap({ success: true, job_id: activeJob.job_id }));
 
@@ -323,6 +335,8 @@ describe("ScheduleReview", () => {
 
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
+    // Wait for the automatic check for the initially selected workflow.
+    await waitForConfirmEnabled();
 
     const weekday = screen.getByLabelText("Weekday") as HTMLSelectElement;
     const time = screen.getByLabelText("Time") as HTMLInputElement;
@@ -336,6 +350,7 @@ describe("ScheduleReview", () => {
     fireEvent.change(timezone, { target: { value: "Mars/Olympus" } });
     expect(confirm().disabled).toBe(true);
     expect(screen.getByText(/Enter a valid IANA timezone/i)).toBeTruthy();
+    expect(screen.getByText(/Enter a valid time and timezone to check/i)).toBeTruthy();
     expect(screen.getByTestId("schedule-action-summary").textContent).toContain("Every Friday");
     expect(screen.getByTestId("schedule-action-summary").textContent).toContain("4:45 PM");
 
@@ -345,13 +360,14 @@ describe("ScheduleReview", () => {
     );
     expect(confirm().disabled).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: /check for existing schedule/i }));
-    await waitFor(() => expect(confirm().disabled).toBe(false));
+    // The edited, valid schedule triggers a debounced refresh of the lookup.
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
     expect(mockGet).toHaveBeenNthCalledWith(
-      2,
+      3,
       `${SCHEDULE_URL}/weekly-match?day_of_week=4&hour=16&minute=45&timezone=Europe%2FLondon`,
       expect.objectContaining({ retry: false }),
     );
+    await waitFor(() => expect(confirm().disabled).toBe(false));
 
     fireEvent.click(confirm());
 
@@ -388,17 +404,17 @@ describe("ScheduleReview", () => {
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
 
-    await checkNoExistingSchedule();
+    const confirm = await waitForConfirmEnabled();
     expect(mockGet).toHaveBeenNthCalledWith(
       2,
       LOOKUP_URL,
       expect.objectContaining({ retry: false }),
     );
+    expect(screen.queryByText(/No existing schedule found/i)).toBeTruthy();
+    // A successful lookup needs no manual retry and nothing has been written.
+    expect(screen.queryByRole("button", { name: /retry check|check for existing schedule/i })).toBeNull();
     expect(mockPost).not.toHaveBeenCalled();
 
-    const confirm = screen.getByRole("button", {
-      name: /confirm schedule/i,
-    }) as HTMLButtonElement;
     fireEvent.click(confirm);
     fireEvent.click(confirm);
 
@@ -454,14 +470,16 @@ describe("ScheduleReview", () => {
   });
 
   test("does not retry a schedule write with an uncertain outcome and never invents a status", async () => {
-    mockGet.mockResolvedValueOnce(wrap([weeklyReport]));
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }));
     mockPost.mockRejectedValueOnce(new Error("Network Error"));
 
     render(<ScheduleReview request={REQUEST} />);
     fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
-    await checkNoExistingSchedule();
+    await waitForConfirmEnabled();
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
 
     expect(await screen.findByText(/outcome is unknown/i)).toBeTruthy();
@@ -479,14 +497,16 @@ describe("ScheduleReview", () => {
   });
 
   test("treats a success response without a job_id as unconfirmed and does not retry", async () => {
-    mockGet.mockResolvedValueOnce(wrap([weeklyReport]));
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }));
     mockPost.mockResolvedValueOnce(wrap({ success: true }));
 
     render(<ScheduleReview request={REQUEST} />);
     fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
-    await checkNoExistingSchedule();
+    await waitForConfirmEnabled();
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
 
     expect(await screen.findByText(/no job ID was returned/i)).toBeTruthy();
@@ -510,7 +530,7 @@ describe("ScheduleReview", () => {
     fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
-    await checkNoExistingSchedule();
+    await waitForConfirmEnabled();
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
 
     const check = await screen.findByRole("button", { name: /check status/i });
@@ -555,7 +575,7 @@ describe("ScheduleReview", () => {
     fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
-    await checkNoExistingSchedule();
+    await waitForConfirmEnabled();
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
     expect(await screen.findByText("Active")).toBeTruthy();
 
@@ -625,7 +645,7 @@ describe("ScheduleReview", () => {
     fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
-    await checkNoExistingSchedule();
+    await waitForConfirmEnabled();
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
     expect(await screen.findByText("Active")).toBeTruthy();
 
@@ -665,7 +685,7 @@ describe("ScheduleReview", () => {
     fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
-    await checkNoExistingSchedule();
+    await waitForConfirmEnabled();
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
     expect(await screen.findByText("Active")).toBeTruthy();
 
@@ -725,8 +745,7 @@ describe("ScheduleReview", () => {
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
 
-    fireEvent.click(screen.getByRole("button", { name: /check for existing schedule/i }));
-
+    // Selection alone runs the read-only lookup and opens the existing job.
     expect(await screen.findByText("Paused")).toBeTruthy();
     expect(screen.queryByText("Active")).toBeNull();
     expect(screen.getByRole("button", { name: /resume schedule/i })).toBeTruthy();
@@ -762,7 +781,6 @@ describe("ScheduleReview", () => {
     fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
-    fireEvent.click(screen.getByRole("button", { name: /check for existing schedule/i }));
 
     expect(await screen.findByText("Active")).toBeTruthy();
     expect(mockPost).not.toHaveBeenCalled();
@@ -771,63 +789,111 @@ describe("ScheduleReview", () => {
   });
 
   test("resets the existing-schedule check whenever workflow, weekday, time, or timezone changes", async () => {
-    mockGet.mockResolvedValueOnce(wrap([weeklyReport, invoiceChaser]));
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport, invoiceChaser]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap({ job_id: null }));
 
     render(<ScheduleReview request={REQUEST} />);
     fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: weeklyReport.id } });
-
     const confirm = () =>
       screen.getByRole("button", { name: /confirm schedule/i }) as HTMLButtonElement;
-    const check = () =>
-      screen.getByRole("button", { name: /check for existing schedule/i }) as HTMLButtonElement;
 
-    await checkNoExistingSchedule();
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
     expect(confirm().disabled).toBe(false);
+    expect(mockGet).toHaveBeenNthCalledWith(
+      2,
+      LOOKUP_URL,
+      expect.objectContaining({ retry: false }),
+    );
 
+    // Editing invalidates the previous result immediately; the replacement
+    // lookup runs only after the debounce interval.
     fireEvent.change(screen.getByLabelText("Weekday"), { target: { value: "2" } });
     expect(confirm().disabled).toBe(true);
-    expect(screen.getByText(/Check for an existing schedule before confirming/i)).toBeTruthy();
-
-    mockGet.mockResolvedValueOnce(wrap({ job_id: null }));
-    fireEvent.click(check());
-    await waitFor(() => expect(confirm().disabled).toBe(false));
+    expect(screen.queryByText(/No existing schedule found/i)).toBeNull();
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
     expect(mockGet).toHaveBeenNthCalledWith(
       3,
       `${SCHEDULE_URL}/weekly-match?day_of_week=2&hour=9&minute=0&timezone=America%2FToronto`,
       expect.objectContaining({ retry: false }),
     );
+    await waitFor(() => expect(confirm().disabled).toBe(false));
 
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: "10:30" } });
     expect(confirm().disabled).toBe(true);
-
-    mockGet.mockResolvedValueOnce(wrap({ job_id: null }));
-    fireEvent.click(check());
-    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
     expect(mockGet).toHaveBeenNthCalledWith(
       4,
       `${SCHEDULE_URL}/weekly-match?day_of_week=2&hour=10&minute=30&timezone=America%2FToronto`,
       expect.objectContaining({ retry: false }),
     );
+    await waitFor(() => expect(confirm().disabled).toBe(false));
 
     fireEvent.change(screen.getByLabelText("IANA timezone"), {
       target: { value: "Europe/London" },
     });
     expect(confirm().disabled).toBe(true);
-
-    mockGet.mockResolvedValueOnce(wrap({ job_id: null }));
-    fireEvent.click(check());
-    await waitFor(() => expect(confirm().disabled).toBe(false));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(5));
     expect(mockGet).toHaveBeenNthCalledWith(
       5,
       `${SCHEDULE_URL}/weekly-match?day_of_week=2&hour=10&minute=30&timezone=Europe%2FLondon`,
       expect.objectContaining({ retry: false }),
     );
+    await waitFor(() => expect(confirm().disabled).toBe(false));
 
+    // Changing the workflow starts a fresh automatic lookup and keeps Confirm
+    // disabled until that lookup reports no existing schedule.
+    mockGet.mockReturnValueOnce(new Promise(() => {}));
     fireEvent.change(select, { target: { value: invoiceChaser.id } });
     expect(confirm().disabled).toBe(true);
-    expect(screen.getByText(/Check for an existing schedule before confirming/i)).toBeTruthy();
+    expect(screen.queryByText(/No existing schedule found/i)).toBeNull();
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(6));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      6,
+      `/api/v1/workflows/workflows/${invoiceChaser.id}/schedule/weekly-match?day_of_week=2&hour=10&minute=30&timezone=Europe%2FLondon`,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(confirm().disabled).toBe(true);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("rechecks after a valid edit that leaves the canonical lookup key unchanged", async () => {
+    const select = await renderReview();
+    mockGet.mockResolvedValue(wrap({ job_id: null }));
+
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(mockPost).not.toHaveBeenCalled();
+
+    const timezone = screen.getByLabelText("IANA timezone") as HTMLInputElement;
+    const confirm = screen.getByRole("button", {
+      name: /confirm schedule/i,
+    }) as HTMLButtonElement;
+
+    // Trailing whitespace normalizes to the same lookup key, but the edit must
+    // still invalidate the old result and schedule a debounced recheck.
+    fireEvent.change(timezone, { target: { value: "America/Toronto " } });
+    expect(timezone.value).toBe("America/Toronto ");
+    expect(confirm.disabled).toBe(true);
+    expect(screen.queryByText(/No existing schedule found/i)).toBeNull();
+    expect(mockGet).toHaveBeenCalledTimes(2);
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      3,
+      LOOKUP_URL,
+      expect.objectContaining({ retry: false }),
+    );
+
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    expect(screen.getByText(/No existing schedule found/i)).toBeTruthy();
     expect(mockPost).not.toHaveBeenCalled();
   });
 
@@ -841,7 +907,6 @@ describe("ScheduleReview", () => {
     fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
-    fireEvent.click(screen.getByRole("button", { name: /check for existing schedule/i }));
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
 
     rerender(
@@ -874,27 +939,32 @@ describe("ScheduleReview", () => {
 
     const confirm = () =>
       screen.getByRole("button", { name: /confirm schedule/i }) as HTMLButtonElement;
-    const check = () =>
-      screen.getByRole("button", { name: /check for existing schedule/i }) as HTMLButtonElement;
+    const retry = () =>
+      screen.getByRole("button", { name: /retry check/i }) as HTMLButtonElement;
 
-    fireEvent.click(check());
+    // The automatic lookup fails closed; only a manual retry remains.
     expect(
       await screen.findByText(/Could not check for an existing schedule \(lookup offline\)/i),
     ).toBeTruthy();
     expect(confirm().disabled).toBe(true);
     expect(mockGet).toHaveBeenCalledTimes(2);
     expect(mockPost).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /check for existing schedule/i })).toBeNull();
     expect(screen.queryByTestId("schedule-job-id")).toBeNull();
 
-    fireEvent.click(check());
+    // No automatic retry loop after a failure.
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(mockGet).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(retry());
     expect(await screen.findByText(/unexpected response/i)).toBeTruthy();
     expect(confirm().disabled).toBe(true);
     expect(mockGet).toHaveBeenCalledTimes(3);
     expect(mockPost).not.toHaveBeenCalled();
 
-    fireEvent.click(check());
+    fireEvent.click(retry());
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
-    await waitFor(() => expect(check().disabled).toBe(false));
+    await waitFor(() => expect(retry().disabled).toBe(false));
     expect(await screen.findByText(/unexpected response/i)).toBeTruthy();
     expect(confirm().disabled).toBe(true);
     expect(mockPost).not.toHaveBeenCalled();
@@ -917,7 +987,6 @@ describe("ScheduleReview", () => {
     fireEvent.change(select, { target: { value: noRevision.id } });
 
     expect(screen.getByText(/Revision unavailable/i)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /check for existing schedule/i }));
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
     expect(await screen.findByText(/No existing schedule found/i)).toBeTruthy();
 
@@ -928,6 +997,126 @@ describe("ScheduleReview", () => {
     fireEvent.click(confirm);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("debounces edits and ignores stale in-flight lookup results", async () => {
+    const staleLookup = deferred<{ data: unknown }>();
+    const freshLookup = deferred<{ data: unknown }>();
+
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockReturnValueOnce(staleLookup.promise)
+      .mockReturnValueOnce(freshLookup.promise);
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    const confirm = () =>
+      screen.getByRole("button", { name: /confirm schedule/i }) as HTMLButtonElement;
+
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    // Selection starts the lookup immediately.
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      2,
+      LOOKUP_URL,
+      expect.objectContaining({ retry: false }),
+    );
+
+    // Edit the weekday: the in-flight Monday lookup becomes stale and the
+    // replacement request waits for the debounce interval.
+    fireEvent.change(screen.getByLabelText("Weekday"), { target: { value: "2" } });
+    expect(confirm().disabled).toBe(true);
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/No existing schedule found/i)).toBeNull();
+
+    // The stale response arrives before the replacement lookup is sent. It
+    // must not enable Confirm or surface any result.
+    staleLookup.resolve(wrap({ job_id: null }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(confirm().disabled).toBe(true);
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/No existing schedule found/i)).toBeNull();
+
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      3,
+      `${SCHEDULE_URL}/weekly-match?day_of_week=2&hour=9&minute=0&timezone=America%2FToronto`,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(confirm().disabled).toBe(true);
+
+    freshLookup.resolve(wrap({ job_id: null }));
+    await waitForConfirmEnabled();
+    expect(screen.getByText(/No existing schedule found/i)).toBeTruthy();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("ignores a stale existing-schedule hit and never opens or posts it", async () => {
+    const staleLookup = deferred<{ data: unknown }>();
+    const freshLookup = deferred<{ data: unknown }>();
+
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockReturnValueOnce(staleLookup.promise)
+      .mockReturnValueOnce(freshLookup.promise);
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+
+    fireEvent.change(screen.getByLabelText("Weekday"), { target: { value: "2" } });
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(3));
+
+    // The superseded Monday lookup reports an existing job; it belongs to the
+    // old inputs, so it must not open status, verify it, or post anything.
+    staleLookup.resolve(wrap({ job_id: activeJob.job_id }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(screen.queryByText("Active")).toBeNull();
+    expect(screen.queryByText("Paused")).toBeNull();
+    expect(screen.queryByTestId("schedule-job-id")).toBeNull();
+    expect(screen.getByRole("button", { name: /confirm schedule/i })).toBeTruthy();
+
+    freshLookup.resolve(wrap({ job_id: null }));
+    await waitForConfirmEnabled();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("is StrictMode safe: one lookup after selection and one POST after confirmation", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap(activeJob));
+    mockPost.mockResolvedValueOnce(wrap({ success: true, job_id: activeJob.job_id }));
+
+    render(
+      <StrictMode>
+        <ScheduleReview request={REQUEST} />
+      </StrictMode>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+
+    const confirm = await waitForConfirmEnabled();
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(mockGet).toHaveBeenNthCalledWith(
+      2,
+      LOOKUP_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockPost).not.toHaveBeenCalled();
+
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(3);
   });
 
   test("returns to workflow review after HTTP 409 and rechecks with the refreshed revision", async () => {
@@ -948,7 +1137,7 @@ describe("ScheduleReview", () => {
     fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: weeklyReport.id } });
-    await checkNoExistingSchedule();
+    await waitForConfirmEnabled();
 
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
     expect(await screen.findByText(/HTTP 409/i)).toBeTruthy();
@@ -973,7 +1162,7 @@ describe("ScheduleReview", () => {
       (screen.getByRole("button", { name: /confirm schedule/i }) as HTMLButtonElement).disabled,
     ).toBe(true);
 
-    await checkNoExistingSchedule();
+    await waitForConfirmEnabled();
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
     expect(await screen.findByText("Active")).toBeTruthy();
     expect(mockPost).toHaveBeenCalledTimes(2);
