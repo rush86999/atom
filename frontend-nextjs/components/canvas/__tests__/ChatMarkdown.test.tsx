@@ -85,4 +85,50 @@ describe("ChatMarkdown", () => {
         expect(root.className).toContain("[&_table]:max-w-full");
         expect(container.querySelector("table")).not.toBeNull();
     });
+
+    it("keeps compact typography by default for canvas and reasoning surfaces", () => {
+        render(<ChatMarkdown content="default" />);
+        const root = screen.getByTestId("chat-markdown");
+        expect(root.className).toContain("prose prose-sm");
+        expect(root.className).toContain("[&_table]:text-xs");
+        expect(root.className).not.toContain("prose-base");
+        expect(root.className).not.toContain("[&_p]:text-base");
+        expect(root.className).not.toContain("[&_code]:text-[1em]");
+        expect(root.className).not.toContain("[&_code]:before:content-none");
+    });
+
+    it("opts into readable conversation typography without losing wrapping or dark mode", () => {
+        render(<ChatMarkdown content={"Use `npm test`\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```ts\nconst x = 1;\n```\n\n# Title\n\n## Section\n\n### Detail"} readable />);
+        const root = screen.getByTestId("chat-markdown");
+        expect(root.className).toContain("prose prose-base");
+        expect(root.className).toContain("dark:prose-invert");
+        // 1rem body with a comfortable line height
+        expect(root.className).toContain("[&_p]:text-base");
+        expect(root.className).toContain("[&_p]:leading-relaxed");
+        expect(root.className).toContain("[&_li]:text-base");
+        // inline code is 1em and no longer decorated by prose backticks
+        expect(root.className).toContain("[&_code]:text-[1em]");
+        expect(root.className).toContain("[&_code]:before:content-none");
+        expect(root.className).toContain("[&_code]:after:content-none");
+        // tables and fenced code stay at least 0.875rem
+        expect(root.className).toContain("[&_table]:text-sm");
+        expect(root.className).toContain("[&_pre]:text-sm");
+        expect(root.className).toContain("[&_pre_code]:text-sm");
+        // headings keep a descending hierarchy
+        expect(root.className).toContain("[&_h1]:text-2xl");
+        expect(root.className).toContain("[&_h2]:text-xl");
+        expect(root.className).toContain("[&_h3]:text-lg");
+        // mobile wrapping and scrollable tables are preserved
+        expect(root.className).toContain("[&_p]:break-words");
+        expect(root.className).toContain("[&_p]:[overflow-wrap:anywhere]");
+        expect(root.className).toContain("[&_pre]:whitespace-pre-wrap");
+        expect(root.className).toContain("[&_pre_code]:whitespace-pre-wrap");
+        expect(root.className).toContain("[&_table]:block");
+        expect(root.className).toContain("[&_table]:overflow-x-auto");
+        expect(root.className).toContain("[&_table]:max-w-full");
+        // readable mode does not reintroduce compact sizing
+        expect(root.className).not.toContain("prose-sm");
+        expect(root.className).not.toContain("[&_table]:text-xs");
+        expect(root.className).not.toContain("[&_h2]:text-sm");
+    });
 });

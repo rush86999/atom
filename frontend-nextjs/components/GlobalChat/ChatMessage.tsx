@@ -255,7 +255,7 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                     )}
                     data-testid={isUser ? undefined : AGENT_CHAT.RESPONSE}
                 >
-                    <CardContent className={cn("p-3 text-sm min-w-0 break-words [overflow-wrap:anywhere]", isUser && "whitespace-pre-wrap")}>
+                    <CardContent className={cn("p-3 text-base leading-relaxed min-w-0 break-words [overflow-wrap:anywhere]", isUser && "whitespace-pre-wrap")}>
                         {message.images && message.images.length > 0 && (
                             <div className="flex gap-2 flex-wrap mb-2">
                                 {message.images.map((img, i) => (
@@ -280,7 +280,7 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                                         rawText={message.content}
                                     />
                                 ) : (
-                                    <ChatMarkdown content={message.content} />
+                                    <ChatMarkdown content={message.content} readable />
                                 )}
                             </>
                         )}
