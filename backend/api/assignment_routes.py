@@ -329,6 +329,11 @@ class EmployeeObjectiveStart(BaseModel):
     #: quote_lines when the verified price source has no standalone currency
     #: column. This is requester-owned provenance, never a model input.
     confirmed_price_currency: Optional[str] = None
+    #: Explicit requester opt-in for one accepted quote line to resolve
+    #: through the approved reviewed-price authority before a local draft
+    #: document_reply. It is not model input and grants no source, lookup,
+    #: connected-read, outbound, or correction authority.
+    use_reviewed_service_price: bool = False
     #: Reference to a SERVER-registered repeat task; the scope is resolved
     #: server-side only (see ``_registered_workload_scope``) and stamped
     #: only when the objective restates the registered workload.
@@ -400,6 +405,36 @@ class EmployeeObjectiveStart(BaseModel):
                 f"currency for {mismatched}")
         return self
 
+    @model_validator(mode="after")
+    def _reviewed_service_price_is_explicit_reply_only(self):
+        if not self.use_reviewed_service_price:
+            return self
+        if self.idempotency_key is None:
+            raise ValueError(
+                "use_reviewed_service_price requires idempotency_key")
+        if len(self.quote_lines or []) != 1:
+            raise ValueError(
+                "use_reviewed_service_price requires exactly one quote line")
+        if str(self.requested_output or "").strip().lower() != "document_reply":
+            raise ValueError(
+                "use_reviewed_service_price requires requested_output "
+                "'document_reply'")
+        if self.corrects_run_id is not None:
+            raise ValueError(
+                "use_reviewed_service_price cannot correct an earlier run")
+        if (self.sources or self.source_scope is not None
+                or self.quote_item_column is not None
+                or self.request_public_terms
+                or self.public_search_publisher_domain is not None):
+            raise ValueError(
+                "use_reviewed_service_price cannot combine sources, source "
+                "filters, public discovery, or connected reads")
+        if any(action != "retrieve"
+               for action in (self.authorized_actions or [])):
+            raise ValueError(
+                "use_reviewed_service_price cannot authorize outbound, "
+                "edit, present, or connected actions")
+        return self
 
 class EmployeeAdvance(BaseModel):
     use_model: bool = True
@@ -4647,6 +4682,9 @@ async def _original_employee_objective(body, current_user, db, *, read_only=Fals
         # Omit false so existing canonical request digests and receipts replay
         # byte-for-byte; an explicit true remains part of the digest.
         payload.pop("request_public_terms", None)
+    if not payload.get("use_reviewed_service_price"):
+        # Omit the default too so old canonical launch digests are unchanged.
+        payload.pop("use_reviewed_service_price", None)
     if payload.get("public_search_publisher_domain") is None:
         payload.pop("public_search_publisher_domain", None)
     if payload.get("corrects_run_id") is None:
@@ -4693,7 +4731,8 @@ async def _original_employee_objective(body, current_user, db, *, read_only=Fals
     prepared = {**metadata, "plan": plan}
     if result["status"] == "verified" and not read_only and not cancel_only:
         prepared["llm"] = warm.get("llm")
-        if body.use_model and plan.get("sources") and prepared["llm"] is None:
+        if (body.use_model and not body.use_reviewed_service_price
+                and plan.get("sources") and prepared["llm"] is None):
             prepared["llm"] = _employee_llm(current_user, db)
         response = await _finish_employee_objective(executor, {"run_id": data["run_id"]}, prepared)
     else:
@@ -4768,6 +4807,18 @@ async def _prepare_employee_objective(body, current_user, db):
         view.get("parameters_schema") is not None for view in action_views)
     can_wait_without_source = (
         initial_wait_allowed or has_explicit_connected_read)
+    if body.use_reviewed_service_price and has_explicit_connected_read:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "reviewed_service_price_scope_conflict",
+                "message": (
+                    "use_reviewed_service_price is limited to one accepted "
+                    "quote line and a local draft reply; connected reads are "
+                    "not authorized."
+                ),
+            },
+        )
     # No declared source is missing information, not permission to discover
     # or read arbitrary data. Explicit references/scopes keep the same resolver.
     # An explicitly authorized connected read may be proposed without a file.
@@ -4921,145 +4972,223 @@ async def _prepare_employee_objective(body, current_user, db):
             if requested_quote_lines else None),
         confirmed_price_currency=confirmed_price_currency,
     )
-    source_free = not resolved_sources and not has_explicit_connected_read
-    requester_public_terms = (
-        source_free and body.corrects_run_id is None
-        and body.request_public_terms)
-    allow_no_file_model_proposal = (
-        body.use_model and has_explicit_connected_read)
-    if requester_public_terms:
-        # No model lookup, availability check, or proposal call on this arm.
-        llm = None
-        provider_model = None
-        proposal_result = {
-            "proposal": {
-                "proposal_kind": "clarification",
-                "reason": "The requester asked for public-only search terms.",
-                "clarification": {
-                    "question": (
-                        "Provide public-only search terms for finding a public "
-                        "reference."
-                    ),
-                    "concept": "public_search_terms",
-                    "unblocks": "Find a public reference.",
-                    "expected_answer_type": "text",
+    reviewed_service_price = None
+    reviewed_calculation = None
+    reviewed_term_receipt = None
+    reviewed_deliverables = []
+    if body.use_reviewed_service_price:
+        reviewed_service_price = _reviewed_service_price_for_launch(
+            db,
+            agent_id=body.agent_id,
+            workspace_id=workspace_id,
+            tenant_id=tenant_id,
+            task_context=body.task_context,
+            quote_line=dict(requested_lines[0]),
+            now=teaching_now,
+        )
+        reviewed_calculation = {
+            "line_items": [dict(reviewed_service_price["line_item"])],
+        }
+        reviewed_line_currency = (
+            reviewed_service_price["line_item"].get("currency"))
+        reviewed_currency = (
+            confirmed_price_currency or reviewed_line_currency)
+        if (confirmed_price_currency and reviewed_line_currency
+                and str(confirmed_price_currency).strip().upper()
+                != str(reviewed_line_currency).strip().upper()):
+            _raise_reviewed_service_price_terms(
+                "confirmed quote currency conflicts with the reviewed "
+                "service price currency")
+        reviewed_calculation_terms, reviewed_term_receipt = (
+            _reviewed_service_price_terms(
+                teaching, context=context, quote_currency=reviewed_currency))
+        reviewed_calculation.update(reviewed_calculation_terms)
+        if requested_reply:
+            reviewed_artifact_path = allocate_output_path(
+                employee, kind=requested_artifact_kind, title=body.objective,
+                assignment_id=f"draft-{uuid.uuid4().hex[:12]}")
+            reviewed_deliverables = [
+                {
+                    "deliverable_id": "del-requested-output",
+                    "kind": requested_artifact_kind,
+                    "description": body.objective,
+                    "required": True,
+                    "step_id": "requested-artifact",
+                    "path": reviewed_artifact_path,
                 },
-            },
-            "source": "requester_public_terms",
+                {
+                    "deliverable_id": "del-requested-reply",
+                    "kind": "email_draft",
+                    "description": body.objective,
+                    "required": True,
+                    "step_id": "requested-reply-draft",
+                    "reply_from_total": True,
+                },
+            ]
+        # The reviewed price is server authority. This arm never calls a
+        # model or opens a source; plan_assignment still owns quote, tax,
+        # freight, and draft-output admission below.
+        llm = None
+        provider_model = _employee_provider_model()
+        proposal = {
+            "proposal_kind": "plan",
+            "reason": (
+                "Draft a local reply from the accepted quote line and its "
+                "verified reviewed service price."
+            ),
+            "output_intent": "document_reply",
+        }
+        proposal_result = {
+            "proposal": proposal,
+            "source": "reviewed_service_price",
             "technical_fallback": False,
             "errors": [],
         }
-    elif not resolved_sources and not allow_no_file_model_proposal:
-        llm = None
-        provider_model = _employee_provider_model()
-        from core.employee_proposal import deterministic_employee_proposal
-        proposal_result = {
-            "proposal": deterministic_employee_proposal(context),
-            "source": "deterministic", "technical_fallback": False,
-            "errors": [],
-        }
+        compiled_plan_kwargs = {"sources": [], "actions": [], "facts": []}
+        clarification = None
     else:
-        llm = (_employee_llm(current_user, db)
-               if body.use_model else None)
-        provider_model = _employee_provider_model()
-        proposal_result = await propose_employee_work(
-            context, llm_service=llm, provider_model=provider_model,
-            deadline_seconds=float(os.getenv(
-                "ATOM_EMPLOYEE_ADVANCE_DEADLINE_SECONDS", "240")))
-    question_proposal = proposal_result.get("proposal")
-    question_clarification = (
-        question_proposal.get("clarification")
-        if isinstance(question_proposal, dict)
-        else None)
-    question_text = (
-        question_clarification.get("question")
-        if isinstance(question_clarification, dict)
-        else None)
-    missing_field_question_only = (
-        proposal_result.get("missing_field_question") is True
-        and isinstance(question_proposal, dict)
-        and question_proposal.get("proposal_kind") == "clarification"
-        and not question_proposal.get("evidence_reads")
-        and llm is not None
-        and isinstance(question_text, str)
-        and bool(question_text.strip())
-    )
-    if (body.use_model and has_explicit_connected_read
-            and not body.sources and not body.source_scope
-            and not resolved_sources
-            and not (initial_wait_allowed and missing_field_question_only)
-            and proposal_result.get("source") == "deterministic"
-            and (llm is None or proposal_result.get(
-                "technical_fallback", False))):
-        routing = proposal_result.get("routing")
-        routing_error = (
-            routing.get("error") if isinstance(routing, dict) else None
-        )
-        routing_error_code = (
-            routing_error.get("code")
-            if isinstance(routing_error, dict)
-            else None
-        )
-        if (isinstance(routing_error_code, str)
-                and routing_error_code == "no_suitable_configured_model"):
-            message = (
-                "Selected connected read could not be planned. "
-                "No records were read. No configured model meets the "
-                "requirements for selecting records. In AI Settings, enable "
-                "a suitable model approved for this data, then retry.")
+        source_free = not resolved_sources and not has_explicit_connected_read
+        requester_public_terms = (
+            source_free and body.corrects_run_id is None
+            and body.request_public_terms)
+        allow_no_file_model_proposal = (
+            body.use_model and has_explicit_connected_read)
+        if requester_public_terms:
+            # No model lookup, availability check, or proposal call on this arm.
+            llm = None
+            provider_model = None
+            proposal_result = {
+                "proposal": {
+                    "proposal_kind": "clarification",
+                    "reason": "The requester asked for public-only search terms.",
+                    "clarification": {
+                        "question": (
+                            "Provide public-only search terms for finding a public "
+                            "reference."
+                        ),
+                        "concept": "public_search_terms",
+                        "unblocks": "Find a public reference.",
+                        "expected_answer_type": "text",
+                    },
+                },
+                "source": "requester_public_terms",
+                "technical_fallback": False,
+                "errors": [],
+            }
+        elif not resolved_sources and not allow_no_file_model_proposal:
+            llm = None
+            provider_model = _employee_provider_model()
+            from core.employee_proposal import deterministic_employee_proposal
+            proposal_result = {
+                "proposal": deterministic_employee_proposal(context),
+                "source": "deterministic", "technical_fallback": False,
+                "errors": [],
+            }
         else:
-            message = (
-                "Selected connected read could not be planned. "
-                "No records were read. Check model availability in AI "
-                "Settings and retry.")
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "error": "connected_read_planning_unavailable",
-                "message": message,
-            },
+            llm = (_employee_llm(current_user, db)
+                   if body.use_model else None)
+            provider_model = _employee_provider_model()
+            proposal_result = await propose_employee_work(
+                context, llm_service=llm, provider_model=provider_model,
+                deadline_seconds=float(os.getenv(
+                    "ATOM_EMPLOYEE_ADVANCE_DEADLINE_SECONDS", "240")))
+        question_proposal = proposal_result.get("proposal")
+        question_clarification = (
+            question_proposal.get("clarification")
+            if isinstance(question_proposal, dict)
+            else None)
+        question_text = (
+            question_clarification.get("question")
+            if isinstance(question_clarification, dict)
+            else None)
+        missing_field_question_only = (
+            proposal_result.get("missing_field_question") is True
+            and isinstance(question_proposal, dict)
+            and question_proposal.get("proposal_kind") == "clarification"
+            and not question_proposal.get("evidence_reads")
+            and llm is not None
+            and isinstance(question_text, str)
+            and bool(question_text.strip())
         )
-    checked = validate_employee_proposal(
-        proposal_result.get("proposal"), context)
-    if not checked["valid"]:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "error": "employee_proposal_invalid",
-                "message": "The employee proposal was not executable.",
-                "errors": checked["errors"],
-            },
-        )
-    proposal = checked["proposal"]
-    compiled = compile_employee_proposal(
-        proposal, context, sources=resolved_sources, facts=[])
-    if not compiled["valid"]:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "error": "employee_proposal_compile_failed",
-                "message": "The employee proposal could not be compiled.",
-                "errors": compiled["errors"],
-            },
-        )
-    clarification = (compiled["plan_kwargs"] or {}).get("clarification")
-    if (not initial_wait_allowed and not proposal.get("evidence_reads") and clarification):
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "employee_clarification_required",
-                "message": clarification.get("question"),
-                "clarification": clarification,
-                "proposal_source": proposal_result.get("source"),
-                "technical_fallback": proposal_result.get(
-                    "technical_fallback", False),
-            },
-        )
+        if (body.use_model and has_explicit_connected_read
+                and not body.sources and not body.source_scope
+                and not resolved_sources
+                and not (initial_wait_allowed and missing_field_question_only)
+                and proposal_result.get("source") == "deterministic"
+                and (llm is None or proposal_result.get(
+                    "technical_fallback", False))):
+            routing = proposal_result.get("routing")
+            routing_error = (
+                routing.get("error") if isinstance(routing, dict) else None
+            )
+            routing_error_code = (
+                routing_error.get("code")
+                if isinstance(routing_error, dict)
+                else None
+            )
+            if (isinstance(routing_error_code, str)
+                    and routing_error_code == "no_suitable_configured_model"):
+                message = (
+                    "Selected connected read could not be planned. "
+                    "No records were read. No configured model meets the "
+                    "requirements for selecting records. In AI Settings, enable "
+                    "a suitable model approved for this data, then retry.")
+            else:
+                message = (
+                    "Selected connected read could not be planned. "
+                    "No records were read. Check model availability in AI "
+                    "Settings and retry.")
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "connected_read_planning_unavailable",
+                    "message": message,
+                },
+            )
+        checked = validate_employee_proposal(
+            proposal_result.get("proposal"), context)
+        if not checked["valid"]:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "employee_proposal_invalid",
+                    "message": "The employee proposal was not executable.",
+                    "errors": checked["errors"],
+                },
+            )
+        proposal = checked["proposal"]
+        compiled = compile_employee_proposal(
+            proposal, context, sources=resolved_sources, facts=[])
+        if not compiled["valid"]:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "employee_proposal_compile_failed",
+                    "message": "The employee proposal could not be compiled.",
+                    "errors": compiled["errors"],
+                },
+            )
+        compiled_plan_kwargs = compiled["plan_kwargs"] or {}
+        clarification = compiled_plan_kwargs.get("clarification")
+        if (not initial_wait_allowed and not proposal.get("evidence_reads") and clarification):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": "employee_clarification_required",
+                    "message": clarification.get("question"),
+                    "clarification": clarification,
+                    "proposal_source": proposal_result.get("source"),
+                    "technical_fallback": proposal_result.get(
+                        "technical_fallback", False),
+                },
+            )
     accepted_actions = list(dict.fromkeys(
         ["retrieve", *list(body.authorized_actions or [])]))
     if requested_output:
         accepted_actions = list(dict.fromkeys(
             [*accepted_actions, "present"]))
+    if body.use_reviewed_service_price:
+        accepted_actions = list(dict.fromkeys([*accepted_actions, "calculate"]))
     if requested_reply:
         # Only the explicitly requested local reply draft needs edit authority;
         # this grants no connector or send action and is not exposed to model
@@ -5070,14 +5199,19 @@ async def _prepare_employee_objective(body, current_user, db):
 
     plan = plan_assignment(
         objective=body.objective,
-        sources=list(compiled["plan_kwargs"].get("sources") or []),
+        sources=list(compiled_plan_kwargs.get("sources") or []),
         authorized_sources=list(resolved_sources),
         initial_questions=([_employee_clarification_question(clarification)]
                            if initial_wait_allowed and clarification else []),
-        deliverables=[],
-        calculation=None,
+        deliverables=reviewed_deliverables,
+        calculation=reviewed_calculation,
+        _verified_reviewed_service_price={
+            **reviewed_service_price,
+            "calculation": reviewed_calculation,
+            "term_receipt": reviewed_term_receipt,
+        } if reviewed_service_price else None,
         outbound=None,
-        actions=list(compiled["plan_kwargs"].get("actions") or []),
+        actions=list(compiled_plan_kwargs.get("actions") or []),
         wait=None,
         teaching_snapshot=teaching,
         authorized_actions=accepted_actions,
@@ -5086,7 +5220,7 @@ async def _prepare_employee_objective(body, current_user, db):
         tenant_id=tenant_id,
         agent_id=body.agent_id,
         budget=body.budget,
-        facts=list(compiled["plan_kwargs"].get("facts") or []),
+        facts=list(compiled_plan_kwargs.get("facts") or []),
         provenance={
             "conversation_id": body.conversation_id,
             "started_from": "employee_objective",
@@ -5100,7 +5234,9 @@ async def _prepare_employee_objective(body, current_user, db):
             "proposal_reason": proposal.get("reason"),
             "technical_fallback": proposal_result.get(
                 "technical_fallback", False),
-            "use_model": bool(body.use_model),
+            "use_model": (
+                False if body.use_reviewed_service_price
+                else bool(body.use_model)),
             "source_fingerprint": source_fingerprint(resolved_sources),
             "objective_identities": objective_identity_hints(
                 body.objective),
@@ -5113,6 +5249,14 @@ async def _prepare_employee_objective(body, current_user, db):
                 **({"confirmed_price_currency": confirmed_price_currency}
                    if confirmed_price_currency else {}),
             } if requested_quote_lines else {}),
+            **({
+                "reviewed_service_price": {
+                    "quote_item_id": requested_lines[0]["item_id"],
+                    "receipt": reviewed_service_price["receipt"],
+                    **({"term_receipt": reviewed_term_receipt}
+                       if reviewed_term_receipt else {}),
+                },
+            } if reviewed_service_price else {}),
             **({"quote_item_formula": quote_item_formula}
                if quote_item_formula is not None else {}),
             **({"output_intent": proposal["output_intent"]}
@@ -5122,6 +5266,14 @@ async def _prepare_employee_objective(body, current_user, db):
         workload_scope=_registered_workload_scope(
             body.registered_task_id, body.objective),
     )
+    if body.use_reviewed_service_price and reviewed_deliverables:
+        plan["provenance"].update({
+            "requested_output": requested_output,
+            "requested_output_path": reviewed_deliverables[0]["path"],
+            "requested_output_deliverable_id": "del-requested-output",
+            "requested_reply_step_id": "requested-reply-draft",
+            "requested_reply_deliverable_id": "del-requested-reply",
+        })
     if quote_item_formula is not None:
         _apply_quote_item_formula_column(
             plan,
@@ -5144,7 +5296,7 @@ async def _prepare_employee_objective(body, current_user, db):
     # Server-owned compiled-work hold on the model-compiled plan (same
     # contract as the direct creation path).
     _bind_compiled_workload(plan, body.registered_task_id)
-    if requested_output:
+    if requested_output and not body.use_reviewed_service_price:
         from core.assignment_plan import new_deliverable
 
         artifact_path = allocate_output_path(
@@ -5203,6 +5355,245 @@ async def _prepare_employee_objective(body, current_user, db):
     return {"plan": plan, "employee_id": employee.id, "proposal": proposal,
             "proposal_result": proposal_result, "clarification": clarification,
             "llm": llm, "provider_model": provider_model}
+
+
+def _raise_reviewed_service_price_unavailable():
+    raise HTTPException(
+        status_code=422,
+        detail={
+            "error": "reviewed_service_price_unavailable",
+            "message": (
+                "No verified reviewed service price is available for the "
+                "accepted quote line. No worksheet or reply draft was created. "
+                "Use an approved price or the ordinary quote path."
+            ),
+        },
+    )
+
+
+def _reviewed_service_price_for_launch(
+    db, *, agent_id, workspace_id, tenant_id, task_context, quote_line, now
+):
+    """Resolve the one accepted quote line through the reviewed-price core.
+
+    The scope arguments are launch-authenticated only: workspace and tenant
+    come from the authenticated principal, and agent is the launch agent
+    already checked in that scope. The validated accepted quote line and
+    task context are passed without model text. ``now`` is the same UTC
+    ISO-8601 instant used for the teaching snapshot.
+
+    The core returns ``None`` (no verified price) or exactly
+    ``{"line_item": Mapping, "receipt": Mapping}``. ``line_item`` is the
+    quote-valid verified line for that item; ``receipt`` is the durable,
+    JSON-serializable evidence for the approved price and is stored on the
+    plan provenance. A malformed return is refused like ``None``: the route
+    never derives either member from prose or invents a worksheet.
+    """
+    from core.reviewed_service_price import resolve_reviewed_service_price
+
+    resolved = resolve_reviewed_service_price(
+        db,
+        agent_id=agent_id,
+        workspace_id=workspace_id,
+        tenant_id=tenant_id,
+        task_context=task_context,
+        quote_line=quote_line,
+        now=now,
+    )
+    if resolved is None:
+        _raise_reviewed_service_price_unavailable()
+    if (not isinstance(resolved, Mapping)
+            or not isinstance(resolved.get("line_item"), Mapping)
+            or not isinstance(resolved.get("receipt"), Mapping)):
+        _raise_reviewed_service_price_unavailable()
+    if (str(resolved["line_item"].get("item_id") or "")
+            != str(quote_line.get("item_id") or "")):
+        _raise_reviewed_service_price_unavailable()
+    return {
+        "line_item": dict(resolved["line_item"]),
+        "receipt": dict(resolved["receipt"]),
+    }
+
+
+def _raise_reviewed_service_price_terms(message):
+    raise HTTPException(
+        status_code=422,
+        detail={
+            "error": "reviewed_service_price_terms_invalid",
+            "message": message,
+        },
+    )
+
+
+def _reviewed_service_price_terms(teaching, *, context, quote_currency):
+    """Resolve accepted currency, freight and tax terms for the quote."""
+    from decimal import Decimal, InvalidOperation
+    from core.employee_money_terms import (
+        ROLE_CURRENCY, ROLE_FREIGHT_AMOUNT, ROLE_TAX_AMOUNT,
+        ROLE_TAX_EXEMPTION, ROLE_TAX_RATE, TermContractError,
+        applicable_gross_margin_key, resolve_accepted_term, role_for_record,
+    )
+
+    def fail(message):
+        _raise_reviewed_service_price_terms(message)
+
+    def single(role, label):
+        terms = by_role.get(role) or []
+        if not terms:
+            fail(f"reviewed service price requires an accepted {label} term")
+        return terms
+
+    source = teaching if isinstance(teaching, Mapping) else {}
+    terms = source.get("terms")
+    if not isinstance(terms, Mapping):
+        terms = source
+    try:
+        if applicable_gross_margin_key({"terms": terms}):
+            fail("reviewed service price cannot bypass an approved gross margin")
+    except TermContractError as exc:
+        fail(str(exc))
+    assignment = dict(context or {})
+    assignment.setdefault("teaching_snapshot", teaching)
+    assignment.setdefault("facts", [])
+    facts = list(assignment.get("facts") or [])
+    now = datetime.now(timezone.utc)
+    by_role = {}
+    roles = {
+        ROLE_CURRENCY, ROLE_FREIGHT_AMOUNT, ROLE_TAX_AMOUNT,
+        ROLE_TAX_EXEMPTION, ROLE_TAX_RATE,
+    }
+    tax_selectors = set()
+    for term_id, raw in terms.items():
+        record = dict(raw) if isinstance(raw, Mapping) else {}
+        try:
+            role = role_for_record(record, str(term_id))
+            if role not in roles:
+                continue
+            if str(term_id) == "tax_basis" and role == ROLE_TAX_EXEMPTION:
+                selector = record.get("value", raw)
+                if selector in ("rate", "amount"):
+                    tax_selectors.add(selector)
+                    continue
+            term = resolve_accepted_term(
+                term_id, teaching=teaching, facts=facts,
+                assignment=assignment, now=now)
+        except TermContractError as exc:
+            fail(f"reviewed service price term {term_id!r}: {exc}")
+        if term.get("role") != role:
+            fail(f"reviewed service price term {term_id!r} changed role")
+        by_role.setdefault(role, []).append(term)
+
+    def values(terms, label):
+        numbers = []
+        for term in terms:
+            try:
+                value = Decimal(str(term.get("value")))
+            except (InvalidOperation, ValueError):
+                fail(f"reviewed service price {label} "
+                     f"{term.get('term_id')!r} is not numeric")
+            if not value.is_finite() or value < 0:
+                fail(f"reviewed service price {label} "
+                     f"{term.get('term_id')!r} must be finite and non-negative")
+            numbers.append(value)
+        return numbers
+
+    currency_terms = single(ROLE_CURRENCY, "currency")
+    currencies = []
+    for term in currency_terms:
+        value = str(term.get("value") or "").strip().upper()
+        if len(value) != 3 or not value.isascii() or not value.isalpha():
+            fail(f"reviewed service price currency term "
+                 f"{term.get('term_id')!r} is malformed: {term.get('value')!r}")
+        currencies.append(value)
+    if len(set(currencies)) != 1:
+        fail(f"reviewed service price currency terms conflict: "
+             f"{sorted(set(currencies))!r}")
+    currency = currencies[0]
+    if quote_currency not in (None, ""):
+        requested_currency = str(quote_currency).strip().upper()
+        if requested_currency != currency:
+            fail(f"reviewed service price currency {requested_currency!r} "
+                 f"conflicts with the accepted currency {currency!r}")
+    for role, terms in by_role.items():
+        if role == ROLE_CURRENCY:
+            continue
+        for term in terms:
+            value = term.get("currency")
+            if value not in (None, "") and (
+                    str(value).strip().upper() != currency):
+                fail(f"reviewed service price {role} term "
+                     f"{term.get('term_id')!r} currency {value!r} "
+                     f"conflicts with accepted currency {currency!r}")
+
+    freight_terms = single(ROLE_FREIGHT_AMOUNT, "freight")
+    freight_values = values(freight_terms, "freight")
+    if len(set(freight_values)) != 1:
+        fail("reviewed service price freight terms conflict")
+
+    rate_terms = by_role.get(ROLE_TAX_RATE) or []
+    amount_terms = by_role.get(ROLE_TAX_AMOUNT) or []
+    modes, exemptions = tax_selectors, []
+    for term in by_role.get(ROLE_TAX_EXEMPTION) or []:
+        value = term.get("value")
+        selector = (
+            "none" if value is True else
+            value.strip().lower() if isinstance(value, str) else None)
+        if selector in ("rate", "amount"):
+            modes.add(selector)
+        elif selector in ("none", "exempt", "exemption"):
+            modes.add("none")
+            exemptions.append(term)
+        else:
+            fail(f"reviewed service price tax term "
+                 f"{term.get('term_id')!r} has unsupported value {value!r}")
+    if rate_terms:
+        modes.add("rate")
+    if amount_terms:
+        modes.add("amount")
+    if not modes:
+        fail("reviewed service price requires accepted tax terms")
+    if len(modes) != 1:
+        fail(f"reviewed service price tax terms conflict: {sorted(modes)!r}")
+    mode = next(iter(modes))
+    if mode == "none":
+        if not exemptions:
+            fail("reviewed service price tax basis none requires an "
+                 "accepted exemption term")
+        tax_term = exemptions[0]
+        tax_input = {"basis": "none"}
+    else:
+        tax_terms = rate_terms if mode == "rate" else amount_terms
+        if not tax_terms:
+            fail(f"reviewed service price tax basis {mode} requires an "
+                 f"accepted tax {mode} term")
+        tax_values = values(tax_terms, f"tax {mode}")
+        if len(set(tax_values)) != 1:
+            fail(f"reviewed service price tax {mode} terms conflict")
+        tax_term = tax_terms[0]
+        tax_input = {
+            "basis": mode,
+            mode: tax_term.get("value"),
+            "authority_ref": tax_term.get("term_id"),
+        }
+
+    term_receipt = {
+        "currency": dict(currency_terms[0]),
+        "freight": dict(freight_terms[0]),
+        "tax": dict(tax_term),
+    }
+    for key, receipt_key in (
+        ("revision", "teaching_revision"),
+        ("fingerprint", "teaching_fingerprint"),
+        ("terms_digest", "terms_digest"),
+    ):
+        value = source.get(key)
+        if value not in (None, ""):
+            term_receipt[receipt_key] = value
+    return {
+        "currency": currency,
+        "freight": freight_terms[0].get("value"),
+        "tax": tax_input,
+    }, term_receipt
 
 
 def _employee_clarification_question(clarification):

@@ -238,6 +238,145 @@ def _only_canonical_public_citations(assignment: Any) -> bool:
     )
 
 
+def _canonical_reviewed_service_price(value: Any) -> Optional[Dict[str, Any]]:
+    """Accept only the server resolver's line-item + non-empty receipt pair."""
+    if not isinstance(value, Mapping):
+        return None
+    line_item = value.get("line_item")
+    receipt = value.get("receipt")
+    calculation = value.get("calculation")
+    term_receipt = value.get("term_receipt")
+    if (not isinstance(line_item, Mapping)
+            or not isinstance(receipt, Mapping)
+            or not receipt
+            or not isinstance(calculation, Mapping)
+            or not isinstance(term_receipt, Mapping)
+            or not term_receipt):
+        return None
+    item_id = line_item.get("item_id")
+    if (not isinstance(item_id, str) or not item_id
+            or item_id != item_id.strip()):
+        return None
+    return {
+        "line_item": dict(line_item),
+        "receipt": dict(receipt),
+        "calculation": dict(calculation),
+        "term_receipt": dict(term_receipt),
+    }
+
+
+def _only_verified_reviewed_service_price(
+    assignment: Any,
+    verified: Any,
+) -> bool:
+    """Admit only the trusted, source-free quote calculation and nothing else."""
+    evidence = _canonical_reviewed_service_price(verified)
+    if evidence is None:
+        return False
+    line_item = evidence["line_item"]
+    provenance = assignment.get("provenance")
+    if not isinstance(provenance, Mapping):
+        return False
+    recorded = provenance.get("reviewed_service_price")
+    if not isinstance(recorded, Mapping):
+        return False
+    if set(recorded) != {"quote_item_id", "receipt", "term_receipt"}:
+        return False
+    if recorded.get("quote_item_id") != line_item["item_id"]:
+        return False
+    receipt = recorded.get("receipt")
+    if not isinstance(receipt, Mapping) or any(
+            receipt.get(key) != evidence["receipt"].get(key)
+            for key in ("lesson_id", "candidate_id", "digest", "revision")):
+        return False
+
+    steps = assignment.get("steps")
+    if not isinstance(steps, list) or not steps:
+        return False
+    for candidate in steps:
+        if not isinstance(candidate, Mapping):
+            return False
+        if candidate.get("effect") != "local":
+            return False
+        if (candidate.get("standing_authorization")
+                or candidate.get("approval_required")):
+            return False
+        approval = candidate.get("approval")
+        if approval and (
+                not isinstance(approval, Mapping)
+                or approval.get("required")):
+            return False
+    step = steps[0]
+    if step.get("adapter") != "quote.calculate":
+        return False
+    if step.get("operation_type") != "calculate":
+        return False
+    if step.get("depends_on"):
+        return False
+    inputs = step.get("inputs")
+    if (not isinstance(inputs, Mapping)
+            or inputs.get("reviewed_service_price_receipt") != evidence["receipt"]
+            or inputs.get("term_receipt") != evidence["term_receipt"]):
+        return False
+    lines = inputs.get("line_items")
+    if not isinstance(lines, list) or len(lines) != 1:
+        return False
+    line = lines[0]
+    if not isinstance(line, Mapping) or dict(line) != line_item:
+        return False
+    if any(key in inputs for key in ("fees", "payment_method", "price_lookup")):
+        return False
+    calculation = evidence["calculation"]
+    if not (
+        all(key in calculation and inputs.get(key) == calculation[key]
+            for key in ("currency", "freight", "tax"))
+        and not inputs.get("source_evidence")
+        and not inputs.get("discount_rules")
+    ):
+        return False
+    if len(steps) == 1:
+        return True
+    if len(steps) != 3:
+        return False
+    calculate_id = step.get("step_id")
+    document, draft = steps[1], steps[2]
+    if not isinstance(calculate_id, str) or not calculate_id:
+        return False
+    if (document.get("adapter") != "artifact.document"
+            or document.get("operation_type") != "present"
+            or list(document.get("depends_on") or []) != [calculate_id]):
+        return False
+    document_id = document.get("step_id")
+    document_inputs = document.get("inputs")
+    if (not isinstance(document_id, str) or not document_id
+            or not isinstance(document_inputs, Mapping)
+            or not document_inputs.get("path")
+            or document_inputs.get("compose_from_results") is not True
+            or str(document_inputs.get("content") or "").strip()):
+        return False
+    if (draft.get("adapter") != "email.draft"
+            or draft.get("operation_type") != "outbound"):
+        return False
+    draft_dependencies = list(draft.get("depends_on") or [])
+    if (len(draft_dependencies) != 2
+            or set(draft_dependencies) != {calculate_id, document_id}):
+        return False
+    draft_inputs = draft.get("inputs")
+    if not isinstance(draft_inputs, Mapping):
+        return False
+    if (draft_inputs.get("reply_from_total") is not True
+            or draft_inputs.get("calculation_step") != calculate_id
+            or draft_inputs.get("reply_document_step") != document_id):
+        return False
+    if (draft_inputs.get("to") or draft_inputs.get("cc")
+            or draft_inputs.get("recipient")
+            or draft_inputs.get("recipients")
+            or draft_inputs.get("compose_from_results")
+            or str(draft_inputs.get("body") or "").strip()):
+        return False
+    return True
+
+
 def _bounded(value: Any, limit: int) -> str:
     return str(value or "")[:limit]
 
@@ -912,6 +1051,7 @@ def plan_assignment(
     facts: Optional[Sequence[Dict[str, Any]]] = None,
     workload_scope: Optional[Any] = None,
     initial_questions: Optional[Sequence[Dict[str, Any]]] = None,
+    _verified_reviewed_service_price: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Build and validate an assignment plan from opaque descriptors.
 
@@ -1190,6 +1330,11 @@ def plan_assignment(
                 "rounding_authority") or "currency_minor_unit",
             "source_evidence": source_evidence,
         }
+        if _verified_reviewed_service_price is not None:
+            calculation_inputs["reviewed_service_price_receipt"] = (
+                _verified_reviewed_service_price["receipt"])
+            calculation_inputs["term_receipt"] = (
+                _verified_reviewed_service_price["term_receipt"])
         if fees_supplied:
             calculation_inputs["fees"] = calculation["fees"]
         if payment_method_supplied:
@@ -1463,7 +1608,8 @@ def plan_assignment(
     if initial_questions:
         from core.task_lifecycle import normalize_initial_questions
         assignment["initial_questions"] = normalize_initial_questions(initial_questions)
-    validate_proposed_plan(assignment)
+    validate_proposed_plan(
+        assignment, _verified_reviewed_service_price=_verified_reviewed_service_price)
     return assignment
 
 
@@ -1508,6 +1654,7 @@ def validate_proposed_plan(
     assignment: Dict[str, Any],
     *,
     registry=None,
+    _verified_reviewed_service_price: Optional[Mapping[str, Any]] = None,
 ) -> None:
     """Validate every executable step before the assignment is created."""
     validate_assignment(assignment)
@@ -1526,7 +1673,9 @@ def validate_proposed_plan(
         questions = normalize_initial_questions(assignment.get("initial_questions") or [])
         if assignment.get("steps"):
             if not (_only_authorized_connected_reads(assignment)
-                    or _only_canonical_public_citations(assignment)):
+                    or _only_canonical_public_citations(assignment)
+                    or _only_verified_reviewed_service_price(
+                        assignment, _verified_reviewed_service_price)):
                 raise AssignmentPlanError(
                     "the assignment must identify at least one authorized source")
         elif not questions:

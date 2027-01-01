@@ -186,8 +186,17 @@ _COMMERCIAL_TERM_ROLES = {
 # Only money amounts carry an optional unit. A rate, an exemption decision and
 # the currency term itself have no currency field of their own.
 _COMMERCIAL_MONEY_TERMS = {"freight", "tax_amount"}
+# ``service_unit_price`` is not an untyped money alias: it has no entry in
+# _COMMERCIAL_TERM_ROLES or employee_money_terms.TERM_ROLE_ALIASES and is
+# accepted only through its own closed, typed record below.
+_SERVICE_UNIT_PRICE_TERM = "service_unit_price"
+_SERVICE_UNIT_PRICE_FIELDS = {"value", "currency", "unit"}
+_SERVICE_UNIT_PRICE_VALUE_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
+_SERVICE_UNIT_RE = re.compile(r"^[a-z][a-z0-9_-]*(?: [a-z0-9_-]+)*$")
+_ISO_CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
+_SERVICE_UNIT_TEXT_LIMIT = 40
 _COMMERCIAL_TERM_FIELDS = {"value", "currency"}
-_COMMERCIAL_TERM_LIMIT = len(_COMMERCIAL_TERM_ROLES)
+_COMMERCIAL_TERM_LIMIT = len(_COMMERCIAL_TERM_ROLES) + 1
 _COMMERCIAL_TEXT_LIMIT = 80
 # Reject exponent bombs before formatting a Decimal into a giant string.
 _COMMERCIAL_EXPONENT_LIMIT = 30
@@ -222,6 +231,64 @@ def _bounded_commercial_value(term: str, role: str, value: Any) -> str:
     return str(validated)
 
 
+def _normalize_service_unit_price(record: Any) -> Dict[str, str]:
+    """Admit the typed price record; no field is inferred from aliases."""
+    key = _SERVICE_UNIT_PRICE_TERM
+    if not isinstance(record, Mapping) or not record:
+        raise ValueError(f"commercial_term_record_required:{key}")
+    fields = {str(field) for field in record}
+    unsupported = sorted(fields - _SERVICE_UNIT_PRICE_FIELDS)
+    if unsupported:
+        raise ValueError(
+            f"commercial_term_field_unsupported:{key}:{unsupported[0]}")
+    if "value" not in record:
+        raise ValueError(f"commercial_term_value_required:{key}")
+    raw_value = record.get("value")
+    if not isinstance(raw_value, str):
+        raise ValueError(f"commercial_term_value_invalid:{key}")
+    text = raw_value.strip()
+    if (not text or len(text) > _COMMERCIAL_TEXT_LIMIT
+            or not _SERVICE_UNIT_PRICE_VALUE_RE.fullmatch(text)):
+        raise ValueError(f"commercial_term_value_invalid:{key}")
+    try:
+        number = Decimal(text)
+    except (InvalidOperation, ValueError) as exc:
+        raise ValueError(f"commercial_term_value_invalid:{key}") from exc
+    if not number.is_finite():
+        raise ValueError(f"commercial_term_value_invalid:{key}")
+    if number <= 0:
+        raise ValueError(f"commercial_term_value_not_positive:{key}")
+    if abs(number.adjusted()) > _COMMERCIAL_EXPONENT_LIMIT:
+        raise ValueError(f"commercial_term_value_out_of_range:{key}")
+    value = format(number, "f")
+    if len(value) > _COMMERCIAL_TEXT_LIMIT:
+        raise ValueError(f"commercial_term_value_too_long:{key}")
+    raw_currency = record.get("currency")
+    if raw_currency is None or (
+            isinstance(raw_currency, str) and not raw_currency.strip()):
+        raise ValueError(f"commercial_term_currency_required:{key}")
+    if not isinstance(raw_currency, str):
+        raise ValueError(f"commercial_term_currency_invalid:{key}")
+    currency = raw_currency.strip().upper()
+    if not _ISO_CURRENCY_RE.fullmatch(currency):
+        raise ValueError(f"commercial_term_currency_invalid:{key}")
+    raw_unit = record.get("unit")
+    if raw_unit is None or (
+            isinstance(raw_unit, str) and not raw_unit.strip()):
+        raise ValueError(f"commercial_term_service_unit_required:{key}")
+    if not isinstance(raw_unit, str):
+        raise ValueError(f"commercial_term_service_unit_invalid:{key}")
+    service_unit = " ".join(raw_unit.strip().lower().split())
+    if (len(service_unit) > _SERVICE_UNIT_TEXT_LIMIT
+            or not _SERVICE_UNIT_RE.fullmatch(service_unit)):
+        raise ValueError(f"commercial_term_service_unit_invalid:{key}")
+    return {
+        "value": value,
+        "currency": currency,
+        "unit": service_unit,
+    }
+
+
 def normalize_commercial_terms(raw: Any) -> Dict[str, Dict[str, str]]:
     """Validate a proposed commercial-term mapping.
 
@@ -235,6 +302,9 @@ def normalize_commercial_terms(raw: Any) -> Dict[str, Dict[str, str]]:
     formulas, validity windows and role overrides are deliberately refused:
     the reviewed candidate, its source provenance and the existing
     employee_money_terms contract are the only authority for a term.
+    The single typed exception is ``service_unit_price``: it uses its own
+    closed ``value``/``currency``/``unit`` record and is never
+    resolved through a generic role or alias.
     """
     if raw is None:
         return {}
@@ -245,6 +315,9 @@ def normalize_commercial_terms(raw: Any) -> Dict[str, Dict[str, str]]:
     normalized: Dict[str, Dict[str, str]] = {}
     for raw_key, record in raw.items():
         key = str(raw_key or "").strip().lower()
+        if key == _SERVICE_UNIT_PRICE_TERM:
+            normalized[key] = _normalize_service_unit_price(record)
+            continue
         role = _COMMERCIAL_TERM_ROLES.get(key)
         if role is None:
             raise ValueError(f"commercial_term_unsupported:{key or raw_key}")
@@ -1301,6 +1374,13 @@ def derive_dependencies(candidate: LearningCandidate) -> List[LearningDependency
                 "and field mappings do not identify the task.",
             )
 
+    if _has_service_unit_price(candidate.commercial_terms):
+        for _, question in _service_unit_price_scope_issues(
+                context=candidate.context,
+                email_source_binding=candidate.email_source_binding,
+                source_kind=candidate.source_kind):
+            add("service_unit_price", "missing", question)
+
     for key, value in (candidate.context or {}).items():
         if isinstance(value, dict) and "value" in value:
             field = _bounded(value.get("field"))
@@ -1501,6 +1581,12 @@ def refresh_candidate(candidate: LearningCandidate) -> LearningCandidate:
     # constructed the candidate directly instead of using build_candidate.
     candidate.commercial_terms = normalize_commercial_terms(
         candidate.commercial_terms)
+    _require_service_unit_price_admission(
+        commercial_terms=candidate.commercial_terms,
+        context=candidate.context,
+        email_source_binding=candidate.email_source_binding,
+        source_kind=candidate.source_kind,
+    )
     # A terms-only lesson has no executable method by design. Normalizing the
     # status here keeps the confirmation digest and the journal provenance
     # consistent with what readiness already accepts.
@@ -1626,6 +1712,103 @@ def normalize_email_source_binding(raw: Any) -> Dict[str, Any]:
     return {"source_revision": source_revision, "citations": citations}
 
 
+def _has_service_unit_price(terms: Any) -> bool:
+    if not isinstance(terms, Mapping):
+        return False
+    return any(
+        str(key or "").strip().lower() == _SERVICE_UNIT_PRICE_TERM
+        for key in terms)
+
+
+def _service_unit_price_scope_issues(
+    *,
+    context: Any,
+    email_source_binding: Any,
+    source_kind: Any,
+) -> List[Tuple[str, str]]:
+    """Missing/invalid typed scope or source for a service unit price.
+
+    Qualification and the effective window come only from explicit
+    applicability context, never from lesson or email prose.
+    """
+    issues: List[Tuple[str, str]] = []
+    current_context = context if isinstance(context, Mapping) else {}
+    raw_qualification = current_context.get("qualification")
+    qualification = (
+        " ".join(raw_qualification.split())
+        if isinstance(raw_qualification, str) else "")
+    if (not qualification
+            or len(qualification) > _COMMERCIAL_TEXT_LIMIT):
+        issues.append((
+            "service_unit_price_qualification_required",
+            "Enter an explicit bounded qualification for this service unit "
+            "price (for example the credential or license it applies to).",
+        ))
+    parsed: Dict[str, datetime] = {}
+    for key in ("effective_from", "effective_to"):
+        raw = current_context.get(key)
+        if raw in (None, ""):
+            continue
+        text = raw.strip() if isinstance(raw, str) else ""
+        try:
+            if not text:
+                raise ValueError
+            moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            issues.append((
+                f"service_unit_price_{key}_invalid",
+                f"{key} must be an ISO-8601 date or timestamp.",
+            ))
+            continue
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        parsed[key] = moment
+    if (len(parsed) == 2
+            and parsed["effective_from"] >= parsed["effective_to"]):
+        issues.append((
+            "service_unit_price_effective_window_invalid",
+            "effective_from must precede effective_to.",
+        ))
+    if source_kind != SOURCE_KIND_EMAIL:
+        issues.append((
+            "service_unit_price_email_source_required",
+            "Bind this service unit price to an authored email source.",
+        ))
+        return issues
+    try:
+        binding = normalize_email_source_binding(email_source_binding)
+    except ValueError:
+        issues.append((
+            "service_unit_price_email_source_invalid",
+            "Repair the email source binding before this price is reviewed.",
+        ))
+        return issues
+    if not binding:
+        issues.append((
+            "service_unit_price_email_source_required",
+            "Bind this service unit price to an authored email source.",
+        ))
+    return issues
+
+
+def _require_service_unit_price_admission(
+    *,
+    commercial_terms: Any,
+    context: Any,
+    email_source_binding: Any,
+    source_kind: Any,
+) -> None:
+    if not _has_service_unit_price(commercial_terms):
+        return
+    issues = _service_unit_price_scope_issues(
+        context=context,
+        email_source_binding=email_source_binding,
+        source_kind=source_kind,
+    )
+    if issues:
+        raise ValueError(issues[0][0])
+
+
 def validate_email_source_binding(
     evidence: ConversationEvidence,
     raw: Any,
@@ -1749,6 +1932,12 @@ def build_candidate(
         method if isinstance(method, MethodSpec)
         else MethodSpec.model_validate(method or {}))
     normalized_terms = normalize_commercial_terms(commercial_terms)
+    _require_service_unit_price_admission(
+        commercial_terms=normalized_terms,
+        context=dict(context or {}),
+        email_source_binding=validated_binding,
+        source_kind=(evidence.source_kind if evidence else SOURCE_KIND_EMAIL),
+    )
     if (
         normalized_terms
         and method_status in ("", "unresolved")
@@ -2642,6 +2831,14 @@ def revise_candidate(
     normalized_terms = (
         normalize_commercial_terms(commercial_terms)
         if commercial_terms is not None else None)
+    _require_service_unit_price_admission(
+        commercial_terms=(
+            normalized_terms if commercial_terms is not None
+            else candidate.commercial_terms),
+        context=(dict(context) if context is not None else candidate.context),
+        email_source_binding=candidate.email_source_binding,
+        source_kind=candidate.source_kind,
+    )
     if candidate.status == "promoted" and candidate.promoted_entry_id:
         _mark_promoted_lesson_stale(
             db, candidate, "candidate_revised", commit=False, strict=True)

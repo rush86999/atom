@@ -23,6 +23,7 @@ import {
   exportLearningCandidateHistory,
   LearningCandidateHistory,
   LearningCandidatePayload,
+  LearningCommercialTerm,
   LearningCommercialTerms,
   LearningCommercialTermKey,
   LearningEmployee,
@@ -109,6 +110,20 @@ function savedEmailSourceCitations(
     });
   }
   return out;
+}
+
+/**
+ * A lesson is email-source-bound only when the review payload still carries
+ * the source revision and at least one citation from that email source.
+ */
+function hasEmailSourceBinding(
+  review: LearningReview | null | undefined,
+): boolean {
+  const binding = review?.email_source_binding;
+  if (!binding || typeof binding !== "object") return false;
+  if (typeof binding.source_revision !== "string"
+      || !binding.source_revision.trim()) return false;
+  return Array.isArray(binding.citations) && binding.citations.length > 0;
 }
 
 function verifiedSavedEmailDates(
@@ -255,7 +270,7 @@ function commaList(raw: string): string[] {
 }
 
 /**
- * The server owns the commercial-terms contract. The UI only mirrors the five
+ * The server owns the commercial-terms contract. The UI only mirrors the
  * supported keys, in this order, so no extra term can be invented locally.
  */
 const COMMERCIAL_TERM_FIELDS: Array<{
@@ -265,6 +280,7 @@ const COMMERCIAL_TERM_FIELDS: Array<{
   hint?: string;
   testId: string;
   monetary: boolean;
+  withUnit?: boolean;
   placeholder: string;
 }> = [
   {
@@ -314,6 +330,15 @@ const COMMERCIAL_TERM_FIELDS: Array<{
     monetary: false,
     placeholder: "",
   },
+  {
+    key: "service_unit_price",
+    label: "Service unit price",
+    hint: "Mentor-entered for email-source-bound lessons. Requires a typed qualification and amount, currency and unit together.",
+    testId: "service-unit-price",
+    monetary: true,
+    withUnit: true,
+    placeholder: "e.g. 125.00",
+  },
 ];
 
 /**
@@ -351,27 +376,31 @@ function normalizeTaxBasis(raw: string): string {
   return "";
 }
 
-type CommercialTermFormEntry = { value: string; currency: string };
+type CommercialTermFormEntry = { value: string; currency: string; unit: string };
 type CommercialTermsForm =
   Record<LearningCommercialTermKey, CommercialTermFormEntry>;
 
 function blankCommercialTerms(): CommercialTermsForm {
   return {
-    currency: { value: "", currency: "" },
-    freight: { value: "", currency: "" },
-    gross_margin: { value: "", currency: "" },
-    tax_rate: { value: "", currency: "" },
-    tax_amount: { value: "", currency: "" },
-    tax_basis: { value: "", currency: "" },
+    currency: { value: "", currency: "", unit: "" },
+    freight: { value: "", currency: "", unit: "" },
+    gross_margin: { value: "", currency: "", unit: "" },
+    tax_rate: { value: "", currency: "", unit: "" },
+    tax_amount: { value: "", currency: "", unit: "" },
+    tax_basis: { value: "", currency: "", unit: "" },
+    service_unit_price: { value: "", currency: "", unit: "" },
   };
 }
 
 function commercialTermsFromReview(
   terms?: LearningCommercialTerms | null,
+  options: { includeServiceUnitPrice?: boolean } = {},
 ): CommercialTermsForm {
   const next = blankCommercialTerms();
   if (!terms || typeof terms !== "object") return next;
   for (const field of COMMERCIAL_TERM_FIELDS) {
+    if (field.key === "service_unit_price"
+        && options.includeServiceUnitPrice === false) continue;
     const saved = terms[field.key];
     if (!saved || typeof saved !== "object") continue;
     const rawValue = typeof saved.value === "string" ? saved.value : "";
@@ -384,9 +413,107 @@ function commercialTermsFromReview(
     next[field.key] = {
       value,
       currency: typeof saved.currency === "string" ? saved.currency : "",
+      unit: typeof saved.unit === "string" ? saved.unit : "",
     };
   }
   return next;
+}
+
+function serviceUnitPriceEntered(form?: CommercialTermsForm | null): boolean {
+  const entry = form?.service_unit_price;
+  return Boolean(
+    entry && (entry.value.trim() || entry.currency.trim() || entry.unit.trim()),
+  );
+}
+
+type EffectiveDateField = "effective_from" | "effective_to";
+type EffectiveDateContextMode = "preserve" | "set" | "clear";
+
+/**
+ * Form controls use date-only values; saved timestamps keep their UTC date.
+ */
+function effectiveDateInputValue(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const text = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(text)) return "";
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime())
+    ? "" : parsed.toISOString().slice(0, 10);
+}
+
+function setEffectiveDates(
+  target: Record<string, unknown>,
+  effectiveFrom: string,
+  effectiveTo: string,
+): void {
+  const apply = (key: EffectiveDateField, raw: string) => {
+    const value = raw.trim();
+    if (!value) {
+      delete target[key];
+      return;
+    }
+    // Keep an unchanged server value byte-for-byte, even when it is a timestamp.
+    if (typeof target[key] === "string"
+        && effectiveDateInputValue(target[key]) === value) return;
+    target[key] = value;
+  };
+  apply("effective_from", effectiveFrom);
+  apply("effective_to", effectiveTo);
+}
+
+/**
+ * Mentor-entered only: the rate needs an email-bound lesson, a typed
+ * qualification, and the amount, currency and unit entered together.
+ */
+function serviceUnitPriceError(
+  form: CommercialTermsForm | null | undefined,
+  options: {
+    emailBound: boolean;
+    qualification: string;
+    effectiveFrom?: string;
+    effectiveTo?: string;
+  },
+): string | null {
+  const entry = form?.service_unit_price;
+  const effectiveFrom = (options.effectiveFrom || "").trim();
+  const effectiveTo = (options.effectiveTo || "").trim();
+  if (options.emailBound && effectiveFrom && effectiveTo
+      && effectiveFrom >= effectiveTo) {
+    return "Effective-to date must be after effective-from date.";
+  }
+  if (!entry || !serviceUnitPriceEntered(form)) return null;
+  if (!options.emailBound) {
+    return "Service unit price is only available for email-source-bound lessons.";
+  }
+  if (!options.qualification.trim()) {
+    return "Service unit price needs a typed qualification.";
+  }
+  if (!entry.value.trim() || !entry.currency.trim() || !entry.unit.trim()) {
+    return "Service unit price needs an amount, a currency and a unit.";
+  }
+  return null;
+}
+
+function serviceUnitPriceDisplay(
+  term: LearningCommercialTerm,
+  context?: Record<string, unknown> | null,
+): string {
+  const amount = typeof term.value === "string" ? term.value.trim() : "";
+  const currency = typeof term.currency === "string" ? term.currency.trim() : "";
+  const unit = typeof term.unit === "string" ? term.unit.trim() : "";
+  const money = [amount, currency].filter(Boolean).join(" ");
+  const effectiveFrom = effectiveDateInputValue(context?.effective_from);
+  const effectiveTo = effectiveDateInputValue(context?.effective_to);
+  const effectiveWindow = effectiveFrom && effectiveTo
+    ? `effective ${effectiveFrom} to ${effectiveTo} (UTC)`
+    : effectiveFrom
+      ? `effective from ${effectiveFrom} (UTC)`
+      : effectiveTo
+        ? `effective to ${effectiveTo} (UTC)`
+        : "";
+  const rate = [money, unit ? `per ${unit}` : ""].filter(Boolean).join(" ");
+  return [rate, effectiveWindow].filter(Boolean).join(" · ");
 }
 
 /**
@@ -396,12 +523,31 @@ function commercialTermsFromReview(
  */
 function commercialTermsPayload(
   form?: CommercialTermsForm | null,
+  options: { allowServiceUnitPrice?: boolean } = {},
 ): LearningCommercialTerms {
   const out: LearningCommercialTerms = {};
   if (!form) return out;
   for (const field of COMMERCIAL_TERM_FIELDS) {
     const entry = form[field.key];
     if (!entry) continue;
+    if (field.key === "service_unit_price") {
+      const value = entry.value.trim();
+      const currency = entry.currency.trim();
+      const unit = entry.unit.trim();
+      if (!value && !currency && !unit) continue;
+      if (!options.allowServiceUnitPrice) {
+        throw new Error(
+          "Service unit price is only available for email-source-bound lessons.",
+        );
+      }
+      if (!value || !currency || !unit) {
+        throw new Error(
+          "Service unit price needs an amount, a currency and a unit.",
+        );
+      }
+      out.service_unit_price = { value, currency, unit };
+      continue;
+    }
     const rawValue = entry.value.trim();
     if (!rawValue) continue;
     let value = rawValue;
@@ -432,7 +578,12 @@ function hasTermValues(form?: CommercialTermsForm | null): boolean {
   if (!form) return false;
   return COMMERCIAL_TERM_FIELDS.some((field) => {
     const entry = form[field.key];
-    return Boolean(entry && entry.value.trim());
+    if (!entry) return false;
+    if (field.key === "service_unit_price") {
+      return Boolean(
+        entry.value.trim() || entry.currency.trim() || entry.unit.trim());
+    }
+    return Boolean(entry.value.trim());
   });
 }
 
@@ -670,18 +821,31 @@ function CommunicationGuidanceFields({
 function CommercialTermsFields({
   prefix,
   terms,
+  showServiceUnitPrice = false,
+  effectiveFrom,
+  effectiveTo,
   onChange,
+  onEffectiveDatesChange,
 }: {
   prefix: string;
   terms: CommercialTermsForm;
+  showServiceUnitPrice?: boolean;
+  effectiveFrom: string;
+  effectiveTo: string;
   onChange: (
     key: LearningCommercialTermKey,
     entry: CommercialTermFormEntry,
   ) => void;
+  onEffectiveDatesChange: (next: {
+    effectiveFrom: string;
+    effectiveTo: string;
+  }) => void;
 }) {
+  const fields = COMMERCIAL_TERM_FIELDS.filter((field) =>
+    field.key !== "service_unit_price" || showServiceUnitPrice);
   return (
     <div className="grid grid-cols-2 gap-2">
-      {COMMERCIAL_TERM_FIELDS.map((field) => {
+      {fields.map((field) => {
         const label = field.formLabel || field.label;
         const entry = terms[field.key];
         return (
@@ -731,6 +895,19 @@ function CommercialTermsFields({
                   placeholder="currency"
                 />
               ) : null}
+              {field.withUnit ? (
+                <input
+                  className="w-20 rounded border p-1"
+                  data-testid={`${prefix}-${field.testId}-unit`}
+                  aria-label={`${field.label} unit`}
+                  value={entry.unit}
+                  onChange={(event) => onChange(field.key, {
+                    ...entry,
+                    unit: event.target.value,
+                  })}
+                  placeholder="unit"
+                />
+              ) : null}
             </div>
             {field.hint ? (
               <span className="mt-1 block text-slate-500">{field.hint}</span>
@@ -738,6 +915,68 @@ function CommercialTermsFields({
           </div>
         );
       })}
+      {showServiceUnitPrice ? (
+        <fieldset
+          className="col-span-2 space-y-1 rounded border border-slate-200 p-2"
+          data-testid={`${prefix}-service-unit-price-effective`}
+        >
+          <legend className="px-1 font-medium">
+            Service unit price effective window (optional, UTC)
+          </legend>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-0 flex-1">
+              Effective from
+              <input
+                type="date"
+                className="mt-1 w-full rounded border p-1"
+                data-testid={`${prefix}-service-unit-price-effective-from`}
+                aria-describedby={`${prefix}-service-unit-price-effective-hint`}
+                max={effectiveTo || undefined}
+                value={effectiveFrom}
+                onChange={(event) => onEffectiveDatesChange({
+                  effectiveFrom: event.target.value,
+                  effectiveTo,
+                })}
+              />
+            </label>
+            <label className="min-w-0 flex-1">
+              Effective to
+              <input
+                type="date"
+                className="mt-1 w-full rounded border p-1"
+                data-testid={`${prefix}-service-unit-price-effective-to`}
+                aria-describedby={`${prefix}-service-unit-price-effective-hint`}
+                min={effectiveFrom || undefined}
+                value={effectiveTo}
+                onChange={(event) => onEffectiveDatesChange({
+                  effectiveFrom,
+                  effectiveTo: event.target.value,
+                })}
+              />
+            </label>
+            {effectiveFrom || effectiveTo ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid={`${prefix}-service-unit-price-effective-clear`}
+                onClick={() => onEffectiveDatesChange({
+                  effectiveFrom: "",
+                  effectiveTo: "",
+                })}
+              >
+                Clear dates
+              </Button>
+            ) : null}
+          </div>
+          <p
+            className="text-slate-500"
+            id={`${prefix}-service-unit-price-effective-hint`}
+          >
+            Leave a date blank for no bound. Date-only bounds use UTC.
+          </p>
+        </fieldset>
+      ) : null}
     </div>
   );
 }
@@ -756,6 +995,8 @@ type LearningEditDraft = CommunicationGuidanceDraft & {
   decisionOptions: string;
   customer: string;
   qualification: string;
+  effectiveFrom: string;
+  effectiveTo: string;
 };
 
 function isGuidanceOnlyDraft(draft: {
@@ -805,13 +1046,18 @@ function editDraftFromReview(review: LearningReview): LearningEditDraft {
     customer: typeof context.customer === "string" ? context.customer : "",
     qualification:
       typeof context.qualification === "string" ? context.qualification : "",
-    commercialTerms: commercialTermsFromReview(review.commercial_terms),
+    effectiveFrom: effectiveDateInputValue(context.effective_from),
+    effectiveTo: effectiveDateInputValue(context.effective_to),
+    commercialTerms: commercialTermsFromReview(review.commercial_terms, {
+      includeServiceUnitPrice: hasEmailSourceBinding(review),
+    }),
   };
 }
 
 function contextWithDraft(
   context: Record<string, unknown>,
   draft: LearningEditDraft,
+  effectiveDates: EffectiveDateContextMode = "preserve",
 ): Record<string, unknown> {
   const next = { ...(context || {}) };
   const customer = draft.customer.trim();
@@ -825,6 +1071,12 @@ function contextWithDraft(
   }
   if (audience) next.audience = audience;
   else if (typeof next.audience === "string") delete next.audience;
+  if (effectiveDates === "set") {
+    setEffectiveDates(next, draft.effectiveFrom, draft.effectiveTo);
+  } else if (effectiveDates === "clear") {
+    delete next.effective_from;
+    delete next.effective_to;
+  }
   return next;
 }
 
@@ -850,8 +1102,27 @@ function revisionPayload(
   }
 
   const baseContext = review.where_it_applies.context || {};
-  const initialContext = contextWithDraft(baseContext, initial);
-  const currentContext = contextWithDraft(baseContext, current);
+  const allowServiceUnitPrice = hasEmailSourceBinding(review);
+  const initialHasServicePrice = serviceUnitPriceEntered(initial.commercialTerms);
+  const currentHasServicePrice = serviceUnitPriceEntered(current.commercialTerms);
+  const manageEffectiveDates = allowServiceUnitPrice
+    && (initialHasServicePrice || currentHasServicePrice);
+  const initialEffectiveDates: EffectiveDateContextMode =
+    manageEffectiveDates && initialHasServicePrice ? "set" : "preserve";
+  const currentEffectiveDates: EffectiveDateContextMode =
+    !manageEffectiveDates
+      ? "preserve"
+      : currentHasServicePrice ? "set" : "clear";
+  const initialContext = contextWithDraft(
+    baseContext,
+    initial,
+    initialEffectiveDates,
+  );
+  const currentContext = contextWithDraft(
+    baseContext,
+    current,
+    currentEffectiveDates,
+  );
   if (JSON.stringify(currentContext) !== JSON.stringify(initialContext)) {
     payload.context = currentContext;
   }
@@ -859,8 +1130,11 @@ function revisionPayload(
   // commercial_terms is one optional top-level field. Omit it completely while
   // the terms are untouched; once they change, send the complete set the
   // reviewer can see, and send {} when every saved term was explicitly cleared.
-  const initialTerms = commercialTermsPayload(initial.commercialTerms);
-  const currentTerms = commercialTermsPayload(current.commercialTerms);
+  // service_unit_price is serialized only for an email-source-bound review.
+  const initialTerms = commercialTermsPayload(
+    initial.commercialTerms, { allowServiceUnitPrice });
+  const currentTerms = commercialTermsPayload(
+    current.commercialTerms, { allowServiceUnitPrice });
   if (JSON.stringify(currentTerms) !== JSON.stringify(initialTerms)) {
     payload.commercial_terms = currentTerms;
   }
@@ -1106,6 +1380,8 @@ function ScopedConversationLearningReview({
     unit2: "",
     customer: "",
     qualification: "",
+    effectiveFrom: "",
+    effectiveTo: "",
     methodStatus: "explicit",
     guidanceOnly: false,
     formatSpec: "",
@@ -1335,11 +1611,13 @@ function ScopedConversationLearningReview({
     }
   }, [draft, adoptedSuggestion]);
   const unresolved = review?.unresolved_questions || [];
+  const reviewEmailBound = hasEmailSourceBinding(review);
   const savedCommercialTerms: LearningCommercialTerms =
     review?.commercial_terms
     && typeof review.commercial_terms === "object"
       ? review.commercial_terms : {};
   const savedTermFields = COMMERCIAL_TERM_FIELDS.filter((field) => {
+    if (field.key === "service_unit_price" && !reviewEmailBound) return false;
     const term = savedCommercialTerms[field.key];
     return Boolean(term && typeof term.value === "string" && term.value.trim());
   });
@@ -1380,6 +1658,22 @@ function ScopedConversationLearningReview({
     && !emailBindingDetached
     && !hasTypedLessonScope(draft.customer, draft.qualification),
   );
+  const draftEmailBound = sourceKind === "email"
+    && Boolean(adoptedEmailLesson) && !emailBindingDetached;
+  const draftServicePriceError = serviceUnitPriceError(draft.commercialTerms, {
+    emailBound: draftEmailBound,
+    qualification: draft.qualification,
+    effectiveFrom: draft.effectiveFrom,
+    effectiveTo: draft.effectiveTo,
+  });
+  const editServicePriceError = editDraft
+    ? serviceUnitPriceError(editDraft.commercialTerms, {
+        emailBound: reviewEmailBound,
+        qualification: editDraft.qualification,
+        effectiveFrom: editDraft.effectiveFrom,
+        effectiveTo: editDraft.effectiveTo,
+      })
+    : null;
 
   const resourceOptions = useMemo(() => {
     const out: Array<{ id: string; label: string }> = [];
@@ -1827,9 +2121,16 @@ function ScopedConversationLearningReview({
     if (!adopted) return;
     const unchanged = draft.lesson === adopted.lesson;
     setAdoptedEmailLesson(null);
-    if (unchanged) {
-      setDraft({ ...draft, lesson: "" });
-    }
+    setDraft({
+      ...draft,
+      ...(unchanged ? { lesson: "" } : {}),
+      effectiveFrom: "",
+      effectiveTo: "",
+      commercialTerms: {
+        ...draft.commercialTerms,
+        service_unit_price: { value: "", currency: "", unit: "" },
+      },
+    });
     setNotice(unchanged
       ? "Adopted email draft discarded. Its unchanged lesson text was removed."
       : "Adopted email draft discarded. Your edited lesson text was kept as a manual draft.");
@@ -1866,7 +2167,12 @@ function ScopedConversationLearningReview({
         : parseObjectInput(draft.formatSpec, "Format spec");
       const conditions = parseObjectInput(draft.conditions, "Conditions");
       const decisionOptions = commaList(draft.decisionOptions);
-      const commercialTerms = commercialTermsPayload(draft.commercialTerms);
+      if (draftServicePriceError) throw new Error(draftServicePriceError);
+      const emailBound = sourceKind === "email"
+        && Boolean(adoptedEmailLesson) && !emailBindingDetached;
+      const commercialTerms = commercialTermsPayload(draft.commercialTerms, {
+        allowServiceUnitPrice: emailBound,
+      });
       const typedCustomer = draft.customer.trim();
       const typedQualification = draft.qualification.trim();
       const typedAudience = draft.audience.trim();
@@ -1892,6 +2198,21 @@ function ScopedConversationLearningReview({
         );
       }
       const emailBinding = adoptedEmailLesson ? adoptedEmailLesson : null;
+      const draftContext: Record<string, unknown> = draft.communicationGuidance
+        ? { audience: typedAudience }
+        : {
+            ...(typedCustomer ? { customer: typedCustomer } : {}),
+            ...(typedQualification
+              ? { qualification: typedQualification } : {}),
+          };
+      if (!draft.communicationGuidance && emailBound
+          && serviceUnitPriceEntered(draft.commercialTerms)) {
+        setEffectiveDates(
+          draftContext,
+          draft.effectiveFrom,
+          draft.effectiveTo,
+        );
+      }
       const bytes = crypto.getRandomValues(new Uint8Array(16));
       const operationId = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
       const intent = { scope: requestScope, operationId, agentId: selectedAgentId };
@@ -1913,13 +2234,7 @@ function ScopedConversationLearningReview({
         agent_id: selectedAgentId,
         proposed_lesson: draft.lesson,
         applies_to: commaList(draft.appliesTo),
-        context: draft.communicationGuidance
-          ? { audience: typedAudience }
-          : {
-              ...(typedCustomer ? { customer: typedCustomer } : {}),
-              ...(typedQualification
-                ? { qualification: typedQualification } : {}),
-            },
+        context: draftContext,
         ...(Object.keys(formatSpec).length
           ? { format_spec: formatSpec } : {}),
         ...(Object.keys(conditions).length
@@ -2154,6 +2469,7 @@ function ScopedConversationLearningReview({
       // revision/confirmation rather than a direct write.
       const communicationProblem = communicationGuidanceError(editDraft);
       if (communicationProblem) throw new Error(communicationProblem);
+      if (editServicePriceError) throw new Error(editServicePriceError);
       const body = revisionPayload(review, editInitial, editDraft);
       const bodyTerms = body?.commercial_terms;
       if (bodyTerms && typeof bodyTerms === "object"
@@ -2657,6 +2973,13 @@ function ScopedConversationLearningReview({
                 <CommercialTermsFields
                   prefix="learning-terms"
                   terms={draft.commercialTerms}
+                  showServiceUnitPrice={draftEmailBound}
+                  effectiveFrom={draft.effectiveFrom}
+                  effectiveTo={draft.effectiveTo}
+                  onEffectiveDatesChange={(range) => setDraft({
+                    ...draft,
+                    ...range,
+                  })}
                   onChange={(key, entry) => setDraft({
                     ...draft,
                     commercialTerms: {
@@ -2665,6 +2988,15 @@ function ScopedConversationLearningReview({
                     },
                   })}
                 />
+                {draftServicePriceError ? (
+                  <p
+                    className="text-amber-700"
+                    data-testid="learning-terms-service-price-hint"
+                    role="status"
+                  >
+                    {draftServicePriceError}
+                  </p>
+                ) : null}
                 {draftTermsScopeMissing ? (
                   <p
                     className="text-amber-700"
@@ -2686,6 +3018,7 @@ function ScopedConversationLearningReview({
             data-testid="learning-draft-button"
             disabled={changeBlocked || !selectedAgentId || !draft.lesson
               || draftTermsScopeMissing || Boolean(communicationError)
+              || Boolean(draftServicePriceError)
               || emailBindingDetached || emailBindingScopeMissing}
             onClick={create}
           >
@@ -2978,6 +3311,13 @@ function ScopedConversationLearningReview({
                     <CommercialTermsFields
                       prefix="learning-edit-terms"
                       terms={editDraft.commercialTerms}
+                      showServiceUnitPrice={reviewEmailBound}
+                      effectiveFrom={editDraft.effectiveFrom}
+                      effectiveTo={editDraft.effectiveTo}
+                      onEffectiveDatesChange={(range) => setEditDraft({
+                        ...editDraft,
+                        ...range,
+                      })}
                       onChange={(key, entry) => setEditDraft({
                         ...editDraft,
                         commercialTerms: {
@@ -2986,6 +3326,15 @@ function ScopedConversationLearningReview({
                         },
                       })}
                     />
+                    {editServicePriceError ? (
+                      <p
+                        className="text-amber-700"
+                        data-testid="learning-edit-terms-service-price-hint"
+                        role="status"
+                      >
+                        {editServicePriceError}
+                      </p>
+                    ) : null}
                     <Button
                       type="button"
                       variant="outline"
@@ -2994,6 +3343,8 @@ function ScopedConversationLearningReview({
                       onClick={() => setEditDraft({
                         ...editDraft,
                         commercialTerms: blankCommercialTerms(),
+                        effectiveFrom: "",
+                        effectiveTo: "",
                       })}
                     >
                       Clear terms
@@ -3015,7 +3366,8 @@ function ScopedConversationLearningReview({
                   data-testid="learning-revise-save"
                   disabled={changeBlocked || !editDraft.lesson.trim()
                     || editTermsScopeMissing
-                    || Boolean(editCommunicationError)}
+                    || Boolean(editCommunicationError)
+                    || Boolean(editServicePriceError)}
                   onClick={saveRevision}
                 >
                   Save revision
@@ -3089,6 +3441,7 @@ function ScopedConversationLearningReview({
                         ? "No tax applies"
                         : term.value)
                       : term.value;
+                  const isServiceUnitPrice = field.key === "service_unit_price";
                   return (
                     <div
                       key={field.key}
@@ -3097,9 +3450,18 @@ function ScopedConversationLearningReview({
                     >
                       <dt className="font-semibold">{field.label}:</dt>{" "}
                       <dd>
-                        {displayValue}
-                        {field.monetary && term.currency
-                          ? ` ${term.currency}` : ""}
+                        {isServiceUnitPrice ? (
+                          serviceUnitPriceDisplay(
+                            term,
+                            review.where_it_applies.context,
+                          )
+                        ) : (
+                          <>
+                            {displayValue}
+                            {field.monetary && term.currency
+                              ? ` ${term.currency}` : ""}
+                          </>
+                        )}
                         {sourceVerdict && (
                           <span className="block text-sm">{sourceLabel}</span>
                         )}

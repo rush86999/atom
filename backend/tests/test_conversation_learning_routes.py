@@ -104,6 +104,7 @@ def route_env(tmp_path):
     try:
         yield {
             "db": db,
+            "factory": factory,
             "client": client,
             "user": user,
             "empty_user": empty_user,
@@ -2223,3 +2224,486 @@ def test_work_time_withholds_invalid_explicit_email_binding_marker(
     db.commit()
     assert any(entry.get("id") == lesson_id for entry in get_agent_lessons(
         db, "agent-1", include_context_bound=True))
+
+
+_SERVICE_BODY = (
+    "For licensed Customer A, apply the reviewed hourly service rate "
+    "shown in this schedule."
+)
+
+
+def _set_authored_email_body(route_env, body):
+    audit = route_env["db"].get(CanvasAudit, "audit-1")
+    audit.details_json = {
+        **audit.details_json,
+        "messages": [{
+            **audit.details_json["messages"][0],
+            "body": body,
+            "attachments": [],
+        }],
+    }
+    route_env["db"].commit()
+
+
+def _service_price_context(**overrides):
+    context = {
+        "customer": "Customer A",
+        "qualification": "licensed",
+        "effective_from": "2020-01-01T00:00:00Z",
+        "effective_to": "2099-01-01T00:00:00Z",
+    }
+    context.update(overrides)
+    return context
+
+
+def _service_price_terms(**overrides):
+    term = {
+        "value": "125.00",
+        "currency": "usd",
+        "unit": " Hour ",
+    }
+    term.update(overrides)
+    return {"service_unit_price": term}
+
+
+def _post_service_price(route_env, evidence, *, terms=None, context=None,
+                        binding=None, include_binding=True, body=None):
+    body = _SERVICE_BODY if body is None else body
+    payload = {
+        "thread_id": "thread-1",
+        "agent_id": "agent-1",
+        "proposed_lesson": "Apply the reviewed service unit price.",
+        "method": {},
+        "method_status": "unresolved",
+        "applies_to": ["pricing"],
+        "context": (context if context is not None
+                    else _service_price_context()),
+        "commercial_terms": (terms if terms is not None
+                             else _service_price_terms()),
+        "authority_message_id": "m1",
+        "authority_excerpt": body,
+    }
+    if include_binding:
+        payload["email_source_binding"] = (
+            binding if binding is not None
+            else _email_binding_payload(evidence, excerpt=body))
+    return route_env["client"].post(
+        "/api/conversation-learning/candidates", json=payload)
+
+
+def test_route_typed_service_unit_price_review_confirm_promote_and_source(
+        route_env, tmp_path, monkeypatch):
+    from api.assignment_routes import router as assignment_router
+    from core.student_learning_service import get_agent_lessons
+
+    route_env["client"].app.include_router(assignment_router)
+    monkeypatch.setattr("core.database.get_db_session", route_env["factory"])
+    monkeypatch.setenv("ATOM_ASSIGNMENT_OUTBOX", str(tmp_path / "outbox.jsonl"))
+    monkeypatch.setenv("ATOM_OFFICE_DIR", str(tmp_path))
+
+    _set_authored_email_body(route_env, _SERVICE_BODY)
+    evidence = _email_preview_evidence(route_env)
+    expected_binding = _email_binding_payload(evidence, excerpt=_SERVICE_BODY)
+    created = _post_service_price(route_env, evidence)
+    assert created.status_code == 200, created.text
+    payload = created.json()
+    expected_terms = {"service_unit_price": {
+        "value": "125.00", "currency": "USD", "unit": "hour",
+    }}
+    assert payload["candidate"]["commercial_terms"] == expected_terms
+    assert payload["review"]["commercial_terms"] == expected_terms
+    assert payload["candidate"]["method_status"] == "not_applicable"
+    assert payload["review_ready"] is True, payload
+    assert payload["review"]["evidence_screen"] == {
+        "service_unit_price": "unresolved"}
+    assert payload["candidate"]["email_source_binding"] == expected_binding
+    assert payload["candidate"]["context"] == _service_price_context()
+    candidate_id = payload["candidate"]["candidate_id"]
+    path = f"/api/conversation-learning/candidates/{candidate_id}"
+
+    confirmed = route_env["client"].post(f"{path}/confirm", json={
+        "thread_id": "thread-1", "reviewer": "owner",
+        "expected_revision": 1,
+    })
+    assert confirmed.status_code == 200, confirmed.text
+    first_digest = confirmed.json()["review"]["digest"]
+
+    revised = route_env["client"].post(f"{path}/revise", json={
+        "thread_id": "thread-1", "expected_revision": 1,
+        "commercial_terms": {"service_unit_price": {
+            "value": "130.00", "currency": "USD", "unit": "visit",
+        }},
+    })
+    assert revised.status_code == 200, revised.text
+    revised_body = revised.json()
+    assert revised_body["candidate"]["revision"] == 2
+    assert revised_body["candidate"]["confirmed_revision"] is None
+    assert revised_body["candidate"]["commercial_terms"] == {
+        "service_unit_price": {
+            "value": "130.00", "currency": "USD", "unit": "visit",
+        }}
+    assert revised_body["candidate"]["email_source_binding"] == expected_binding
+    assert revised_body["candidate"]["context"] == _service_price_context()
+    assert revised_body["review"]["digest"] != first_digest
+
+    stale = route_env["client"].post(f"{path}/promote", json={
+        "thread_id": "thread-1", "reviewer": "owner",
+        "expected_revision": 2, "expected_digest": first_digest,
+    })
+    assert stale.status_code == 409, stale.text
+
+    reconfirmed = route_env["client"].post(f"{path}/confirm", json={
+        "thread_id": "thread-1", "reviewer": "owner",
+        "expected_revision": 2,
+    })
+    assert reconfirmed.status_code == 200, reconfirmed.text
+    promoted = route_env["client"].post(f"{path}/promote", json={
+        "thread_id": "thread-1", "reviewer": "owner",
+        "expected_revision": 2,
+        "expected_digest": reconfirmed.json()["review"]["digest"],
+    })
+    assert promoted.status_code == 200, promoted.text
+    details = promoted.json()["entry"]["details"]["conversation_learning"]
+    assert details["commercial_terms"] == (
+        revised_body["candidate"]["commercial_terms"])
+    assert details["email_source_binding"] == expected_binding
+    assert details["context"] == _service_price_context()
+    lesson_id = promoted.json()["lesson_id"]
+    assert any(entry.get("id") == lesson_id for entry in get_agent_lessons(
+        route_env["db"], "agent-1", include_context_bound=True))
+
+    import asyncio
+    from fastapi import HTTPException
+    from api.assignment_routes import EmployeeObjectiveStart, _prepare_employee_objective
+    from core.assignment_quote import _quote_calculate
+    from core.reviewed_service_price import resolve_reviewed_service_price
+
+    arguments = {
+        "agent_id": "agent-1",
+        "workspace_id": "ws-1",
+        "tenant_id": "t-1",
+        "task_context": {"customer": "Customer A", "qualification": "licensed"},
+        "quote_line": {
+            "item_id": "licensed", "quantity": "3", "unit": "visit",
+            "price_basis": "rate", "pack_size": 1, "currency": "USD",
+        },
+        "now": "2027-01-05T00:00:00Z",
+    }
+    resolved = resolve_reviewed_service_price(route_env["db"], **arguments)
+    assert resolved is not None, details
+    assert resolved["line_item"]["unit_price"] == "130.00"
+    assert resolved["receipt"]["lesson_id"] == lesson_id
+    assert resolved["receipt"]["revision"] == 2
+
+    request = {
+        "objective": "Prepare an inspection service quote and local draft reply.",
+        "agent_id": "agent-1",
+        "requested_output": "document_reply",
+        "idempotency_key": "reviewed-rate-persisted-probe",
+        "use_reviewed_service_price": True,
+        "quote_lines": [arguments["quote_line"]],
+        "task_context": arguments["task_context"],
+        "use_model": False,
+        "teaching_terms": {
+            "currency": "USD", "freight": "0", "tax_basis": "none",
+        },
+    }
+
+    def prepare(**overrides):
+        return asyncio.run(_prepare_employee_objective(
+            EmployeeObjectiveStart.model_validate({**request, **overrides}),
+            route_env["user"], route_env["db"],
+        ))
+
+    plan = prepare()["plan"]
+    assert all(step["effect"] == "local" for step in plan["steps"])
+    calculation = next(
+        step["inputs"] for step in plan["steps"]
+        if step["adapter"] == "quote.calculate"
+    )
+    assert {item["kind"] for item in plan["deliverables"]} >= {
+        "document", "email_draft",
+    }
+    assert plan["provenance"]["reviewed_service_price"]["receipt"][
+        "lesson_id"] == lesson_id
+    result = asyncio.run(_quote_calculate(calculation, {"assignment": plan}))
+    assert result["calculation_receipt"]["total"] == "390.00", result
+    assert calculation["reviewed_service_price_receipt"]["email_source_binding"] == (
+        expected_binding)
+
+    with pytest.raises(HTTPException) as missing:
+        prepare(teaching_terms={"currency": "USD"})
+    assert missing.value.status_code == 422
+
+    launch = route_env["client"].post("/api/assignments/from-objective", json=request)
+    assert launch.status_code == 200, launch.text
+    from api.assignment_routes import _executor
+    launched = launch.json()
+    executor = _executor({"workspace_id": "ws-1", "tenant_id": "t-1"})
+    assignment = executor.lifecycle.get_assignment(launched["run_id"])
+    assert assignment["status"] == "completed", {
+        "status": assignment["status"],
+        "steps": [(step["adapter"], step["status"]) for step in assignment["steps"]],
+        "deliverables": [(item["kind"], item["status"])
+                         for item in assignment["deliverables"]],
+    }
+    assert {item["kind"] for item in assignment["deliverables"]
+            if item["status"] == "applied"} >= {"document", "email_draft"}
+
+    from io import BytesIO
+    from pathlib import Path
+
+    from docx import Document
+
+    draft = next(step["result"]["draft"] for step in assignment["steps"]
+                 if step["adapter"] == "email.draft")
+    assert draft["draft_only"] is True
+    assert draft["send_performed"] is False
+    assert "390.00" in draft["body"]
+    assert all(step["effect"] == "local" for step in assignment["steps"])
+    outbox = Path(os.environ["ATOM_ASSIGNMENT_OUTBOX"])
+    assert not outbox.exists() or not outbox.read_text().strip()
+
+    document = next(item for item in assignment["deliverables"]
+                    if item["kind"] == "document")
+    run_id = launched["run_id"]
+    document_id = document["deliverable_id"]
+    downloaded = route_env["client"].get(
+        f"/api/assignments/{run_id}/deliverables/{document_id}/download"
+    )
+    assert downloaded.status_code == 200, downloaded.text
+    word = Document(BytesIO(downloaded.content))
+    text = [paragraph.text for paragraph in word.paragraphs]
+    text.extend(cell.text for table in word.tables for row in table.rows
+                for cell in row.cells)
+    assert "390.00" in "\n".join(text)
+    assert "130.00" in "\n".join(text)
+
+    status = route_env["client"].get(f"/api/assignments/{run_id}")
+    assert status.status_code == 200, status.text
+    projected_step = next(step for step in status.json()["assignment"]["steps"]
+                          if step["adapter"] == "quote.calculate")
+    assert projected_step["reviewed_service_price"] == {
+        "value": "130.00", "currency": "USD", "unit": "visit",
+        "lesson_id": lesson_id, "lesson_revision": "2",
+        "digest": reconfirmed.json()["review"]["digest"],
+        "source_revision": expected_binding["source_revision"],
+    }
+
+    def launch_quote(**overrides):
+        return route_env["client"].post(
+            "/api/assignments/from-objective", json={**request, **overrides},
+        )
+
+    replay = launch_quote()
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["run_id"] == run_id
+
+    repeat = launch_quote(
+        objective="Prepare a second service quote and local reply.",
+        idempotency_key="reviewed-rate-second-quote",
+        quote_lines=[{**arguments["quote_line"], "quantity": "2"}],
+        teaching_terms={
+            "currency": "USD", "freight": "20.00",
+            "tax_basis": "rate", "tax_rate": "0.13",
+        },
+    )
+    assert repeat.status_code == 200, repeat.text
+    repeat_assignment = executor.lifecycle.get_assignment(repeat.json()["run_id"])
+    assert repeat_assignment["status"] == "completed", repeat_assignment["status"]
+    repeat_quote = next(step for step in repeat_assignment["steps"]
+                        if step["adapter"] == "quote.calculate")
+    assert repeat_quote["result"]["calculation_receipt"]["total"] == "313.80"
+    assert repeat_quote["inputs"]["reviewed_service_price_receipt"]["lesson_id"] == lesson_id
+    excluded = launch_quote(
+        idempotency_key="reviewed-rate-outside-qualification",
+        quote_lines=[{**arguments["quote_line"], "item_id": "unlicensed"}],
+        task_context={**arguments["task_context"], "qualification": "unlicensed"},
+    )
+    assert excluded.status_code == 422, excluded.text
+    assert excluded.json()["detail"]["error"] == "reviewed_service_price_unavailable"
+    assert resolve_reviewed_service_price(
+        route_env["db"], **{**arguments, "now": "2100-01-01T00:00:00Z"}
+    ) is None
+
+    _set_authored_email_body(route_env, _SERVICE_BODY + " Updated.")
+    assert resolve_reviewed_service_price(route_env["db"], **arguments) is None
+    stale = launch_quote(idempotency_key="reviewed-rate-stale-price")
+    assert stale.status_code == 422, stale.text
+    assert stale.json()["detail"]["error"] == "reviewed_service_price_unavailable"
+    assert all(entry.get("id") != lesson_id for entry in get_agent_lessons(
+        route_env["db"], "agent-1", include_context_bound=True))
+    invalidated = route_env["client"].get(
+        path, params={"thread_id": "thread-1"})
+    assert invalidated.status_code == 200, invalidated.text
+    assert invalidated.json()["candidate"]["status"] == "invalidated"
+
+
+@pytest.mark.parametrize("term, detail", [
+    ({"currency": "USD", "unit": "hour"},
+     "commercial_term_value_required:service_unit_price"),
+    ({"value": "0", "currency": "USD", "unit": "hour"},
+     "commercial_term_value_not_positive:service_unit_price"),
+    ({"value": "-5", "currency": "USD", "unit": "hour"},
+     "commercial_term_value_invalid:service_unit_price"),
+    ({"value": "1e3", "currency": "USD", "unit": "hour"},
+     "commercial_term_value_invalid:service_unit_price"),
+    ({"value": "NaN", "currency": "USD", "unit": "hour"},
+     "commercial_term_value_invalid:service_unit_price"),
+    ({"value": 125.0, "currency": "USD", "unit": "hour"},
+     "commercial_term_value_invalid:service_unit_price"),
+    ({"value": "125.00", "unit": "hour"},
+     "commercial_term_currency_required:service_unit_price"),
+    ({"value": "125.00", "currency": "US", "unit": "hour"},
+     "commercial_term_currency_invalid:service_unit_price"),
+    ({"value": "125.00", "currency": "USD"},
+     "commercial_term_service_unit_required:service_unit_price"),
+    ({"value": "125.00", "currency": "USD", "unit": "per/hour"},
+     "commercial_term_service_unit_invalid:service_unit_price"),
+    ({"value": "125.00", "currency": "USD", "unit": "x" * 41},
+     "commercial_term_service_unit_invalid:service_unit_price"),
+    ({"value": "125.00", "currency": "USD", "unit": "hour",
+      "formula": "a/b"},
+     "commercial_term_field_unsupported:service_unit_price:formula"),
+])
+def test_route_typed_service_unit_price_rejects_invalid_fields(
+        route_env, term, detail):
+    from core.models import ConversationEvent
+
+    _set_authored_email_body(route_env, _SERVICE_BODY)
+    evidence = _email_preview_evidence(route_env)
+    before = route_env["db"].query(ConversationEvent).count()
+    response = _post_service_price(
+        route_env, evidence, terms={"service_unit_price": term})
+    assert response.status_code == 400, response.text
+    assert detail in response.json()["detail"]
+    assert route_env["db"].query(ConversationEvent).count() == before
+
+
+def test_route_typed_service_unit_price_requires_typed_qualification_and_scope(
+        route_env):
+    from core.models import ConversationEvent
+
+    _set_authored_email_body(route_env, _SERVICE_BODY)
+    evidence = _email_preview_evidence(route_env)
+    before = route_env["db"].query(ConversationEvent).count()
+    cases = [
+        ({"customer": "Customer A",
+          "effective_from": "2020-01-01T00:00:00Z",
+          "effective_to": "2099-01-01T00:00:00Z"},
+         "service_unit_price_qualification_required"),
+        (_service_price_context(qualification=["licensed"]),
+         "service_unit_price_qualification_required"),
+        (_service_price_context(qualification="   "),
+         "service_unit_price_qualification_required"),
+        (_service_price_context(effective_from="not-a-date"),
+         "service_unit_price_effective_from_invalid"),
+        (_service_price_context(effective_to="not-a-date"),
+         "service_unit_price_effective_to_invalid"),
+        (_service_price_context(
+            effective_from="2027-01-01T00:00:00Z",
+            effective_to="2026-01-01T00:00:00Z"),
+         "service_unit_price_effective_window_invalid"),
+    ]
+    for context, detail in cases:
+        response = _post_service_price(
+            route_env, evidence, context=context)
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"] == detail
+    assert route_env["db"].query(ConversationEvent).count() == before
+
+
+def test_route_typed_service_unit_price_requires_current_authored_email_source(
+        route_env):
+    from core.models import ConversationEvent
+
+    _set_authored_email_body(route_env, _SERVICE_BODY)
+    evidence = _email_preview_evidence(route_env)
+    before = route_env["db"].query(ConversationEvent).count()
+
+    missing = _post_service_price(route_env, evidence, include_binding=False)
+    assert missing.status_code == 400, missing.text
+    assert missing.json()["detail"] == (
+        "service_unit_price_email_source_required")
+
+    stale_binding = {
+        **_email_binding_payload(evidence, excerpt=_SERVICE_BODY),
+        "source_revision": "stale-revision",
+    }
+    stale = _post_service_price(route_env, evidence, binding=stale_binding)
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"] == "source_revision_changed"
+
+    unauthored = _post_service_price(
+        route_env, evidence,
+        binding=_email_binding_payload(
+            evidence, excerpt="Fabricated service rate."))
+    assert unauthored.status_code == 400, unauthored.text
+    assert unauthored.json()["detail"] == (
+        "authority_excerpt_not_in_authored_segment")
+    assert route_env["db"].query(ConversationEvent).count() == before
+
+
+def test_route_typed_service_unit_price_revision_cannot_drop_required_scope(
+        route_env):
+    from core.models import ConversationEvent
+
+    _set_authored_email_body(route_env, _SERVICE_BODY)
+    evidence = _email_preview_evidence(route_env)
+    created = _post_service_price(route_env, evidence)
+    assert created.status_code == 200, created.text
+    candidate_id = created.json()["candidate"]["candidate_id"]
+    path = f"/api/conversation-learning/candidates/{candidate_id}"
+    before = route_env["db"].query(ConversationEvent).count()
+
+    rejected = route_env["client"].post(f"{path}/revise", json={
+        "thread_id": "thread-1", "expected_revision": 1,
+        "context": {"customer": "Customer A"},
+    })
+    assert rejected.status_code == 400, rejected.text
+    assert rejected.json()["detail"] == (
+        "service_unit_price_qualification_required")
+    assert route_env["db"].query(ConversationEvent).count() == before
+    current = route_env["client"].get(
+        path, params={"thread_id": "thread-1"})
+    assert current.status_code == 200, current.text
+    assert current.json()["candidate"]["revision"] == 1
+    assert current.json()["candidate"]["context"] == _service_price_context()
+
+
+@pytest.mark.parametrize("terms, expected_tax", [
+    ({"tax_basis": "none"}, {"basis": "none"}),
+    ({"tax_basis": "rate", "tax_rate": "0.13"},
+     {"basis": "rate", "rate": "0.13", "authority_ref": "tax_rate"}),
+    ({"tax_basis": "amount", "tax_amount": "12.50"},
+     {"basis": "amount", "amount": "12.50", "authority_ref": "tax_amount"}),
+])
+def test_reviewed_rate_quote_terms(terms, expected_tax):
+    from api.assignment_routes import _reviewed_service_price_terms
+
+    snapshot = {"terms": {"currency": "USD", "freight": "0", **terms}}
+    calculation, receipt = _reviewed_service_price_terms(
+        snapshot, context={}, quote_currency="USD",
+    )
+    assert calculation == {
+        "currency": "USD", "freight": "0", "tax": expected_tax,
+    }
+    assert receipt["freight"]["role"] == "freight_amount"
+
+
+@pytest.mark.parametrize("terms", [
+    {"currency": "USD", "tax_basis": "none"},
+    {"currency": "USD", "freight": "0"},
+    {"currency": "CAD", "freight": "0", "tax_basis": "none"},
+    {"currency": "USD", "freight": "0", "tax_basis": "none", "tax_rate": "0.13"},
+    {"currency": "USD", "freight": "0", "tax_basis": "none", "gross_margin": "0.1"},
+])
+def test_reviewed_rate_quote_terms_reject_missing_or_conflicting_inputs(terms):
+    from fastapi import HTTPException
+    from api.assignment_routes import _reviewed_service_price_terms
+
+    with pytest.raises(HTTPException) as caught:
+        _reviewed_service_price_terms(
+            {"terms": terms}, context={}, quote_currency="USD",
+        )
+    assert caught.value.status_code == 422
