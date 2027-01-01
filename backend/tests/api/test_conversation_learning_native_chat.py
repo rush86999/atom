@@ -4,7 +4,10 @@ from __future__ import annotations
 import datetime
 import inspect
 import json
+import tempfile
 import uuid
+from functools import lru_cache
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -23,13 +26,27 @@ from core.models import (
 )
 
 
+@lru_cache(maxsize=1)
+def _blank_learn_db():
+    with tempfile.TemporaryDirectory(prefix="learn-schema-") as directory:
+        path = Path(directory) / "blank.db"
+        engine = create_engine(f"sqlite:///{path}")
+        try:
+            Base.metadata.create_all(engine)
+        finally:
+            engine.dispose()
+        return path.read_bytes()
+
+
 class World:
     def __init__(self, tmp_path):
+        path = tmp_path / "learn.db"
+        if not path.exists():
+            path.write_bytes(_blank_learn_db())
         self.engine = create_engine(
-            f"sqlite:///{tmp_path}/learn.db",
+            f"sqlite:///{path}",
             connect_args={"check_same_thread": False},
         )
-        Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine, expire_on_commit=False)
         s = uuid.uuid4().hex[:8]
         self.tenant = f"tenant-{s}"
@@ -163,8 +180,12 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch):
-    return World(tmp_path)
+def world(tmp_path):
+    world = World(tmp_path)
+    try:
+        yield world
+    finally:
+        world.engine.dispose()
 
 
 def test_native_positive_email_positive_and_typed_evidence(world):
