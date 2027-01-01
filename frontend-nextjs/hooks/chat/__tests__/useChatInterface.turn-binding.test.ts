@@ -501,6 +501,9 @@ describe('useChatInterface — turn binding', () => {
       ['the success POST lands first', 'post-first'],
     ])('converges a successful REST reply with durable history when %s while keeping same-text turns', async (_label: string, order: string) => {
       const ANSWER = 'Same reply';
+      const teaching = {
+        status: 'suggested', lesson: 'Confirm service scope', message: 'Review before saving',
+      };
       const durableSuccess = (id: string, executionId?: string) => ({
         id,
         ...(executionId ? { execution_id: executionId } : {}),
@@ -554,6 +557,7 @@ describe('useChatInterface — turn binding', () => {
             message: ANSWER,
             session_id: SESSION,
             execution_id: 'exec-success-identity',
+            metadata: { teaching },
           },
         });
       });
@@ -574,7 +578,15 @@ describe('useChatInterface — turn binding', () => {
         'durable-success-other',
         'earlier-success-text',
       ]));
-      expect(answers(result).every((m: any) => m.content === ANSWER)).toBe(true);
+      emitBurst([
+        token('exec-success-identity', 'late chunk'),
+        tokenDone('exec-success-identity', 'late answer'),
+      ]);
+      expect(answers(result).map((m: any) => ({ id: m.id, content: m.content, teaching: m.teaching }))).toEqual([
+        { id: 'durable-success-current', content: ANSWER, teaching },
+        { id: 'durable-success-other', content: ANSWER, teaching: undefined },
+        { id: 'earlier-success-text', content: ANSWER, teaching: undefined },
+      ]);
     });
 
     it.each([

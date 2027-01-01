@@ -120,6 +120,24 @@ const legacyStreamId = (msg: any): string | null => {
     return typeof id === "string" && id ? id : null;
 };
 
+const resolvedAssistant = (messages: TurnBoundMessage[], execution: string) =>
+    messages.find(m => m.type === "assistant" && m.executionId === execution
+        && m.id !== streamBubbleId(execution));
+
+const mergeSavedAssistant = (saved: TurnBoundMessage, live: TurnBoundMessage): TurnBoundMessage => ({
+    ...saved,
+    actions: live.actions ?? saved.actions,
+    model: live.model ?? saved.model,
+    provider: live.provider ?? saved.provider,
+    memoryContext: live.memoryContext ?? saved.memoryContext,
+    workbookResult: live.workbookResult ?? saved.workbookResult,
+    reasoning: live.reasoning ?? saved.reasoning,
+    teaching: live.teaching ?? saved.teaching,
+    outcome: live.outcome ?? saved.outcome,
+    documentSources: live.documentSources ?? saved.documentSources,
+    reasoningTrace: live.reasoningTrace ?? saved.reasoningTrace,
+});
+
 export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, onSessionCreated }: UseChatInterfaceProps) => {
     const [input, setInput] = useState("");
     // Pending user-submitted images (data URLs) for the next send — routed
@@ -360,7 +378,11 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         .map((m) => m.executionId));
                     const historyIds = new Set(chatMessages.map((m) => m.id));
                     setMessages((prev) => [
-                        ...chatMessages,
+                        ...chatMessages.map(saved => {
+                            const live = saved.type === "assistant" && saved.executionId
+                                ? resolvedAssistant(prev, saved.executionId) : undefined;
+                            return live ? mergeSavedAssistant(saved, live) : saved;
+                        }),
                         ...prev.filter((m) => !historyIds.has(m.id)
                             && !(m.type === "assistant" && m.executionId
                                 && historyAnswerExecutions.has(m.executionId))
@@ -850,10 +872,12 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     // A session-history request can already contain the saved
                     // reply even while this POST is settling. Its assistant
                     // row carries the same execution and the durable ID.
-                    if (executionId && prev.some(m => m.type === "assistant"
-                        && m.executionId === executionId && m.id !== streamBubbleId(executionId))) {
+                    const saved = executionId ? resolvedAssistant(prev, executionId) : undefined;
+                    if (saved && executionId) {
+                        const confirmed = mergeSavedAssistant(saved, agentMsg);
                         return prev.filter(m => m.type !== "assistant"
-                            || m.id !== streamBubbleId(executionId));
+                            || m.id !== streamBubbleId(executionId))
+                            .map(m => m === saved ? confirmed : m);
                     }
                     return turn.converge(prev, {
                         content: data.message,
@@ -1241,7 +1265,8 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             const applyFrameUnlessDiscarded = (
                 apply: (prev: TurnBoundMessage[]) => TurnBoundMessage[],
             ) => (prev: TurnBoundMessage[]) => {
-                if (_discardedExecutionsRef.current.has(action.execution)) return prev;
+                if (_discardedExecutionsRef.current.has(action.execution)
+                    || resolvedAssistant(prev, action.execution)) return prev;
                 return markLocalPending(apply(prev));
             };
             if (action.kind === "token") {
@@ -1312,7 +1337,15 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 _pendingStepsRef2.current = [..._pendingStepsRef2.current, step];
                 return;
             }
-            setMessages(prev => turn.applyStepFrame(prev, execution, step, agentId));
+            setMessages(prev => {
+                const saved = resolvedAssistant(prev, execution);
+                if (saved) {
+                    return prev.map(m => m === saved
+                        ? { ...m, reasoningTrace: [...(m.reasoningTrace || []), step] }
+                        : m);
+                }
+                return turn.applyStepFrame(prev, execution, step, agentId);
+            });
         },
         onHitl: (phase, msg) => {
             if (phase === "paused") {
