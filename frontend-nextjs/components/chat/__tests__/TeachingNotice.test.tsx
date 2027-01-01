@@ -1291,3 +1291,147 @@ describe('TeachingNotice needs_agent selection review', () => {
     expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
   });
 });
+
+/**
+ * Switching recipients after a failed save must not carry the old recipient's
+ * retry state to the new employee — except an unconfirmed save, which remains
+ * an honest warning about the employee whose save is actually uncertain.
+ */
+describe('TeachingNotice recipient changes after save failures', () => {
+  const switchable = (overrides: Partial<TeachingNoticeData> = {}) => notice({
+    canvas_id: 'cv-switch',
+    agent: { id: 'a1', name: 'Sales Assistant', status: 'student' },
+    agents: [
+      { id: 'a1', name: 'Sales Assistant', status: 'student' },
+      { id: 'a2', name: 'Finance Intern', status: 'intern' },
+    ],
+    ...overrides,
+  });
+
+  it('clears a rejected-save error and Try again label when changing employee, preserving the draft without autosaving', async () => {
+    mockTeach.mockResolvedValueOnce({ status: 'rejected' });
+    render(<TeachingNotice notice={switchable()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'Edited lesson after rejection' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    const error = await screen.findByTestId('teaching-notice');
+    expect(error).toHaveTextContent(/nothing was changed/i);
+    expect(screen.getByTestId('teaching-save')).toHaveTextContent('Try again');
+
+    fireEvent.click(screen.getByTestId('teaching-agent-option-a2'));
+
+    expect(mockTeach).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('teaching-notice')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-save')).toHaveTextContent('Save lesson');
+    expect(screen.getByTestId('teaching-edit-input')).toHaveValue('Edited lesson after rejection');
+    expect(screen.getByTestId('teaching-recipient')).toHaveTextContent('Finance Intern');
+    expect(screen.getByTestId('teaching-agent-option-a2')).toHaveAttribute('aria-pressed', 'true');
+
+    mockTeach.mockResolvedValueOnce(okGlobal);
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledTimes(2));
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      2,
+      'a2',
+      'Edited lesson after rejection',
+      undefined,
+      'cv-switch',
+    );
+    expect(await screen.findByTestId('teaching-saved')).toHaveTextContent('Finance Intern');
+  });
+
+  it('keeps an uncertain-save warning tied to the original employee when changing employee, without attempting the new recipient', async () => {
+    const onTaught = jest.fn();
+    mockTeach.mockRejectedValueOnce(new Error('network down'));
+    render(<TeachingNotice notice={switchable()} onTaught={onTaught} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'Edited lesson after uncertain save' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await screen.findByTestId('teaching-notice');
+
+    fireEvent.click(screen.getByTestId('teaching-agent-option-a2'));
+
+    expect(mockTeach).toHaveBeenCalledTimes(1);
+    expect(onTaught).not.toHaveBeenCalled();
+    const warning = screen.getByTestId('teaching-notice');
+    expect(warning).toHaveTextContent(/could not be confirmed/i);
+    expect(warning).toHaveTextContent(/check Training before trying again/i);
+    expect(warning).toHaveTextContent(/Sales Assistant/);
+    expect(warning).not.toHaveTextContent(/Finance Intern/);
+    expect(screen.getByTestId('teaching-recipient')).toHaveTextContent('Finance Intern');
+    expect(screen.getByTestId('teaching-save')).toHaveTextContent('Save lesson');
+    expect(screen.getByTestId('teaching-edit-input')).toHaveValue('Edited lesson after uncertain save');
+
+    // Switching back restores the original recipient's retry without writing.
+    fireEvent.click(screen.getByTestId('teaching-agent-option-a1'));
+    expect(mockTeach).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('teaching-notice')).toHaveTextContent(/Sales Assistant/);
+    expect(screen.getByTestId('teaching-save')).toHaveTextContent('Try again');
+
+    mockTeach.mockResolvedValueOnce(okGlobal);
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledTimes(2));
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      2,
+      'a1',
+      'Edited lesson after uncertain save',
+      undefined,
+      'cv-switch',
+    );
+    expect(await screen.findByTestId('teaching-saved')).toHaveTextContent('Sales Assistant');
+  });
+
+  it('saves to the newly chosen employee only on an explicit Save after an uncertain save', async () => {
+    mockTeach
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce(okGlobal);
+    render(<TeachingNotice notice={switchable()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await screen.findByTestId('teaching-notice');
+
+    fireEvent.click(screen.getByTestId('teaching-agent-option-a2'));
+    expect(mockTeach).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledTimes(2));
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      2,
+      'a2',
+      'Always CC the lead on quotes',
+      undefined,
+      'cv-switch',
+    );
+    expect(await screen.findByTestId('teaching-saved')).toHaveTextContent('Finance Intern');
+  });
+
+  it('keeps recipient switches blocked while a same-recipient retry is in flight', async () => {
+    let resolveRetry: (value: typeof okGlobal) => void = () => {};
+    mockTeach
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockImplementationOnce(() => new Promise<typeof okGlobal>((resolve) => {
+        resolveRetry = resolve;
+      }));
+    render(<TeachingNotice notice={switchable()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await screen.findByTestId('teaching-notice');
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    expect(screen.getByTestId('teaching-agent-option-a2')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('teaching-agent-option-a2'));
+    expect(screen.getByTestId('teaching-recipient')).toHaveTextContent('Sales Assistant');
+    expect(screen.getByTestId('teaching-save')).toHaveTextContent('Saving…');
+    expect(mockTeach).toHaveBeenCalledTimes(2);
+
+    resolveRetry(okGlobal);
+    expect(await screen.findByTestId('teaching-saved')).toHaveTextContent('Sales Assistant');
+  });
+});

@@ -158,6 +158,23 @@ const SAVE_UNCONFIRMED_MESSAGE =
 const SAVE_REJECTED_MESSAGE =
   "I couldn't save that lesson — nothing was changed. Try again or cancel.";
 
+type SaveErrorState = {
+  kind: 'rejected' | 'unconfirmed';
+  message: string;
+  agentId: string;
+  agentLabel: string;
+};
+
+function _agentForTarget(notice: TeachingNoticeData, agentId: string): TeachingAgentBrief {
+  if (_trimmed(notice.agent?.id) === agentId && notice.agent) return notice.agent;
+  const chosen = (notice.agents || []).find((agent) => _trimmed(agent.id) === agentId);
+  return chosen ? { ...chosen, id: agentId } : { id: agentId };
+}
+
+function _unconfirmedMessageFor(agentLabel: string): string {
+  return `The save for ${agentLabel} could not be confirmed — check Training before trying again. Your draft is still here.`;
+}
+
 function _lessonLength(lesson: string): number {
   return lesson.trim().length;
 }
@@ -197,7 +214,7 @@ function _LessonLengthNote({
 
 export function TeachingNotice({ notice, onTaught, className }: TeachingNoticeProps) {
   const [current, setCurrent] = useState<TeachingNoticeData>(notice);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<SaveErrorState | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const lessonInputId = useId();
@@ -258,6 +275,12 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
       agent: { ...agent, id: agentId },
     });
     setGoalConfirmed(false);
+    // A definite rejection belongs to the recipient we just left: clear it so
+    // the new recipient starts as a normal Save lesson, never a "Try again".
+    // An unconfirmed save stays warned and tied to the employee it targeted.
+    setSaveError((previous) => (
+      previous?.kind === 'unconfirmed' ? previous : null
+    ));
   };
 
   const widenToAllWork = async () => {
@@ -324,6 +347,8 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
       if (!goalConfirmed) return;
     }
 
+    const attemptedAgentLabel = _agentLabel(_agentForTarget(current, targetAgentId));
+
     submittingRef.current = true;
     setBusyId(targetAgentId);
     setUndoError(null);
@@ -349,13 +374,23 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
         // A transport failure is ambiguous: the lesson may already be saved.
         // Keep editing state, draft, recipient, scope and canvas; never retry
         // on its own.
-        setSaveError(SAVE_UNCONFIRMED_MESSAGE);
+        setSaveError({
+          kind: 'unconfirmed',
+          message: SAVE_UNCONFIRMED_MESSAGE,
+          agentId: targetAgentId,
+          agentLabel: attemptedAgentLabel,
+        });
         return;
       }
       if (result?.status !== 'ok') {
         // Explicitly rejected or skipped: the lesson was not saved. Keep the
         // card, draft, recipient and canvas intact so the user can retry or cancel.
-        setSaveError(SAVE_REJECTED_MESSAGE);
+        setSaveError({
+          kind: 'rejected',
+          message: SAVE_REJECTED_MESSAGE,
+          agentId: targetAgentId,
+          agentLabel: attemptedAgentLabel,
+        });
         return;
       }
       const expected = goalRef.kind === 'goal'
@@ -364,7 +399,12 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
       if (!_echoesExactScope(result, expected)) {
         // Success is claimed but the backend did not echo the exact scope and
         // goal id we asked for: never claim saved, point at Training.
-        setSaveError(SAVE_UNCONFIRMED_MESSAGE);
+        setSaveError({
+          kind: 'unconfirmed',
+          message: SAVE_UNCONFIRMED_MESSAGE,
+          agentId: targetAgentId,
+          agentLabel: attemptedAgentLabel,
+        });
         return;
       }
       const pickedAgent =
@@ -548,6 +588,19 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
       && goalReady;
     const canSwitchRecipient = goalRef.kind === 'global'
       && (current.agents || []).length > 0;
+    const saveErrorMatchesRecipient = Boolean(
+      saveError && saveError.agentId === _trimmed(current.agent?.id),
+    );
+    const saveErrorText = saveError
+      ? (saveError.kind === 'unconfirmed'
+          ? _unconfirmedMessageFor(saveError.agentLabel)
+          : saveError.message)
+      : null;
+    const saveButtonLabel = busy
+      ? 'Saving…'
+      : saveErrorMatchesRecipient
+        ? 'Try again'
+        : 'Save lesson';
 
     const startEdit = () => {
       setDraft(current.lesson);
@@ -662,13 +715,13 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             </span>
           </label>
         )}
-        {saveError && (
+        {saveErrorText && (
           <div
             className="mt-1.5 whitespace-pre-wrap break-words text-sm text-red-700 dark:text-red-300 [overflow-wrap:anywhere]"
             role="alert"
             data-testid="teaching-notice"
           >
-            <span data-testid="teaching-save-error">{saveError}</span>
+            <span data-testid="teaching-save-error">{saveErrorText}</span>
           </div>
         )}
         {editing ? (
@@ -725,7 +778,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
                 onClick={() => save(current.agent?.id || '', draft)}
                 data-testid="teaching-save"
               >
-                {busy ? 'Saving…' : saveError ? 'Try again' : 'Save lesson'}
+                {saveButtonLabel}
               </Button>
               <Button
                 type="button"
@@ -749,7 +802,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
                 onClick={() => save(current.agent?.id || '', current.lesson)}
                 data-testid="teaching-save"
               >
-                {busy ? 'Saving…' : saveError ? 'Try again' : 'Save lesson'}
+                {saveButtonLabel}
               </Button>
               <Button
                 type="button"
@@ -817,7 +870,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             role="alert"
             data-testid="teaching-notice"
           >
-            <span data-testid="teaching-save-error">{saveError}</span>
+            <span data-testid="teaching-save-error">{saveError.message}</span>
           </div>
         )}
         {current.lesson ? (
