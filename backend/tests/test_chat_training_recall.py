@@ -637,3 +637,75 @@ def test_recall_refuses_different_unit_kilogram_without_disclosure(
     assert "C2" not in result["message"]
     assert "0.6" not in result["message"]
     assert "CAD" not in result["message"]
+
+
+@pytest.mark.parametrize("message", [
+    "What freight estimate rule has my mentor approved for machinery quotes "
+    "on the Shipping Rates worksheet?",
+    "What freight estimate rule has my mentor approved for machinery quotes "
+    "on the Shipping Rates sheet?",
+    "What freight estimate rule has my mentor approved for machinery quotes "
+    "on the Shipping Rates tab?",
+    "Could you please tell me what freight estimate rule has my mentor "
+    "approved for machinery quotes on the Shipping Rates worksheet?",
+    "Can you show me what freight estimate rule my mentor approved for "
+    "machinery quotes on the Shipping Rates sheet?",
+    "Would you be able to tell me what freight estimate rule my mentor "
+    "approved for machinery quotes on the Shipping Rates worksheet?",
+    "Would you be kind enough to share what freight estimate rule has my "
+    "mentor approved for machinery quotes on the Shipping Rates tab?",
+    "Would you mind telling me what freight estimate rule has my mentor "
+    "approved for machinery quotes on the Shipping Rates tab, please?",
+    "Kindly tell me what freight estimate rule has my mentor approved for "
+    "machinery quotes on the Shipping Rates worksheet?",
+    "Please, what freight estimate rule has my mentor approved for "
+    "machinery quotes on the Shipping Rates worksheet?",
+    "What's the freight estimate rule my mentor approved for machinery "
+    "quotes on the Shipping Rates worksheet?",
+])
+def test_recall_accepts_source_reference_and_polite_phrasing(
+        route_env, tmp_path, monkeypatch, message):
+    _run_id, _record, agent_id, lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_RECALLED
+    assert result["metadata"]["agent_id"] == agent_id
+    assert result["metadata"]["lesson_id"] == lesson_id
+    assert result["metadata"]["revision"] == "1"
+    assert "freight estimate" in result["message"].lower()
+    assert "Shipping Rates" in result["message"]
+    assert "machinery" in result["message"]
+    assert "CAD" in result["message"]
+
+
+@pytest.mark.parametrize("message", [
+    "What freight estimate rule has my mentor approved for machinery "
+    "invoices on the Shipping Rates worksheet?",
+    "Could you please tell me what freight estimate rule has my mentor "
+    "approved for machinery orders on the Shipping Rates sheet?",
+    "Would you mind telling me what freight estimate rule has my mentor "
+    "approved for parts quotes on the Shipping Rates tab?",
+    "Kindly tell me what freight estimate rule has my mentor approved for "
+    "machinery quotes per kilogram on the Shipping Rates worksheet?",
+    "Please, what replenishment quantity rule has my mentor approved for "
+    "machinery quotes on the Shipping Rates tab?",
+])
+def test_recall_refuses_distinct_task_category_or_unit_with_source_and_polite_words(
+        route_env, tmp_path, monkeypatch, message):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] != STATUS_RECALLED
+    assert result["metadata"]["lesson_id"] is None
+    assert result["metadata"]["revision"] is None
+    assert "C2" not in result["message"]
+    assert "0.6" not in result["message"]
+    assert "CAD" not in result["message"]

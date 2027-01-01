@@ -57,7 +57,8 @@ _SAFE_STATUS_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}")
 _ROLE_PATTERN_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 _QUESTION_START_RE = re.compile(
-    r"^(?:please\s+)?(?:what|which|does|do|did|is|are|was|were|has|have|had|"
+    r"^(?:(?:please|kindly)(?:\s*,\s*|\s+))?"
+    r"(?:what|which|does|do|did|is|are|was|were|has|have|had|"
     r"can|could|would|will|tell|show|list|remind|give)\b",
     re.IGNORECASE,
 )
@@ -750,6 +751,31 @@ _TASK_FILLER_WORDS = frozenset({
     "your",
 })
 
+# Ordinary names for where a rule lives, and courtesy padding around a
+# question, are neutral context rather than a different task.
+_SOURCE_REFERENCE_WORDS = frozenset({
+    "worksheet", "worksheets", "sheet", "sheets", "tab", "tabs",
+    "spreadsheet", "spreadsheets", "workbook", "workbooks",
+    "page", "pages", "file", "files", "table", "tables",
+    "row", "rows", "column", "columns", "cell", "cells",
+    "called", "named", "titled", "labeled", "labelled",
+})
+_COURTESY_WORDS = frozenset({
+    "able", "appreciate", "appreciated", "ask", "asking", "assist",
+    "assisting", "briefly", "clarify", "clarifying", "curious",
+    "describe", "describing", "enough", "explain", "explaining",
+    "favor", "favour", "finding", "grateful", "happen", "help",
+    "helps", "helping", "kind", "kindly", "locating", "mind",
+    "possibly", "quick", "quickly", "sharing", "showing", "telling",
+    "thank", "thanks", "willing", "wonder", "wondering",
+})
+_CONTRACTION_FRAGMENT_WORDS = frozenset({"s", "d"})
+_NEUTRAL_CONTEXT_WORDS = (
+    _SOURCE_REFERENCE_WORDS
+    | _COURTESY_WORDS
+    | _CONTRACTION_FRAGMENT_WORDS
+)
+
 
 def _unit_mismatch(candidate: Mapping[str, Any], normalized_text: str) -> bool:
     tokens = normalized_text.split()
@@ -794,7 +820,11 @@ def _different_task_mismatch(
     unit_tokens = set(_normalized_words(candidate["unit"]).split())
     tokens = residual.split()
     for index, token in enumerate(tokens):
-        if token in _TASK_FILLER_WORDS or token in task_variants:
+        if (
+            token in _TASK_FILLER_WORDS
+            or token in _NEUTRAL_CONTEXT_WORDS
+            or token in task_variants
+        ):
             continue
         if token in unit_tokens or token in _KNOWN_UNITS:
             continue
