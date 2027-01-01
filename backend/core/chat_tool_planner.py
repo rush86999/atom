@@ -1351,8 +1351,15 @@ _WEB_RESEARCH_CLAUSE_BOUNDARY_RE = re.compile(
 
 
 def _web_research_discussion_prefix(text: str, start: int) -> str:
-    """Only the current clause can mark this mention as discussion."""
+    """Only the current clause can mark this mention as discussion.
+
+    Comma-enclosed asides are parentheticals, not clause breaks: in
+    "Explain how to, for example, search the web for sources" the "how to"
+    still governs the mention after ", for example,". Drop those asides
+    before locating the real clause boundary so discussion stays discussion.
+    """
     before = text[max(0, start - 40):start]
+    before = re.sub(r",\s*[^,;!?\n]{1,40}?,\s*", " ", before)
     cuts = [
         m.end() for m in _WEB_RESEARCH_CLAUSE_BOUNDARY_RE.finditer(before)]
     return before[cuts[-1]:] if cuts else before
@@ -2231,6 +2238,7 @@ _OTHER_SOURCE_GENERIC = (
     r"|datasets?|spreadsheets?|workbooks?"
 )
 _OTHER_SOURCE_RE_CACHE: Optional[re.Pattern] = None
+_CATALOG_SOURCE_RE_CACHE: Optional[re.Pattern] = None
 
 
 def _shared_source_terms() -> set:
@@ -2284,11 +2292,58 @@ def _other_source_request_re() -> re.Pattern:
             r"consult|query|use|using|include|compare|combine|"
             r"cross[- ]?check|draw\s+on|summari[sz]e|extract|pull|get)\b"
             r"[^.!?;\n]{0,80}\b(?:"
-            + _OTHER_SOURCE_GENERIC + "|" + _shared_source_alternation()
-            + r")\b"
+            + _OTHER_SOURCE_GENERIC + r")\b"
         )
         _OTHER_SOURCE_RE_CACHE = re.compile(pattern, re.IGNORECASE)
     return _OTHER_SOURCE_RE_CACHE
+
+
+def _catalog_source_mention_re() -> re.Pattern:
+    """A catalog SERVICE name counts as a second source only when the wording
+    actually frames it as one.
+
+    Bare catalog vocabulary is not evidence of another source: "Read <page>
+    and extract the calendar dates. Use only that page." mentions "calendar"
+    only because it is a word in the page-content ask, not because Google
+    Calendar is requested. Match a catalog name only behind source evidence:
+    a location/prepositional frame ("in WorkDrive", "from Salesforce"), a
+    possessive/connected frame ("my calendar", "our Salesforce"), or a direct
+    request aimed at the service ("search Salesforce", "check Google Drive").
+    Real mixed-source requests keep matching; ordinary page words do not.
+    """
+    global _CATALOG_SOURCE_RE_CACHE  # noqa: PLW0603
+    if _CATALOG_SOURCE_RE_CACHE is None:
+        catalog = _shared_source_alternation()
+        evidence = (
+            r"(?:in|from|on|inside|within|via|using|with|against|through|"
+            r"across|into|to|at)\s+"
+            r"(?:(?:the|my|our|your|their|a|an)\s+)?(?:connected\s+)?"
+            r"|\b(?:my|our|your|their|connected)\s+"
+            r"|\b(?:search|check|consult|query|open|cross[- ]?check|"
+            r"look\s+(?:in|inside|through)|pull\s+from)\s+"
+            r"(?:(?:the|my|our|your|their|a|an)\s+)?"
+        )
+        pattern = (
+            # A request verb somewhere in the sentence, followed by an
+            # evidence frame directly introducing the catalog service.
+            r"\b(?:search|check|look\s+(?:up|in|through|at)|read|open|"
+            r"consult|query|use|using|include|compare|combine|"
+            r"cross[- ]?check|draw\s+on|summari[sz]e|extract|pull|get)\b"
+            r"[^.!?;\n]{0,80}?(?:"
+            + evidence
+            + r")(?:"
+            + catalog
+            + r")\b"
+            # Or a direct source request with no earlier request verb.
+            r"|\b(?:search|check|consult|query|open|cross[- ]?check|"
+            r"look\s+(?:in|inside|through)|pull\s+from|use|using|include|"
+            r"compare|combine|read|summari[sz]e|draw\s+on)\s+"
+            r"(?:(?:my|our|your|their|connected)\s+)?(?:"
+            + catalog
+            + r")\b"
+        )
+        _CATALOG_SOURCE_RE_CACHE = re.compile(pattern, re.IGNORECASE)
+    return _CATALOG_SOURCE_RE_CACHE
 
 
 def _negated_near(text: str, start: int) -> bool:
@@ -2311,12 +2366,13 @@ def _requests_other_source(message: str) -> bool:
     scrubbed = re.sub(r"https?://\S+", " URL ", message or "",
                       flags=re.IGNORECASE)
     scrubbed = _NEGATED_OTHER_SOURCE_RE.sub(" ", scrubbed)
-    request_re = _other_source_request_re()
     for sentence in re.split(r"[.!?;\n]+", scrubbed):
-        for match in request_re.finditer(sentence):
-            if _negated_near(sentence, match.start()):
-                continue
-            return True
+        for request_re in (
+                _other_source_request_re(), _catalog_source_mention_re()):
+            for match in request_re.finditer(sentence):
+                if _negated_near(sentence, match.start()):
+                    continue
+                return True
     return False
 
 
@@ -2390,6 +2446,11 @@ def _web_fetch_allowed_for_message(message: str) -> bool:
 
 
 _EXPLICIT_PAGE_SCOPE_BASIS = "explicit-page-scope"
+# Provenance values a page-reading leg may stamp on page evidence. Missing or
+# non-page sources (e.g. a search snippet) cannot satisfy an exact-page scope.
+_PAGE_EVIDENCE_SOURCES = frozenset({
+    "tavily_extract", "direct_fetch", "approved_public_page",
+})
 
 
 def _apply_explicit_single_public_page_scope(
@@ -12247,6 +12308,14 @@ async def execute_tool_plan(
                         "source mismatch: expected "
                         f"{_page_scope_url}, received "
                         f"{actual_url or 'no matching URL'}")
+                evidence_source = str(res.get("source") or "").strip()
+                if evidence_source not in _PAGE_EVIDENCE_SOURCES:
+                    return _explicit_page_unavailable_block(
+                        _page_scope_url,
+                        "source mismatch: page evidence is missing a "
+                        "recognized page-reading source"
+                        + (f" (received {evidence_source!r})"
+                           if evidence_source else " (missing source)"))
                 return _with_grounding(
                     f"LIVE TOOL RESULTS (web_fetch, url={_page_scope_url}) — the actual "
                     f"content of this website; use it to answer:\n{content[:6000]}"

@@ -3758,16 +3758,29 @@ class MCPService(IntegrationService):
                         timeout=12.0,
                     )
                     if response.status_code == 200:
-                        results = (response.json() or {}).get("results") or []
-                        content = str(results[0].get("raw_content") or "").strip() if results else ""
-                        if content:
+                        payload = response.json() or {}
+                        results = payload.get("results") or []
+                        first = (results[0] if results
+                                 and isinstance(results[0], dict) else {})
+                        content = str(first.get("raw_content") or "").strip()
+                        # The provider reports the URL it actually extracted
+                        # from. Preserve THAT source (never relabel it with the
+                        # requested URL) so callers can reject a wrong page.
+                        extracted_url = str(first.get("url") or "").strip()
+                        if content and extracted_url:
                             return {
-                                "url": url,
+                                "url": extracted_url,
                                 "content": content[:20000],
                                 "source": "tavily_extract",
                             }
-                        failed = (response.json() or {}).get("failed_results") or []
-                        logger.warning(f"Tavily extract returned no content for {url}: {failed[:1]}")
+                        if content:
+                            logger.warning(
+                                "Tavily extract returned content without a "
+                                "source URL for %s; refusing unattributed "
+                                "page evidence", url)
+                        else:
+                            failed = payload.get("failed_results") or []
+                            logger.warning(f"Tavily extract returned no content for {url}: {failed[:1]}")
             except Exception as e:
                 logger.warning(f"Tavily extract failed for {url}: {e}")
 

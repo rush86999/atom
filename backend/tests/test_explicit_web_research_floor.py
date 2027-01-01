@@ -72,6 +72,34 @@ def test_detector_ignores_web_research_discussion_and_public_website():
         "What is public web research?")
 
 
+def test_detector_ignores_discussion_with_parenthetical_commas():
+    assert not _explicit_web_research_requested(
+        "Explain how to, for example, search the web for sources.")
+    assert not _explicit_web_research_requested(
+        "Explain how to, in practice, search the web for sources.")
+    assert not _explicit_web_research_requested(
+        "Explain how to, e.g., search the web for sources.")
+    # A real command after a completed discussion clause still fires.
+    assert _explicit_web_research_requested(
+        "Explain how to install it, then search the web for current "
+        "instructions.")
+
+
+@pytest.mark.asyncio
+async def test_parenthetical_discussion_keeps_declined_plan_without_tool_call():
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=_declined())
+    with patch("core.chat_tool_planner.get_connected_services",
+               return_value=[]), \
+         patch("core.chat_tool_planner._repair_plan_via_llm",
+               new_callable=AsyncMock) as repair:
+        result = await plan_tool_use(
+            "Explain how to, for example, search the web for sources.",
+            [], "u1", llm)
+    assert result is not None and result.use_tool is False
+    repair.assert_not_awaited()
+
+
 def test_detector_fires_after_discussion_clause():
     assert _explicit_web_research_requested(
         "Explain how to install it, then search the web for current "
