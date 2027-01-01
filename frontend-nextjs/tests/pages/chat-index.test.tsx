@@ -115,6 +115,24 @@ describe("ChatPage", () => {
     expect(setItemSpy).not.toHaveBeenCalled();
   });
 
+  test("onSessionCreated refreshes the history sidebar after a real session update", () => {
+    render(<ChatPage />);
+    const before = latest(sidebarInstances).refreshKey;
+    act(() => {
+      latest(chatInstances).onSessionCreated("sess-5");
+    });
+    expect(latest(sidebarInstances).refreshKey).toBeGreaterThan(before);
+  });
+
+  test("onSessionCreated with refreshHistory false (stream adoption) does not refresh", () => {
+    render(<ChatPage />);
+    const before = latest(sidebarInstances).refreshKey;
+    act(() => {
+      latest(chatInstances).onSessionCreated("sess-5", { refreshHistory: false });
+    });
+    expect(latest(sidebarInstances).refreshKey).toBe(before);
+  });
+
   test("desktop sidebar selection persists the session", () => {
     render(<ChatPage />);
     act(() => {
@@ -163,6 +181,37 @@ describe("ChatPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close workspace" }));
     expect(screen.getAllByTestId("agent-workspace").length).toBe(1);
+  });
+});
+
+describe("ChatPage sizing", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery = {};
+    sidebarInstances = [];
+    chatInstances = [];
+    workspaceInstances = [];
+    jest.spyOn(Storage.prototype, "getItem").mockReturnValue(undefined);
+  });
+
+  test("fills the layout content area and keeps the flex chain shrinkable", () => {
+    const { container } = render(<ChatPage />);
+    const root = container.firstElementChild as HTMLElement;
+
+    // The page height must come from Layout's <main> content box rather than
+    // the viewport: a viewport-based height overflows <main> on mobile and
+    // scrolls the chat header/toggles under the app bar.
+    expect(root).toHaveClass("h-full", "min-h-0", "flex", "flex-col", "overflow-hidden");
+    expect(root).not.toHaveClass("h-[calc(100vh-2rem)]");
+
+    const mobileBar = screen.getByRole("button", { name: "Toggle history" }).parentElement as HTMLElement;
+    const body = mobileBar.nextElementSibling as HTMLElement;
+    expect(body).toHaveClass("flex-1", "min-h-0", "overflow-hidden");
+
+    // The middle pane must be allowed to shrink so ChatInterface's message
+    // list, not <main>, owns the vertical scroll.
+    const chatPane = screen.getByTestId("chat-interface").parentElement as HTMLElement;
+    expect(chatPane).toHaveClass("flex-1", "min-w-0", "min-h-0");
   });
 });
 

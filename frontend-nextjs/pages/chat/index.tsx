@@ -55,6 +55,8 @@ const ChatPage = () => {
     const selectedSessionId = sessionOverride === undefined
         ? restoredSessionId
         : sessionOverride;
+    // Bumped whenever the sidebar must re-fetch (delete or durable reply).
+    const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
     // Mobile drawer state.
     const [showSidebar, setShowSidebar] = useState(false);
     const [showWorkspace, setShowWorkspace] = useState(false);
@@ -142,10 +144,16 @@ const ChatPage = () => {
         if (!enabled) cancelSettleTimer();
     }, [cancelSettleTimer]);
 
-    const handleSessionCreated = useCallback((sessionId: string) => {
+    const handleSessionCreated = useCallback((sessionId: string, meta?: { refreshHistory?: boolean }) => {
         setSessionOverride(sessionId);
         if (sessionId && sessionId !== "new" && sessionId !== "unknown") {
             window.localStorage.setItem("atom_chat_session_id", sessionId);
+            // A durable reply (including on an existing/auto-created empty
+            // session) or a new real session changes the sidebar's title/count.
+            // Stream-only adoption explicitly opts out (`refreshHistory:false`).
+            if (meta?.refreshHistory !== false) {
+                setHistoryRefreshKey((k) => k + 1);
+            }
         }
     }, []);
 
@@ -160,7 +168,6 @@ const ChatPage = () => {
     // workspace). After a successful delete, drop the persisted session
     // pointer and fall back to a fresh chat if the deleted one was open, then
     // nudge the sidebar to re-fetch its list.
-    const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
     const handleDeleteSession = useCallback(async (sessionId: string) => {
         if (!sessionId || sessionId === "new" || sessionId === "unknown") return;
         const { apiClient } = await import("../../lib/api-client");
@@ -183,7 +190,7 @@ const ChatPage = () => {
     // data-testid in the DOM, which broke strict-mode selectors and doubled
     // message counts in E2E tests.
     return (
-        <div className="h-[calc(100vh-2rem)] w-full bg-background overflow-hidden rounded-lg border border-border shadow-sm flex flex-col relative">
+        <div className="h-full min-h-0 w-full bg-background overflow-hidden rounded-lg border border-border shadow-sm flex flex-col relative">
             {/* Mobile top bar with toggle buttons (hidden on desktop) */}
             <div className="md:hidden flex items-center justify-between p-2 border-b border-border bg-muted/30">
                 <Button size="icon" variant="ghost" aria-label="Toggle history" onClick={() => { setShowSidebar(!showSidebar); setShowWorkspace(false); }}>
@@ -195,7 +202,7 @@ const ChatPage = () => {
                 </Button>
             </div>
 
-            <div className="flex flex-1 overflow-hidden">
+            <div className="flex flex-1 min-h-0 overflow-hidden">
                 {/* Left Pane: Chat History (desktop; mobile uses an overlay drawer) */}
                 <div className="hidden md:block w-[15%] min-w-[180px] max-w-[280px] bg-muted/30 border-r border-border">
                     <ChatHistorySidebar
@@ -207,7 +214,7 @@ const ChatPage = () => {
                 </div>
 
                 {/* Middle Pane: Chat Interface (single instance for all layouts) */}
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-0 min-h-0">
                     <ChatInterface
                         sessionId={selectedSessionId}
                         onSessionCreated={handleSessionCreated}

@@ -320,4 +320,227 @@ describe('ChatHistorySidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: /new chat/i }));
     expect(mockOnSelectSession).toHaveBeenCalledWith('new');
   });
+
+  // Test 18: explicit title wins over display_title; display_title is the
+  // fallback when there is no custom title, even with no history rows.
+  test('prefers explicit title, then display_title, and shows singular/plural message_count', async () => {
+    mockSessions([
+      {
+        session_id: 's-1',
+        title: 'Custom title',
+        display_title: 'First user prompt',
+        message_count: 2,
+        last_updated: dateStr,
+      },
+      {
+        session_id: 's-2',
+        display_title: 'Only one prompt',
+        message_count: 1,
+        last_updated: dateStr,
+      },
+      {
+        session_id: 's-3',
+        message_count: 0,
+        last_updated: dateStr,
+      },
+    ]);
+
+    renderWithProviders(
+      <ChatHistorySidebar selectedSessionId={null} onSelectSession={mockOnSelectSession} />
+    );
+
+    expect(await screen.findByText('Custom title')).toBeInTheDocument();
+    expect(screen.queryByText('First user prompt')).not.toBeInTheDocument();
+    expect(screen.getByText('2 messages')).toBeInTheDocument();
+    expect(screen.getByText('Only one prompt')).toBeInTheDocument();
+    expect(screen.getByText('1 message')).toBeInTheDocument();
+    expect(screen.getByText('Untitled Chat')).toBeInTheDocument();
+    expect(screen.getByText('0 messages')).toBeInTheDocument();
+  });
+
+  // Test 19: bumping refreshKey re-fetches and updates title/count once the
+  // durable reply has been persisted (empty existing session -> populated).
+  test('refreshKey reloads the sidebar after a durable first reply', async () => {
+    let requestCount = 0;
+    server.use(
+      rest.get('*/api/chat/sessions', (req, res, ctx) => {
+        requestCount += 1;
+        return res(ctx.json({
+          sessions: requestCount === 1
+            ? [{ session_id: 's-1', message_count: 0, last_updated: dateStr }]
+            : [{
+              session_id: 's-1',
+              display_title: 'First question',
+              message_count: 2,
+              last_updated: dateStr,
+            }],
+        }));
+      })
+    );
+
+    const { rerender } = renderWithProviders(
+      <ChatHistorySidebar selectedSessionId={null} onSelectSession={mockOnSelectSession} refreshKey={0} />
+    );
+
+    expect(await screen.findByText('Untitled Chat')).toBeInTheDocument();
+    expect(screen.getByText('0 messages')).toBeInTheDocument();
+
+    rerender(
+      <ChatHistorySidebar selectedSessionId={null} onSelectSession={mockOnSelectSession} refreshKey={1} />
+    );
+
+    expect(await screen.findByText('First question')).toBeInTheDocument();
+    expect(screen.getByText('2 messages')).toBeInTheDocument();
+    expect(requestCount).toBe(2);
+  });
+
+  // Test 20: the title owns the full row width, wraps up to three lines with
+  // overflow-wrap:anywhere, and date/actions live together on a separate line.
+  test('gives the title full row width with a 3-line wrap and moves date/actions to a separate line', async () => {
+    const longUnbrokenTitle = 'Supercalifragilisticexpialidocious'.repeat(5);
+    mockSessions([
+      {
+        session_id: 's-1',
+        title: longUnbrokenTitle,
+        message_count: 3,
+        last_updated: dateStr,
+      },
+    ]);
+
+    renderWithProviders(
+      <ChatHistorySidebar selectedSessionId={null} onSelectSession={mockOnSelectSession} />
+    );
+
+    const title = await screen.findByText(longUnbrokenTitle);
+    const selectButton = title.closest('button') as HTMLButtonElement;
+    expect(selectButton).not.toBeNull();
+    expect(selectButton).toHaveClass('w-full', 'min-w-0', 'max-w-full');
+
+    expect(title).toHaveClass(
+      'block',
+      'w-full',
+      'min-w-0',
+      'max-w-full',
+      'line-clamp-3',
+      '[overflow-wrap:anywhere]'
+    );
+    expect(title.style.overflowWrap).toBe('anywhere');
+
+    const row = selectButton.closest('[data-testid]') as HTMLElement;
+    expect(row).toHaveClass('w-full', 'min-w-0', 'max-w-full', 'overflow-hidden');
+
+    const date = screen.getByText(new Date(dateStr).toLocaleDateString());
+    const forkButton = screen.getByRole('button', { name: /fork this chat/i });
+    const deleteButton = screen.getByRole('button', { name: /delete this chat/i });
+
+    // Date and actions are outside the selection button, sharing one line.
+    expect(selectButton.contains(date)).toBe(false);
+    expect(selectButton.contains(forkButton)).toBe(false);
+    expect(selectButton.contains(deleteButton)).toBe(false);
+    expect(date.parentElement?.parentElement).toBe(forkButton.parentElement?.parentElement);
+    expect(forkButton.parentElement).toContainElement(deleteButton);
+
+    // Native buttons are never nested (selection is the title button only).
+    expect(row.querySelectorAll('button button')).toHaveLength(0);
+    const rowButtons = Array.from(row.querySelectorAll('button'));
+    rowButtons.forEach((button) => {
+      expect(button.parentElement?.closest('button')).toBeNull();
+    });
+  });
+
+  // Test 21: the message count is its own legible metadata item (not hidden
+  // inside the faded preview), and screen readers get it via the select button.
+  test('keeps the message count visible, legible, and described by the selection button', async () => {
+    mockSessions([
+      {
+        session_id: 's-1',
+        title: 'Counted chat',
+        history: [{ message: 'Latest reply preview' }],
+        message_count: 7,
+        last_updated: dateStr,
+      },
+    ]);
+
+    renderWithProviders(
+      <ChatHistorySidebar selectedSessionId={null} onSelectSession={mockOnSelectSession} />
+    );
+
+    const title = await screen.findByText('Counted chat');
+    const count = screen.getByText('7 messages');
+    const date = screen.getByText(new Date(dateStr).toLocaleDateString());
+
+    expect(count).toHaveClass('text-xs', 'font-medium', 'text-slate-300', 'whitespace-nowrap');
+    expect(count).not.toHaveClass('opacity-60');
+    expect(count.closest('button')).toBeNull();
+
+    const selectButton = title.closest('button') as HTMLButtonElement;
+    const describedBy = selectButton.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    const meta = describedBy ? document.getElementById(describedBy) : null;
+    expect(meta).not.toBeNull();
+    expect(meta).toContainElement(count);
+    expect(meta).toContainElement(date);
+    expect(selectButton).toHaveAccessibleName('Counted chat');
+  });
+
+  // Test 22: selection is a focusable native button with valid type and
+  // selected-state semantics, independent from the sibling action buttons.
+  test('selects sessions through a focusable native button without nested buttons', async () => {
+    mockSessions([
+      {
+        session_id: 's-1',
+        title: 'Keyboard chat',
+        history: [{ message: 'hi' }],
+        last_updated: dateStr,
+      },
+    ]);
+
+    renderWithProviders(
+      <ChatHistorySidebar selectedSessionId="s-1" onSelectSession={mockOnSelectSession} />
+    );
+
+    const title = await screen.findByText('Keyboard chat');
+    const selectButton = title.closest('button') as HTMLButtonElement;
+
+    expect(selectButton.tagName).toBe('BUTTON');
+    expect(selectButton).toHaveAttribute('type', 'button');
+    expect(selectButton).toHaveAttribute('aria-current', 'true');
+    expect(selectButton.tabIndex).toBe(0);
+
+    selectButton.focus();
+    expect(selectButton).toHaveFocus();
+    fireEvent.click(selectButton);
+    expect(mockOnSelectSession).toHaveBeenCalledWith('s-1');
+
+    const forkButton = screen.getByRole('button', { name: /fork this chat/i });
+    const deleteButton = screen.getByRole('button', { name: /delete this chat/i });
+    expect(selectButton.contains(forkButton)).toBe(false);
+    expect(selectButton.contains(deleteButton)).toBe(false);
+  });
+
+  // Test 23: the whole row is still clickable (metadata/preview select too).
+  test('clicking the metadata line still selects the session', async () => {
+    mockSessions([
+      {
+        session_id: 's-1',
+        title: 'Row click chat',
+        history: [{ message: 'hi' }],
+        last_updated: dateStr,
+      },
+    ]);
+
+    renderWithProviders(
+      <ChatHistorySidebar selectedSessionId={null} onSelectSession={mockOnSelectSession} />
+    );
+
+    const title = await screen.findByText('Row click chat');
+    const date = screen.getByText(new Date(dateStr).toLocaleDateString());
+    fireEvent.click(date);
+    expect(mockOnSelectSession).toHaveBeenCalledWith('s-1');
+
+    mockOnSelectSession.mockClear();
+    const row = title.closest('[data-testid]') as HTMLElement;
+    fireEvent.click(row);
+    expect(mockOnSelectSession).toHaveBeenCalledWith('s-1');
+  });
 });

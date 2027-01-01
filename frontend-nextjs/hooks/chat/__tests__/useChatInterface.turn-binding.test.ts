@@ -29,6 +29,7 @@
 import { StrictMode, createElement, useCallback, useState } from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useChatInterface } from '../useChatInterface';
+import { messageRenderKey } from '../../../components/chat/MessageList';
 
 /** Bridge between the tests and the mocked socket hook. */
 const bridge: {
@@ -2035,6 +2036,790 @@ describe('useChatInterface — turn binding', () => {
           content: "Hello! I'm Ada, your Research hire. How can I help you today?",
         }),
       ]));
+    });
+  });
+
+  describe('schedule review over normal chat', () => {
+    const SCHEDULE_REQUEST = 'Schedule Weekly Report every Monday at 9 AM Toronto time';
+
+    const mountSettledChat = async () => {
+      const rendered = mountChat();
+      await act(async () => {
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      return rendered;
+    };
+
+    const scheduleReviews = (result: { current: any }) =>
+      result.current.messages.filter((m: any) => m.scheduleReviewRequest);
+
+    const chatPosts = () =>
+      mockPost.mock.calls.filter(([url]) => url === '/api/chat/message');
+
+    it('sends a qualifying explicit plain-text request as a normal chat POST with schedule_review context', async () => {
+      const REVIEW_MESSAGE = 'Here is the schedule request to review. Nothing has been scheduled.';
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              message: REVIEW_MESSAGE,
+              session_id: SESSION,
+              execution_id: 'exec-schedule-review',
+              metadata: { schedule_review_request: SCHEDULE_REQUEST },
+            },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      const { result } = await mountSettledChat();
+      mockGet.mockClear();
+      mockPost.mockClear();
+      mockPatch.mockClear();
+
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      let sent = false;
+      await act(async () => { sent = await result.current.handleSend(); });
+
+      expect(sent).toBe(true);
+      expect(result.current.input).toBe('');
+      expect(result.current.isProcessing).toBe(false);
+      expect(chatPosts()).toHaveLength(1);
+      const body = chatPosts()[0][1];
+      expect(body.message).toBe(SCHEDULE_REQUEST);
+      expect(body.context.schedule_review).toBe(true);
+
+      const reviews = scheduleReviews(result);
+      expect(reviews).toHaveLength(1);
+      expect(reviews[0].type).toBe('assistant');
+      expect(reviews[0].content).toBe(REVIEW_MESSAGE);
+      expect(reviews[0].scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(reviews[0].executionId).toBe('exec-schedule-review');
+      expect(reviews[0].content).not.toMatch(/local and unsaved/i);
+      expect(mockPatch).not.toHaveBeenCalled();
+      expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/v1/workflows'))).toBe(false);
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['non-string', 42],
+      ['empty string', ''],
+      ['unrelated text', 'What is on my calendar?'],
+    ])('does not restore a review from a %s metadata marker or from message text', async (_label, marker) => {
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              message: 'Ordinary model reply',
+              session_id: SESSION,
+              ...(marker !== undefined
+                ? { metadata: { schedule_review_request: marker } }
+                : {}),
+            },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      const { result } = await mountSettledChat();
+
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => { await result.current.handleSend(); });
+
+      expect(chatPosts()).toHaveLength(1);
+      expect(chatPosts()[0][1].context.schedule_review).toBe(true);
+      expect(answers(result).some((m: any) => m.content === 'Ordinary model reply')).toBe(true);
+      expect(scheduleReviews(result)).toHaveLength(0);
+    });
+
+    it('keeps ordinary plain text on normal chat without schedule_review context', async () => {
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: { success: true, message: 'Nothing scheduled today.', session_id: SESSION },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      const { result } = await mountSettledChat();
+
+      await act(async () => { result.current.setInput('What is on my calendar?'); });
+      await act(async () => { await result.current.handleSend(); });
+
+      expect(chatPosts()).toHaveLength(1);
+      expect(chatPosts()[0][1].message).toBe('What is on my calendar?');
+      expect(chatPosts()[0][1].context.schedule_review).toBeUndefined();
+      expect(answers(result).some((m: any) => m.content === 'Nothing scheduled today.')).toBe(true);
+      expect(scheduleReviews(result)).toHaveLength(0);
+    });
+
+    it('preserves attachments and images without marking schedule_review', async () => {
+      const { result } = await mountSettledChat();
+      mockPost.mockClear();
+
+      const attachments = [{ id: 'att-1', name: 'Plan.pdf' }];
+      await act(async () => {
+        result.current.setActiveAttachments(attachments);
+        result.current.setInput(SCHEDULE_REQUEST);
+      });
+      await act(async () => { await result.current.handleSend(); });
+
+      expect(chatPosts()).toHaveLength(1);
+      expect(chatPosts()[0][1].message).toBe(SCHEDULE_REQUEST);
+      expect(chatPosts()[0][1].context.attachments).toEqual(attachments);
+      expect(chatPosts()[0][1].context.schedule_review).toBeUndefined();
+      expect(scheduleReviews(result)).toHaveLength(0);
+
+      mockPost.mockClear();
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => {
+        await result.current.handleSend(undefined, ['data:image/png;base64,AAAA']);
+      });
+
+      expect(chatPosts()).toHaveLength(1);
+      expect(chatPosts()[0][1].images).toEqual(['data:image/png;base64,AAAA']);
+      expect(chatPosts()[0][1].context.schedule_review).toBeUndefined();
+      expect(scheduleReviews(result)).toHaveLength(0);
+    });
+
+    it('excludes schedule_review when regenerating the original prompt', async () => {
+      let messagePosts = 0;
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          messagePosts += 1;
+          return Promise.resolve({
+            data: messagePosts === 1
+              ? {
+                success: true,
+                message: 'Review this schedule',
+                session_id: SESSION,
+                execution_id: 'exec-sched-first',
+                metadata: { schedule_review_request: SCHEDULE_REQUEST },
+              }
+              : {
+                success: true,
+                message: 'Regenerated ordinary answer',
+                session_id: SESSION,
+                execution_id: 'exec-sched-second',
+              },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      const { result } = await mountSettledChat();
+
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => { await result.current.handleSend(); });
+      const review = scheduleReviews(result)[0];
+      expect(review).toBeDefined();
+
+      await act(async () => { await result.current.handleRegenerate(review.id); });
+
+      expect(chatPosts()).toHaveLength(2);
+      expect(chatPosts()[1][1].message).toBe(SCHEDULE_REQUEST);
+      expect(chatPosts()[1][1].context.schedule_review).toBeUndefined();
+      expect(answers(result).some((m: any) => m.content === 'Regenerated ordinary answer')).toBe(true);
+      expect(scheduleReviews(result)).toHaveLength(0);
+    });
+
+    it('restores a schedule review on history refresh only from a valid typed marker', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'sched-user', message: SCHEDULE_REQUEST },
+                {
+                  id: 'sched-assistant',
+                  execution_id: 'exec-history-sched',
+                  response: {
+                    message: 'Saved review turn',
+                    success: true,
+                    metadata: { schedule_review_request: SCHEDULE_REQUEST },
+                  },
+                },
+                { id: 'ordinary-user', message: SCHEDULE_REQUEST },
+                {
+                  id: 'ordinary-assistant',
+                  response: { message: 'Plain model answer' },
+                },
+                { id: 'bad-type-user', message: SCHEDULE_REQUEST },
+                {
+                  id: 'bad-type-assistant',
+                  response: {
+                    message: 'Number marker reply',
+                    metadata: { schedule_review_request: 7 },
+                  },
+                },
+                { id: 'bad-text-user', message: SCHEDULE_REQUEST },
+                {
+                  id: 'bad-text-assistant',
+                  response: {
+                    message: 'Unrelated marker reply',
+                    metadata: { schedule_review_request: 'Make me a sandwich' },
+                  },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = await mountSettledChat();
+      await waitFor(() => expect(
+        result.current.messages.some((m: any) => m.id === 'sched-assistant'),
+      ).toBe(true));
+
+      const restored = result.current.messages.find((m: any) => m.id === 'sched-assistant');
+      expect(restored.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(restored.content).toBe('Saved review turn');
+      expect(scheduleReviews(result)).toHaveLength(1);
+      expect(result.current.messages.find((m: any) => m.id === 'ordinary-assistant').scheduleReviewRequest)
+        .toBeUndefined();
+      expect(result.current.messages.find((m: any) => m.id === 'bad-type-assistant').scheduleReviewRequest)
+        .toBeUndefined();
+      expect(result.current.messages.find((m: any) => m.id === 'bad-text-assistant').scheduleReviewRequest)
+        .toBeUndefined();
+      expect(scheduleReviews(result).map((m: any) => m.id)).toEqual(['sched-assistant']);
+    });
+
+    it('keeps the live review marker through session adoption, history convergence, and reload', async () => {
+      const EXECUTION_ID = 'exec-sched-adopt';
+      const LIVE_SESSION = 'sched-session';
+      const LIVE_ANSWER = 'Live review answer';
+      const DURABLE_ANSWER = 'Saved review answer';
+      let resolveAdoptionHistory!: (v: any) => void;
+      const adoptionHistory = new Promise<any>((res) => { resolveAdoptionHistory = res; });
+      const durableRows = () => [
+        { id: 'sched-adopt-user', message: SCHEDULE_REQUEST },
+        {
+          id: 'sched-adopt-assistant',
+          execution_id: EXECUTION_ID,
+          response: {
+            message: DURABLE_ANSWER,
+            success: true,
+            metadata: { schedule_review_request: SCHEDULE_REQUEST },
+          },
+        },
+      ];
+      let serveReload = false;
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return serveReload
+            ? Promise.resolve({ status: 200, data: { messages: durableRows() } })
+            : adoptionHistory;
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'New Chat', title_is_default: true } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+      let resolvePost!: (v: any) => void;
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return new Promise((res) => { resolvePost = res; });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+
+      const { result, unmount } = renderHook(() => {
+        const [sessionId, setSessionId] = useState<string | null>('new');
+        const onSessionCreated = useCallback((next: string) => setSessionId(next), []);
+        const chat = useChatInterface({ sessionId, initialAgentId: null, onSessionCreated });
+        return { ...chat, sessionId };
+      });
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      act(() => { void result.current.handleSend(); });
+      await waitFor(() => expect(chatPosts()).toHaveLength(1));
+
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: true,
+            message: LIVE_ANSWER,
+            session_id: LIVE_SESSION,
+            execution_id: EXECUTION_ID,
+            metadata: { schedule_review_request: SCHEDULE_REQUEST },
+          },
+        });
+      });
+      await waitFor(() => expect(result.current.sessionId).toBe(LIVE_SESSION));
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+      expect(scheduleReviews(result)).toHaveLength(1);
+      expect(scheduleReviews(result)[0].scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(result.current.sessionTitle).toBe(SCHEDULE_REQUEST);
+      const liveReview = scheduleReviews(result)[0];
+      const liveRenderKey = messageRenderKey(liveReview);
+      expect(liveReview.id).not.toBe('sched-adopt-assistant');
+
+      await act(async () => {
+        resolveAdoptionHistory({ status: 200, data: { messages: durableRows() } });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(
+        result.current.messages.some((m: any) => m.id === 'sched-adopt-assistant'),
+      ).toBe(true));
+      expect(result.current.messages.filter((m: any) => m.type === 'user')).toHaveLength(1);
+      expect(scheduleReviews(result)).toHaveLength(1);
+      expect(scheduleReviews(result)[0].scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      const adoptedReview = result.current.messages.find(
+        (m: any) => m.id === 'sched-adopt-assistant',
+      );
+      expect(adoptedReview.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(adoptedReview.executionId).toBe(EXECUTION_ID);
+      expect(messageRenderKey(adoptedReview)).toBe(liveRenderKey);
+
+      unmount();
+      serveReload = true;
+      const reloaded = mountChat({ sessionId: LIVE_SESSION });
+      await waitFor(() => expect(
+        reloaded.result.current.messages.some((m: any) => m.id === 'sched-adopt-assistant'),
+      ).toBe(true));
+      expect(scheduleReviews(reloaded.result)).toHaveLength(1);
+      expect(scheduleReviews(reloaded.result)[0].scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(reloaded.result.current.messages.find((m: any) => m.id === 'sched-adopt-assistant').content)
+        .toBe(DURABLE_ANSWER);
+    });
+
+    it('carries a valid schedule_review_message_id from an immediate review response only alongside a valid request', async () => {
+      const MESSAGE_ID = '11111111-1111-4111-8111-111111111111';
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              message: 'Linked review ready',
+              session_id: SESSION,
+              execution_id: 'exec-linked-review',
+              metadata: {
+                schedule_review_request: SCHEDULE_REQUEST,
+                schedule_review_message_id: MESSAGE_ID,
+              },
+            },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      const { result } = await mountSettledChat();
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => { await result.current.handleSend(); });
+
+      const review = scheduleReviews(result).find(
+        (m: any) => m.executionId === 'exec-linked-review',
+      );
+      expect(review?.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(review?.scheduleReviewMessageId).toBe(MESSAGE_ID);
+      expect(chatPosts()).toHaveLength(1);
+      expect(chatPosts()[0][1].context.schedule_review_message_id).toBeUndefined();
+    });
+
+    it.each([
+      ['without a valid request', { schedule_review_message_id: '11111111-1111-4111-8111-111111111111' }, undefined, undefined],
+      ['with a non-UUID id', { schedule_review_request: SCHEDULE_REQUEST, schedule_review_message_id: 'assistant-row-1' }, SCHEDULE_REQUEST, undefined],
+      ['with a non-string id', { schedule_review_request: SCHEDULE_REQUEST, schedule_review_message_id: 42 }, SCHEDULE_REQUEST, undefined],
+    ])('drops metadata.schedule_review_message_id %s', async (_label: string, metadata: Record<string, unknown>, expectedRequest: string | undefined, expectedId: string | undefined) => {
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              message: 'Review metadata check',
+              session_id: SESSION,
+              execution_id: 'exec-review-meta',
+              metadata,
+            },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      const { result } = await mountSettledChat();
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => { await result.current.handleSend(); });
+
+      const review = result.current.messages.find(
+        (m: any) => m.executionId === 'exec-review-meta',
+      );
+      expect(review?.scheduleReviewRequest).toBe(expectedRequest);
+      expect(review?.scheduleReviewMessageId).toBe(expectedId);
+    });
+
+    it('restores schedule_review_message_id from history only alongside a valid typed request', async () => {
+      const MESSAGE_ID = '22222222-2222-4222-8222-222222222222';
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                {
+                  id: 'linked-history-assistant',
+                  execution_id: 'exec-history-linked',
+                  response: {
+                    message: 'Saved linked review',
+                    success: true,
+                    metadata: {
+                      schedule_review_request: SCHEDULE_REQUEST,
+                      schedule_review_message_id: MESSAGE_ID,
+                    },
+                  },
+                },
+                {
+                  id: 'invalid-id-history-assistant',
+                  response: {
+                    message: 'Saved review with invalid id',
+                    metadata: {
+                      schedule_review_request: SCHEDULE_REQUEST,
+                      schedule_review_message_id: 'not-a-uuid',
+                    },
+                  },
+                },
+                {
+                  id: 'orphan-id-history-assistant',
+                  response: {
+                    message: 'Saved reply with orphan id',
+                    metadata: { schedule_review_message_id: MESSAGE_ID },
+                  },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = await mountSettledChat();
+      await waitFor(() => expect(
+        result.current.messages.some((m: any) => m.id === 'linked-history-assistant'),
+      ).toBe(true));
+
+      const linked = result.current.messages.find(
+        (m: any) => m.id === 'linked-history-assistant',
+      );
+      expect(linked.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(linked.scheduleReviewMessageId).toBe(MESSAGE_ID);
+      const invalidId = result.current.messages.find(
+        (m: any) => m.id === 'invalid-id-history-assistant',
+      );
+      expect(invalidId.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(invalidId.scheduleReviewMessageId).toBeUndefined();
+      const orphan = result.current.messages.find(
+        (m: any) => m.id === 'orphan-id-history-assistant',
+      );
+      expect(orphan.scheduleReviewRequest).toBeUndefined();
+      expect(orphan.scheduleReviewMessageId).toBeUndefined();
+    });
+
+    it('keeps schedule_review_message_id when the live response and durable history merge', async () => {
+      const MESSAGE_ID = '33333333-3333-4333-8333-333333333333';
+      let resolveHistory!: (v: any) => void;
+      const pendingHistory = new Promise<any>((res) => { resolveHistory = res; });
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) return pendingHistory;
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              message: 'Merged review answer',
+              session_id: SESSION,
+              execution_id: 'exec-review-merge',
+              metadata: { schedule_review_request: SCHEDULE_REQUEST },
+            },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+
+      const { result } = await mountSettledChat();
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => { await result.current.handleSend(); });
+
+      await act(async () => {
+        resolveHistory({
+          status: 200,
+          data: {
+            messages: [{
+              id: 'durable-linked-review',
+              execution_id: 'exec-review-merge',
+              response: {
+                message: 'Merged review answer',
+                success: true,
+                metadata: {
+                  schedule_review_request: SCHEDULE_REQUEST,
+                  schedule_review_message_id: MESSAGE_ID,
+                },
+              },
+            }],
+          },
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(
+        result.current.messages.some((m: any) => m.id === 'durable-linked-review'),
+      ).toBe(true));
+      const merged = result.current.messages.find(
+        (m: any) => m.id === 'durable-linked-review',
+      );
+      expect(merged.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(merged.scheduleReviewMessageId).toBe(MESSAGE_ID);
+    });
+  });
+
+  describe('header title fallback and durable history refresh', () => {
+    it('uses a short normalized first user prompt when the session has no custom title', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'title-user', message: '  Plan\n\tmy   week  ' },
+                {
+                  id: 'title-assistant',
+                  execution_id: 'exec-title',
+                  response: { message: 'Sure', success: true },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: '' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() =>
+        expect(result.current.messages.some((m: any) => m.id === 'title-assistant')).toBe(true),
+      );
+      await waitFor(() => expect(result.current.sessionTitle).toBe('Plan my week'));
+    });
+
+    it('keeps an explicit custom title over the first prompt', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'custom-user', message: 'First prompt' },
+                {
+                  id: 'custom-assistant',
+                  execution_id: 'exec-custom-title',
+                  response: { message: 'Answer', success: true },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'My custom title' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() => expect(result.current.sessionTitle).toBe('My custom title'));
+    });
+
+    it('ignores a default New Chat placeholder from the session endpoint and shows the first user prompt', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'default-title-user', message: 'Actual first prompt' },
+                {
+                  id: 'default-title-assistant',
+                  execution_id: 'exec-default-title',
+                  response: { message: 'Answer', success: true },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({
+            status: 200,
+            data: { title: 'New Chat', title_is_default: true },
+          });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() =>
+        expect(result.current.messages.some((m: any) => m.id === 'default-title-assistant')).toBe(true),
+      );
+      await waitFor(() =>
+        expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/chat/sessions/'))).toBe(true),
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.sessionTitle).toBe('Actual first prompt');
+    });
+
+    it('preserves an explicit custom New Chat title when it is not the default placeholder', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'custom-new-chat-user', message: 'First prompt' },
+                {
+                  id: 'custom-new-chat-assistant',
+                  execution_id: 'exec-custom-new-chat',
+                  response: { message: 'Answer', success: true },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({
+            status: 200,
+            data: { title: 'New Chat', title_is_default: false },
+          });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      await waitFor(() => expect(result.current.sessionTitle).toBe('New Chat'));
+      await waitFor(() =>
+        expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/chat/sessions/'))).toBe(true),
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.sessionTitle).toBe('New Chat');
+    });
+
+    it('never uses the synthetic welcome or a previous conversation as the fallback title', async () => {
+      let resolveBetaHistory!: (v: any) => void;
+      const pendingBetaHistory = new Promise<any>((res) => { resolveBetaHistory = res; });
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/sess-alpha')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                { id: 'alpha-user', message: 'Alpha question' },
+                {
+                  id: 'alpha-assistant',
+                  execution_id: 'exec-alpha',
+                  response: { message: 'Alpha answer', success: true },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/history/sess-beta')) return pendingBetaHistory;
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: '' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result, rerender } = renderHook(
+        ({ sid }: { sid: string | null }) =>
+          useChatInterface({ sessionId: sid, initialAgentId: null }),
+        { initialProps: { sid: 'sess-alpha' as string | null } },
+      );
+      await waitFor(() => expect(result.current.sessionTitle).toBe('Alpha question'));
+
+      act(() => { rerender({ sid: 'sess-beta' }); });
+      expect(result.current.sessionTitle).not.toBe('Alpha question');
+      expect(result.current.sessionTitle).toBe('Current Session');
+
+      await act(async () => {
+        resolveBetaHistory({
+          status: 200,
+          data: {
+            messages: [
+              { id: 'beta-user', message: 'Beta question' },
+              {
+                id: 'beta-assistant',
+                execution_id: 'exec-beta',
+                response: { message: 'Beta answer', success: true },
+              },
+            ],
+          },
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(result.current.sessionTitle).toBe('Beta question'));
+
+      const fresh = mountChat({ sessionId: null });
+      await waitFor(() =>
+        expect(fresh.result.current.messages.some((m: any) => m.id === 'welcome')).toBe(true),
+      );
+      expect(fresh.result.current.sessionTitle).toBe('New Chat');
+    });
+
+    it('notifies the parent on a durable reply for an existing session, not on streamed tokens', async () => {
+      const onSessionCreated = jest.fn();
+      const { result } = mountChat({ onSessionCreated });
+      await waitFor(() =>
+        expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/chat/history/'))).toBe(true),
+      );
+      onSessionCreated.mockClear();
+
+      emitBurst([
+        token('exec-existing-session', 'partial '),
+        token('exec-existing-session', 'draft'),
+      ]);
+      emit(tokenDone('exec-existing-session', 'partial draft'));
+      expect(onSessionCreated).not.toHaveBeenCalledWith(SESSION);
+
+      let resolvePost!: (v: any) => void;
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return new Promise((res) => { resolvePost = res; });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      await act(async () => { result.current.setInput('Follow up question'); });
+      act(() => { void result.current.handleSend(); });
+      await waitFor(() => expect(mockPost).toHaveBeenCalledWith(
+        '/api/chat/message', expect.anything(), expect.anything(),
+      ));
+      expect(onSessionCreated).not.toHaveBeenCalledWith(SESSION);
+
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: true,
+            message: 'Durable answer',
+            session_id: SESSION,
+            execution_id: 'exec-existing-session',
+          },
+        });
+      });
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+      expect(onSessionCreated).toHaveBeenCalledWith(SESSION);
     });
   });
 });

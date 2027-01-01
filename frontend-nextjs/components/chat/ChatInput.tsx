@@ -6,6 +6,55 @@ import { Textarea } from "@/components/ui/textarea";
 import { Send, StopCircle, Paperclip, Mic, X, Loader2, ImageIcon } from "lucide-react";
 import { AGENT_CHAT } from "@/src/lib/testIds";
 
+/**
+ * The composer is a container so a narrow chat pane on desktop gets the same
+ * two-row layout as a phone. Wide panes keep the original single row.
+ */
+const COMPOSER_LAYOUT_STYLES = `
+  .chat-composer {
+    container-type: inline-size;
+    container-name: chat-composer;
+  }
+  .chat-composer-row {
+    display: grid;
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0.5rem;
+  }
+  .chat-composer-input {
+    grid-column: 4;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+    font-size: 16px;
+  }
+  .chat-composer-image { grid-column: 1; grid-row: 1; }
+  .chat-composer-file { grid-column: 2; grid-row: 1; }
+  .chat-composer-voice { grid-column: 3; grid-row: 1; }
+  .chat-composer-send { grid-column: 5; grid-row: 1; }
+  .chat-composer-action {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  @container chat-composer (max-width: 639px) {
+    .chat-composer-row {
+      grid-template-columns: repeat(3, 44px) minmax(0, 1fr) 44px;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    .chat-composer-input {
+      grid-column: 1 / -1;
+      grid-row: 1;
+    }
+    .chat-composer-image { grid-column: 1; grid-row: 2; }
+    .chat-composer-file { grid-column: 2; grid-row: 2; }
+    .chat-composer-voice { grid-column: 3; grid-row: 2; }
+    .chat-composer-send { grid-column: 5; grid-row: 2; }
+  }
+`;
+
+const TOUCH_TARGET_CLASSES = "h-11 w-11 min-h-[44px] min-w-[44px]";
+
 interface ChatInputProps {
     input: string;
     setInput: (value: string) => void;
@@ -50,11 +99,12 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     }, [input]);
 
     return (
-        <div className="p-4 border-t border-border bg-background">
-            <div className="max-w-3xl mx-auto flex flex-col gap-2">
+        <div className="chat-composer p-4 border-t border-border bg-background">
+            <style>{COMPOSER_LAYOUT_STYLES}</style>
+            <div className="max-w-3xl mx-auto flex flex-col gap-2 min-w-0">
                 {isUploading && (
                     <div className="flex items-center gap-2 mb-2 p-2 bg-muted rounded-md animate-in fade-in">
-                        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                        <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
                         <span className="text-xs font-medium">Uploading file...</span>
                     </div>
                 )}
@@ -62,23 +112,29 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                 {/* Attachment Chips */}
                 {Array.isArray(activeAttachments) && activeAttachments.length > 0 && (
                     <div className="flex flex-wrap gap-2 mb-2 animate-in fade-in slide-in-from-bottom-2">
-                        {activeAttachments.map((doc, idx) => (
-                            <div key={doc.id || idx} className="flex items-center gap-1 bg-secondary text-secondary-foreground px-3 py-1 rounded-full text-xs border border-border">
-                                <Paperclip className="h-3 w-3" />
-                                <span className="max-w-[150px] truncate">{doc.title || "File"}</span>
-                                <button
-                                    onClick={() => setActiveAttachments(prev => prev.filter((_, i) => i !== idx))}
-                                    className="ml-1 hover:text-destructive"
-                                >
-                                    <X className="h-3 w-3" />
-                                </button>
-                            </div>
-                        ))}
+                        {activeAttachments.map((doc, idx) => {
+                            const title = doc.title || "File";
+                            return (
+                                <div key={doc.id || idx} className="flex max-w-full items-center gap-1 rounded-full border border-border bg-secondary pl-3 text-xs text-secondary-foreground">
+                                    <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                    <span className="min-w-0 max-w-[150px] truncate">{title}</span>
+                                    <button
+                                        type="button"
+                                        aria-label={`Remove ${title}`}
+                                        title={`Remove ${title}`}
+                                        className="ml-0.5 inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                        onClick={() => setActiveAttachments(prev => prev.filter((_, i) => i !== idx))}
+                                    >
+                                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                </div>
+                            );
+                        })}
                     </div>
                 )}
 
                 {pendingImages.length > 0 && (
-                    <div className="flex gap-2 flex-wrap">
+                    <div className="flex flex-wrap gap-2">
                         {pendingImages.map((img, i) => (
                             <div key={i} className="relative">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -86,83 +142,59 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                                 <button
                                     type="button"
                                     aria-label="Remove image"
-                                    className="absolute -top-1.5 -right-1.5 h-4 w-4 rounded-full bg-zinc-800 text-white text-[10px] leading-none"
+                                    title="Remove image"
+                                    className="absolute -top-2 -right-2 inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                     onClick={() => setPendingImages(prev => prev.filter((_, j) => j !== i))}
                                 >
-                                    ×
+                                    <span aria-hidden="true" className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-xs leading-none text-white shadow-sm dark:bg-zinc-100 dark:text-zinc-900">
+                                        ×
+                                    </span>
                                 </button>
                             </div>
                         ))}
                     </div>
                 )}
 
-                <div className="flex gap-2 items-end">
-                    <input
-                        type="file"
-                        accept="image/*"
-                        id="chat-image-upload"
-                        className="hidden"
-                        multiple
-                        onChange={(e) => {
-                            const files = Array.from(e.target.files || []).slice(0, 2);
-                            e.target.value = "";
-                            for (const file of files) {
-                                if (file.size > 6 * 1024 * 1024) {
-                                    toast({ title: "Image too large", description: "Max 6MB per image", variant: "destructive" });
-                                    continue;
+                <input
+                    type="file"
+                    accept="image/*"
+                    id="chat-image-upload"
+                    className="hidden"
+                    multiple
+                    onChange={(e) => {
+                        const files = Array.from(e.target.files || []).slice(0, 2);
+                        e.target.value = "";
+                        for (const file of files) {
+                            if (file.size > 6 * 1024 * 1024) {
+                                toast({ title: "Image too large", description: "Max 6MB per image", variant: "destructive" });
+                                continue;
+                            }
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                                setPendingImages(prev => [...prev, String(reader.result)].slice(0, 2));
+                            };
+                            reader.readAsDataURL(file);
+                        }
+                    }}
+                />
+                <input
+                    type="file"
+                    id="chat-file-upload"
+                    className="hidden"
+                    onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                            uploadFile(file).then((doc) => {
+                                if (doc) {
+                                    setActiveAttachments(prev => [...prev, doc]);
+                                    toast({ title: "File Uploaded", description: file.name, variant: "default" });
                                 }
-                                const reader = new FileReader();
-                                reader.onload = () => {
-                                    setPendingImages(prev => [...prev, String(reader.result)].slice(0, 2));
-                                };
-                                reader.readAsDataURL(file);
-                            }
-                        }}
-                    />
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        className="shrink-0 h-12 w-12"
-                        title="Attach image"
-                        onClick={() => document.getElementById('chat-image-upload')?.click()}
-                        disabled={isUploading || isProcessing}
-                    >
-                        <ImageIcon className="h-5 w-5 text-muted-foreground" />
-                    </Button>
-                    <input
-                        type="file"
-                        id="chat-file-upload"
-                        className="hidden"
-                        onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                                uploadFile(file).then((doc) => {
-                                    if (doc) {
-                                        setActiveAttachments(prev => [...prev, doc]);
-                                        toast({ title: "File Uploaded", description: file.name, variant: "default" });
-                                    }
-                                });
-                            }
-                        }}
-                    />
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        className="shrink-0 h-12 w-12"
-                        onClick={() => document.getElementById('chat-file-upload')?.click()}
-                        disabled={isUploading || isProcessing}
-                    >
-                        <Paperclip className="h-5 w-5 text-muted-foreground" />
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        className="shrink-0 h-12 w-12"
-                        onClick={() => setIsVoiceModeOpen(true)}
-                        title="Voice Mode"
-                    >
-                        <Mic className="h-5 w-5 text-muted-foreground" />
-                    </Button>
+                            });
+                        }
+                    }}
+                />
+
+                <div className="chat-composer-row">
                     <Textarea
                         ref={textareaRef}
                         rows={1}
@@ -181,23 +213,76 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                             }
                         }}
                         placeholder="Type a message..."
-                        className="flex-1 min-h-[48px] max-h-[160px] resize-none px-4 py-3 text-base"
+                        aria-label="Message"
+                        className="chat-composer-input min-h-[48px] max-h-[160px] resize-none px-4 py-3 text-base"
                         data-testid={AGENT_CHAT.INPUT}
                     />
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className={`chat-composer-action chat-composer-image shrink-0 ${TOUCH_TARGET_CLASSES}`}
+                        aria-label="Attach image"
+                        title="Attach image"
+                        onClick={() => document.getElementById('chat-image-upload')?.click()}
+                        disabled={isUploading || isProcessing}
+                    >
+                        <ImageIcon className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className={`chat-composer-action chat-composer-file shrink-0 ${TOUCH_TARGET_CLASSES}`}
+                        aria-label="Attach file"
+                        title="Attach file"
+                        onClick={() => document.getElementById('chat-file-upload')?.click()}
+                        disabled={isUploading || isProcessing}
+                    >
+                        <Paperclip className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className={`chat-composer-action chat-composer-voice shrink-0 ${TOUCH_TARGET_CLASSES}`}
+                        aria-label="Voice Mode"
+                        title="Voice Mode"
+                        onClick={() => setIsVoiceModeOpen(true)}
+                    >
+                        <Mic className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                    </Button>
                     {isProcessing ? (
-                        <Button variant="destructive" size="icon" className="h-12 w-12" onClick={handleStop} title="Stop Agent">
-                            <StopCircle className="h-5 w-5" />
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            size="icon"
+                            className={`chat-composer-action chat-composer-send shrink-0 ${TOUCH_TARGET_CLASSES}`}
+                            onClick={handleStop}
+                            aria-label="Stop Agent"
+                            title="Stop Agent"
+                        >
+                            <StopCircle className="h-5 w-5" aria-hidden="true" />
                         </Button>
                     ) : (
-                        <Button onClick={() => { handleSend(undefined, pendingImages); setPendingImages([]); }} size="icon" className="h-12 w-12" disabled={!input.trim() && pendingImages.length === 0} data-testid={AGENT_CHAT.SEND_BUTTON}>
-                            <Send className="h-5 w-5" />
+                        <Button
+                            type="button"
+                            onClick={() => { handleSend(undefined, pendingImages); setPendingImages([]); }}
+                            size="icon"
+                            className={`chat-composer-action chat-composer-send shrink-0 ${TOUCH_TARGET_CLASSES}`}
+                            disabled={!input.trim() && pendingImages.length === 0}
+                            aria-label="Send message"
+                            title="Send message"
+                            data-testid={AGENT_CHAT.SEND_BUTTON}
+                        >
+                            <Send className="h-5 w-5" aria-hidden="true" />
                         </Button>
                     )}
                 </div>
             </div>
             <div className="text-center mt-2">
-                <p className="text-[10px] text-muted-foreground">
-                    AI can make mistakes. Please review generated code and plans.
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                    AI can make mistakes. Review generated code and plans.
                 </p>
             </div>
         </div>

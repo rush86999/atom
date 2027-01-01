@@ -3,7 +3,7 @@
 import React from 'react';
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Check, X, Edit2 } from "lucide-react";
+import { Check, X, Edit2, ChevronDown } from "lucide-react";
 
 interface ChatHeaderProps {
     sessionTitle: string;
@@ -16,6 +16,8 @@ interface ChatHeaderProps {
     onRenameClick: () => void;
 }
 
+const TOUCH_TARGET_CLASSES = "h-11 w-11 min-h-[44px] min-w-[44px] shrink-0";
+
 export const ChatHeader: React.FC<ChatHeaderProps> = ({
     sessionTitle,
     sessionId,
@@ -27,54 +29,74 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     onRenameClick,
 }) => {
     return (
-        <div className="p-4 border-b border-border flex justify-between items-center bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-            <div>
-                {isEditingTitle ? (
-                    <div className="flex items-center gap-1">
-                        <Input
-                            value={tempTitle}
-                            onChange={(e) => setTempTitle(e.target.value)}
-                            className="h-8 w-64"
-                            autoFocus
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter") handleTitleSave();
-                                if (e.key === "Escape") setIsEditingTitle(false);
-                            }}
-                        />
-                        <Button 
-                            size="icon" 
-                            variant="ghost" 
-                            className="h-8 w-8 text-green-500 hover:text-green-600 hover:bg-green-100/10" 
-                            onClick={handleTitleSave}
-                        >
-                            <Check className="h-4 w-4" />
-                        </Button>
-                        <Button 
-                            size="icon" 
-                            variant="ghost" 
-                            className="h-8 w-8 text-red-500 hover:text-red-600 hover:bg-red-100/10" 
-                            onClick={() => setIsEditingTitle(false)}
-                        >
-                            <X className="h-4 w-4" />
-                        </Button>
-                    </div>
-                ) : (
-                    <div className="group flex items-center gap-2">
-                        <div>
-                            <h2 className="font-semibold">{sessionTitle}</h2>
-                            <p className="text-xs text-muted-foreground">ID: {sessionId || "New Session"}</p>
+        <div className="min-w-0 border-b border-border bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+            {isEditingTitle ? (
+                <div className="flex min-w-0 items-center gap-1">
+                    <Input
+                        value={tempTitle}
+                        onChange={(e) => setTempTitle(e.target.value)}
+                        aria-label="Session title"
+                        className="h-11 min-w-0 flex-1 text-base"
+                        autoFocus
+                        onKeyDown={(e) => {
+                            if (e.key === "Enter") handleTitleSave();
+                            if (e.key === "Escape") setIsEditingTitle(false);
+                        }}
+                    />
+                    <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Save title"
+                        title="Save title"
+                        className={`${TOUCH_TARGET_CLASSES} text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-700 dark:text-emerald-400 dark:hover:bg-emerald-400/10 dark:hover:text-emerald-300`}
+                        onClick={handleTitleSave}
+                    >
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                    <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Cancel rename"
+                        title="Cancel rename"
+                        className={`${TOUCH_TARGET_CLASSES} text-destructive hover:bg-destructive/10 hover:text-destructive`}
+                        onClick={() => setIsEditingTitle(false)}
+                    >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                </div>
+            ) : (
+                <div className="min-w-0">
+                    <div className="flex min-w-0 items-center gap-1">
+                        <div className="min-w-0 flex-1">
+                            <h2 className="truncate text-base font-semibold leading-6" title={sessionTitle}>
+                                {sessionTitle}
+                            </h2>
                         </div>
                         <Button
+                            type="button"
                             size="icon"
                             variant="ghost"
-                            className="h-6 w-6 text-primary hover:bg-muted"
+                            aria-label="Rename session"
+                            title="Rename session"
+                            className={`${TOUCH_TARGET_CLASSES} text-primary hover:bg-muted`}
                             onClick={onRenameClick}
                         >
-                            <Edit2 className="h-4 w-4" />
+                            <Edit2 className="h-4 w-4" aria-hidden="true" />
                         </Button>
                     </div>
-                )}
-            </div>
+                    <details className="group -mt-2 min-w-0 text-xs text-muted-foreground">
+                        <summary className="flex h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-md text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden [&::marker]:hidden">
+                            <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+                            Session details
+                        </summary>
+                        <p className="mt-1 max-w-full break-all pb-1 font-mono text-xs leading-relaxed text-muted-foreground">
+                            ID: {sessionId || "New Session"}
+                        </p>
+                    </details>
+                </div>
+            )}
         </div>
     );
 };
