@@ -5829,20 +5829,35 @@ async def list_assignments(
         workspace_id=current_user.workspace_id or "default",
         tenant_id=current_user.tenant_id or "default",
     )
+    from core.assignment_executor import (
+        legacy_failed_single_registered_read_operation_id,
+    )
+
     rows = svc.list_runs(
         include_terminal=include_terminal, limit=100)
     results = []
     current_user_id = getattr(current_user, "id", None)
     workspace_id = current_user.workspace_id or "default"
     tenant_id = current_user.tenant_id or "default"
+    lifecycle = TaskLifecycle(svc)
     for run in rows:
-        record = TaskLifecycle(svc).get_task(run.get("id"))
+        record = lifecycle.get_task(run.get("id"))
         if record is None or record.get("assignment") is None:
             continue
         assignment = record["assignment"]
         provenance = assignment.get("provenance") or {}
         steps = assignment.get("steps") or []
         required = [step for step in steps if step.get("required", True)]
+        legacy_failed = (
+            legacy_failed_single_registered_read_operation_id(
+                record, assignment) is not None)
+        assignment_state = (
+            "failed" if legacy_failed else assignment.get("status"))
+        current_action = None if legacy_failed else next((
+            step.get("title")
+            for step in steps
+            if step.get("status") in (
+                "running", "waiting", "awaiting_approval")), None)
         owned = bool(
             current_user_id
             and run.get("tenant_id") == tenant_id
@@ -5868,13 +5883,9 @@ async def list_assignments(
             "assignment": {
                 "assignment_id": assignment.get("assignment_id"),
                 "objective": assignment.get("objective"),
-                "state": assignment.get("status"),
+                "state": assignment_state,
                 "plan_revision": assignment.get("plan_revision"),
-                "current_action": next((
-                    step.get("title")
-                    for step in steps
-                    if step.get("status") in (
-                        "running", "waiting", "awaiting_approval")), None),
+                "current_action": current_action,
                 "progress": {
                     "completed_steps": sum(
                         1 for step in required
