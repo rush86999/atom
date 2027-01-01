@@ -1030,6 +1030,10 @@ const WORKFLOW_MATCHING_NOTE =
 
 const HISTORY_UNAVAILABLE_MESSAGE =
   "The schedule change succeeded, but its history may be incomplete because an audit entry could not be recorded.";
+// A status GET can surface a gap left by an earlier operation. It must not
+// imply that the current review or any change made here succeeded.
+const RECOVERED_HISTORY_UNAVAILABLE_MESSAGE =
+  "The audit history may be incomplete for this schedule because an earlier audit entry could not be recorded.";
 
 const TIMEZONE_SUGGESTIONS = Array.from(
   new Set([
@@ -1061,27 +1065,27 @@ const TIMEZONE_SUGGESTIONS = Array.from(
 const CARD_CLASS =
   "my-2 w-full min-w-0 max-w-xl overflow-hidden rounded-xl border border-neutral-200 bg-white text-neutral-950 shadow-sm dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-50";
 const BODY_CLASS = "space-y-3 p-3 sm:p-4";
-const HEADING_CLASS = "text-sm font-semibold leading-5 text-neutral-950 dark:text-neutral-50";
-const MUTED_CLASS = "text-xs leading-5 text-neutral-600 dark:text-neutral-300";
+const HEADING_CLASS = "text-lg font-semibold leading-6 text-neutral-950 dark:text-neutral-50";
+const MUTED_CLASS = "text-sm leading-5 text-neutral-600 dark:text-neutral-300";
 const PANEL_CLASS =
   "min-w-0 rounded-lg border border-neutral-200 bg-neutral-50 p-2.5 dark:border-neutral-700 dark:bg-neutral-950/60";
-const LABEL_CLASS = "mb-1 block text-xs font-medium text-neutral-800 dark:text-neutral-200";
+const LABEL_CLASS = "mb-1 block text-sm font-medium text-neutral-800 dark:text-neutral-200";
 const INPUT_CLASS =
-  "block min-h-11 w-full min-w-0 rounded-md border border-neutral-300 bg-white px-2.5 py-2 text-sm text-neutral-950 shadow-sm outline-none transition-colors placeholder:text-neutral-500 focus-visible:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-neutral-600 dark:bg-neutral-950 dark:text-neutral-50 dark:placeholder:text-neutral-400 dark:focus-visible:border-blue-400 dark:focus-visible:ring-blue-400/30 [color-scheme:light] dark:[color-scheme:dark]";
+  "block min-h-11 w-full min-w-0 rounded-md border border-neutral-300 bg-white px-2.5 py-2 text-base leading-6 text-neutral-950 shadow-sm outline-none transition-colors placeholder:text-neutral-500 focus-visible:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-neutral-600 dark:bg-neutral-950 dark:text-neutral-50 dark:placeholder:text-neutral-400 dark:focus-visible:border-blue-400 dark:focus-visible:ring-blue-400/30 [color-scheme:light] dark:[color-scheme:dark]";
 const ERROR_BOX_CLASS =
-  "rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-xs leading-5 text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200";
+  "rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-sm leading-5 text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200";
 const INFO_BOX_CLASS =
-  "rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-2 text-xs leading-5 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-950/60 dark:text-neutral-300";
+  "rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-2 text-sm leading-5 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-950/60 dark:text-neutral-300";
 const WARNING_BOX_CLASS =
-  "rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-5 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200";
+  "min-w-0 rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm leading-5 text-amber-950 [overflow-wrap:anywhere] dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100";
 const PRIMARY_BUTTON_CLASS =
   "inline-flex min-h-11 items-center justify-center rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white shadow-sm outline-none transition-colors hover:bg-blue-700 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950 dark:hover:bg-blue-400 dark:focus-visible:ring-blue-400 dark:focus-visible:ring-offset-neutral-900";
 const SECONDARY_BUTTON_CLASS =
   "inline-flex min-h-11 items-center justify-center rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-900 shadow-sm outline-none transition-colors hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-600 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700 dark:focus-visible:ring-blue-400 dark:focus-visible:ring-offset-neutral-900";
 const ACTIVE_BADGE_CLASS =
-  "inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200";
+  "inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200";
 const PAUSED_BADGE_CLASS =
-  "inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200";
+  "inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-sm font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200";
 
 /* -------------------------------------------------------------------------- */
 /* Component                                                                  */
@@ -1128,6 +1132,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   // Keyed to the job whose mutation reported history_unavailable so the
   // warning survives status refreshes but never appears for another job.
   const [historyUnavailableJobKey, setHistoryUnavailableJobKey] = useState<string | null>(null);
+  // Keyed separately for gaps recovered from a verified status GET so the
+  // wording stays read-only while the warning persists for the same job.
+  const [recoveredHistoryUnavailableJobKey, setRecoveredHistoryUnavailableJobKey] =
+    useState<string | null>(null);
 
   // Synchronous locks prevent a rapid double click from issuing a duplicate GET
   // or (more importantly) a duplicate POST before React re-renders.
@@ -1164,6 +1172,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setAuditOpen(false);
     setHistory({ status: "idle" });
     setHistoryUnavailableJobKey(null);
+    setRecoveredHistoryUnavailableJobKey(null);
     lookupDelayRef.current = 0;
     // intentKey captures every parsed field; `intent` itself is a new object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1263,6 +1272,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
           setJobId(found.jobId);
           setVerification(null);
           setHistoryUnavailableJobKey(null);
+          setRecoveredHistoryUnavailableJobKey(null);
           setJobMessage("");
           setJobMessageIsError(false);
           busyRef.current = true;
@@ -1311,6 +1321,9 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       : "";
   const historyUnavailable =
     historyUnavailableJobKey !== null && historyUnavailableJobKey === historyJobKey;
+  const recoveredHistoryUnavailable =
+    recoveredHistoryUnavailableJobKey !== null &&
+    recoveredHistoryUnavailableJobKey === historyJobKey;
 
   // Read-only job history for the scheduled job. The effect starts a GET only
   // while the Audit details expander is explicitly open; collapsing, changing
@@ -1372,8 +1385,9 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auditOpen, historyJobKey, historyRefresh]);
 
-  // A warning belongs only to the job whose mutation reported it. Clear it if
-  // the displayed job changes so it can never resurface for a later job.
+  // A warning belongs only to the job whose mutation reported it or whose
+  // verified status recovered it. Clear it if the displayed job changes so it
+  // can never resurface for a later job.
   useEffect(() => {
     if (
       historyUnavailableJobKey !== null &&
@@ -1381,7 +1395,13 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     ) {
       setHistoryUnavailableJobKey(null);
     }
-  }, [historyJobKey, historyUnavailableJobKey]);
+    if (
+      recoveredHistoryUnavailableJobKey !== null &&
+      recoveredHistoryUnavailableJobKey !== historyJobKey
+    ) {
+      setRecoveredHistoryUnavailableJobKey(null);
+    }
+  }, [historyJobKey, historyUnavailableJobKey, recoveredHistoryUnavailableJobKey]);
 
   if (!intent) return null;
 
@@ -1435,11 +1455,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       const response = await client.get(jobSchedulePath(workflowId, currentJobId), NO_RETRY);
       if (generation !== requestGenerationRef.current) return;
 
-      const checked = parseJobVerification(
-        unwrapPayload(response),
-        workflowId,
-        currentJobId,
-      );
+      const payload = unwrapPayload(response);
+      const checked = parseJobVerification(payload, workflowId, currentJobId);
       if (!checked) {
         setVerification(null);
         setJobMessageIsError(true);
@@ -1459,6 +1476,11 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         return;
       }
 
+      if (readHistoryUnavailable(payload)) {
+        // Only a verified status that matches this workflow and job reaches
+        // here; a mismatched or unreadable reply never records the warning.
+        setRecoveredHistoryUnavailableJobKey(`${workflowId}\u0000${currentJobId}`);
+      }
       setVerification(checked);
       setJobMessageIsError(false);
       if (context === "pause" && checked.state !== "paused") {
@@ -1557,6 +1579,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setAuditOpen(false);
     setHistory({ status: "idle" });
     setHistoryUnavailableJobKey(null);
+    setRecoveredHistoryUnavailableJobKey(null);
 
     try {
       await fetchWorkflows(generation);
@@ -1585,6 +1608,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setLookupError("");
     setReviewNotice("");
     setHistoryUnavailableJobKey(null);
+    setRecoveredHistoryUnavailableJobKey(null);
   }
 
   function handleRetryLookup(): void {
@@ -1618,6 +1642,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setAuditOpen(false);
     setHistory({ status: "idle" });
     setHistoryUnavailableJobKey(null);
+    setRecoveredHistoryUnavailableJobKey(null);
 
     try {
       const response = await client.post(
@@ -1820,7 +1845,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
           <h3 id={headingId} className={HEADING_CLASS}>
             {heading}
           </h3>
-          <span className="shrink-0 rounded-full border border-neutral-200 px-2 py-0.5 text-[11px] font-medium leading-4 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300">
+          <span className="shrink-0 rounded-full border border-neutral-200 px-2 py-0.5 text-sm font-medium leading-5 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300">
             {topBadge}
           </span>
         </div>
@@ -1834,7 +1859,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
               Nothing changes until you review and confirm.
             </p>
             <div className={PANEL_CLASS}>
-              <p className="text-sm font-medium leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
+              <p className="text-base font-medium leading-6 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
                 {intent.workflowName}
               </p>
               <p className={`mt-0.5 ${MUTED_CLASS}`}>
@@ -1925,7 +1950,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                       resetLookupForEdit(0);
                     }}
                     disabled={busyAction !== null}
-                    aria-describedby={descriptionId}
+                    aria-describedby={selectedWorkflow ? descriptionId : undefined}
                   >
                     <option value="">Choose a workflow…</option>
                     {workflows.map((workflow) => (
@@ -1936,58 +1961,52 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                   </select>
                 </div>
 
-                <div id={descriptionId} className={PANEL_CLASS} aria-live="polite">
-                  {selectedWorkflow ? (
-                    <>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
-                        Action description
-                      </p>
-                      <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
-                        {selectedWorkflow.description || "No description provided."}
-                      </p>
-                      <p
-                        className={`mt-1.5 ${MUTED_CLASS}`}
-                        data-testid="schedule-action-summary"
-                      >
-                        Runs “{selectedWorkflow.name}” {summaryText}.
-                      </p>
-                      <details className="mt-1">
-                        <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs font-medium leading-5 text-neutral-600 dark:text-neutral-300">
-                          Audit details
-                        </summary>
-                        <div className="space-y-1 text-xs leading-5 text-neutral-600 dark:text-neutral-300">
-                          <p>
-                            Revision:{" "}
-                            <code
-                              className="break-all font-mono"
-                              data-testid="schedule-revision"
-                            >
-                              {selectedWorkflow.revision === null
-                                ? "Unavailable"
-                                : String(selectedWorkflow.revision)}
-                            </code>
-                          </p>
-                          <p>
-                            Workflow ID:{" "}
-                            <code className="break-all font-mono">{selectedWorkflow.id}</code>
-                          </p>
-                        </div>
-                      </details>
-                      {selectedRevision === null && (
-                        <p
-                          role="alert"
-                          className="mt-1 text-xs leading-5 text-red-700 dark:text-red-300"
-                        >
-                          This workflow's version could not be checked. Review the workflow again before scheduling.
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <p className={MUTED_CLASS}>
-                      Select a workflow to see its action description.
+                {selectedWorkflow && (
+                  <div id={descriptionId} className={PANEL_CLASS} aria-live="polite">
+                    <p className="text-sm font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
+                      Action description
                     </p>
-                  )}
-                </div>
+                    <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
+                      {selectedWorkflow.description || "No description provided."}
+                    </p>
+                    <p
+                      className={`mt-1.5 ${MUTED_CLASS}`}
+                      data-testid="schedule-action-summary"
+                    >
+                      Runs “{selectedWorkflow.name}” {summaryText}.
+                    </p>
+                    <details className="mt-1">
+                      <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium leading-5 text-neutral-600 dark:text-neutral-300">
+                        Audit details
+                      </summary>
+                      <div className="space-y-1 text-sm leading-5 text-neutral-600 dark:text-neutral-300">
+                        <p>
+                          Revision:{" "}
+                          <code
+                            className="break-all font-mono"
+                            data-testid="schedule-revision"
+                          >
+                            {selectedWorkflow.revision === null
+                              ? "Unavailable"
+                              : String(selectedWorkflow.revision)}
+                          </code>
+                        </p>
+                        <p>
+                          Workflow ID:{" "}
+                          <code className="break-all font-mono">{selectedWorkflow.id}</code>
+                        </p>
+                      </div>
+                    </details>
+                    {selectedRevision === null && (
+                      <p
+                        role="alert"
+                        className="mt-1 text-sm leading-5 text-red-700 dark:text-red-300"
+                      >
+                        This workflow's version could not be checked. Review the workflow again before scheduling.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="min-w-0">
@@ -2055,58 +2074,56 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                     spellCheck={false}
                     disabled={busyAction !== null}
                     aria-invalid={timezoneIsInvalid}
-                    aria-describedby={timezoneHelpId}
+                    aria-describedby={timezoneIsInvalid ? timezoneHelpId : undefined}
                   />
                   <datalist id={timezoneListId}>
                     {TIMEZONE_SUGGESTIONS.map((zone) => (
                       <option key={zone} value={zone} />
                     ))}
                   </datalist>
-                  <p
-                    id={timezoneHelpId}
-                    className={
-                      timezoneIsInvalid
-                        ? "mt-1 text-xs leading-5 text-red-700 dark:text-red-300"
-                        : `mt-1 ${MUTED_CLASS}`
-                    }
-                    role={timezoneIsInvalid ? "alert" : undefined}
-                  >
-                    {timezoneIsInvalid
-                      ? "Enter a valid time zone, such as America/Toronto."
-                      : "The time is interpreted in this time zone."}
-                  </p>
+                  {timezoneIsInvalid && (
+                    <p
+                      id={timezoneHelpId}
+                      className="mt-1 text-sm leading-5 text-red-700 dark:text-red-300"
+                      role="alert"
+                    >
+                      Enter a valid time zone, such as America/Toronto.
+                    </p>
+                  )}
                 </div>
 
-                <div className={PANEL_CLASS}>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
-                        Existing schedule
-                      </p>
-                      <p
-                        className={
-                          lookupIsError
-                            ? "text-xs leading-5 text-red-700 dark:text-red-300"
-                            : `mt-0.5 ${MUTED_CLASS}`
-                        }
-                        role={lookupIsError ? "alert" : "status"}
-                        aria-live="polite"
-                      >
-                        {lookupMessage}
-                      </p>
+                {selectedWorkflow && (
+                  <div className={PANEL_CLASS}>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
+                          Existing schedule
+                        </p>
+                        <p
+                          className={
+                            lookupIsError
+                              ? "text-sm leading-5 text-red-700 dark:text-red-300"
+                              : `mt-0.5 ${MUTED_CLASS}`
+                          }
+                          role={lookupIsError ? "alert" : "status"}
+                          aria-live="polite"
+                        >
+                          {lookupMessage}
+                        </p>
+                      </div>
+                      {lookupIsError && lookupTarget && (
+                        <button
+                          type="button"
+                          className={`${SECONDARY_BUTTON_CLASS} shrink-0`}
+                          onClick={handleRetryLookup}
+                          disabled={busyAction !== null}
+                        >
+                          Retry check
+                        </button>
+                      )}
                     </div>
-                    {lookupIsError && lookupTarget && (
-                      <button
-                        type="button"
-                        className={`${SECONDARY_BUTTON_CLASS} shrink-0`}
-                        onClick={handleRetryLookup}
-                        disabled={busyAction !== null}
-                      >
-                        Retry check
-                      </button>
-                    )}
                   </div>
-                </div>
+                )}
 
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
                   <button
@@ -2142,7 +2159,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
             {jobId && (
               <>
                 <div className={PANEL_CLASS}>
-                  <p className="text-sm leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
+                  <p className="text-base leading-6 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
                     {selectedWorkflow ? selectedWorkflow.name : intent.workflowName} — {summaryText}
                   </p>
                   <details
@@ -2158,31 +2175,11 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                     }}
                     data-testid="schedule-audit-details"
                   >
-                    <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs font-medium leading-5 text-neutral-600 dark:text-neutral-300">
+                    <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium leading-5 text-neutral-600 dark:text-neutral-300">
                       Audit details
                     </summary>
-                    <div className="space-y-1">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
-                        Job ID
-                      </p>
-                      <code
-                        className="block break-all font-mono text-sm text-neutral-950 dark:text-neutral-50"
-                        data-testid="schedule-job-id"
-                      >
-                        {jobId}
-                      </code>
-                      {selectedWorkflow && (
-                        <p className="text-xs leading-5 text-neutral-600 dark:text-neutral-300">
-                          Workflow ID:{" "}
-                          <code className="break-all font-mono">{selectedWorkflow.id}</code>
-                        </p>
-                      )}
-                    </div>
-                    <div
-                      className="mt-2 min-w-0 border-t border-neutral-200 pt-2 dark:border-neutral-700"
-                      data-testid="schedule-history"
-                    >
-                      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
+                    <div className="mt-1 min-w-0" data-testid="schedule-history">
+                      <p className="text-sm font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
                         Job history
                       </p>
                       {history.status === "loading" && (
@@ -2193,7 +2190,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                       {history.status === "error" && (
                         <p
                           role="alert"
-                          className="mt-1 text-xs leading-5 text-red-700 dark:text-red-300 [overflow-wrap:anywhere]"
+                          className="mt-1 text-sm leading-5 text-red-700 dark:text-red-300 [overflow-wrap:anywhere]"
                         >
                           {history.message}
                         </p>
@@ -2204,13 +2201,13 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                             <p className={`mt-1 ${MUTED_CLASS}`}>No history events recorded.</p>
                           ) : (
                             <ol
-                              className="mt-1 space-y-1.5"
+                              className="mt-1 max-h-64 space-y-1.5 overflow-y-auto overscroll-contain pr-1"
                               aria-label="Job history events"
                             >
                               {history.events.map((event, index) => (
                                 <li
                                   key={`${event.at}-${event.action}-${index}`}
-                                  className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-5 text-neutral-700 dark:text-neutral-300"
+                                  className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm leading-5 text-neutral-700 dark:text-neutral-300"
                                   data-testid="schedule-history-event"
                                   data-action={event.action}
                                 >
@@ -2246,15 +2243,34 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                         </>
                       )}
                     </div>
+                    <div
+                      className="mt-2 space-y-1 border-t border-neutral-200 pt-2 text-sm leading-5 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300"
+                      data-testid="schedule-technical-ids"
+                    >
+                      <p>
+                        Job ID:{" "}
+                        <code className="break-all font-mono" data-testid="schedule-job-id">
+                          {jobId}
+                        </code>
+                      </p>
+                      {selectedWorkflow && (
+                        <p>
+                          Workflow ID:{" "}
+                          <code className="break-all font-mono">{selectedWorkflow.id}</code>
+                        </p>
+                      )}
+                    </div>
                   </details>
-                  {historyUnavailable && (
+                  {(historyUnavailable || recoveredHistoryUnavailable) && (
                     <p
                       role="status"
                       aria-live="polite"
                       className={`mt-1.5 ${WARNING_BOX_CLASS}`}
                       data-testid="schedule-history-warning"
                     >
-                      {HISTORY_UNAVAILABLE_MESSAGE}
+                      {historyUnavailable
+                        ? HISTORY_UNAVAILABLE_MESSAGE
+                        : RECOVERED_HISTORY_UNAVAILABLE_MESSAGE}
                     </p>
                   )}
                 </div>

@@ -258,6 +258,54 @@ describe("ScheduleReview", () => {
     expect(mockPost).not.toHaveBeenCalled();
   });
 
+  test("uses readable mobile typography and 44px controls in offer and review", async () => {
+    mockGet.mockResolvedValueOnce(wrap([weeklyReport, invoiceChaser]));
+    render(<ScheduleReview request={REQUEST} />);
+
+    const offerHeading = screen.getByRole("heading", { name: "Schedule a workflow" });
+    expect(offerHeading.className).toContain("text-lg");
+    expect(offerHeading.className).toContain("dark:text-neutral-50");
+    expect(screen.getByText("Nothing changes until you review and confirm.").className).toContain(
+      "text-sm",
+    );
+    expect(screen.getByText("Weekly Report").className).toContain("text-base");
+    const reviewButton = screen.getByRole("button", { name: /review schedule/i });
+    expect(reviewButton.className).toContain("min-h-11");
+    expect(reviewButton.className).toContain("text-sm");
+    expect(screen.getByText("Review first").className).toContain("text-sm");
+    expect(screen.getByText("Review first").className).not.toContain("text-[11px]");
+
+    fireEvent.click(reviewButton);
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    expect(screen.getByRole("heading", { name: "Review schedule" }).className).toContain(
+      "text-lg",
+    );
+
+    for (const label of ["Workflow", "Weekday", "Time", "Time zone"]) {
+      const node = screen.getByText(label);
+      expect(node.className).toContain("text-sm");
+      expect(node.className).not.toContain("text-xs");
+    }
+    for (const control of [
+      select,
+      screen.getByLabelText("Weekday"),
+      screen.getByLabelText("Time"),
+      screen.getByLabelText("Time zone"),
+    ]) {
+      expect(control.className).toContain("text-base");
+      expect(control.className).toContain("min-h-11");
+      expect(control.className).toContain("dark:bg-neutral-950");
+    }
+    for (const name of [/confirm schedule/i, /cancel/i]) {
+      const control = screen.getByRole("button", { name });
+      expect(control.className).toContain("min-h-11");
+      expect(control.className).toContain("text-sm");
+    }
+    const note = screen.getByText(/Select an existing workflow manually/i);
+    expect(note.className).toContain("text-sm");
+    expect(note.className).toContain("dark:text-neutral-300");
+  });
+
   test("loads workflows only after Review, requires explicit selection, and auto-checks after selection", async () => {
     const select = await renderReview();
 
@@ -278,8 +326,13 @@ describe("ScheduleReview", () => {
       name: /confirm schedule/i,
     }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
-    expect(screen.getByText(/Select a workflow to see its action description/i)).toBeTruthy();
-    expect(screen.getByText("Choose a workflow to check its schedule.")).toBeTruthy();
+    // Before selection there is one concise instruction and no empty panels.
+    expect(screen.getAllByText(/select .*workflow/i)).toHaveLength(1);
+    expect(screen.getByText(/Select an existing workflow manually/i)).toBeTruthy();
+    expect(screen.queryByText(/Select a workflow to see its action description/i)).toBeNull();
+    expect(screen.queryByText("Action description")).toBeNull();
+    expect(screen.queryByText("Choose a workflow to check its schedule.")).toBeNull();
+    expect(screen.queryByText("Existing schedule")).toBeNull();
     expect(screen.queryByText(/Select a workflow to check for an existing schedule/i)).toBeNull();
     expect(screen.queryByText(/No existing schedule/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /check for existing schedule|retry check/i })).toBeNull();
@@ -296,8 +349,10 @@ describe("ScheduleReview", () => {
     fireEvent.change(select, { target: { value: weeklyReport.id } });
 
     expect(select.value).toBe(weeklyReport.id);
+    expect(screen.getByText(/Select an existing workflow manually/i)).toBeTruthy();
     expect(screen.getByText(weeklyReport.description)).toBeTruthy();
     expect(screen.getByText(/Action description/i)).toBeTruthy();
+    expect(screen.getByText("Existing schedule")).toBeTruthy();
     expect(screen.getByTestId("schedule-action-summary").textContent).toContain("Weekly Report");
     expect(screen.getByTestId("schedule-action-summary").textContent).toContain(
       "Every Monday at 9:00 AM (America/Toronto)",
@@ -346,12 +401,18 @@ describe("ScheduleReview", () => {
     const confirm = () =>
       screen.getByRole("button", { name: /confirm schedule/i }) as HTMLButtonElement;
 
+    // A valid timezone has no redundant helper text or description.
+    expect(screen.queryByText(/The time is interpreted in this time zone/i)).toBeNull();
+    expect(timezone.getAttribute("aria-describedby")).toBeNull();
+
     fireEvent.change(weekday, { target: { value: "4" } });
     fireEvent.change(time, { target: { value: "16:45" } });
 
     fireEvent.change(timezone, { target: { value: "Mars/Olympus" } });
     expect(confirm().disabled).toBe(true);
-    expect(screen.getByText(/Enter a valid time zone/i)).toBeTruthy();
+    const timezoneError = screen.getByText(/Enter a valid time zone/i);
+    expect(timezoneError).toBeTruthy();
+    expect(timezone.getAttribute("aria-describedby")).toBe(timezoneError.id);
     expect(screen.getByText(/Enter a valid time and time zone to check/i)).toBeTruthy();
     expect(screen.getByTestId("schedule-action-summary").textContent).toContain("Every Friday");
     expect(screen.getByTestId("schedule-action-summary").textContent).toContain("4:45 PM");
@@ -360,6 +421,9 @@ describe("ScheduleReview", () => {
     expect(screen.getByTestId("schedule-action-summary").textContent).toContain(
       "Every Friday at 4:45 PM (Europe/London)",
     );
+    expect(screen.queryByText(/Enter a valid time zone/i)).toBeNull();
+    expect(screen.queryByText(/The time is interpreted in this time zone/i)).toBeNull();
+    expect(timezone.getAttribute("aria-describedby")).toBeNull();
     expect(confirm().disabled).toBe(true);
 
     // The edited, valid schedule triggers a debounced refresh of the lookup.
@@ -1658,6 +1722,82 @@ describe("ScheduleReview audit history", () => {
     expect(mockPost).toHaveBeenCalledTimes(1);
   });
 
+  test("shows a recovered history warning for an existing paused job from status GET without a write", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: pausedJob.job_id }))
+      .mockResolvedValueOnce(wrap({ ...pausedJob, history_unavailable: true }));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    const warning = await screen.findByTestId("schedule-history-warning");
+    expect(warning.textContent).toMatch(/history may be incomplete/i);
+    expect(warning.textContent).not.toMatch(/succeeded|schedule change/i);
+    expect(warning.getAttribute("role")).toBe("status");
+    // The warning stays readable on small screens and in dark mode.
+    expect(warning.className).toContain("text-sm");
+    expect(warning.className).not.toContain("text-xs");
+    expect(warning.className).toMatch(/dark:/);
+    const details = screen
+      .getByTestId("schedule-job-id")
+      .closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.contains(warning)).toBe(false);
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(mockGet).toHaveBeenCalledTimes(3);
+
+    // It persists across a status refresh even when that reply omits the flag.
+    mockGet.mockResolvedValueOnce(wrap(pausedJob));
+    fireEvent.click(screen.getByRole("button", { name: /check status/i }));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /check status/i }).textContent).toBe(
+        "Check status",
+      ),
+    );
+    expect(screen.getByText("Paused")).toBeTruthy();
+    expect(screen.getByTestId("schedule-history-warning")).toBeTruthy();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("ignores a stale status response that reports history_unavailable after the request changes", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: pausedJob.job_id }))
+      .mockResolvedValueOnce(wrap(pausedJob));
+
+    const { rerender } = render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    expect(screen.queryByTestId("schedule-history-warning")).toBeNull();
+
+    const staleStatus = deferred<{ data: unknown }>();
+    mockGet.mockReturnValueOnce(staleStatus.promise);
+    fireEvent.click(screen.getByRole("button", { name: /check status/i }));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+
+    rerender(
+      <ScheduleReview request="Schedule Invoice Chaser every Tuesday at 10 AM Toronto time." />,
+    );
+    expect(screen.getByRole("button", { name: /review schedule/i })).toBeTruthy();
+
+    staleStatus.resolve(wrap({ ...pausedJob, history_unavailable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(screen.queryByTestId("schedule-history-warning")).toBeNull();
+    expect(screen.queryByTestId("schedule-job-id")).toBeNull();
+    expect(screen.queryByText("Paused")).toBeNull();
+    expect(screen.getByRole("button", { name: /review schedule/i })).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(4);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
   test("clears the history warning when the request changes and never leaks it to another job", async () => {
     mockGet
       .mockResolvedValueOnce(wrap([weeklyReport]))
@@ -1724,5 +1864,40 @@ describe("ScheduleReview audit history", () => {
     expect(times[0]).toMatch(/:30:02/);
     expect(times[1]).toMatch(/:30:01/);
     expect(times[0]).not.toBe(times[1]);
+  });
+
+  test("shows history before secondary technical IDs and bounds long history lists", async () => {
+    const details = await openExistingPausedJob();
+    const events = Array.from({ length: 20 }, (_, index) => ({
+      action: index % 2 === 0 ? "paused" : "resumed",
+      actor_id: `operator-${index}`,
+      at: new Date(Date.UTC(2027, 0, 5, 15, 30, 0) - index * 60000).toISOString(),
+    }));
+    mockGet.mockResolvedValueOnce(wrap({ events, truncated: false }));
+
+    await setAuditDetailsOpen(details, true);
+
+    const list = await screen.findByRole("list", { name: "Job history events" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(20);
+    expect(list.className).toContain("max-h-64");
+    expect(list.className).toContain("overflow-y-auto");
+
+    const history = screen.getByTestId("schedule-history");
+    const technicalIds = screen.getByTestId("schedule-technical-ids");
+    const jobIdNode = screen.getByTestId("schedule-job-id");
+    expect(
+      history.compareDocumentPosition(technicalIds) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(technicalIds.contains(jobIdNode)).toBe(true);
+    expect(within(technicalIds).getByText(pausedJob.job_id)).toBeTruthy();
+    expect(within(technicalIds).getByText(weeklyReport.id)).toBeTruthy();
+    expect(technicalIds.className).toContain("text-sm");
+    expect(technicalIds.className).toContain("text-neutral-600");
+    expect(technicalIds.className).toContain("dark:text-neutral-300");
+    expect(jobIdNode.className).not.toContain("text-neutral-950");
+
+    const eventItems = screen.getAllByTestId("schedule-history-event");
+    expect(eventItems[0].className).toContain("text-sm");
+    expect(eventItems[0].className).not.toContain("text-xs");
   });
 });
