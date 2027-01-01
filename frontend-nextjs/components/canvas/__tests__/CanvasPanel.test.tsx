@@ -1170,6 +1170,44 @@ describe('CanvasPanel', () => {
     );
     expect(screen.getByText('Saved')).toBeInTheDocument();
   });
+
+  it('suppresses stale Saved footer and version badge for file-backed Office canvases', async () => {
+    send({
+      type: 'canvas:update',
+      data: {
+        action: 'present',
+        component: 'office_word',
+        title: 'Contract.docx',
+        data: { format: 'docx', file_path: '/data/office/contract.docx', text: 'Clause one.' },
+        id: 'office-1',
+        version: 7,
+      },
+    });
+
+    expect(await screen.findByDisplayValue('Clause one.')).toBeInTheDocument();
+    expect(screen.getByText('Synced to file')).toBeInTheDocument();
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+    expect(screen.queryByText('v7')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /history/i })).toBeInTheDocument();
+  });
+
+  it('keeps ordinary Saved footer and version badge for a file-less Office stub', async () => {
+    send({
+      type: 'canvas:update',
+      data: {
+        action: 'present',
+        component: 'office_word',
+        title: 'Draft',
+        data: { format: 'docx', text: 'Draft body' },
+        id: 'office-stub-1',
+        version: 2,
+      },
+    });
+
+    expect(await screen.findByDisplayValue('Draft body')).toBeInTheDocument();
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+    expect(screen.getByText('v2')).toBeInTheDocument();
+  });
 });
 
 // ---------------------------------------------------------------------------

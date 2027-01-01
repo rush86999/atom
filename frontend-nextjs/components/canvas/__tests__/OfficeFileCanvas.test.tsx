@@ -20,7 +20,7 @@
  * - preview mode renders sanitized backend HTML
  */
 import React from "react";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import "@testing-library/jest-dom";
 
 import { OfficeFileCanvas, OfficeFileContent } from "../OfficeFileCanvas";
@@ -313,6 +313,204 @@ describe("OfficeFileCanvas", () => {
         edit_type: "document",
         data: { content: "Para one.\nPara two." },
       });
+    });
+
+    it("shows local unsaved status immediately and saves once across blur + explicit Save", async () => {
+      postMock.mockResolvedValue({
+        data: {
+          content: {
+            format: "docx",
+            file_path: "/data/office/r.docx",
+            text: "Para one.\nPara two.",
+          },
+        },
+      });
+      render(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ format: "docx", file_path: "/data/office/r.docx", text: "Para one." }}
+        />
+      );
+
+      const area = screen.getByDisplayValue("Para one.");
+      fireEvent.focus(area);
+      fireEvent.change(area, { target: { value: "Para one.\nPara two." } });
+
+      expect(screen.getByTestId("office-docx-unsaved")).toHaveTextContent(/unsaved changes/i);
+      expect(screen.getByTestId("office-docx-unsaved")).toHaveClass(
+        "text-amber-700",
+        "dark:text-amber-300",
+      );
+      expect(screen.queryByText("Synced to file")).not.toBeInTheDocument();
+
+      const save = screen.getByRole("button", { name: "Save" });
+      fireEvent.blur(area);
+      fireEvent.click(save);
+
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByText("Synced to file")).toBeInTheDocument());
+      expect(screen.queryByTestId("office-docx-unsaved")).not.toBeInTheDocument();
+    });
+
+    it("keeps newer text typed during an in-flight save when the stale snapshot resolves", async () => {
+      let resolveSave!: (value: any) => void;
+      postMock.mockImplementationOnce(
+        () => new Promise((resolve) => { resolveSave = resolve; }),
+      );
+      render(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ format: "docx", file_path: "/data/office/r.docx", text: "Base" }}
+        />
+      );
+
+      const area = screen.getByDisplayValue("Base");
+      fireEvent.change(area, { target: { value: "First edit" } });
+      fireEvent.blur(area);
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+      expect(lastBody().data.content).toBe("First edit");
+
+      fireEvent.change(area, { target: { value: "Newer edit" } });
+      expect(screen.getByTestId("office-docx-unsaved")).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSave({
+          data: {
+            content: {
+              format: "docx",
+              file_path: "/data/office/r.docx",
+              text: "First edit",
+            },
+          },
+        });
+      });
+
+      expect(area).toHaveValue("Newer edit");
+      expect(screen.getByTestId("office-docx-unsaved")).toBeInTheDocument();
+      expect(screen.queryByText("Synced to file")).not.toBeInTheDocument();
+    });
+
+    it("keeps newer text and a pending agent update after a stale failure, then retries latest text", async () => {
+      let rejectSave!: (reason: any) => void;
+      postMock.mockImplementationOnce(
+        () => new Promise((_resolve, reject) => { rejectSave = reject; }),
+      );
+      const { rerender } = render(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ format: "docx", file_path: "/data/office/r.docx", text: "Base" }}
+        />
+      );
+
+      const area = screen.getByDisplayValue("Base");
+      fireEvent.change(area, { target: { value: "First edit" } });
+      fireEvent.blur(area);
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+
+      fireEvent.change(area, { target: { value: "Newer edit" } });
+      rerender(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ format: "docx", file_path: "/data/office/r.docx", text: "Agent edit" }}
+        />
+      );
+      expect(
+        screen.getByRole("button", { name: /agent updated this file/i }),
+      ).toBeInTheDocument();
+
+      await act(async () => {
+        rejectSave({ response: { data: { detail: "stale failure" } } });
+      });
+
+      expect(screen.getByDisplayValue("Newer edit")).toBeInTheDocument();
+      expect(screen.getByTestId("office-docx-unsaved")).toBeInTheDocument();
+      expect(screen.getByText("stale failure")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /agent updated this file/i }),
+      ).toBeInTheDocument();
+
+      postMock.mockResolvedValueOnce({
+        data: {
+          content: {
+            format: "docx",
+            file_path: "/data/office/r.docx",
+            text: "Newer edit",
+          },
+        },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(2));
+      expect(lastBody().data.content).toBe("Newer edit");
+      await waitFor(() =>
+        expect(screen.queryByTestId("office-docx-unsaved")).not.toBeInTheDocument(),
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /agent updated this file/i }),
+      );
+      expect(screen.getByDisplayValue("Agent edit")).toBeInTheDocument();
+    });
+
+    it("keeps edits dirty when a save response is unconfirmed, then retries successfully", async () => {
+      postMock.mockResolvedValueOnce({ data: {} });
+      render(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ format: "docx", file_path: "/data/office/r.docx", text: "Base" }}
+        />
+      );
+
+      const area = screen.getByDisplayValue("Base");
+      fireEvent.change(area, { target: { value: "Edited text" } });
+      fireEvent.blur(area);
+
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+      expect(area).toHaveValue("Edited text");
+      expect(screen.getByTestId("office-docx-unsaved")).toBeInTheDocument();
+      expect(screen.getByText("Save not confirmed")).toBeInTheDocument();
+      expect(screen.queryByText("Synced to file")).not.toBeInTheDocument();
+
+      const retry = screen.getByRole("button", { name: "Retry" });
+      expect(retry).toHaveClass("text-sm", "min-h-[36px]");
+      postMock.mockResolvedValueOnce({ data: { success: true } });
+      fireEvent.click(retry);
+
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(2));
+      expect(lastBody().data.content).toBe("Edited text");
+      await waitFor(() =>
+        expect(screen.queryByTestId("office-docx-unsaved")).not.toBeInTheDocument(),
+      );
+      expect(screen.getByText("Synced to file")).toBeInTheDocument();
+    });
+
+    it("keeps edits dirty when a save response explicitly indicates failure", async () => {
+      postMock.mockResolvedValueOnce({
+        data: {
+          success: false,
+          content: {
+            format: "docx",
+            file_path: "/data/office/r.docx",
+            text: "Base",
+          },
+        },
+      });
+      render(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ format: "docx", file_path: "/data/office/r.docx", text: "Base" }}
+        />
+      );
+
+      const area = screen.getByDisplayValue("Base");
+      fireEvent.change(area, { target: { value: "Edited text" } });
+      fireEvent.blur(area);
+
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+      expect(area).toHaveValue("Edited text");
+      expect(screen.getByTestId("office-docx-unsaved")).toBeInTheDocument();
+      expect(screen.getByText("Save failed")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     });
   });
 
