@@ -413,13 +413,23 @@ class WorkflowScheduler:
         )
 
     @staticmethod
-    async def _execute_job(workflow_id: str, input_data: Dict[str, Any] = None, authorized: bool = False):
+    async def _execute_job(
+        workflow_id: str,
+        input_data: Dict[str, Any] = None,
+        authorized: bool = False,
+        *,
+        _history_incomplete: bool = False,
+    ):
         """Internal job function to execute a workflow.
 
         R69: the schedule caller decides whether the scheduler may run critical
         definitions (steps or AutomationEngine nodes). Critical executions only
         fire when the scheduling user held WORKFLOW_MANAGE at schedule time —
         otherwise the fire is a no-op.
+
+        ``_history_incomplete`` is a persisted private warning marker for a
+        failed schedule-history write; it is accepted and ignored here and is
+        never forwarded to the workflow.
         """
         logger.info(f"Executing scheduled workflow: {workflow_id}")
 
@@ -944,6 +954,35 @@ class WorkflowScheduler:
                 next_run.isoformat() if next_run is not None else None),
         }
 
+    @staticmethod
+    def _history_incomplete(job: Any) -> bool:
+        kwargs = getattr(job, "kwargs", None)
+        return (
+            isinstance(kwargs, dict)
+            and kwargs.get("_history_incomplete") is True
+        )
+
+    def mark_workflow_schedule_history_incomplete(
+        self,
+        job_id: str,
+        workflow_id: str,
+        expected_scope: Optional[Dict[str, str]] = None,
+    ) -> None:
+        """Persist an audit-gap warning in private job kwargs only.
+
+        The job must pass the same frozen-scope workflow checks as the other
+        schedule controls. Only ``kwargs`` is changed, so args, input,
+        trigger, authority, paused state and next run stay untouched.
+        """
+        job, _, _, _ = self._load_controlled_job(
+            job_id, workflow_id, expected_scope)
+        if self._history_incomplete(job):
+            return
+        kwargs = getattr(job, "kwargs", None)
+        updated_kwargs = dict(kwargs) if isinstance(kwargs, dict) else {}
+        updated_kwargs["_history_incomplete"] = True
+        self.scheduler.modify_job(job_id, kwargs=updated_kwargs)
+
     def inspect_workflow_schedule_control(
         self, job_id: str, workflow_id: str,
     ) -> Dict[str, Any]:
@@ -952,7 +991,8 @@ class WorkflowScheduler:
             job_id, workflow_id)
         readback = self._schedule_readback(job)
         readback.update(
-            scope=scope, input_data=input_data, authorized=authorized)
+            scope=scope, input_data=input_data, authorized=authorized,
+            history_incomplete=self._history_incomplete(job))
         return readback
 
     def get_workflow_schedule(

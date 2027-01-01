@@ -5167,6 +5167,23 @@ def _schedule_control_http_error(exc: Any) -> HTTPException:
     })
 
 
+def _mark_schedule_history_gap(
+    scope: Dict[str, str], workflow_id: str, job_id: str, action: str,
+) -> None:
+    """Best effort persistent warning after a failed audit insert."""
+    try:
+        from ai.workflow_scheduler import workflow_scheduler
+
+        workflow_scheduler.mark_workflow_schedule_history_incomplete(
+            job_id, workflow_id, expected_scope=scope)
+    except Exception as exc:
+        logger.warning(
+            "Could not persist schedule history gap after %s for workflow %s "
+            "job %s: %s",
+            action, workflow_id, job_id, exc,
+        )
+
+
 def _record_schedule_history_event(
     scope: Dict[str, str], workflow_id: str, job_id: str, action: str,
 ) -> bool:
@@ -5187,6 +5204,7 @@ def _record_schedule_history_event(
             "Schedule history unavailable after %s for workflow %s job %s",
             action, workflow_id, job_id,
         )
+        _mark_schedule_history_gap(scope, workflow_id, job_id, action)
         return True
     return False
 
@@ -5384,7 +5402,10 @@ async def get_workflow_schedule_state(
             status_code=503, detail="Scheduler store unavailable") from exc
     if info["scope"] != _caller_frozen_scope(user):
         raise HTTPException(status_code=404, detail="Schedule not found")
-    return _schedule_control_public(info)
+    response = _schedule_control_public(info)
+    if info.get("history_incomplete") is True:
+        response["history_unavailable"] = True
+    return response
 
 
 @router.get("/workflows/{workflow_id}/schedule/{job_id}/history")
