@@ -2240,6 +2240,15 @@ _OTHER_SOURCE_GENERIC = (
 _OTHER_SOURCE_RE_CACHE: Optional[re.Pattern] = None
 _CATALOG_SOURCE_RE_CACHE: Optional[re.Pattern] = None
 
+#: Catalog aliases that are also ordinary page words. A direct `get`/`pull`
+#: aimed at one of these alone ("get calendar dates") describes PAGE CONTENT,
+#: not a request for the connected integration; explicit service names
+#: ("Google Calendar", "Salesforce") still count as a second source.
+_GENERIC_DIRECT_SOURCE_ALIASES = frozenset({
+    "calendar", "drive", "crm", "mail", "chat", "books", "inventory",
+    "search", "fetch", "memory", "documents", "datasets",
+})
+
 
 def _shared_source_terms() -> set:
     """Source names from the planner's shared catalog/service vocabulary."""
@@ -2266,7 +2275,7 @@ def _shared_source_terms() -> set:
     return out
 
 
-def _shared_source_alternation() -> str:
+def _shared_source_alternation(include_generic_aliases: bool = True) -> str:
     variants = set()
     for term in _shared_source_terms():
         parts = [p for p in re.split(r"[_\-\s]+", term) if p]
@@ -2274,10 +2283,17 @@ def _shared_source_alternation() -> str:
             continue
         spellings = [parts, parts[1:]] if len(parts) > 1 else [parts]
         for chosen in spellings:
-            if chosen:
-                variants.add(" ".join(chosen))
-                variants.add("".join(chosen))
-        variants.add(term)
+            if not chosen:
+                continue
+            if (not include_generic_aliases and all(
+                    part in _GENERIC_DIRECT_SOURCE_ALIASES
+                    for part in chosen)):
+                continue
+            variants.add(" ".join(chosen))
+            variants.add("".join(chosen))
+        if (include_generic_aliases or not all(
+                part in _GENERIC_DIRECT_SOURCE_ALIASES for part in parts)):
+            variants.add(term)
     return "|".join(
         r"\s+".join(re.escape(part) for part in variant.split())
         for variant in sorted(variants, key=len, reverse=True)
@@ -2314,6 +2330,8 @@ def _catalog_source_mention_re() -> re.Pattern:
     global _CATALOG_SOURCE_RE_CACHE  # noqa: PLW0603
     if _CATALOG_SOURCE_RE_CACHE is None:
         catalog = _shared_source_alternation()
+        direct_catalog = _shared_source_alternation(
+            include_generic_aliases=False)
         evidence = (
             r"(?:in|from|on|inside|within|via|using|with|against|through|"
             r"across|into|to|at)\s+"
@@ -2340,6 +2358,15 @@ def _catalog_source_mention_re() -> re.Pattern:
             r"compare|combine|read|summari[sz]e|draw\s+on)\s+"
             r"(?:(?:my|our|your|their|connected)\s+)?(?:"
             + catalog
+            + r")\b"
+            # Direct get/pull aimed at an explicit service name ("get
+            # Salesforce opportunities", "pull WorkDrive files") is a
+            # second-source request. Restricted to non-generic service
+            # names so descriptive page wording ("get calendar dates")
+            # stays page content, not Google Calendar.
+            r"|\b(?:get|pull)\s+"
+            r"(?:(?:the|my|our|your|their|connected)\s+)?(?:"
+            + direct_catalog
             + r")\b"
         )
         _CATALOG_SOURCE_RE_CACHE = re.compile(pattern, re.IGNORECASE)

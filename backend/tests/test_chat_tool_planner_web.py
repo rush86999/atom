@@ -1325,6 +1325,69 @@ def test_real_mixed_source_requests_survive_catalog_evidence_check():
         assert _explicit_single_public_page_only_url(prompt) is None, prompt
 
 
+@pytest.mark.parametrize("verb", ["get", "pull"])
+def test_direct_get_or_pull_service_in_mixed_page_request_is_not_page_scope(
+        verb):
+    from core.chat_tool_planner import (
+        _explicit_single_public_page_only_url,
+        _requests_other_source,
+    )
+
+    prompt = (
+        f"Read {TERMS_PAGE} and {verb} Salesforce opportunities. "
+        "Use only that page for public claims."
+    )
+    assert _requests_other_source(prompt), prompt
+    assert _explicit_single_public_page_only_url(prompt) is None, prompt
+
+
+@pytest.mark.parametrize("verb", ["get", "pull"])
+def test_page_only_get_or_pull_descriptive_calendar_wording_stays_page_only(
+        verb):
+    from core.chat_tool_planner import (
+        _explicit_single_public_page_only_url,
+        _requests_other_source,
+    )
+
+    page = "https://example.org/events"
+    for prompt in (
+        f"Read {page} and {verb} calendar dates. Use only that page.",
+        f"Read {page} and {verb} the calendar dates. Use only that page.",
+    ):
+        assert not _requests_other_source(prompt), prompt
+        assert _explicit_single_public_page_only_url(prompt) == page, prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verb", ["get", "pull"])
+async def test_direct_get_or_pull_mixed_prompt_matches_unscoped_baseline(
+        verb):
+    from core.chat_tool_planner import plan_tool_use
+
+    prompt = (
+        f"Read {TERMS_PAGE} and {verb} Salesforce opportunities. "
+        "Use only that page for public claims."
+    )
+    proposal = ToolPlan(
+        use_tool=True, service="salesforce", intent="search",
+        query="opportunities", reason="Salesforce lookup")
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=proposal)
+    with patch("core.chat_tool_planner.get_connected_services",
+               return_value=["salesforce"]), \
+         patch("core.chat_tool_planner."
+               "_apply_explicit_single_public_page_scope",
+               new=lambda plan, message: plan):
+        baseline = await plan_tool_use(prompt, [], "user-1", llm)
+    plan = await _plan_with_proposal(
+        proposal, prompt=prompt, connected=["salesforce"])
+    assert baseline is not None and baseline.use_tool
+    assert plan is not None and plan.use_tool
+    assert (plan.service, plan.intent, plan.query) == (
+        baseline.service, baseline.intent, baseline.query)
+    assert plan.service != "web_fetch"
+
+
 # ── explicit single-page scope through executor ─────────────────────────
 
 
