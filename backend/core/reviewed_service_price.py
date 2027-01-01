@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 from core.artifact_teaching import evaluate_lesson_context
 from core.conversation_learning import normalize_email_source_binding
-from core.student_learning_service import get_agent_lessons
+from core.student_learning_service import MAX_LOG_ENTRIES, get_agent_lessons
 from core.employee_work_requests import QuoteLine
 
 _EMAIL_THREAD_SCOPE = "email_canvas_workspace"
@@ -102,6 +102,7 @@ def resolve_reviewed_service_price(
     lessons = get_agent_lessons(
         db,
         agent_id,
+        limit=MAX_LOG_ENTRIES,
         include_workspace=False,
         include_context_bound=True,
     )

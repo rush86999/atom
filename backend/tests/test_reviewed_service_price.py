@@ -3,6 +3,7 @@ from decimal import Decimal
 import pytest
 
 from core import reviewed_service_price as service
+from core.student_learning_service import MAX_LOG_ENTRIES
 from core.employee_work_requests import QuoteLine
 
 
@@ -105,7 +106,7 @@ def test_resolves_reviewed_email_price_with_provenance(monkeypatch):
     assert calls["get"] == (
         "db",
         "agent-1",
-        {"include_workspace": False, "include_context_bound": True},
+        {"limit": MAX_LOG_ENTRIES, "include_workspace": False, "include_context_bound": True},
     )
     assert result == {
         "line_item": {
@@ -276,3 +277,24 @@ def test_reviewed_price_window_uses_utc_instants(
         effective_from=start, effective_to=end)
     _install(monkeypatch, [lesson])
     assert (_resolve(now=now) is not None) is eligible
+
+
+def test_older_applicable_price_survives_unrelated_new_lessons(monkeypatch):
+    from core.student_learning_service import WORK_TIME_LESSON_LIMIT
+
+    unrelated = [_lesson() for _ in range(WORK_TIME_LESSON_LIMIT + 1)]
+    for lesson in unrelated:
+        lesson["details"]["conversation_learning"]["context"]["qualification"] = "other"
+    retained = [*unrelated, _lesson()]
+
+    def recent_lessons(_db, _agent_id, *, limit=WORK_TIME_LESSON_LIMIT, **_kwargs):
+        return retained[:limit]
+
+    monkeypatch.setattr(service, "get_agent_lessons", recent_lessons)
+    assert _resolve() is not None
+    conflict = _lesson()
+    conflict["id"] = "lesson-conflict"
+    conflict["details"]["conversation_learning"]["commercial_terms"][
+        "service_unit_price"]["value"] = "100.00"
+    retained.append(conflict)
+    assert _resolve() is None

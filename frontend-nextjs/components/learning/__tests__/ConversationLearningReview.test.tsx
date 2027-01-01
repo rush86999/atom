@@ -727,7 +727,7 @@ describe("ConversationLearningReview", () => {
         context: {
           customer: "Acme", qualification: "enterprise",
           effective_from: "2026-06-01T14:00:00Z",
-          effective_to: "2027-06-01",
+          effective_to: "2026-06-01T17:00:00Z",
         },
       },
       commercial_terms: savedTerms,
@@ -759,7 +759,7 @@ describe("ConversationLearningReview", () => {
     render(<ConversationLearningReview threadId="thread-1" reviewer="owner" />);
 
     expect(await screen.findByTestId("learning-term-service-unit-price")).toHaveTextContent(
-      "125.00 USD per hour · effective 2026-06-01 to 2027-06-01 (UTC)"
+      "125.00 USD per hour · effective 2026-06-01 to 2026-06-01 (UTC)"
     );
     expect(screen.getByTestId("learning-email-source-binding")).toHaveTextContent(
       citation.excerpt
@@ -802,8 +802,9 @@ describe("ConversationLearningReview", () => {
     const from = screen.getByTestId("learning-edit-terms-service-unit-price-effective-from");
     const to = screen.getByTestId("learning-edit-terms-service-unit-price-effective-to");
     expect(from).toHaveValue("2026-06-01");
-    expect(to).toHaveValue("2027-06-01");
-    fireEvent.change(to, { target: { value: "2026-06-01" } });
+    expect(to).toHaveValue("2026-06-01");
+    expect(saveButton).toBeEnabled();
+    fireEvent.change(to, { target: { value: "2026-05-31" } });
     expect(saveButton).toBeDisabled();
     fireEvent.change(to, { target: { value: "" } });
     expect(saveButton).toBeEnabled();

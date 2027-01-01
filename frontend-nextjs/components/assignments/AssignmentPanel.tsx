@@ -3729,11 +3729,28 @@ export function AssignmentPanel({
   const quoteFormulaIncomplete = formulaIncomplete && !inventoryQuantityChosen;
   const catalogQuoteFormulaScopeHint = catalogQuoteFormulaScopeAvailable
     && !formulaFieldsTouched;
+  const publicResearchEligible = startDraft.employeeDecides
+    && !startDraft.discover
+    && !connectedRead
+    && !selectedCorrectsRunId
+    && employeeSourceKeys.length === 0
+    && !hasStaleSelectedSources;
+  const publicResearchActive = publicResearchEligible
+    && startDraft.requestPublicTerms;
+  const reviewedServiceRateEligible = startDraft.employeeDecides
+    && !startDraft.discover
+    && !connectedRead
+    && employeeSourceKeys.length === 0
+    && !hasStaleSelectedSources
+    && !selectedCorrectsRunId
+    && !publicResearchActive;
+  const reviewedServiceRateActive =
+    reviewedServiceRateEligible && reviewedServiceRateEnabled;
   const requestedOutput = !employeeInventoryQuantityChosen
     && (
       startDraft.deliverableKind === "document"
       || startDraft.deliverableKind === "presentation"
-      || (catalogQuoteActive
+      || ((catalogQuoteActive || reviewedServiceRateActive)
         && startDraft.deliverableKind === "document_reply")
     )
       ? startDraft.deliverableKind
@@ -3880,23 +3897,6 @@ export function AssignmentPanel({
     input.scrollIntoView?.({ block: "center" });
   }, [artifactContentError, busy]);
 
-  const publicResearchEligible = startDraft.employeeDecides
-    && !startDraft.discover
-    && !connectedRead
-    && !selectedCorrectsRunId
-    && employeeSourceKeys.length === 0
-    && !hasStaleSelectedSources;
-  const publicResearchActive = publicResearchEligible
-    && startDraft.requestPublicTerms;
-  const reviewedServiceRateEligible = startDraft.employeeDecides
-    && !startDraft.discover
-    && !connectedRead
-    && employeeSourceKeys.length === 0
-    && !hasStaleSelectedSources
-    && !selectedCorrectsRunId
-    && !publicResearchActive;
-  const reviewedServiceRateActive =
-    reviewedServiceRateEligible && reviewedServiceRateEnabled;
   const guidedQuoteTermsActive = catalogQuoteActive || reviewedServiceRateActive;
   const guidedQuoteTermsMixed = guidedQuoteTermsActive && catalogQuoteTermsMixed;
   const reviewedServiceRateLine = requesterQuoteLines.length === 1

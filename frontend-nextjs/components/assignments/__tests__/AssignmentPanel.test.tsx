@@ -12836,6 +12836,9 @@ test("reviewed service rate sends its service line ID as qualification with zero
   fireEvent.change(screen.getByTestId("assignment-reviewed-service-customer"), {
     target: { value: " Customer A " },
   });
+  fireEvent.change(screen.getByTestId("assignment-email-audience-input"), {
+    target: { value: "customer" },
+  });
   expect(screen.getByTestId("assignment-task-scope-input"))
     .toBeInTheDocument();
 
@@ -12872,7 +12875,7 @@ test("reviewed service rate sends its service line ID as qualification with zero
   expect(body).not.toHaveProperty("sources");
   expect(body).not.toHaveProperty("source_scope");
   expect(body).not.toHaveProperty("authorized_actions");
-  expect(body.task_context).toEqual({ qualification: "SERVICE-42", customer: "Customer A" });
+  expect(body.task_context).toEqual({ qualification: "SERVICE-42", customer: "Customer A", audience: "customer" });
   expect(body.quote_lines).toEqual([{
     item_id: "SERVICE-42",
     quantity: "3",

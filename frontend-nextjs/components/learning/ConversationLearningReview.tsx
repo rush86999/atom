@@ -442,6 +442,19 @@ function effectiveDateInputValue(value: unknown): string {
     ? "" : parsed.toISOString().slice(0, 10);
 }
 
+function effectiveDateInstant(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!text) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const parsed = Date.parse(`${text}T00:00:00.000Z`);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(text)) return null;
+  const parsed = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text : `${text}Z`);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
 function setEffectiveDates(
   target: Record<string, unknown>,
   effectiveFrom: string,
@@ -478,8 +491,10 @@ function serviceUnitPriceError(
   const entry = form?.service_unit_price;
   const effectiveFrom = (options.effectiveFrom || "").trim();
   const effectiveTo = (options.effectiveTo || "").trim();
+  const fromInstant = effectiveDateInstant(effectiveFrom);
+  const toInstant = effectiveDateInstant(effectiveTo);
   if (options.emailBound && effectiveFrom && effectiveTo
-      && effectiveFrom >= effectiveTo) {
+      && (fromInstant === null || toInstant === null || fromInstant >= toInstant)) {
     return "Effective-to date must be after effective-from date.";
   }
   if (!entry || !serviceUnitPriceEntered(form)) return null;
@@ -1666,12 +1681,17 @@ function ScopedConversationLearningReview({
     effectiveFrom: draft.effectiveFrom,
     effectiveTo: draft.effectiveTo,
   });
+  const editedRateContext = editDraft
+    ? contextWithDraft(review?.where_it_applies.context ?? {}, editDraft, "set")
+    : {};
   const editServicePriceError = editDraft
     ? serviceUnitPriceError(editDraft.commercialTerms, {
         emailBound: reviewEmailBound,
         qualification: editDraft.qualification,
-        effectiveFrom: editDraft.effectiveFrom,
-        effectiveTo: editDraft.effectiveTo,
+        effectiveFrom: typeof editedRateContext.effective_from === "string"
+          ? editedRateContext.effective_from : "",
+        effectiveTo: typeof editedRateContext.effective_to === "string"
+          ? editedRateContext.effective_to : "",
       })
     : null;
 
