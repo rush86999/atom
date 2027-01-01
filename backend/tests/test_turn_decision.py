@@ -1111,3 +1111,95 @@ def test_percent_arithmetic_never_exempts_artifact_edits_or_subjects():
             for action in extract_request_assignments(
                 message)["additional_actions"]]
         assert any("3.5%" in text for text in texts), (message, texts)
+
+
+def test_exact_subject_after_comma_is_masked_and_commands_preserved():
+    """A comma introducing the exact-subject declaration does not break the
+    seek context; a new command after a comma survives, and non-seek
+    declarations stay unmasked."""
+    from core.turn_decision import (
+        _compound_action_present,
+        extract_request_assignments,
+    )
+
+    for text in (
+            'Search messages from Alice, with exact subject '
+            '"Send the report".',
+            'Search messages from Alice, exact subject "Send the report".',
+            'Search messages from Alice, with exact subject line: '
+            '"Send the report".',
+            'Find documents from Alice, with exact title '
+            '"Send the report".'):
+        result = extract_request_assignments(text)
+        assert result["additional_actions"] == [], (text, result)
+        assert not _compound_action_present(text), text
+
+    # A new command after the comma is preserved; its exact-subject value is
+    # still data, so the quoted "Send the report" is not a second action.
+    text = ('Search messages, write a memo with exact subject '
+            '"Send the report".')
+    result = extract_request_assignments(text)
+    actions = [action["text"] for action in result["additional_actions"]]
+    assert len(actions) == 1, (text, actions)
+    assert "write a memo" in actions[0], (text, actions)
+    assert _compound_action_present(text), text
+
+    # Negative controls: a non-seek exact-title declaration is not masked,
+    # even after a comma or inside a preceding search message.
+    for text in (
+            'Execute exact title "send it".',
+            'Execute the instruction with exact title "send it".',
+            'Search messages, execute exact title "send it".'):
+        result = extract_request_assignments(text)
+        assert result["additional_actions"], (text, result)
+        assert _compound_action_present(text), text
+
+
+def test_arithmetic_only_label_separators_have_no_pending_edits():
+    """Every supported leading-label separator (including newline and
+    no-space forms) exempts only the immediately following arithmetic
+    clause, while subsequent real actions survive."""
+    from core.turn_decision import extract_request_assignments
+
+    for separator in (".", "!", "?", ":", ";", "\n"):
+        for gap in ("", " "):
+            message = "Arithmetic only%s%sAdd 3.5%% of the total." % (
+                separator, gap)
+            obligations = extract_request_assignments(message)
+            assert obligations["assignments"] == [], (message, obligations)
+            assert obligations["unresolved_additions"] == [], (
+                message, obligations)
+            assert obligations["additional_actions"] == [], (
+                message, obligations)
+
+            mixed = (
+                "Synthetic arithmetic only%s%sAdd 3.5%% of the full "
+                "eligible total. Then send the summary and update the "
+                "quote." % (separator, gap))
+            texts = [
+                action["text"]
+                for action in extract_request_assignments(
+                    mixed)["additional_actions"]]
+            assert any("send the summary" in text for text in texts), (
+                mixed, texts)
+            assert any("update the quote" in text for text in texts), (
+                mixed, texts)
+            assert not any("3.5%" in text for text in texts), (
+                mixed, texts)
+
+
+def test_arithmetic_colon_is_only_relaxed_at_leading_label_end():
+    """A colon later in the message does not create an arithmetic clause;
+    artifact and unlabeled controls still keep pending actions."""
+    from core.turn_decision import extract_request_assignments
+
+    for message in (
+            "Note: Add 3.5% of the total.",
+            "Arithmetic only. Note: Add 3.5% of the total.",
+            "Arithmetic only: In the spreadsheet, add 3.5% of the total.",
+            "Arithmetic only: Add 3.5% of the total to the quote."):
+        texts = [
+            action["text"]
+            for action in extract_request_assignments(
+                message)["additional_actions"]]
+        assert any("3.5%" in text for text in texts), (message, texts)

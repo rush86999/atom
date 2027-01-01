@@ -491,18 +491,27 @@ _CHAT_DELIVERY_ONLY_RE = re.compile(
 # threshold-percentage operation. Any edit target or extra coordination
 # keeps the clause a real action.
 _ARITHMETIC_ONLY_LABEL_RE = re.compile(
-    r"^\s*(?:synthetic\s+)?arithmetic\s+only\s*(?:[.!?:;]\s*|\n|$)",
+    r"^\s*(?:synthetic\s+)?arithmetic\s+only\s*(?:[.!?:;]\s*|\n\s*|$)",
     re.IGNORECASE,
 )
-_ARITHMETIC_PERCENT_CLAUSE_RE = re.compile(
-    r"(?:^|(?<=[.!?][ \t\r\n]))[ \t\r\n]*"
+_ARITHMETIC_PERCENT_CLAUSE_BODY = (
     r"(?:at\s+(?:(?:[a-z]{3}|[$€£¥₹])\s*)?"
     r"\d+(?:\.\d+)?\s+inclusive\s+and\s+above\s+)?"
     r"add\s+\d+(?:\.\d+)?%\s+of\s+"
     r"(?:the\s+)?(?:full\s+)?(?:eligible\s+)?(?:total|amount)\b"
-    r"(?=[ \t\r\n]*(?:[.!?](?=[ \t\r\n]|\Z)|\Z))",
+    r"(?=[ \t\r\n]*(?:[.!?](?=[ \t\r\n]|\Z)|\Z))"
+)
+_ARITHMETIC_PERCENT_CLAUSE_RE = re.compile(
+    r"(?:^|(?<=[.!?][ \t\r\n]))[ \t\r\n]*"
+    + _ARITHMETIC_PERCENT_CLAUSE_BODY,
     re.IGNORECASE,
 )
+# The clause immediately after the leading label is matched AT the label's
+# actual end offset: this supports every label separator (including colon,
+# semicolon, newline and no-space forms) without relaxing clause starts to a
+# general colon rule.
+_ARITHMETIC_PERCENT_AT_LABEL_RE = re.compile(
+    _ARITHMETIC_PERCENT_CLAUSE_BODY, re.IGNORECASE)
 
 # "Chat draft only." and "Draft in chat only." are standalone delivery
 # labels, not source requests. Keep the same clause boundaries and tight
@@ -1529,6 +1538,20 @@ _QUOTED_SEARCH_CLAUSE_BREAK_RE = re.compile(
     r"[.!?;,\n]|\b(?:and|but|then|however|instead|rather|or|nor)\b",
     re.IGNORECASE,
 )
+# A comma may introduce the exact-subject/title declaration itself ("Search
+# messages from Alice, with exact subject ..." / "... Alice, exact subject
+# ...") without starting a new clause. Only that tight attachment looks back
+# across the comma; a new command after a comma remains a separate clause.
+_QUOTED_SEARCH_COMMA_ATTACHMENT_RE = re.compile(
+    r"^\s*(?:with\s+)?$", re.IGNORECASE)
+# An authoring command's exact-subject/title metadata is also data ("write a
+# memo with exact subject ..."), while the authoring command itself remains a
+# real action.
+_QUOTED_SEARCH_AUTHORING_PREFIX_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:write|draft|compose|create|generate)\b"
+    r"[^.!?;:,\n]*\bwith\s*$",
+    re.IGNORECASE,
+)
 
 
 def _quoted_search_literal_spans(text: str) -> List[Tuple[int, int]]:
@@ -1539,7 +1562,19 @@ def _quoted_search_literal_spans(text: str) -> List[Tuple[int, int]]:
         prefix = raw[:match.start()]
         breaks = list(_QUOTED_SEARCH_CLAUSE_BREAK_RE.finditer(prefix))
         clause_prefix = prefix[breaks[-1].end():] if breaks else prefix
-        if _looks_seek_shaped(clause_prefix):
+        masked = bool(
+            _looks_seek_shaped(clause_prefix)
+            or _QUOTED_SEARCH_AUTHORING_PREFIX_RE.match(clause_prefix))
+        if not masked and breaks and breaks[-1].group(0) == ",":
+            tail = prefix[breaks[-1].end():]
+            if _QUOTED_SEARCH_COMMA_ATTACHMENT_RE.fullmatch(tail):
+                earlier = prefix[:breaks[-1].start()]
+                earlier_breaks = breaks[:-1]
+                earlier_clause = (
+                    earlier[earlier_breaks[-1].end():]
+                    if earlier_breaks else earlier)
+                masked = _looks_seek_shaped(earlier_clause)
+        if masked:
             spans.append(
                 (int(match.start("literal")), int(match.end("literal"))))
     return spans
@@ -2452,10 +2487,16 @@ def extract_request_assignments(
         match.span()
         for pattern in (_CHAT_DELIVERY_ONLY_RE, _CHAT_DRAFT_ONLY_RE)
         for match in pattern.finditer(text)]
-    arithmetic_spans = (
-        [match.span()
-         for match in _ARITHMETIC_PERCENT_CLAUSE_RE.finditer(text)]
-        if _ARITHMETIC_ONLY_LABEL_RE.match(text) else [])
+    arithmetic_spans: List[Tuple[int, int]] = []
+    arithmetic_label = _ARITHMETIC_ONLY_LABEL_RE.match(text)
+    if arithmetic_label:
+        arithmetic_spans.extend(
+            match.span()
+            for match in _ARITHMETIC_PERCENT_CLAUSE_RE.finditer(text))
+        arithmetic_at_label = _ARITHMETIC_PERCENT_AT_LABEL_RE.match(
+            text, arithmetic_label.end())
+        if arithmetic_at_label:
+            arithmetic_spans.append(arithmetic_at_label.span())
     # Pre-scan clause boundaries and negative cues ONCE; per-action
     # negation checks advance cursors instead of rescanning the full prefix.
     reset_ends = [m.end() for m in negation_reset_re.finditer(action_text)]
