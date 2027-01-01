@@ -2683,7 +2683,7 @@ def test_reviewed_rate_quote_terms(terms, expected_tax):
 
     snapshot = {"terms": {"currency": "USD", "freight": "0", **terms}}
     calculation, receipt = _reviewed_service_price_terms(
-        snapshot, context={}, quote_currency="USD",
+        snapshot, context={}, quote_currency="USD", now="2027-01-01T00:00:00Z",
     )
     assert calculation == {
         "currency": "USD", "freight": "0", "tax": expected_tax,
@@ -2697,6 +2697,9 @@ def test_reviewed_rate_quote_terms(terms, expected_tax):
     {"currency": "CAD", "freight": "0", "tax_basis": "none"},
     {"currency": "USD", "freight": "0", "tax_basis": "none", "tax_rate": "0.13"},
     {"currency": "USD", "freight": "0", "tax_basis": "none", "gross_margin": "0.1"},
+    {"currency": "USD", "freight": "0", "tax_basis": "rate"},
+    {"currency": "USD", "freight": "0", "tax_basis": {"value": "amount"},
+     "tax_amount": "12.50"},
 ])
 def test_reviewed_rate_quote_terms_reject_missing_or_conflicting_inputs(terms):
     from fastapi import HTTPException
@@ -2704,6 +2707,6 @@ def test_reviewed_rate_quote_terms_reject_missing_or_conflicting_inputs(terms):
 
     with pytest.raises(HTTPException) as caught:
         _reviewed_service_price_terms(
-            {"terms": terms}, context={}, quote_currency="USD",
+            {"terms": terms}, context={}, quote_currency="USD", now="2027-01-01T00:00:00Z",
         )
     assert caught.value.status_code == 422

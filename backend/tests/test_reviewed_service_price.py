@@ -51,9 +51,12 @@ def _lesson():
             },
         },
         "email_source_binding": {
-            "message_id": "message-1",
-            "thread_id": "thread-1",
-            "revision": 2,
+            "source_revision": "source-revision-2",
+            "citations": [{
+                "message_id": "message-1",
+                "revision": "message-revision-2",
+                "excerpt": "The approved hourly service rate is CAD 85.00.",
+            }],
         },
         "screened_email_statement": {
             "message_id": "message-1",
@@ -183,6 +186,16 @@ def _owner_alias(lesson):
         pytest.param(lambda lesson: lesson["details"]["conversation_learning"].update(commercial_terms={"rate": "85.00", "rate_basis": "rate", "unit": "hour", "currency": "CAD"}), id="flat-terms-not-reviewed-shape"),
         pytest.param(lambda lesson: lesson["details"]["conversation_learning"].pop("email_source_binding"), id="missing-binding"),
         pytest.param(lambda lesson: lesson["details"]["conversation_learning"].update(email_source_binding={}), id="empty-binding"),
+        pytest.param(
+            lambda lesson: lesson["details"]["conversation_learning"][
+                "email_source_binding"].pop("source_revision"),
+            id="binding-without-source-revision",
+        ),
+        pytest.param(
+            lambda lesson: lesson["details"]["conversation_learning"][
+                "email_source_binding"].update(citations=[]),
+            id="binding-without-citations",
+        ),
     ],
 )
 def test_rejects_non_matching_or_invented_shapes(monkeypatch, mutate):

@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
 from core.artifact_teaching import evaluate_lesson_context
+from core.conversation_learning import normalize_email_source_binding
 from core.student_learning_service import get_agent_lessons
 from core.employee_work_requests import QuoteLine
 
@@ -113,8 +114,12 @@ def resolve_reviewed_service_price(
         if rate is None:
             continue
 
-        binding = learning.get("email_source_binding")
-        if not isinstance(binding, Mapping) or not binding:
+        try:
+            binding = normalize_email_source_binding(
+                learning.get("email_source_binding"))
+        except ValueError:
+            continue
+        if not binding:
             continue
 
         evaluation = evaluate_lesson_context(

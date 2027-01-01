@@ -5001,7 +5001,8 @@ async def _prepare_employee_objective(body, current_user, db):
                 "service price currency")
         reviewed_calculation_terms, reviewed_term_receipt = (
             _reviewed_service_price_terms(
-                teaching, context=context, quote_currency=reviewed_currency))
+                teaching, context=context, quote_currency=reviewed_currency,
+                now=teaching_now))
         reviewed_calculation.update(reviewed_calculation_terms)
         if requested_reply:
             reviewed_artifact_path = allocate_output_path(
@@ -5425,7 +5426,7 @@ def _raise_reviewed_service_price_terms(message):
     )
 
 
-def _reviewed_service_price_terms(teaching, *, context, quote_currency):
+def _reviewed_service_price_terms(teaching, *, context, quote_currency, now):
     """Resolve accepted currency, freight and tax terms for the quote."""
     from decimal import Decimal, InvalidOperation
     from core.employee_money_terms import (
@@ -5456,7 +5457,7 @@ def _reviewed_service_price_terms(teaching, *, context, quote_currency):
     assignment.setdefault("teaching_snapshot", teaching)
     assignment.setdefault("facts", [])
     facts = list(assignment.get("facts") or [])
-    now = datetime.now(timezone.utc)
+    now = datetime.fromisoformat(now)
     by_role = {}
     roles = {
         ROLE_CURRENCY, ROLE_FREIGHT_AMOUNT, ROLE_TAX_AMOUNT,
@@ -5469,11 +5470,13 @@ def _reviewed_service_price_terms(teaching, *, context, quote_currency):
             role = role_for_record(record, str(term_id))
             if role not in roles:
                 continue
-            if str(term_id) == "tax_basis" and role == ROLE_TAX_EXEMPTION:
-                selector = record.get("value", raw)
-                if selector in ("rate", "amount"):
-                    tax_selectors.add(selector)
-                    continue
+            if term_id == "tax_basis" and record.get("value", raw) in ("rate", "amount"):
+                # Plain requester selectors corroborate a resolved tax term.
+                # Structured records must establish real authority.
+                if record:
+                    fail("reviewed service price requires a resolved tax term")
+                tax_selectors.add(raw)
+                continue
             term = resolve_accepted_term(
                 term_id, teaching=teaching, facts=facts,
                 assignment=assignment, now=now)
@@ -5538,9 +5541,7 @@ def _reviewed_service_price_terms(teaching, *, context, quote_currency):
         selector = (
             "none" if value is True else
             value.strip().lower() if isinstance(value, str) else None)
-        if selector in ("rate", "amount"):
-            modes.add(selector)
-        elif selector in ("none", "exempt", "exemption"):
+        if selector in ("none", "exempt", "exemption"):
             modes.add("none")
             exemptions.append(term)
         else:
