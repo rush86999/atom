@@ -1026,3 +1026,163 @@ async def test_provider_and_default_off_paths_unchanged(monkeypatch):
     resolve.assert_not_called()
     get.assert_not_called()
     assert "web_search:" in _catalog_line([], f"read {APPROVED_PAGE}")
+
+
+# ── explicit single public-page-only scope ──────────────────────────────
+
+TERMS_PAGE = "https://example.org/terms"
+PAGE_ONLY_PROMPT = (
+    f"Read this public page {TERMS_PAGE} and report conditions. "
+    "Use only that page. If unavailable say so."
+)
+SYNTHETIC_PAGE_PROMPT = (
+    f"Read this public page {TERMS_PAGE} and list four services. "
+    "Use only that page. Cite the source URL. If unavailable say so. "
+    "Do not submit forms or contact anyone."
+)
+
+
+def _memory_plan():
+    return ToolPlan(
+        use_tool=True, service="memory", intent="search",
+        query="internal policy docs", reason="workspace lookup")
+
+
+async def _plan_with_proposal(proposal, prompt=PAGE_ONLY_PROMPT,
+                              connected=None):
+    from core.chat_tool_planner import plan_tool_use
+
+    llm = MagicMock()
+    llm.generate_structured_response = AsyncMock(return_value=proposal)
+    with patch("core.chat_tool_planner.get_connected_services",
+               return_value=["memory"] if connected is None else connected):
+        return await plan_tool_use(prompt, [], "user-1", llm)
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_only_forces_exact_web_fetch_with_provider():
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.use_tool
+    assert plan.service == "web_fetch" and plan.intent == "search"
+    assert plan.query == TERMS_PAGE
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_only_uses_existing_approved_page(monkeypatch):
+    _enable_approved_pages(monkeypatch, [TERMS_PAGE])
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.use_tool
+    assert plan.service == "web_fetch" and plan.intent == "search"
+    assert plan.query == TERMS_PAGE
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_only_declines_unavailable_page(monkeypatch):
+    _enable_approved_pages(monkeypatch, ["https://example.com/about"])
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.use_tool is False
+    assert plan.service is None and plan.query is None
+    assert plan.reason and "web_fetch" in plan.reason
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_only_declines_without_any_provider(monkeypatch):
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.delenv("ATOM_PUBLIC_PAGE_URLS", raising=False)
+    plan = await _plan_with_proposal(_memory_plan())
+    assert plan is not None and plan.use_tool is False
+    assert plan.reason and "web_fetch" in plan.reason
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_scope_preserves_negated_mixed_and_nonread():
+    from core.chat_tool_planner import (
+        _explicit_single_public_page_only_url,
+        plan_tool_use,
+    )
+
+    mixed_internal_docs_prompt = (
+        f"Read {TERMS_PAGE} and check our internal docs for conflicts. "
+        "Use only that page for the page wording.")
+    prompts = [
+        # Negative read: the page is mentioned, not requested for reading.
+        f"Do not read {TERMS_PAGE}. Use only that page as a citation.",
+        # Negated exclusivity (and a mixed workspace request).
+        (f"Read {TERMS_PAGE} and report conditions, but don't use only "
+         "that page; also search my workspace."),
+        # Mixed workspace + web: page scope must not swallow workspace work.
+        (f"Read {TERMS_PAGE} and search my workspace for related policy. "
+         "Use only that page for the terms."),
+        mixed_internal_docs_prompt,
+        # Drafting / translating tasks with a generic URL mention.
+        (f"Draft an email mentioning {TERMS_PAGE}. "
+         "Use only that page as a style reference."),
+        (f"Translate the page at {TERMS_PAGE} into French using only that page."),
+        (f"Include {TERMS_PAGE} in the draft footer. Use only that page."),
+        # More than one URL is not a single-page scope.
+        (f"Read {TERMS_PAGE} and summarize https://example.org/privacy. "
+         "Use only that page."),
+    ]
+
+    async def _baseline_plan(prompt):
+        llm = MagicMock()
+        llm.generate_structured_response = AsyncMock(return_value=_memory_plan())
+        with patch("core.chat_tool_planner.get_connected_services",
+                   return_value=["memory"]), \
+             patch("core.chat_tool_planner."
+                   "_apply_explicit_single_public_page_scope",
+                   new=lambda plan, message: plan):
+            return await plan_tool_use(prompt, [], "user-1", llm)
+
+    for prompt in prompts:
+        assert _explicit_single_public_page_only_url(prompt) is None, prompt
+        plan = await _plan_with_proposal(_memory_plan(), prompt=prompt)
+        baseline = await _baseline_plan(prompt)
+        assert baseline is not None and baseline.use_tool, prompt
+        assert plan is not None and plan.use_tool, prompt
+        assert plan.service != "web_fetch", prompt
+        assert (plan.service, plan.intent, plan.query) == (
+            baseline.service, baseline.intent, baseline.query), prompt
+
+    # Mixed internal-docs + page request keeps the baseline documents route.
+    plan = await _plan_with_proposal(
+        _memory_plan(), prompt=mixed_internal_docs_prompt)
+    baseline = await _baseline_plan(mixed_internal_docs_prompt)
+    assert baseline is not None and baseline.service == "documents"
+    assert plan is not None and plan.service == "documents"
+    assert plan.query == baseline.query
+
+
+@pytest.mark.asyncio
+async def test_explicit_single_page_synthetic_prompt_approved_provider_and_absent(
+        monkeypatch):
+    from core.chat_tool_planner import _explicit_single_public_page_only_url
+
+    assert _explicit_single_public_page_only_url(
+        SYNTHETIC_PAGE_PROMPT) == TERMS_PAGE
+
+    # Approved public page (keyless opt-in).
+    _enable_approved_pages(monkeypatch, [TERMS_PAGE])
+    approved = await _plan_with_proposal(
+        _memory_plan(), prompt=SYNTHETIC_PAGE_PROMPT)
+    assert approved is not None and approved.use_tool
+    assert approved.service == "web_fetch" and approved.intent == "search"
+    assert approved.query == TERMS_PAGE
+
+    # Configured web provider (Tavily key), no approved-page opt-in.
+    monkeypatch.delenv("ATOM_PUBLIC_PAGE_URLS", raising=False)
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test-key")
+    provider = await _plan_with_proposal(
+        _memory_plan(), prompt=SYNTHETIC_PAGE_PROMPT)
+    assert provider is not None and provider.use_tool
+    assert provider.service == "web_fetch" and provider.intent == "search"
+    assert provider.query == TERMS_PAGE
+
+    # Neither approved nor provider-configured: honest typed decline.
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    monkeypatch.delenv("ATOM_PUBLIC_PAGE_URLS", raising=False)
+    absent = await _plan_with_proposal(
+        _memory_plan(), prompt=SYNTHETIC_PAGE_PROMPT)
+    assert absent is not None and absent.use_tool is False
+    assert absent.service is None and absent.query is None
+    assert absent.reason and "web_fetch" in absent.reason
