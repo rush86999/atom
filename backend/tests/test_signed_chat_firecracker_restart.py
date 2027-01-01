@@ -19,24 +19,12 @@ from core.mini_app_service import logic_source_sha256
 from core.models import MiniApp
 from tests import test_mini_app_records_process_restart as fixture
 
-# Byte-exact generated controller (reviewed-controller.txt, no trailing newline).
-CONTROLLER_SOURCE = """def get_total():
-    global amounts
-    total = sum(amounts)
-    state['total'] = total
-
-get_total()"""
-CONTROLLER_SHA256 = (
-    "ea671d9202cf92c7d44607eea3706606c3b98aab62ede22afcb67f905da13479"
-)
+# Byte-exact recorded proposal from the signed synthetic Go CLI authoring run.
+CONTROLLER_SOURCE = 'amounts_value = globals().get("amounts", [])\nif amounts_value is None:\n    amounts_value = []\nstate["total"] = sum(amounts_value)'
+CONTROLLER_SHA256 = 'd790fa764d0e5a44ae8c0966a70b9641a182537abc7a6af4b642533195f5380b'
 
 # Owner correction: add 5 to the generated total expression.
-CORRECTED_CONTROLLER_SOURCE = """def get_total():
-    global amounts
-    total = sum(amounts) + 5
-    state['total'] = total
-
-get_total()"""
+CORRECTED_CONTROLLER_SOURCE = 'amounts_value = globals().get("amounts", [])\nif amounts_value is None:\n    amounts_value = []\nstate["total"] = sum(amounts_value) + 5'
 
 # First run is deliberately nonzero; the post-restart run is zero so a
 # stale state value or a skipped second transition is visible.
