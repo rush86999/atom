@@ -1178,3 +1178,384 @@ describe("ScheduleReview", () => {
     );
   });
 });
+
+describe("ScheduleReview audit history", () => {
+  const HISTORY_URL = `${JOB_BASE}/history`;
+
+  async function openExistingPausedJob(): Promise<HTMLDetailsElement> {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: pausedJob.job_id }))
+      .mockResolvedValueOnce(wrap(pausedJob));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    expect(await screen.findByText("Paused")).toBeTruthy();
+
+    const details = screen.getByTestId("schedule-job-id").closest("details") as HTMLDetailsElement;
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+    return details;
+  }
+
+  async function setAuditDetailsOpen(
+    details: HTMLDetailsElement,
+    open: boolean,
+  ): Promise<void> {
+    if (details.open !== open) {
+      fireEvent.click(within(details).getByText("Audit details"));
+    }
+    await waitFor(() => expect(details.open).toBe(open));
+  }
+
+  test("keeps IDs collapsed and loads history only after an explicit open", async () => {
+    const details = await openExistingPausedJob();
+    mockGet.mockResolvedValueOnce(
+      wrap({
+        events: [
+          { action: "resumed", actor_id: "ops-user", at: "2027-01-05T15:30:00.000Z" },
+          { action: "paused", actor_id: "ops-user", at: "2027-01-05T15:00:00.000Z" },
+          { action: "created", actor_id: "creator-1", at: "2027-01-04T14:00:00.000Z" },
+        ],
+        truncated: false,
+      }),
+    );
+
+    // Collapsed: IDs stay inside the closed expander and no history GET runs.
+    expect(screen.getByTestId("schedule-job-id").textContent).toBe(pausedJob.job_id);
+    expect(within(details).getByText(weeklyReport.id)).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(mockGet.mock.calls.map(([url]) => url)).not.toContain(HISTORY_URL);
+    expect(screen.queryByText("Loading job history…")).toBeNull();
+    expect(mockPost).not.toHaveBeenCalled();
+
+    await setAuditDetailsOpen(details, true);
+
+    const list = await screen.findByRole("list", { name: "Job history events" });
+    expect(mockGet).toHaveBeenCalledTimes(4);
+    expect(mockGet).toHaveBeenNthCalledWith(
+      4,
+      HISTORY_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockPost).not.toHaveBeenCalled();
+
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items.map((item) => item.getAttribute("data-action"))).toEqual([
+      "resumed",
+      "paused",
+      "created",
+    ]);
+    expect(within(items[0]).getByText("Resumed")).toBeTruthy();
+    expect(within(items[0]).getByText("ops-user")).toBeTruthy();
+    expect(within(items[1]).getByText("Paused")).toBeTruthy();
+    expect(within(items[2]).getByText("Created")).toBeTruthy();
+    expect(within(items[2]).getByText("creator-1")).toBeTruthy();
+
+    const times = Array.from(list.querySelectorAll("time"));
+    expect(times.map((time) => time.getAttribute("dateTime"))).toEqual([
+      "2027-01-05T15:30:00.000Z",
+      "2027-01-05T15:00:00.000Z",
+      "2027-01-04T14:00:00.000Z",
+    ]);
+    expect(times[0].getAttribute("title")).toBe("2027-01-05T15:30:00.000Z");
+    expect(times[0].textContent).toContain("Jan 5, 2027");
+    expect(times[0].textContent).toMatch(/EST|GMT-5/);
+    expect(screen.queryByTestId("schedule-history-truncated")).toBeNull();
+  });
+
+  test("shows an honest empty history without inventing events", async () => {
+    const details = await openExistingPausedJob();
+    mockGet.mockResolvedValueOnce(wrap({ events: [], truncated: false }));
+
+    await setAuditDetailsOpen(details, true);
+
+    expect(await screen.findByText("No history events recorded.")).toBeTruthy();
+    expect(screen.queryAllByTestId("schedule-history-event")).toHaveLength(0);
+    expect(screen.queryByTestId("schedule-history-truncated")).toBeNull();
+    expect(within(screen.getByTestId("schedule-history")).queryByRole("list")).toBeNull();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("shows the truncated indicator alongside the returned events", async () => {
+    const details = await openExistingPausedJob();
+    mockGet.mockResolvedValueOnce(
+      wrap({
+        events: [
+          {
+            action: "created",
+            actor_id: "system",
+            at: "2027-01-04T14:00:00+00:00",
+          },
+        ],
+        truncated: true,
+      }),
+    );
+
+    await setAuditDetailsOpen(details, true);
+
+    const note = await screen.findByTestId("schedule-history-truncated");
+    expect(note.textContent).toMatch(/truncated/i);
+    expect(note.getAttribute("role")).toBe("note");
+    const items = screen.getAllByTestId("schedule-history-event");
+    expect(items).toHaveLength(1);
+    expect(within(items[0]).getByText("Created")).toBeTruthy();
+    expect(within(items[0]).getByText("system")).toBeTruthy();
+    expect(items[0].querySelector("time")?.getAttribute("dateTime")).toBe(
+      "2027-01-04T14:00:00+00:00",
+    );
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("shows an honest failure when history cannot be loaded or read, without events", async () => {
+    const details = await openExistingPausedJob();
+    mockGet.mockRejectedValueOnce(new Error("history offline"));
+
+    await setAuditDetailsOpen(details, true);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Could not load job history \(history offline\)/i);
+    expect(screen.queryAllByTestId("schedule-history-event")).toHaveLength(0);
+    expect(within(screen.getByTestId("schedule-history")).queryByRole("list")).toBeNull();
+
+    // Closing clears the failure; reopening retries the read (never a write).
+    await setAuditDetailsOpen(details, false);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+
+    mockGet.mockResolvedValueOnce(
+      wrap({
+        events: [
+          { action: "deleted", actor_id: "mallory", at: "2027-01-04T14:00:00.000Z" },
+        ],
+        truncated: false,
+      }),
+    );
+    await setAuditDetailsOpen(details, true);
+
+    expect(
+      await screen.findByText(/Could not load job history: the reply could not be read/i),
+    ).toBeTruthy();
+    expect(screen.queryAllByTestId("schedule-history-event")).toHaveLength(0);
+    expect(within(screen.getByTestId("schedule-history")).queryByText(/mallory|deleted/i)).toBeNull();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("discards stale history responses after closing and reopening the audit details", async () => {
+    const details = await openExistingPausedJob();
+    const firstHistory = deferred<{ data: unknown }>();
+    const secondHistory = deferred<{ data: unknown }>();
+    mockGet.mockReturnValueOnce(firstHistory.promise).mockReturnValueOnce(secondHistory.promise);
+
+    await setAuditDetailsOpen(details, true);
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      4,
+      HISTORY_URL,
+      expect.objectContaining({ retry: false }),
+    );
+
+    await setAuditDetailsOpen(details, false);
+    await waitFor(() => expect(screen.queryByText("Loading job history…")).toBeNull());
+    await setAuditDetailsOpen(details, true);
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(5));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      5,
+      HISTORY_URL,
+      expect.objectContaining({ retry: false }),
+    );
+
+    // The first request was superseded by close/reopen; its late reply must
+    // not replace the newer pending read or surface events.
+    firstHistory.resolve(
+      wrap({
+        events: [
+          { action: "created", actor_id: "stale-actor", at: "2027-01-01T10:00:00.000Z" },
+        ],
+        truncated: false,
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText("stale-actor")).toBeNull();
+    expect(screen.queryAllByTestId("schedule-history-event")).toHaveLength(0);
+    expect(screen.getByText("Loading job history…")).toBeTruthy();
+
+    secondHistory.resolve(
+      wrap({
+        events: [
+          { action: "resumed", actor_id: "fresh-actor", at: "2027-01-05T15:30:00.000Z" },
+        ],
+        truncated: false,
+      }),
+    );
+    expect(await screen.findByText("fresh-actor")).toBeTruthy();
+    expect(screen.queryByText("stale-actor")).toBeNull();
+    const items = screen.getAllByTestId("schedule-history-event");
+    expect(items).toHaveLength(1);
+    expect(within(items[0]).getByText("Resumed")).toBeTruthy();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("refreshes history after a resume change while open, and never writes from history", async () => {
+    const details = await openExistingPausedJob();
+    mockGet
+      .mockResolvedValueOnce(
+        wrap({
+          events: [
+            { action: "created", actor_id: "creator-1", at: "2027-01-04T14:00:00.000Z" },
+          ],
+          truncated: false,
+        }),
+      )
+      .mockResolvedValueOnce(wrap(activeJob))
+      .mockResolvedValueOnce(
+        wrap({
+          events: [
+            { action: "resumed", actor_id: "operator-9", at: "2027-01-05T15:30:00.000Z" },
+            { action: "created", actor_id: "creator-1", at: "2027-01-04T14:00:00.000Z" },
+          ],
+          truncated: false,
+        }),
+      );
+    mockPost.mockResolvedValueOnce(wrap({ success: true }));
+
+    await setAuditDetailsOpen(details, true);
+    expect(await screen.findByText("creator-1")).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(4);
+
+    fireEvent.click(screen.getByRole("button", { name: /resume schedule/i }));
+
+    expect(await screen.findByText("operator-9")).toBeTruthy();
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(6));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      5,
+      JOB_BASE,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockGet).toHaveBeenNthCalledWith(
+      6,
+      HISTORY_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledWith(
+      `${JOB_BASE}/resume`,
+      undefined,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(screen.getByTestId("schedule-state").textContent).toBe("Active");
+    expect(details.open).toBe(true);
+    const items = screen.getAllByTestId("schedule-history-event");
+    expect(items.map((item) => item.getAttribute("data-action"))).toEqual(["resumed", "created"]);
+  });
+
+  test("refreshes history after Check status when open without any write", async () => {
+    const details = await openExistingPausedJob();
+    mockGet
+      .mockResolvedValueOnce(
+        wrap({
+          events: [
+            { action: "created", actor_id: "creator-1", at: "2027-01-04T14:00:00.000Z" },
+          ],
+          truncated: false,
+        }),
+      )
+      .mockResolvedValueOnce(wrap(pausedJob))
+      .mockResolvedValueOnce(
+        wrap({
+          events: [
+            { action: "paused", actor_id: "operator-2", at: "2027-01-05T15:00:00.000Z" },
+            { action: "created", actor_id: "creator-1", at: "2027-01-04T14:00:00.000Z" },
+          ],
+          truncated: false,
+        }),
+      );
+
+    await setAuditDetailsOpen(details, true);
+    expect(await screen.findByText("creator-1")).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(4);
+
+    fireEvent.click(screen.getByRole("button", { name: /check status/i }));
+
+    expect(await screen.findByText("operator-2")).toBeTruthy();
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(6));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      5,
+      JOB_BASE,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockGet).toHaveBeenNthCalledWith(
+      6,
+      HISTORY_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockPost).not.toHaveBeenCalled();
+    const items = screen.getAllByTestId("schedule-history-event");
+    expect(items.map((item) => item.getAttribute("data-action"))).toEqual(["paused", "created"]);
+  });
+
+  test("does not fetch history while collapsed, even after a schedule change", async () => {
+    const details = await openExistingPausedJob();
+    mockGet
+      .mockResolvedValueOnce(wrap(activeJob))
+      .mockResolvedValueOnce(
+        wrap({
+          events: [
+            { action: "created", actor_id: "should-not-load", at: "2027-01-04T14:00:00.000Z" },
+          ],
+          truncated: false,
+        }),
+      );
+    mockPost.mockResolvedValueOnce(wrap({ success: true }));
+
+    fireEvent.click(screen.getByRole("button", { name: /resume schedule/i }));
+
+    expect(await screen.findByText("Active")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockGet).toHaveBeenCalledTimes(4); // workflows, lookup, status, resume verification
+    expect(mockGet.mock.calls.map(([url]) => url)).not.toContain(HISTORY_URL);
+    expect(details.open).toBe(false);
+    expect(screen.queryByText("should-not-load")).toBeNull();
+    expect(screen.queryAllByTestId("schedule-history-event")).toHaveLength(0);
+  });
+
+  test("is StrictMode safe: opening the audit details fetches history once", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: pausedJob.job_id }))
+      .mockResolvedValueOnce(wrap(pausedJob))
+      .mockResolvedValueOnce(
+        wrap({
+          events: [
+            { action: "created", actor_id: "creator-1", at: "2027-01-04T14:00:00.000Z" },
+          ],
+          truncated: false,
+        }),
+      );
+
+    render(
+      <StrictMode>
+        <ScheduleReview request={REQUEST} />
+      </StrictMode>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    expect(await screen.findByText("Paused")).toBeTruthy();
+
+    const details = screen.getByTestId("schedule-job-id").closest("details") as HTMLDetailsElement;
+    await setAuditDetailsOpen(details, true);
+
+    expect(await screen.findByText("creator-1")).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(4);
+    expect(mockGet).toHaveBeenNthCalledWith(
+      4,
+      HISTORY_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+});

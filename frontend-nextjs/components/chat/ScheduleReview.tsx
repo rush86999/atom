@@ -44,6 +44,25 @@ interface JobVerification {
   next_run_time: string | null;
 }
 
+type JobHistoryAction = "created" | "paused" | "resumed";
+
+interface JobHistoryEvent {
+  action: JobHistoryAction;
+  actor_id: string;
+  at: string;
+}
+
+interface JobHistory {
+  events: JobHistoryEvent[];
+  truncated: boolean;
+}
+
+type HistoryView =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "ready"; events: JobHistoryEvent[]; truncated: boolean }
+  | { status: "error"; message: string };
+
 interface ParsedTime {
   hour: number;
   minute: number;
@@ -709,6 +728,10 @@ function jobActionPath(workflowId: string, jobId: string, action: "pause" | "res
   return `${jobSchedulePath(workflowId, jobId)}/${action}`;
 }
 
+function jobHistoryPath(workflowId: string, jobId: string): string {
+  return `${jobSchedulePath(workflowId, jobId)}/history`;
+}
+
 function weeklyMatchPath(
   workflowId: string,
   schedule: { dayOfWeek: number; hour: number; minute: number; timezone: string },
@@ -876,6 +899,78 @@ function parseJobVerification(
   };
 }
 
+const HISTORY_ACTIONS: readonly JobHistoryAction[] = ["created", "paused", "resumed"];
+// The history API returns ISO UTC timestamps ("Z" or "+00:00"), optionally
+// with fractional seconds. Anything else is treated as an unreadable reply.
+const ISO_UTC_TIMESTAMP_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|\+00:00)$/;
+
+const HISTORY_ACTION_LABELS: Record<JobHistoryAction, string> = {
+  created: "Created",
+  paused: "Paused",
+  resumed: "Resumed",
+};
+
+function parseJobHistory(payload: unknown): JobHistory | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const candidate = payload as Record<string, unknown>;
+  if (!Array.isArray(candidate.events)) return null;
+  if (typeof candidate.truncated !== "boolean") return null;
+  const truncated = candidate.truncated;
+
+  const events: JobHistoryEvent[] = [];
+  for (const item of candidate.events) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const entry = item as Record<string, unknown>;
+    if (
+      typeof entry.action !== "string" ||
+      !HISTORY_ACTIONS.includes(entry.action as JobHistoryAction)
+    ) {
+      return null;
+    }
+    if (typeof entry.actor_id !== "string" || entry.actor_id.trim().length === 0) return null;
+    if (
+      typeof entry.at !== "string" ||
+      !ISO_UTC_TIMESTAMP_RE.test(entry.at) ||
+      Number.isNaN(Date.parse(entry.at))
+    ) {
+      return null;
+    }
+    events.push({
+      action: entry.action as JobHistoryAction,
+      actor_id: entry.actor_id,
+      at: entry.at,
+    });
+  }
+
+  return { events, truncated };
+}
+
+function formatHistoryTimestamp(value: string, timeZone: string | null): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const options: Intl.DateTimeFormatOptions = {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  };
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      ...options,
+      timeZone: timeZone ?? "UTC",
+    }).format(date);
+  } catch {
+    try {
+      return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" }).format(date);
+    } catch {
+      return value;
+    }
+  }
+}
+
 function toTimeInput(hour: number, minute: number): string {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
@@ -1008,11 +1103,19 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   const [lookupEdit, setLookupEdit] = useState(0);
   const [reviewNotice, setReviewNotice] = useState("");
 
+  // The scheduled-job Audit details expander is the only history reader: it
+  // starts collapsed, fetches only after an explicit open, and keeps its last
+  // response out of view while closed.
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [history, setHistory] = useState<HistoryView>({ status: "idle" });
+  const [historyRefresh, setHistoryRefresh] = useState(0);
+
   // Synchronous locks prevent a rapid double click from issuing a duplicate GET
   // or (more importantly) a duplicate POST before React re-renders.
   const busyRef = useRef(false);
   const requestGenerationRef = useRef(0);
   const checkGenerationRef = useRef(0);
+  const historyGenerationRef = useRef(0);
   // Workflow selection and manual retry check immediately; edits are debounced.
   const lookupDelayRef = useRef(0);
 
@@ -1021,6 +1124,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   useEffect(() => {
     requestGenerationRef.current += 1;
     checkGenerationRef.current += 1;
+    historyGenerationRef.current += 1;
     busyRef.current = false;
     setPhase("offer");
     setBusyAction(null);
@@ -1038,6 +1142,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setLookupState("unchecked");
     setLookupError("");
     setReviewNotice("");
+    setAuditOpen(false);
+    setHistory({ status: "idle" });
     lookupDelayRef.current = 0;
     // intentKey captures every parsed field; `intent` itself is a new object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1048,6 +1154,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       // Invalidate every in-flight callback after unmount.
       requestGenerationRef.current += 1;
       checkGenerationRef.current += 1;
+      historyGenerationRef.current += 1;
       busyRef.current = false;
     };
   }, []);
@@ -1175,6 +1282,72 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     // still rechecks. This effect never writes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lookupKey, lookupRetry, lookupEdit]);
+
+  const historyWorkflowId = selectedWorkflow?.id ?? null;
+  const historyJobKey =
+    phase === "scheduled" && jobId && historyWorkflowId
+      ? `${historyWorkflowId}\u0000${jobId}`
+      : "";
+
+  // Read-only job history for the scheduled job. The effect starts a GET only
+  // while the Audit details expander is explicitly open; collapsing, changing
+  // the job, or unmounting invalidates any in-flight reply so stale events are
+  // discarded. Mutations never happen here: only pause/resume actions write,
+  // and they refresh this read afterwards when the expander is open.
+  useEffect(() => {
+    if (!auditOpen || !historyJobKey || !jobId || !historyWorkflowId) return;
+
+    const generation = requestGenerationRef.current;
+    const historyGeneration = (historyGenerationRef.current += 1);
+    let active = true;
+
+    setHistory({ status: "loading" });
+
+    void (async () => {
+      try {
+        const response = await client.get(jobHistoryPath(historyWorkflowId, jobId), NO_RETRY);
+        if (
+          !active ||
+          generation !== requestGenerationRef.current ||
+          historyGeneration !== historyGenerationRef.current
+        ) {
+          return;
+        }
+
+        const parsed = parseJobHistory(unwrapPayload(response));
+        if (!parsed) {
+          setHistory({
+            status: "error",
+            message: "Could not load job history: the reply could not be read.",
+          });
+          return;
+        }
+
+        setHistory({ status: "ready", events: parsed.events, truncated: parsed.truncated });
+      } catch (error) {
+        if (
+          !active ||
+          generation !== requestGenerationRef.current ||
+          historyGeneration !== historyGenerationRef.current
+        ) {
+          return;
+        }
+        const detail = describeApiError(error);
+        setHistory({
+          status: "error",
+          message: `Could not load job history${detail ? ` (${detail})` : ""}.`,
+        });
+      }
+    })();
+
+    return () => {
+      active = false;
+      historyGenerationRef.current += 1;
+    };
+    // historyJobKey captures the job identity; historyRefresh changes only when
+    // a schedule change or status check finishes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auditOpen, historyJobKey, historyRefresh]);
 
   if (!intent) return null;
 
@@ -1334,6 +1507,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     busyRef.current = true;
     const generation = requestGenerationRef.current;
     checkGenerationRef.current += 1;
+    historyGenerationRef.current += 1;
     lookupDelayRef.current = 0;
 
     setBusyAction("review");
@@ -1346,6 +1520,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setVerification(null);
     setJobMessage("");
     setJobMessageIsError(false);
+    setAuditOpen(false);
+    setHistory({ status: "idle" });
 
     try {
       await fetchWorkflows(generation);
@@ -1392,6 +1568,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
 
     busyRef.current = true;
     const generation = requestGenerationRef.current;
+    historyGenerationRef.current += 1;
 
     // Leave the editable review immediately: once a write is in flight, the
     // inputs must not change and the user must not be able to submit again.
@@ -1402,6 +1579,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setJobMessage("");
     setJobMessageIsError(false);
     setReviewNotice("");
+    setAuditOpen(false);
+    setHistory({ status: "idle" });
 
     try {
       const response = await client.post(
@@ -1534,6 +1713,9 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       if (generation === requestGenerationRef.current) {
         busyRef.current = false;
         setBusyAction(null);
+        // A pause/resume attempt may have added history even when its
+        // verification failed. Refresh the read-only history if it is open.
+        setHistoryRefresh((previous) => previous + 1);
       }
     }
   }
@@ -1554,6 +1736,9 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       if (generation === requestGenerationRef.current) {
         busyRef.current = false;
         setBusyAction(null);
+        // Re-read history alongside a check so an open expander never shows
+        // events that predate the status just reported.
+        setHistoryRefresh((previous) => previous + 1);
       }
     }
   }
@@ -1915,7 +2100,19 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                   <p className="text-sm leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
                     {selectedWorkflow ? selectedWorkflow.name : intent.workflowName} — {summaryText}
                   </p>
-                  <details className="mt-1">
+                  <details
+                    className="mt-1"
+                    open={auditOpen}
+                    onToggle={(event) => {
+                      const isOpen = event.currentTarget.open;
+                      setAuditOpen(isOpen);
+                      historyGenerationRef.current += 1;
+                      // Opening always starts from a clean loading state so
+                      // events from an earlier open never linger as current.
+                      setHistory({ status: isOpen ? "loading" : "idle" });
+                    }}
+                    data-testid="schedule-audit-details"
+                  >
                     <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs font-medium leading-5 text-neutral-600 dark:text-neutral-300">
                       Audit details
                     </summary>
@@ -1934,6 +2131,74 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                           Workflow ID:{" "}
                           <code className="break-all font-mono">{selectedWorkflow.id}</code>
                         </p>
+                      )}
+                    </div>
+                    <div
+                      className="mt-2 min-w-0 border-t border-neutral-200 pt-2 dark:border-neutral-700"
+                      data-testid="schedule-history"
+                    >
+                      <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
+                        Job history
+                      </p>
+                      {history.status === "loading" && (
+                        <p role="status" className={`mt-1 ${MUTED_CLASS}`}>
+                          Loading job history…
+                        </p>
+                      )}
+                      {history.status === "error" && (
+                        <p
+                          role="alert"
+                          className="mt-1 text-xs leading-5 text-red-700 dark:text-red-300 [overflow-wrap:anywhere]"
+                        >
+                          {history.message}
+                        </p>
+                      )}
+                      {history.status === "ready" && (
+                        <>
+                          {history.events.length === 0 ? (
+                            <p className={`mt-1 ${MUTED_CLASS}`}>No history events recorded.</p>
+                          ) : (
+                            <ol
+                              className="mt-1 space-y-1.5"
+                              aria-label="Job history events"
+                            >
+                              {history.events.map((event, index) => (
+                                <li
+                                  key={`${event.at}-${event.action}-${index}`}
+                                  className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-5 text-neutral-700 dark:text-neutral-300"
+                                  data-testid="schedule-history-event"
+                                  data-action={event.action}
+                                >
+                                  <span className="font-semibold text-neutral-950 dark:text-neutral-50">
+                                    {HISTORY_ACTION_LABELS[event.action]}
+                                  </span>
+                                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                                    by{" "}
+                                    <span className="break-all font-mono text-neutral-800 dark:text-neutral-200">
+                                      {event.actor_id}
+                                    </span>
+                                  </span>
+                                  <time
+                                    dateTime={event.at}
+                                    title={event.at}
+                                    className="tabular-nums text-neutral-600 dark:text-neutral-300"
+                                  >
+                                    {formatHistoryTimestamp(event.at, canonicalTimezone)}
+                                  </time>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                          {history.truncated && (
+                            <p
+                              role="note"
+                              className={`mt-1.5 ${MUTED_CLASS}`}
+                              data-testid="schedule-history-truncated"
+                            >
+                              History is truncated: only the most recent events are shown.
+                            </p>
+                          )}
+                        </>
                       )}
                     </div>
                   </details>
