@@ -2,7 +2,7 @@ name: Signed Chat Firecracker acceptance
 on:
   push:
     branches: [codex/canvas-chat-guest-diagnostic]
-    paths: [.github/workflows/canvas-chat-firecracker-diagnostic.yml]
+    paths: [.github/workflows/canvas-chat-firecracker-diagnostic.yml, backend/tests/test_signed_chat_firecracker_restart.py]
 permissions: {}
 jobs:
   kvm-preflight:

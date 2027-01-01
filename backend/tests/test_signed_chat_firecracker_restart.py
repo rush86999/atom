@@ -30,10 +30,20 @@ CONTROLLER_SHA256 = (
     "ea671d9202cf92c7d44607eea3706606c3b98aab62ede22afcb67f905da13479"
 )
 
+# Owner correction: add 5 to the generated total expression.
+CORRECTED_CONTROLLER_SOURCE = """def get_total():
+    global amounts
+    total = sum(amounts) + 5
+    state['total'] = total
+
+get_total()"""
+
 # First run is deliberately nonzero; the post-restart run is zero so a
 # stale state value or a skipped second transition is visible.
 FIRST_AMOUNTS = [11, 13, 17]
 SECOND_AMOUNTS = []
+# Corrected controller yields 5 even with empty amounts.
+CORRECTED_AMOUNTS = []
 
 
 def _controller_digest() -> str:
@@ -72,6 +82,23 @@ def _check_history(base, token, canvas_id, source_digest, expected_runs):
     return transitions
 
 
+def _check_logic_history(base, token, app_id, expected_digests):
+    status, envelope = fixture._rpc(
+        base, token, "mini_app_logic_history", {"app_id": app_id})
+    assert status == 200, status
+    assert envelope.get("success") is True, envelope
+    result = envelope.get("data") or {}
+    assert result.get("success") is True, result
+    history = result.get("history") or []
+    # list_logic_history returns a 200-char source preview; both controllers
+    # are shorter, so each preview covers the full source and its digest.
+    assert len(history) == len(expected_digests), history
+    assert [
+        logic_source_sha256(row.get("preview") or "") for row in history
+    ] == list(expected_digests)
+    return history
+
+
 CHAT_HOOK = r'''
 import os
 from core.llm_service import LLMService
@@ -98,6 +125,8 @@ def test_generated_inventory_controller_survives_api_restart(tmp_path, monkeypat
     from core.auto_dev import models  # noqa: F401
 
     source_digest = _controller_digest()
+    corrected_digest = logic_source_sha256(CORRECTED_CONTROLLER_SOURCE)
+    assert corrected_digest != source_digest
     db_path = tmp_path / "firecracker-generated-restart.db"
     env = fixture._scratch_child_env(tmp_path, db_path, secrets.token_urlsafe(48))
     fixture._assert_scratch(env, tmp_path)
@@ -138,7 +167,8 @@ for runtime in (MiniAppDevRuntime,):'''
         password = secrets.token_urlsafe(16) + "!Aa1"
         first_total = sum(FIRST_AMOUNTS)
         second_total = sum(SECOND_AMOUNTS)
-        assert first_total != 0 and second_total == 0
+        corrected_total = sum(CORRECTED_AMOUNTS) + 5
+        assert first_total != 0 and second_total == 0 and corrected_total == 5
 
         proof_path = Path(env["ATOM_FIRECRACKER_TEST_PROOF"])
 
@@ -205,8 +235,9 @@ for runtime in (MiniAppDevRuntime,):'''
             fixture._stop_child(child)
 
         child = fixture._boot_child(tmp_path, env, "generated_after")
+        second_pid = child["pid"]
         try:
-            assert child["pid"] != first_pid
+            assert second_pid != first_pid
             base = child["base_url"]
             token = fixture._login(base, email, password)
             _check_total(base, token, "mini_app_get_state", canvas_id,
@@ -220,23 +251,93 @@ for runtime in (MiniAppDevRuntime,):'''
             _check_total(base, token, "mini_app_get_state", canvas_id,
                          None, second_total)
             _check_history(base, token, canvas_id, source_digest, expected_runs=2)
+
+            # The signed owner corrects the blueprint, then re-publishes and
+            # installs a fresh canvas instead of mutating the old installation.
+            status, envelope = fixture._rpc(base, token, "mini_app_write_logic", {
+                "app_id": app_id,
+                "source": CORRECTED_CONTROLLER_SOURCE,
+                "expected_source_present": True,
+                "expected_source_sha256": source_digest,
+            })
+            assert status == 200, status
+            assert envelope.get("success") is True, envelope
+            write = envelope.get("data") or {}
+            assert write.get("success") is True, write
+            assert write.get("source_present") is True, write
+            assert write.get("source_sha256") == corrected_digest, write
+            _check_logic_history(
+                base, token, app_id, [source_digest, corrected_digest])
+
+            code, payload = fixture._request(
+                "POST", f"{app_path}/publish", token)
+            assert code == 200 and payload.get("success") is True, payload
+            with Session(engine) as db:
+                republished = db.scalars(
+                    select(MiniApp).where(MiniApp.id == app_id)
+                ).first()
+                assert republished is not None and not republished.is_public
+            code, payload = fixture._request("POST", f"{app_path}/install", token)
+            assert code == 200 and payload.get("success") is True, payload
+            corrected_canvas_id = payload["canvas_id"]
+            assert corrected_canvas_id != canvas_id
+
+            # The old installation keeps its state and history.
+            _check_total(base, token, "mini_app_get_state", canvas_id,
+                         None, second_total)
+            _check_history(base, token, canvas_id, source_digest, expected_runs=2)
+
+            before = len(read_receipts())
+            _check_total(base, token, "mini_app_run", corrected_canvas_id,
+                         CORRECTED_AMOUNTS, corrected_total)
+            after = read_receipts()
+            assert len(after) == before + 1, (before, len(after))
+            corrected_receipt = after[-1]
+            _check_total(base, token, "mini_app_get_state", corrected_canvas_id,
+                         None, corrected_total)
+            _check_history(base, token, corrected_canvas_id, corrected_digest,
+                           expected_runs=1)
+            _check_logic_history(
+                base, token, app_id, [source_digest, corrected_digest])
         finally:
             fixture._stop_child(child)
 
-        run_receipts = [first_receipt, second_receipt]
+        child = fixture._boot_child(tmp_path, env, "generated_third")
+        third_pid = child["pid"]
+        try:
+            assert third_pid not in {first_pid, second_pid}
+            base = child["base_url"]
+            token = fixture._login(base, email, password)
+            _check_total(base, token, "mini_app_get_state", canvas_id,
+                         None, second_total)
+            _check_history(base, token, canvas_id, source_digest, expected_runs=2)
+            _check_total(base, token, "mini_app_get_state", corrected_canvas_id,
+                         None, corrected_total)
+            _check_history(base, token, corrected_canvas_id, corrected_digest,
+                           expected_runs=1)
+            _check_logic_history(
+                base, token, app_id, [source_digest, corrected_digest])
+        finally:
+            fixture._stop_child(child)
+
+        run_receipts = [first_receipt, second_receipt, corrected_receipt]
         assert {receipt["pid"] for receipt in run_receipts} == {
-            first_pid, child["pid"]
+            first_pid, second_pid
         }
-        assert len({receipt["vm_id"] for receipt in run_receipts}) == 2
+        assert third_pid not in {receipt["pid"] for receipt in run_receipts}
+        assert len({receipt["vm_id"] for receipt in run_receipts}) == 3
         assert {receipt["backend"] for receipt in run_receipts} == {"firecracker"}
         assert not Path(env["MINI04_EXECUTION_MARKER"]).exists()
         print(json.dumps({
             "guest_backend": "firecracker",
             "controller_sha256": source_digest,
-            "process_count": 2,
+            "corrected_controller_sha256": corrected_digest,
+            "process_count": 3,
             "guest_count": len(run_receipts),
-            "totals": [first_total, second_total],
+            "installation_count": 2,
+            "totals": [first_total, second_total, corrected_total],
             "history_versions": [[1, 2], [2, 3]],
+            "corrected_history_versions": [[1, 2]],
         }, sort_keys=True))
     finally:
         engine.dispose()
