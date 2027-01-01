@@ -64,24 +64,38 @@ describe('ChatMessage error variant', () => {
     expect(alert).toHaveTextContent('Original objective failure detail.');
   });
 
-  it('renders "Result unconfirmed" guidance within the alert and retains the original content', () => {
-    const errorMsg: ChatMessageData = {
-      id: 'outcome-1',
-      type: 'error',
-      errorCode: 'outcome_unconfirmed',
-      content: 'Original outcome failure detail.',
-      timestamp: new Date(),
-    };
+  it.each([
+    {
+      label: 'an incomplete read-only lookup',
+      id: 'outcome-lookup',
+      content: 'Looked up the inbox but could not finish before timing out.',
+    },
+    {
+      label: 'a request that may have written',
+      id: 'outcome-write',
+      content: 'May have created the calendar event before the connection dropped.',
+    },
+  ])(
+    'renders the same conditional guidance and original content for $label',
+    ({ id, content }) => {
+      const errorMsg: ChatMessageData = {
+        id,
+        type: 'error',
+        errorCode: 'outcome_unconfirmed',
+        content,
+        timestamp: new Date(),
+      };
 
-    render(<ChatMessage message={errorMsg} onActionClick={baseActionClick} />);
+      render(<ChatMessage message={errorMsg} onActionClick={baseActionClick} />);
 
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('Result unconfirmed');
-    expect(alert).toHaveTextContent(
-      'Check the destination before retrying to avoid a duplicate.',
-    );
-    expect(alert).toHaveTextContent('Original outcome failure detail.');
-  });
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent('Result unconfirmed');
+      expect(alert).toHaveTextContent(
+        'I could not verify the result. If you requested a change, check the destination before retrying to avoid a duplicate.',
+      );
+      expect(alert).toHaveTextContent(content);
+    },
+  );
 
   it('leaves ordinary errors unchanged', () => {
     const errorMsg: ChatMessageData = {

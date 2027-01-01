@@ -399,6 +399,104 @@ async def _teach_command_response(
     )
 
 
+def _request_has_media_or_attachments(request: "ChatMessageRequest") -> bool:
+    """Whether a turn carries non-text input the recall lookup must not handle."""
+    if request.images or getattr(request, "attachments", None):
+        return True
+    context = request.context if isinstance(request.context, dict) else {}
+    return any(
+        context.get(key)
+        for key in (
+            "images", "attachments", "attachment", "files",
+            "documents", "attached_files", "uploads",
+        )
+    )
+
+
+async def _training_recall_response(
+    *,
+    request: "ChatMessageRequest",
+    db: _Session,
+    current_user: User,
+    active_user_id: str,
+    session_id: Optional[str],
+    context_with_agent: Dict[str, Any],
+    canvas_id: Optional[str],
+    agent_id: Optional[str],
+    recall: Dict[str, Any],
+) -> "ChatMessageResponse":
+    """Deterministic reply for an approved-training recall match.
+
+    The lookup is synchronous and read-only. The answer is delivered as-is
+    (no model fallback, no image processing, no training credit), and the
+    turn is recorded and canvas-bound through the same helpers as /teach.
+    Session writes respect the durable/ownership gates: a foreign session
+    is never adopted or overwritten.
+    """
+    import uuid as _uuid
+
+    resolved_session_id = session_id or str(_uuid.uuid4())
+
+    if session_id:
+        read_decision = _authorize_chat_read(session_id, current_user, db=db)
+        known_session = chat_orchestrator.conversation_sessions.get(session_id)
+        if known_session is not None:
+            if read_decision.get("source") == "no_durable_session":
+                if not _ensure_session_access(known_session, current_user):
+                    raise HTTPException(status_code=403, detail="Access denied")
+            else:
+                _sync_session_owner_from_read(known_session, current_user, read_decision)
+
+    try:
+        session = chat_orchestrator._get_or_create_session(
+            active_user_id, resolved_session_id, context_with_agent
+        )
+        if isinstance(session, dict):
+            resolved_session_id = str(
+                session.get("id")
+                or session.get("session_id")
+                or resolved_session_id
+            )
+        chat_orchestrator._update_session(
+            session,
+            request.message,
+            {
+                "success": True,
+                "message": recall.get("message", ""),
+                "data": {"training_recall": recall},
+            },
+            {"primary_intent": "training_recall", "confidence": 1.0},
+        )
+    except Exception as record_err:  # noqa: BLE001
+        logger.debug(f"training-recall session record skipped: {record_err}")
+
+    try:
+        _bind_canvas_chat_session(
+            canvas_id=canvas_id,
+            canvas_type=(request.context or {}).get("canvas_type") or "generic",
+            user_id=active_user_id,
+            tenant_id=getattr(current_user, "tenant_id", None),
+            agent_id=agent_id,
+            session_id=resolved_session_id,
+            operation_id=request.request_id,
+        )
+    except Exception as bind_err:  # noqa: BLE001
+        logger.debug(f"training-recall canvas bind skipped: {bind_err}")
+
+    return ChatMessageResponse(
+        success=True,
+        message=recall.get("message", ""),
+        session_id=resolved_session_id,
+        intent="training_recall",
+        confidence=1.0,
+        suggested_actions=[],
+        requires_confirmation=False,
+        next_steps=[],
+        timestamp=datetime.utcnow().isoformat(),
+        metadata={"training_recall": recall},
+    )
+
+
 def _persist_session_rebind(session_id: str, user_id: str) -> bool:
     """Durably re-point a reclaimed legacy session at its new owner.
 
@@ -593,6 +691,9 @@ class ChatMessageRequest(BaseModel):
     images: Optional[List[str]] = Field(
         None,
         description="User-submitted images (data URLs, max 2 × 6MB) — routed to vision-capable models",
+    )
+    attachments: Optional[List[Any]] = Field(
+        None, description="User-submitted attachments — routed to the model"
     )
     context: Optional[Dict[str, Any]] = Field(None, description="Additional context data")
     agent_id: Optional[str] = Field(None, description="Explicit agent selection — session-linked agent chats record graduation episodes")
@@ -2450,6 +2551,74 @@ async def send_chat_message(
                     agent_id=_effective_agent_id,
                     lesson=_teach_lesson,
                 )
+
+            # Approved-training recall: deterministic, read-only lookup. It is
+            # unrelated unless the supplied lookup returns a result; on a match
+            # it answers before suggestions/model. Image and attachment turns
+            # always go to the model instead.
+            _recall_notice: Optional[Dict[str, Any]] = None
+            if not _request_has_media_or_attachments(request):
+                try:
+                    import core.chat_training_recall as _recall_service
+                except Exception as import_err:  # noqa: BLE001 — absent lookup is a no-op
+                    logger.debug(f"training-recall import skipped: {import_err}")
+                    _recall_service = None
+                _recall_training = getattr(_recall_service, "recall_training", None)
+                if callable(_recall_training):
+                    try:
+                        _recall_notice = _recall_training(
+                            db,
+                            user=current_user,
+                            agent_id=_effective_agent_id,
+                            message=request.message,
+                        )
+                    except Exception as recall_err:  # noqa: BLE001 — never 500 chat
+                        logger.error(
+                            "Approved training recall failed: %s",
+                            type(recall_err).__name__,
+                        )
+                        _recognized = False
+                        _is_recall_request = getattr(
+                            _recall_service, "is_training_recall_request", None
+                        )
+                        if callable(_is_recall_request):
+                            try:
+                                _recognized = bool(
+                                    _is_recall_request(request.message)
+                                )
+                            except Exception as classify_err:  # noqa: BLE001
+                                logger.debug(
+                                    "training-recall recognition skipped: %s",
+                                    classify_err,
+                                )
+                        if _recognized:
+                            _recall_notice = {
+                                "message": (
+                                    "Approved training recall is unavailable right "
+                                    "now; no training answer was retrieved."
+                                ),
+                                "metadata": {
+                                    "status": "unavailable",
+                                    "lesson_id": None,
+                                    "agent_id": _effective_agent_id,
+                                    "revision": None,
+                                },
+                            }
+
+            if _recall_notice is not None:
+                _recall_response = await _training_recall_response(
+                    request=request,
+                    db=db,
+                    current_user=current_user,
+                    active_user_id=active_user_id,
+                    session_id=session_id,
+                    context_with_agent=context_with_agent,
+                    canvas_id=_teaching_canvas_id,
+                    agent_id=_effective_agent_id,
+                    recall=_recall_notice,
+                )
+                _complete_transport_request(db, _treq, _recall_response)
+                return _recall_response
 
             # Detected cue → confirm-first suggestion attached to the reply.
             _teaching_suggestion: Optional[Dict[str, Any]] = None
