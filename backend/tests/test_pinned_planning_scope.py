@@ -551,3 +551,120 @@ def test_employee_required_model_does_not_affect_unrelated_call(monkeypatch):
     assert "provider_model" not in service.calls[1]
     assert service.calls[1]["exclude_provider_model"] == (
         "opencode-go", "different-model")
+
+
+# ---------------------------------------------------------------------------
+# Real employee planning callers honour the required-model contract
+# ---------------------------------------------------------------------------
+
+def _employee_planning_fixture():
+    """Minimal real employee proposal/adaptation inputs for one fresh run."""
+    from core.employee_proposal import build_employee_context
+
+    context = build_employee_context(
+        objective="Review the supplier quote for INV-1001",
+        employee_id="employee-1",
+        workspace_id="ws-a",
+        tenant_id="t1",
+    )
+    assignment = {
+        "assignment_id": "assignment-1",
+        "plan_revision": 1,
+        "status": "active",
+        "steps": [],
+        "sources": [],
+        "deliverables": [],
+    }
+    observations = [{
+        "observation_id": "obs-quote-read",
+        "kind": "evidence_result",
+        "subject_id": "source-quote",
+        "resource_id": "source-quote",
+        "step_id": "read-1",
+        "reason": "The quote source read completed.",
+    }]
+    return context, observations, assignment
+
+
+def test_propose_employee_work_missing_required_model_env_no_dispatch(
+        monkeypatch):
+    _require_model_env(monkeypatch, None)
+    from core.employee_proposal import propose_employee_work
+
+    context, _, _ = _employee_planning_fixture()
+    service = _StructuredFakeService([{"unexpected": "dispatch"}])
+    result = asyncio.run(propose_employee_work(
+        context,
+        llm_service=service,
+        provider_model=("opencode-go", "required-model"),
+    ))
+    assert service.calls == []
+    assert result["source"] == "deterministic"
+    assert result["technical_fallback"] is True
+
+
+def test_propose_adaptation_missing_required_model_env_no_dispatch(
+        monkeypatch):
+    _require_model_env(monkeypatch, None)
+    from core.employee_adaptation import propose_adaptation
+
+    context, observations, assignment = _employee_planning_fixture()
+    service = _StructuredFakeService([
+        {"decision": "retain", "reason": "unexpected dispatch"},
+    ])
+    result = asyncio.run(propose_adaptation(
+        context,
+        observations,
+        assignment=assignment,
+        llm_service=service,
+        provider_model=("opencode-go", "required-model"),
+    ))
+    assert service.calls == []
+    assert result["source"] == "deterministic"
+    assert result["technical_fallback"] is True
+
+
+def test_propose_employee_work_required_model_failure_no_unpinned_retry(
+        monkeypatch):
+    _require_model_env(monkeypatch, "opencode-go:required-model")
+    from core.employee_proposal import propose_employee_work
+
+    context, _, _ = _employee_planning_fixture()
+    for outcome in (None, RuntimeError("pinned route failed")):
+        service = _StructuredFakeService([outcome, {"unpinned": True}])
+        result = asyncio.run(propose_employee_work(
+            context,
+            llm_service=service,
+            provider_model=("opencode-go", "required-model"),
+        ))
+        assert result["source"] == "deterministic"
+        assert result["technical_fallback"] is True
+        assert len(service.calls) == 1
+        assert service.calls[0]["provider_model"] == (
+            "opencode-go", "required-model")
+        assert service.calls[0]["strict_pin"] is True
+        assert "exclude_provider_model" not in service.calls[0]
+
+
+def test_propose_adaptation_required_model_failure_no_unpinned_retry(
+        monkeypatch):
+    _require_model_env(monkeypatch, "opencode-go:required-model")
+    from core.employee_adaptation import propose_adaptation
+
+    for outcome in (None, RuntimeError("pinned route failed")):
+        context, observations, assignment = _employee_planning_fixture()
+        service = _StructuredFakeService([outcome, {"unpinned": True}])
+        result = asyncio.run(propose_adaptation(
+            context,
+            observations,
+            assignment=assignment,
+            llm_service=service,
+            provider_model=("opencode-go", "required-model"),
+        ))
+        assert result["source"] == "deterministic"
+        assert result["technical_fallback"] is True
+        assert len(service.calls) == 1
+        assert service.calls[0]["provider_model"] == (
+            "opencode-go", "required-model")
+        assert service.calls[0]["strict_pin"] is True
+        assert "exclude_provider_model" not in service.calls[0]
