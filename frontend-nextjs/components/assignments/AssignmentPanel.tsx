@@ -162,6 +162,9 @@ const ADVANCED_BADGE_CLASS =
   "rounded-full border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-xs "
   + "font-semibold leading-4 text-indigo-800 dark:border-indigo-500 "
   + "dark:bg-indigo-950 dark:text-indigo-100";
+const CHAT_DRAFT_SOURCE_MISMATCH_MESSAGE =
+  "Chat attachments and their chosen sheets must stay selected. Restore the "
+  + "attached documents or reopen the draft from chat before starting.";
 
 const TaskOptionsDisclosure = React.forwardRef<
   HTMLDetailsElement,
@@ -3219,6 +3222,8 @@ export function AssignmentPanel({
     null,
   );
   const sourceRequest = useRef(0);
+  const sourceRefreshGeneration = useRef(0);
+  const chatDraftSourceGuardRef = useRef<string | null>(null);
   const [selectedSourceKey, setSelectedSourceKey] = useState("");
   const [selectedSourceKeys, setSelectedSourceKeys] = useState<string[]>([]);
   const [automaticSourceKey, setAutomaticSourceKey] = useState("");
@@ -3399,6 +3404,7 @@ export function AssignmentPanel({
 
   const refreshSources = useCallback(async () => {
     const request = ++sourceRequest.current;
+    sourceRefreshGeneration.current += 1;
     setSourcesLoading(true);
     setSourceSearchLoading(false);
     setSourceSearchNotice(null);
@@ -3694,6 +3700,21 @@ export function AssignmentPanel({
       chatDraftSheetChoices[group.documentId],
     ),
   );
+  const chatDraftExpectedSourceKeys = chatDraftHasDocuments
+    ? chatDraftSelectedKeys(chatDraftResolution, chatDraftSheetChoices)
+    : [];
+  const chatDraftSourceMismatch = chatDraftHasDocuments
+    && (
+      !startDraft.employeeDecides
+      || startDraft.discover
+      || selectedSourceKeys.length !== chatDraftExpectedSourceKeys.length
+      || chatDraftExpectedSourceKeys.some(
+        (key, index) => selectedSourceKeys[index] !== key,
+      )
+    );
+  chatDraftSourceGuardRef.current = chatDraftSourceMismatch
+    ? CHAT_DRAFT_SOURCE_MISMATCH_MESSAGE
+    : null;
   useEffect(() => {
     if (!initialChatDraft || !chatDraftHasDocuments) return;
     if (!chatDraftDocumentsResolved || chatDraftResolution.error) return;
@@ -4243,6 +4264,7 @@ export function AssignmentPanel({
   ]);
 
   const start = async () => {
+    const sourceRefreshGenerationAtStart = sourceRefreshGeneration.current;
     setBusy(true);
     setError(null);
     setPlanningFailure(null);
@@ -4271,6 +4293,11 @@ export function AssignmentPanel({
       }
       if (initialChatDraft && chatDraftHasDocuments && chatDraftSheetChoiceMissing) {
         setError("Choose a sheet for each uploaded workbook before starting.");
+        setBusy(false);
+        return;
+      }
+      if (chatDraftSourceMismatch) {
+        setError(CHAT_DRAFT_SOURCE_MISMATCH_MESSAGE);
         setBusy(false);
         return;
       }
@@ -4506,6 +4533,15 @@ export function AssignmentPanel({
           use_model: true,
         };
         const scope = await currentLaunchScope();
+        if (
+          chatDraftHasDocuments
+          && (
+            sourceRefreshGeneration.current !== sourceRefreshGenerationAtStart
+            || chatDraftSourceGuardRef.current !== null
+          )
+        ) {
+          throw new Error(CHAT_DRAFT_SOURCE_MISMATCH_MESSAGE);
+        }
         const intent = beginLaunchIntent(scope, payload, "employee_objective");
         setPendingLaunch(intent);
         let result: any;
@@ -4811,6 +4847,15 @@ export function AssignmentPanel({
       }
       if (!launchReady) throw new Error("Confirm current task access before submitting.");
       const scope = await currentLaunchScope();
+      if (
+        chatDraftHasDocuments
+        && (
+          sourceRefreshGeneration.current !== sourceRefreshGenerationAtStart
+          || chatDraftSourceGuardRef.current !== null
+        )
+      ) {
+        throw new Error(CHAT_DRAFT_SOURCE_MISMATCH_MESSAGE);
+      }
       const intent = beginLaunchIntent(scope, payload);
       setPendingLaunch(intent);
       let result: any;
@@ -5347,8 +5392,17 @@ export function AssignmentPanel({
       disabled={employeeInventoryQuantityChosen || reviewedServiceRateActive}
       onChange={(e) => {
         const deliverableKind = e.target.value;
+        if (
+          chatDraftHasDocuments
+          && deliverableKind === "document_reply"
+          && !catalogQuoteActive
+        ) {
+          return;
+        }
         const guidedDocumentReply =
-          deliverableKind === "document_reply" && !catalogQuoteActive;
+          deliverableKind === "document_reply"
+          && !catalogQuoteActive
+          && !chatDraftHasDocuments;
         setStartDraft((d) => ({
           ...d,
           deliverableKind,
@@ -5388,6 +5442,10 @@ export function AssignmentPanel({
         || catalogQuoteActive
         || reviewedServiceRateActive ? (
         <option value="document_reply">Document + total reply</option>
+      ) : chatDraftHasDocuments ? (
+        <option value="document_reply" disabled>
+          Document + total reply
+        </option>
       ) : null}
     </select>
   );
@@ -5465,7 +5523,8 @@ export function AssignmentPanel({
           (initialChatDraft !== null && chatDraftDocumentError !== null) ||
           (initialChatDraft !== null && chatDraftHasDocuments
             && (chatDraftResolution.error !== null
-              || chatDraftSheetChoiceMissing)) ||
+              || chatDraftSheetChoiceMissing
+              || chatDraftSourceMismatch)) ||
           (startDraft.discover && !startDraft.scopeQuery.trim()) ||
           (isDocumentReply && !documentReplyCalculationReady) ||
           (catalogQuoteActive && !catalogQuoteReady) ||
@@ -5925,11 +5984,22 @@ export function AssignmentPanel({
           </div>
         </details>
         {startDraft.employeeDecides && !startDraft.discover ? (
-          <div
-            className="max-h-28 space-y-1 overflow-auto rounded border bg-white p-1 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-            data-testid="assignment-source-checklist"
-            aria-label="Authorized data sources"
-          >
+          <>
+            {chatDraftHasDocuments ? (
+              <p
+                className="text-sm leading-5 text-slate-600 dark:text-slate-300"
+                data-testid="assignment-chat-draft-source-checklist-note"
+              >
+                Attached chat documents are required and stay selected. Choose
+                a sheet above for an uploaded workbook, or reopen the draft
+                from chat to change attachments.
+              </p>
+            ) : null}
+            <div
+              className="max-h-28 space-y-1 overflow-auto rounded border bg-white p-1 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              data-testid="assignment-source-checklist"
+              aria-label="Authorized data sources"
+            >
             {sources.map((source) => {
               const key = sourceKey(source);
               const label = sourceLabels.get(key) || sourceBaseLabel(source);
@@ -5940,7 +6010,9 @@ export function AssignmentPanel({
                     data-testid={`assignment-source-checkbox-${testIdPart(
                       source.file_name || source.dataset_name || key)}`}
                     checked={employeeSourceKeys.includes(key)}
+                    disabled={chatDraftHasDocuments}
                     onChange={(event) => {
+                      if (chatDraftHasDocuments) return;
                       const checked = event.target.checked;
                       if (key === automaticSourceKey) setAutomaticSourceKey("");
                       setSelectedSourceKeys((current) => {
@@ -5966,7 +6038,8 @@ export function AssignmentPanel({
                 continue.
               </p>
             ) : null}
-          </div>
+            </div>
+          </>
         ) : (
         <select
           ref={newAssignmentSourceRef}
@@ -6293,6 +6366,16 @@ export function AssignmentPanel({
           </p>
         ) : null}
         <div className="flex flex-wrap gap-2">
+          {chatDraftHasDocuments && !catalogQuoteActive ? (
+            <p
+              className="w-full text-sm leading-5 text-slate-600 dark:text-slate-300"
+              data-testid="assignment-chat-draft-guided-note"
+            >
+              Document + total reply is locked for chat attachments because it
+              switches away from the attached sources. Other task options stay
+              available.
+            </p>
+          ) : null}
           {!publicResearchActive
             ? (!catalogQuoteActive ? deliverableKindSelect : null)
             : null}
@@ -6304,8 +6387,17 @@ export function AssignmentPanel({
               disabled={employeeInventoryQuantityChosen}
               onChange={(e) => {
                 const deliverableKind = e.target.value;
+                if (
+                  chatDraftHasDocuments
+                  && deliverableKind === "document_reply"
+                  && !catalogQuoteActive
+                ) {
+                  return;
+                }
                 const guidedDocumentReply =
-                  deliverableKind === "document_reply" && !catalogQuoteActive;
+                  deliverableKind === "document_reply"
+                  && !catalogQuoteActive
+                  && !chatDraftHasDocuments;
                 setStartDraft((d) => ({
                   ...d,
                   deliverableKind,
@@ -6343,6 +6435,10 @@ export function AssignmentPanel({
               ) : null}
               {!startDraft.employeeDecides || catalogQuoteActive ? (
                 <option value="document_reply">Document + total reply</option>
+              ) : chatDraftHasDocuments ? (
+                <option value="document_reply" disabled>
+                  Document + total reply
+                </option>
               ) : null}
               {publicResearchActive ? (
                 <option value="research_brief">Research brief (Word)</option>
@@ -6792,6 +6888,13 @@ export function AssignmentPanel({
                 checked={catalogQuoteEnabled}
                 onChange={(e) => {
                   const checked = e.target.checked;
+                  if (
+                    chatDraftHasDocuments
+                    && checked
+                    && !catalogQuoteHasOneSource
+                  ) {
+                    return;
+                  }
                   setCatalogQuoteEnabled(checked);
                   setTeachingTerms("");
                   if (checked) setReviewedServiceRateEnabled(false);
@@ -6804,6 +6907,9 @@ export function AssignmentPanel({
                 }}
                 aria-label="Catalog quote"
                 data-testid="assignment-employee-catalog-quote"
+                disabled={
+                  chatDraftHasDocuments && !catalogQuoteHasOneSource
+                }
               />
               Catalog quote
             </label>
@@ -6811,6 +6917,13 @@ export function AssignmentPanel({
               Optional: request a catalog quote from one selected source using
               exact requester line entries. No unit price is entered or sent.
             </p>
+            {chatDraftHasDocuments && !catalogQuoteHasOneSource ? (
+              <p data-testid="assignment-chat-draft-catalog-quote-note">
+                Catalog quote uses exactly one attached document, so it is
+                locked when this chat draft has multiple or unresolved
+                attachments.
+              </p>
+            ) : null}
             {reviewedServiceRateEligible ? (
               <>
                 <label className="flex items-center gap-1">
@@ -7294,12 +7407,23 @@ export function AssignmentPanel({
             </div>
           </div>
         </details>
+        {chatDraftHasDocuments ? (
+          <p
+            className="text-sm leading-5 text-slate-600 dark:text-slate-300"
+            data-testid="assignment-chat-draft-source-lock-note"
+          >
+            Chat attachments stay selected. Employee-led source choice and
+            discovery are locked for this draft; use the sheet choices above
+            for uploaded workbooks.
+          </p>
+        ) : null}
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={startDraft.employeeDecides}
             onChange={(e) => {
               const checked = e.target.checked;
+              if (chatDraftHasDocuments && !checked) return;
               if (
                 checked
                 && guidedSourceChanged.current
@@ -7331,6 +7455,7 @@ export function AssignmentPanel({
             data-testid="assignment-employee-decides-checkbox"
             disabled={
               isDocumentReply || startDraft.deliverableKind === "email_draft"
+                || chatDraftHasDocuments
             }
           />
           Let the employee decide the next supported work
@@ -7339,18 +7464,21 @@ export function AssignmentPanel({
           <input
             type="checkbox"
             checked={startDraft.discover}
-            onChange={(e) =>
+            onChange={(e) => {
+              if (chatDraftHasDocuments && e.target.checked) return;
               setStartDraft((d) => ({
                 ...d,
                 discover: e.target.checked,
                 requestPublicTerms: e.target.checked
                   ? false
                   : d.requestPublicTerms,
-              }))
-            }
+              }));
+            }}
             aria-label="Discover resource from scope"
             data-testid="assignment-discover-checkbox"
-            disabled={isDocumentReply || catalogQuoteActive}
+            disabled={
+              isDocumentReply || catalogQuoteActive || chatDraftHasDocuments
+            }
           />
           Let Atom choose from a permitted scope instead of the selected data
         </label>

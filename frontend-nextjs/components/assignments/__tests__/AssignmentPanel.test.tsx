@@ -17108,3 +17108,327 @@ test("chat draft keeps active configuration and send permissions visible when co
   expect(screen.getByTestId("assignment-recipient-input"))
     .toHaveValue("billing@example.com");
 });
+
+test("chat draft chosen sheet cannot be overridden by advanced source controls", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "upload-sheet-one",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet1",
+      source_version: "v1",
+      source_document_id: "doc-upload-multi",
+    },
+    {
+      dataset_name: "upload-sheet-two",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet2",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet2",
+      source_version: "v1",
+      source_document_id: "doc-upload-multi",
+    },
+    {
+      dataset_name: "unique-upload",
+      file_name: "unique.xlsx",
+      sheet: "Data",
+      kind: "workbook",
+      source: "upload",
+      external_id: "unique-upload-data",
+      source_version: "v1",
+      source_document_id: "doc-upload-unique",
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Use the chosen sheet only",
+      documentIds: ["doc-upload-multi", "doc-upload-unique"],
+    }}
+  />);
+
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  options.open = true;
+  const sheetSelect = await screen.findByLabelText(
+    "Choose sheet for multi-sheet.xlsx",
+  ) as HTMLSelectElement;
+  const sheetTwoKey = sourceOptionKey(
+    "upload-sheet-two",
+    "Sheet2",
+    "upload",
+    "upload-doc-multi-sheet2",
+  );
+  fireEvent.change(sheetSelect, { target: { value: sheetTwoKey } });
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(screen.getByTestId("assignment-chat-draft-document-names"))
+    .toHaveTextContent("multi-sheet.xlsx / Sheet2");
+
+  const employeeDecides = screen.getByTestId(
+    "assignment-employee-decides-checkbox",
+  ) as HTMLInputElement;
+  const discover = screen.getByTestId(
+    "assignment-discover-checkbox",
+  ) as HTMLInputElement;
+  const kind = screen.getByTestId(
+    "assignment-deliverable-kind",
+  ) as HTMLSelectElement;
+  const catalogQuote = screen.getByTestId(
+    "assignment-employee-catalog-quote",
+  ) as HTMLInputElement;
+  expect(employeeDecides).toBeChecked();
+  expect(employeeDecides).toBeDisabled();
+  expect(discover).not.toBeChecked();
+  expect(discover).toBeDisabled();
+  expect(screen.getByTestId("assignment-chat-draft-source-lock-note"))
+    .toHaveTextContent(/chat attachments stay selected/i);
+  expect(screen.getByTestId("assignment-chat-draft-source-checklist-note"))
+    .toHaveTextContent(/attached chat documents are required/i);
+  expect(catalogQuote).toBeDisabled();
+  expect(screen.getByTestId("assignment-chat-draft-catalog-quote-note"))
+    .toBeInTheDocument();
+  expect(within(kind).getByRole("option", {
+    name: "Document + total reply",
+  })).toBeDisabled();
+  expect(screen.getByTestId("assignment-chat-draft-guided-note"))
+    .toHaveTextContent(/locked for chat attachments/i);
+  for (const checkbox of within(
+    screen.getByTestId("assignment-source-checklist"),
+  ).getAllByRole("checkbox")) {
+    expect(checkbox).toBeDisabled();
+  }
+
+  fireEvent.click(employeeDecides);
+  fireEvent.click(discover);
+  fireEvent.change(kind, { target: { value: "document_reply" } });
+  const sheetCheckboxes = screen.getAllByTestId(
+    "assignment-source-checkbox-multi-sheet-xlsx",
+  );
+  fireEvent.click(sheetCheckboxes[0]);
+  fireEvent.click(sheetCheckboxes[1]);
+  expect(employeeDecides).toBeChecked();
+  expect(discover).not.toBeChecked();
+  expect(kind).toHaveValue("document");
+  expect(sheetCheckboxes[0]).not.toBeChecked();
+  expect(sheetCheckboxes[1]).toBeChecked();
+  expect(sheetSelect).toHaveValue(sheetTwoKey);
+
+  fireEvent.click(start);
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      objective: "Use the chosen sheet only",
+      agent_id: "agent-1",
+      sources: expect.arrayContaining([
+        expect.objectContaining({
+          dataset_name: "upload-sheet-two",
+          sheet: "Sheet2",
+        }),
+        expect.objectContaining({
+          dataset_name: "unique-upload",
+          sheet: "Data",
+        }),
+      ]),
+    }),
+    { timeout: 300000, retry: false },
+  ));
+  const launch = (apiClient.post as jest.Mock).mock.calls.find(
+    ([url]) => url === "/api/assignments/from-objective",
+  );
+  expect(launch?.[1].sources).toHaveLength(2);
+  expect(launch?.[1].source_scope).toBeUndefined();
+  expect(launch?.[1].sources.find(
+    (source: any) => source.dataset_name === "upload-sheet-one",
+  )).toBeUndefined();
+  expect(launch?.[1].sources.find(
+    (source: any) => source.sheet === "Sheet1",
+  )).toBeUndefined();
+});
+
+test("chat draft single attachment keeps compatible catalog quote while locking source overrides", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "matched-doc",
+    file_name: "invoice.xlsx",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "upload",
+    external_id: "doc-1-sheet",
+    source_version: "v1",
+    document_id: "doc-1",
+  }]);
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Use one attached document",
+      documentIds: ["doc-1"],
+    }}
+  />);
+
+  await screen.findByTestId("assignment-source-checkbox-invoice-xlsx");
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  options.open = true;
+  const catalogQuote = screen.getByTestId(
+    "assignment-employee-catalog-quote",
+  ) as HTMLInputElement;
+  expect(catalogQuote).toBeEnabled();
+  expect(screen.queryByTestId("assignment-chat-draft-catalog-quote-note"))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-source-checkbox-invoice-xlsx"))
+    .toBeDisabled();
+  expect(screen.getByTestId("assignment-chat-draft-source-lock-note"))
+    .toBeInTheDocument();
+
+  fireEvent.click(catalogQuote);
+  expect(catalogQuote).toBeChecked();
+  const kind = screen.getByTestId(
+    "assignment-deliverable-kind",
+  ) as HTMLSelectElement;
+  expect(within(kind).getByRole("option", {
+    name: "Document + total reply",
+  })).toBeEnabled();
+  expect(screen.queryByTestId("assignment-chat-draft-guided-note"))
+    .not.toBeInTheDocument();
+});
+
+test("chat draft refresh blocks stale launch until the explicit sheet is chosen again", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  const catalog = [
+    {
+      dataset_name: "upload-sheet-one",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet1",
+      source_version: "v1",
+      source_document_id: "doc-upload-multi",
+    },
+    {
+      dataset_name: "upload-sheet-two",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet2",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet2",
+      source_version: "v1",
+      source_document_id: "doc-upload-multi",
+    },
+  ];
+  (listAssignmentSources as jest.Mock).mockResolvedValue(catalog);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Refresh then keep the chosen sheet",
+      documentIds: ["doc-upload-multi"],
+    }}
+  />);
+
+  const selection = () => screen.getByLabelText(
+    "Choose sheet for multi-sheet.xlsx",
+  ) as HTMLSelectElement;
+  const start = () => screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(selection()).toHaveValue(""));
+  const taskOptions = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  taskOptions.open = true;
+  const sheetTwoKey = sourceOptionKey(
+    "upload-sheet-two",
+    "Sheet2",
+    "upload",
+    "upload-doc-multi-sheet2",
+  );
+  fireEvent.change(selection(), { target: { value: sheetTwoKey } });
+  await waitFor(() => expect(start()).toBeEnabled());
+
+  fireEvent.click(screen.getByRole("button", { name: /refresh data/i }));
+  await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(selection()).toHaveValue(""));
+  expect(start()).toBeDisabled();
+  expect(screen.getByTestId("assignment-employee-decides-checkbox"))
+    .toBeDisabled();
+  expect(screen.getByTestId("assignment-discover-checkbox"))
+    .toBeDisabled();
+  fireEvent.click(start());
+  expect(apiClient.post).not.toHaveBeenCalled();
+  for (const checkbox of screen.getAllByTestId(
+    "assignment-source-checkbox-multi-sheet-xlsx",
+  )) expect(checkbox).not.toBeChecked();
+
+  fireEvent.change(selection(), { target: { value: sheetTwoKey } });
+  await waitFor(() => expect(start()).toBeEnabled());
+  fireEvent.click(start());
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      objective: "Refresh then keep the chosen sheet",
+      sources: [expect.objectContaining({
+        dataset_name: "upload-sheet-two",
+        sheet: "Sheet2",
+      })],
+    }),
+    { timeout: 300000, retry: false },
+  ));
+  const launch = (apiClient.post as jest.Mock).mock.calls.find(
+    ([url]) => url === "/api/assignments/from-objective",
+  );
+  expect(launch?.[1].sources).toHaveLength(1);
+  expect(launch?.[1].source_scope).toBeUndefined();
+});
+
+test("chat draft without attachments and standalone keep source controls editable", async () => {
+  const { unmount } = render(<AssignmentPanel chatDraft={{
+    objective: "Draft without attachments",
+    documentIds: [],
+  }} />);
+  const chatSource = await screen.findByTestId(
+    "assignment-source-checkbox-supplier-invoices",
+  );
+  expect(chatSource).toBeEnabled();
+  expect(screen.getByTestId("assignment-employee-decides-checkbox"))
+    .toBeEnabled();
+  expect(screen.getByTestId("assignment-discover-checkbox")).toBeEnabled();
+  expect(screen.queryByTestId("assignment-chat-draft-source-lock-note"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-chat-draft-source-checklist-note"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByTestId("assignment-chat-draft-catalog-quote-note"))
+    .not.toBeInTheDocument();
+  unmount();
+
+  render(<AssignmentPanel />);
+  await screen.findByTestId("assignment-source-select");
+  expect(screen.getByTestId("assignment-employee-decides-checkbox"))
+    .toBeEnabled();
+  expect(screen.getByTestId("assignment-discover-checkbox")).toBeEnabled();
+  expect(screen.queryByTestId("assignment-chat-draft-source-lock-note"))
+    .not.toBeInTheDocument();
+});
