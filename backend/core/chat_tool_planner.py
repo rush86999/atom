@@ -12303,6 +12303,16 @@ async def execute_tool_plan(
                 exact_subjects = [subject for subject in exact_subjects if subject]
                 if len(exact_subjects) == 1:
                     exact_subject = exact_subjects[0]
+                unknown_subject_declarations = tuple(re.finditer(
+                    r"""
+                    (?:^|[.!?;\n])\s*(?:the\s+)?\bexact\s+subject
+                    (?:\s+line)?\b\s+(?:(?:is|was)\s+)?
+                    (?:unknown|unclear|unspecified|not\s+(?:known|specified|provided))\b
+                    (?=\s*(?:[;.!?\n]|\Z))
+                    """,
+                    original_message,
+                    re.IGNORECASE | re.VERBOSE,
+                ))
                 exact_subject_requested = any(
                     not re.search(
                         r"\b(?:not|never|no|without|cannot|can['’]?t|"
@@ -12314,11 +12324,9 @@ async def execute_tool_plan(
                         original_message[:match.start()],
                         re.IGNORECASE,
                     )
-                    and not re.match(
-                        r"\s+(?:(?:is|was)\s+)?(?:unknown|unclear|unspecified|"
-                        r"not\s+(?:known|specified|provided))\b",
-                        original_message[match.end():],
-                        re.IGNORECASE,
+                    and not any(
+                        declaration.start() <= match.start() < declaration.end()
+                        for declaration in unknown_subject_declarations
                     )
                     for match in re.finditer(
                         r'\bexact\s+subject(?:\s+(?:line|equality|match|matching))?\b',
