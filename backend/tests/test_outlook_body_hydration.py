@@ -399,3 +399,31 @@ def test_multiple_quoted_exact_subjects_ask_for_one_subject_before_search():
     assert "multiple" in result.lower()
     assert "quotes" in result.lower()
     assert "matches=" not in result
+
+
+def test_unknown_exact_subject_allows_requested_keyword_search():
+    from unittest.mock import AsyncMock
+    from integrations.outlook_service import outlook_service
+
+    for message in (
+        "I don’t know the exact subject; search for Fixture 27.",
+        "Exact subject unknown; search for Fixture 27.",
+    ):
+        with (
+            patch.object(outlook_service, "search_emails", AsyncMock(return_value=[])) as search,
+            patch.object(outlook_service, "search_emails_by_exact_subject", AsyncMock()) as exact,
+            patch.object(outlook_service, "get_email_by_id", AsyncMock()) as fetch_body,
+            patch.object(planner, "_ingested_mailbox_lines", return_value=[]),
+            patch.object(planner, "_mailbox_ingest_core", AsyncMock(return_value=None)),
+            patch.object(planner, "_memory_search_block", AsyncMock(return_value="")),
+        ):
+            result = asyncio.run(execute_tool_plan(
+                ToolPlan(use_tool=True, service="outlook", intent="search", query="Fixture 27"),
+                "synthetic-user",
+                context={"message": message},
+            ))
+
+        search.assert_awaited()
+        exact.assert_not_awaited()
+        fetch_body.assert_not_awaited()
+        assert "please provide the exact subject" not in (result or "").lower()

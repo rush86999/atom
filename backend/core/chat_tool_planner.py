@@ -12308,10 +12308,16 @@ async def execute_tool_plan(
                         r"\b(?:not|never|no|without|cannot|can['’]?t|"
                         r"don['’]?t|doesn['’]?t|didn['’]?t)\b"
                         r"(?:\s+(?:use|using|match|matching|search|searching|"
-                        r"want|need|require|apply))?"
+                        r"want|need|require|apply|know|determine|identify))?"
                         r"(?:\s+(?:by|for|with|on))?"
                         r"(?:\s+(?:the|a|an|any))?\s*$",
                         original_message[:match.start()],
+                        re.IGNORECASE,
+                    )
+                    and not re.match(
+                        r"\s+(?:(?:is|was)\s+)?(?:unknown|unclear|unspecified|"
+                        r"not\s+(?:known|specified|provided))\b",
+                        original_message[match.end():],
                         re.IGNORECASE,
                     )
                     for match in re.finditer(
