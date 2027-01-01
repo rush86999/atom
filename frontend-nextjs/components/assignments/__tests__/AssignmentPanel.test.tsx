@@ -16065,3 +16065,520 @@ test("lets a reviewer inspect retained public citations without leaving the assi
   expect(within(disclosure).getByText(/calibration procedure applies/)).toBeVisible();
   expect(approveAssignmentStep).not.toHaveBeenCalled();
 });
+
+test("chat draft opens the employee-decides form with the exact objective and no side effects", async () => {
+  const objective = "Draft a supplier response for the attached invoice";
+  (apiClient.post as jest.Mock).mockImplementation(
+    async (_url, request) => launchResult(request),
+  );
+  render(<AssignmentPanel chatDraft={{ objective, documentIds: [] }} />);
+
+  const objectiveGroup = screen.getByTestId("assignment-chat-draft-objective");
+  const objectiveInput = screen.getByTestId("assignment-objective-input");
+  expect(objectiveInput).toHaveValue(objective);
+  expect(within(objectiveGroup).getAllByRole("textbox")).toEqual([objectiveInput]);
+  expect(screen.getAllByTestId("assignment-objective-input")).toHaveLength(1);
+  expect(screen.getByTestId("assignment-employee-decides-checkbox"))
+    .toBeChecked();
+  await screen.findByTestId("assignment-source-checkbox-supplier-invoices");
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("chat draft selects no catalog source or employee by default", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-first",
+    name: "First employee",
+  }]);
+  render(<AssignmentPanel chatDraft={{
+    objective: "Draft with no attached documents",
+    documentIds: [],
+  }} />);
+
+  const source = await screen.findByTestId(
+    "assignment-source-checkbox-supplier-invoices",
+  );
+  await screen.findByRole("option", { name: /First employee/ });
+  expect(source).not.toBeChecked();
+  expect(screen.getByTestId("assignment-agent-select")).toHaveValue("");
+  expect(screen.getByTestId("assignment-chat-draft-agent-notice"))
+    .toHaveTextContent(/choose an employee/i);
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+});
+
+test("chat draft requires explicit employee selection before starting", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([
+    { id: "agent-first", name: "First employee" },
+    { id: "agent-second", name: "Second employee" },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel chatDraft={{
+    objective: "Draft a summary",
+    documentIds: [],
+  }} />);
+
+  const employee = screen.getByTestId("assignment-agent-select");
+  await screen.findByRole("option", { name: /First employee/ });
+  expect(employee).toHaveValue("");
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  fireEvent.change(employee, { target: { value: "agent-second" } });
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button"),
+  ).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      objective: "Draft a summary",
+      agent_id: "agent-second",
+    }),
+    { timeout: 300000, retry: false },
+  ));
+});
+
+test("chat draft respects a provided agentId over catalog order", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([
+    { id: "agent-first", name: "First employee" },
+    { id: "agent-provided", name: "Provided employee" },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel
+    agentId="agent-provided"
+    chatDraft={{ objective: "Draft a provided employee task", documentIds: [] }}
+  />);
+
+  await screen.findByRole("option", { name: /First employee/ });
+  expect(screen.getByTestId("assignment-agent-select"))
+    .toHaveValue("agent-provided");
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button"),
+  ).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      objective: "Draft a provided employee task",
+      agent_id: "agent-provided",
+    }),
+    { timeout: 300000, retry: false },
+  ));
+});
+
+test("chat draft leaves an absent provided agentId unselected until explicit selection", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-first",
+    name: "First employee",
+  }]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel
+    agentId="agent-missing"
+    chatDraft={{ objective: "Draft for an absent employee", documentIds: [] }}
+  />);
+
+  await screen.findByRole("option", { name: /First employee/ });
+  const employee = screen.getByTestId("assignment-agent-select");
+  expect(employee).toHaveValue("");
+  expect(screen.getByTestId("assignment-chat-draft-agent-notice"))
+    .toHaveTextContent(/choose an employee/i);
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  fireEvent.change(employee, { target: { value: "agent-first" } });
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button"),
+  ).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      objective: "Draft for an absent employee",
+      agent_id: "agent-first",
+    }),
+    { timeout: 300000, retry: false },
+  ));
+});
+
+test("chat draft keeps a cleared employee selection cleared after catalog retry", async () => {
+  localStorage.removeItem("auth_token");
+  localStorage.removeItem("token");
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([
+    { id: "agent-provided", name: "Provided employee" },
+    { id: "agent-first", name: "First employee" },
+  ]);
+  render(<AssignmentPanel
+    agentId="agent-provided"
+    chatDraft={{ objective: "Draft then clear employee", documentIds: [] }}
+  />);
+
+  await screen.findByRole("option", { name: /Provided employee/ });
+  const employee = screen.getByTestId("assignment-agent-select");
+  expect(employee).toHaveValue("agent-provided");
+  fireEvent.change(employee, { target: { value: "" } });
+  expect(employee).toHaveValue("");
+  localStorage.setItem("auth_token", "test-session");
+  await waitFor(() => expect(listAssignmentAgents).toHaveBeenCalledTimes(2), {
+    timeout: 2000,
+  });
+  expect(employee).toHaveValue("");
+  expect(screen.getByTestId("assignment-chat-draft-agent-notice"))
+    .toHaveTextContent(/choose an employee/i);
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+});
+
+test("chat draft preselects only unique exact document_id matches", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "matched-doc",
+      file_name: "renamed.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "doc-1-sheet",
+      source_version: "v1",
+      document_id: "doc-1",
+    },
+    {
+      dataset_name: "filename-lookalike",
+      file_name: "doc-1",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "doc-2-sheet",
+      source_version: "v1",
+      document_id: "doc-2",
+    },
+    {
+      dataset_name: "unrelated-doc",
+      file_name: "unrelated.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "doc-3-sheet",
+      source_version: "v1",
+      document_id: "doc-3",
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{ objective: "Use attached docs", documentIds: ["doc-1", "doc-3"] }}
+  />);
+
+  expect(await screen.findByTestId("assignment-source-checkbox-renamed-xlsx"))
+    .toBeChecked();
+  expect(screen.getByTestId("assignment-source-checkbox-unrelated-xlsx"))
+    .toBeChecked();
+  expect(screen.getByTestId("assignment-source-checkbox-doc-1"))
+    .not.toBeChecked();
+  expect(screen.queryByTestId("assignment-chat-draft-document-error"))
+    .not.toBeInTheDocument();
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      sources: [
+        expect.objectContaining({
+          document_id: "doc-1",
+          dataset_name: "matched-doc",
+        }),
+        expect.objectContaining({
+          document_id: "doc-3",
+          dataset_name: "unrelated-doc",
+        }),
+      ],
+    }),
+    { timeout: 300000, retry: false },
+  ));
+});
+
+test("chat draft fails closed when a supplied document_id is missing", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "supplier-invoices",
+    file_name: "doc-missing",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "invoice-drive-1",
+    source_version: "v1",
+    document_id: "doc-present",
+  }]);
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{ objective: "Use the attached document", documentIds: ["doc-missing"] }}
+  />);
+
+  const notice = await screen.findByTestId("assignment-chat-draft-document-error");
+  expect(notice).toHaveTextContent(/were not found in the data catalog/i);
+  expect(notice).toHaveTextContent(/refresh data or reopen the draft from chat/i);
+  expect(notice).not.toHaveTextContent(/doc-missing/);
+  expect(screen.getByTestId("assignment-source-checkbox-doc-missing"))
+    .not.toBeChecked();
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("chat draft blocks on catalog failure and recovers after Refresh data", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Employee One",
+  }]);
+  const catalog = [{
+    dataset_name: "supplier-invoices",
+    file_name: "invoices.xlsx",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "invoice-drive-1",
+    source_version: "v1",
+    document_id: "doc-1",
+  }];
+  (listAssignmentSources as jest.Mock)
+    .mockRejectedValueOnce(new Error("catalog offline"))
+    .mockResolvedValue(catalog);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{ objective: "Use the attached invoice", documentIds: ["doc-1"] }}
+  />);
+
+  const notice = await screen.findByTestId("assignment-chat-draft-document-error");
+  expect(notice).toHaveTextContent(/could not load the data catalog/i);
+  expect(notice).toHaveTextContent(/refresh data before starting/i);
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  await screen.findByRole("option", { name: /Employee One/ });
+  const taskOptions = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  taskOptions.open = true;
+
+  fireEvent.click(screen.getByRole("button", { name: /refresh data/i }));
+
+  const source = await screen.findByTestId(
+    "assignment-source-checkbox-invoices-xlsx",
+  );
+  await waitFor(() => expect(source).toBeChecked());
+  await waitFor(() => expect(
+    screen.queryByTestId("assignment-chat-draft-document-error"),
+  ).not.toBeInTheDocument());
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-start-button"),
+  ).toBeEnabled());
+  fireEvent.click(screen.getByTestId("assignment-start-button"));
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      objective: "Use the attached invoice",
+      agent_id: "agent-1",
+      sources: [expect.objectContaining({ document_id: "doc-1" })],
+    }),
+    { timeout: 300000, retry: false },
+  ));
+  expect(listAssignmentSources).toHaveBeenCalledTimes(2);
+});
+
+test("chat draft keeps essentials compact and parks advanced controls in Task options", async () => {
+  (listAssignments as jest.Mock).mockResolvedValue([]);
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([
+    { id: "agent-1", name: "Service Desk" },
+  ]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "alpha-doc",
+      file_name: "alpha.xlsx",
+      kind: "workbook",
+      source: "upload",
+      external_id: "alpha-1",
+      source_version: "v1",
+      document_id: "doc-alpha",
+    },
+    {
+      dataset_name: "beta-doc",
+      file_name: "beta.xlsx",
+      kind: "workbook",
+      source: "upload",
+      external_id: "beta-1",
+      source_version: "v1",
+      document_id: "doc-beta",
+    },
+  ]);
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Draft a concise summary",
+      documentIds: ["doc-alpha", "doc-beta"],
+    }}
+  />);
+
+  const objective = screen.getByTestId("assignment-objective-input");
+  expect(objective).toHaveValue("Draft a concise summary");
+  expect(objective).toHaveClass("text-base", "min-h-11");
+  expect(screen.getByText("Task objective", { selector: "label" }))
+    .toHaveAttribute("for", "assignment-objective-input");
+  const employee = screen.getByTestId("assignment-agent-select");
+  await screen.findByRole("option", { name: /Service Desk/ });
+  expect(employee).toHaveClass("text-base", "min-h-11");
+  expect(screen.getByText("Employee", { selector: "label" }))
+    .toHaveAttribute("for", "assignment-agent-select");
+
+  const documents = screen.getByTestId("assignment-chat-draft-documents");
+  const count = await within(documents).findByTestId(
+    "assignment-chat-draft-document-count",
+  );
+  expect(count).toHaveTextContent("2 selected documents");
+  const names = within(documents).getByTestId(
+    "assignment-chat-draft-document-names",
+  );
+  expect(names).toHaveTextContent("alpha.xlsx");
+  expect(names).toHaveTextContent("beta.xlsx");
+
+  const start = screen.getByTestId("assignment-start-button");
+  expect(start).toBeVisible();
+  expect(start).toHaveClass("min-h-11");
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  expect(options.open).toBe(false);
+  expect(
+    start.compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Assignments" }))
+    .not.toBeInTheDocument();
+  expect(screen.queryByText("New assignment")).not.toBeInTheDocument();
+  expect(screen.queryByText("No assignments yet.")).not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-context-input")).toBeInTheDocument();
+  expect(screen.getByTestId("assignment-source-query")).toBeInTheDocument();
+});
+
+test("chat draft Task options disclosure preserves edits across collapse and expand", () => {
+  render(<AssignmentPanel chatDraft={{
+    objective: "Keep edits through the disclosure",
+    documentIds: [],
+  }} />);
+
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  expect(options.open).toBe(false);
+  options.open = true;
+  const context = screen.getByTestId("assignment-context-input");
+  const taskScope = screen.getByTestId("assignment-task-scope-input");
+  const sourceQuery = screen.getByTestId("assignment-source-query");
+  expect(context).toBeVisible();
+  expect(sourceQuery).toBeVisible();
+  fireEvent.change(context, {
+    target: { value: "Retain this business context" },
+  });
+  fireEvent.change(taskScope, { target: { value: "Exception match" } });
+  fireEvent.change(sourceQuery, { target: { value: "invoice" } });
+
+  options.open = false;
+  expect(screen.getByTestId("assignment-context-input"))
+    .toHaveValue("Retain this business context");
+  expect(screen.getByTestId("assignment-task-scope-input"))
+    .toHaveValue("Exception match");
+  expect(screen.getByTestId("assignment-source-query")).toHaveValue("invoice");
+
+  options.open = true;
+  expect(screen.getByTestId("assignment-context-input")).toBeVisible();
+  expect(screen.getByTestId("assignment-context-input"))
+    .toHaveValue("Retain this business context");
+  expect(screen.getByTestId("assignment-task-scope-input"))
+    .toHaveValue("Exception match");
+  expect(screen.getByTestId("assignment-source-query")).toHaveValue("invoice");
+});
+
+test("chat draft shows document failure with a visible retry outside Task options", async () => {
+  const catalog = [{
+    dataset_name: "supplier-invoices",
+    file_name: "invoices.xlsx",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "onedrive",
+    external_id: "invoice-drive-1",
+    source_version: "v1",
+    document_id: "doc-1",
+  }];
+  (listAssignmentSources as jest.Mock)
+    .mockRejectedValueOnce(new Error("catalog offline"))
+    .mockResolvedValue(catalog);
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{ objective: "Retry the documents", documentIds: ["doc-1"] }}
+  />);
+
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  expect(options.open).toBe(false);
+  const notice = await screen.findByTestId(
+    "assignment-chat-draft-document-error",
+  );
+  expect(notice).toBeVisible();
+  expect(screen.getByTestId("assignment-source-search-error")).toBeVisible();
+  const retry = screen.getByRole("button", { name: "Retry loading documents" });
+  expect(retry).toBeVisible();
+  expect(options).not.toContainElement(retry);
+
+  fireEvent.click(retry);
+  const source = await screen.findByTestId(
+    "assignment-source-checkbox-invoices-xlsx",
+  );
+  await waitFor(() => expect(source).toBeChecked());
+  await waitFor(() => expect(
+    screen.queryByTestId("assignment-chat-draft-document-error"),
+  ).not.toBeInTheDocument());
+  expect(screen.getByTestId("assignment-chat-draft-document-names"))
+    .toHaveTextContent("invoices.xlsx");
+});
+
+test("chat draft keeps active configuration and send permissions visible when collapsed", () => {
+  render(<AssignmentPanel chatDraft={{
+    objective: "Configured draft",
+    documentIds: [],
+  }} />);
+
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  options.open = true;
+  fireEvent.change(screen.getByTestId("assignment-qualification-input"), {
+    target: { value: "Licensed reviewer" },
+  });
+  fireEvent.change(screen.getByTestId("assignment-recipient-input"), {
+    target: { value: "billing@example.com" },
+  });
+  options.open = false;
+
+  const active = screen.getByTestId("assignment-chat-draft-options-active");
+  expect(active).toBeVisible();
+  expect(active).toHaveTextContent(/Task rules/);
+  expect(active).toHaveTextContent(/Send permissions/);
+  const permissions = screen.getByTestId("assignment-send-permissions-summary");
+  expect(permissions).toBeVisible();
+  expect(options).not.toContainElement(permissions);
+  expect(screen.getByTestId("assignment-recipient-input"))
+    .toHaveValue("billing@example.com");
+});

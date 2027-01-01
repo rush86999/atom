@@ -11,6 +11,9 @@ import { VoiceModeOverlay } from "@/components/Voice/VoiceModeOverlay";
 import { ChatHeader } from "./ChatHeader";
 import { MessageList } from "./MessageList";
 import { ChatInput } from "./ChatInput";
+import { AssignmentPanel } from "@/components/assignments/AssignmentPanel";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { X } from "lucide-react";
 import { useChatInterface } from "../../hooks/chat/useChatInterface";
 
 interface ChatInterfaceProps {
@@ -65,6 +68,82 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ sessionId, onSessionCreat
         toast,
         providerError,
     } = useChatInterface({ sessionId, initialAgentId, initialGoalRunId, onSessionCreated });
+
+    // Hand-off of a typed draft to an AI employee. Snapshot the draft when the
+    // review opens and bind it to the current session/agent so switching chats
+    // or agents can never carry the objective across.
+    const [taskReview, setTaskReview] = useState<{
+        objective: string;
+        documentIds: string[];
+        agentId: string | null | undefined;
+        sessionKey: string | null;
+        agentKey: string | null;
+    } | null>(null);
+
+    const sessionKey = sessionId ?? null;
+    const agentKey = initialAgentId ?? null;
+    const activeTaskReview = taskReview
+        && taskReview.sessionKey === sessionKey
+        && taskReview.agentKey === agentKey
+        ? taskReview
+        : null;
+
+    useEffect(() => {
+        setTaskReview(null);
+    }, [sessionKey, agentKey]);
+
+    const attachments = Array.isArray(activeAttachments)
+        ? activeAttachments
+        : activeAttachments == null
+            ? []
+            : null;
+    const hasValidAttachmentIds = attachments !== null
+        && attachments.every((attachment) => attachment && typeof attachment.id === "string" && attachment.id.length > 0);
+    const hasPendingImages = Array.isArray(pendingImages) && pendingImages.length > 0;
+    const hasReviewableDraft = input.trim().length > 0 && !input.trimStart().startsWith("/");
+    // Goal-scoped chats cannot be handed off without their goal scope, which
+    // this panel does not receive; keep them (and busy/voice/uploading states)
+    // blocked. Opening this overlay only snapshots props — it never sends.
+    const canReviewAsTask = hasReviewableDraft
+        && !initialGoalRunId
+        && !isProcessing
+        && !isVoiceModeOpen
+        && !isUploading
+        && !hasPendingImages
+        && hasValidAttachmentIds;
+
+    const reviewBlockedReason = !canReviewAsTask
+        ? initialGoalRunId
+            ? "Task review is unavailable in goal-scoped chats."
+            : isProcessing
+                ? "Wait for the current reply to finish."
+                : isVoiceModeOpen
+                    ? "Close voice mode before reviewing as a task."
+                    : isUploading
+                        ? "Wait for the upload to finish."
+                        : hasPendingImages
+                            ? "Remove pending images before reviewing as a task."
+                            : !hasValidAttachmentIds
+                                ? "Remove attachments with invalid IDs before reviewing as a task."
+                                : undefined
+        : undefined;
+
+    useEffect(() => {
+        if (!canReviewAsTask) setTaskReview(null);
+    }, [canReviewAsTask]);
+
+    const openTaskReview = () => {
+        if (!canReviewAsTask || !attachments) return;
+        setTaskReview({
+            objective: input,
+            documentIds: attachments.map((attachment) => attachment.id),
+            agentId: initialAgentId,
+            sessionKey,
+            agentKey,
+        });
+    };
+
+    const closeTaskReview = () => setTaskReview(null);
 
     // Suggested actions (UI gap #12, revised Aug 30): an action with a URL
     // navigates; a text suggestion PREFILLS the input instead of auto-
@@ -379,6 +458,21 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ sessionId, onSessionCreat
                 handleOpenInCanvas={openMessageInCanvas}
             />
 
+            {hasReviewableDraft && (
+                <div className="flex justify-end px-4 pt-2">
+                    <button
+                        type="button"
+                        onClick={openTaskReview}
+                        disabled={!canReviewAsTask}
+                        title={reviewBlockedReason}
+                        className="inline-flex items-center rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                        data-testid="review-as-task-button"
+                    >
+                        Review as task
+                    </button>
+                </div>
+            )}
+
             <ChatInput
                 input={input}
                 setInput={setInput}
@@ -414,6 +508,40 @@ const ChatInterface: React.FC<ChatInterfaceProps> = ({ sessionId, onSessionCreat
                         {openingCanvas ? "Opening…" : "Open latest draft in canvas"}
                     </button>
                 </div>
+            )}
+
+            {activeTaskReview && canReviewAsTask && (
+                <Dialog open onOpenChange={(open) => { if (!open) closeTaskReview(); }}>
+                    <DialogContent className="flex max-h-[min(90dvh,900px)] w-full max-w-4xl flex-col overflow-hidden p-0 text-gray-900 dark:text-gray-100">
+                        <DialogHeader className="shrink-0 border-b border-gray-200 p-4 text-left dark:border-gray-700">
+                            <div className="flex items-center justify-between gap-3">
+                                <DialogTitle>Review as task</DialogTitle>
+                                <button
+                                    type="button"
+                                    onClick={closeTaskReview}
+                                    aria-label="Close"
+                                    title="Close"
+                                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100"
+                                >
+                                    <X className="h-4 w-4" aria-hidden="true" />
+                                </button>
+                            </div>
+                            <DialogDescription>
+                                Hand this draft to an AI employee as a task.
+                            </DialogDescription>
+                        </DialogHeader>
+                        {/* Single inner scroll area; the dialog itself stays bounded. */}
+                        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
+                            <AssignmentPanel
+                                chatDraft={{
+                                    objective: activeTaskReview.objective,
+                                    documentIds: activeTaskReview.documentIds,
+                                }}
+                                agentId={activeTaskReview.agentId}
+                            />
+                        </div>
+                    </DialogContent>
+                </Dialog>
             )}
         </div>
     );

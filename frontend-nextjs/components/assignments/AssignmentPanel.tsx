@@ -163,6 +163,29 @@ const ADVANCED_BADGE_CLASS =
   + "font-semibold leading-4 text-indigo-800 dark:border-indigo-500 "
   + "dark:bg-indigo-950 dark:text-indigo-100";
 
+const TaskOptionsDisclosure = React.forwardRef<
+  HTMLDetailsElement,
+  {
+    enabled: boolean;
+    summary: React.ReactNode;
+    children: React.ReactNode;
+  }
+>(function TaskOptionsDisclosure({ enabled, summary, children }, ref) {
+  if (!enabled) return <>{children}</>;
+  return (
+    <details
+      ref={ref}
+      data-testid="assignment-chat-draft-options"
+      className="min-w-0 rounded border border-slate-300 bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-950/50 dark:text-slate-100"
+    >
+      {summary}
+      <div className="space-y-1.5 border-t border-slate-200 p-2 dark:border-slate-700">
+        {children}
+      </div>
+    </details>
+  );
+});
+
 const FORMULA_FOLLOWTHROUGH_CONFLICT_MESSAGE =
   "Formula guidance was saved, but the assignment changed before it could be applied; retry is safe.";
 
@@ -223,6 +246,42 @@ function sourceKey(source: SourceKeyFields): string {
 function sourceBaseLabel(source: AssignmentSource): string {
   const name = source.file_name || source.dataset_name || "";
   return source.sheet ? `${name} / ${source.sheet}` : name;
+}
+
+function resolveChatDraftSourceKeys(
+  sources: AssignmentSource[],
+  documentIds: string[],
+): { keys: string[]; error: string | null } {
+  if (documentIds.some(
+    (documentId) => typeof documentId !== "string" || !documentId.trim(),
+  )) {
+    return {
+      keys: [],
+      error: "This chat draft has an invalid document reference. Reopen the draft from chat.",
+    };
+  }
+  const missing: string[] = [];
+  const ambiguous: string[] = [];
+  const keys: string[] = [];
+  for (const documentId of Array.from(new Set(documentIds))) {
+    const matches = sources.filter(
+      (source) => source.document_id === documentId,
+    );
+    if (matches.length === 0) missing.push(documentId);
+    else if (matches.length > 1) ambiguous.push(documentId);
+    else keys.push(sourceKey(matches[0]));
+  }
+  if (missing.length || ambiguous.length) {
+    return {
+      keys: [],
+      error: missing.length && ambiguous.length
+        ? "Some chat draft documents could not be matched to the data catalog. Refresh data or reopen the draft from chat."
+        : ambiguous.length
+          ? "Some chat draft documents match more than one catalog source. Refresh data or reopen the draft from chat."
+          : "Some chat draft documents were not found in the data catalog. Refresh data or reopen the draft from chat.",
+    };
+  }
+  return { keys, error: null };
 }
 
 function shortFingerprint(value: string): string {
@@ -3004,13 +3063,18 @@ export function AssignmentPanel({
   agentId = null,
   linkedRunId = null,
   linkedQuestionId = null,
+  chatDraft,
 }: {
   className?: string;
   agentId?: string | null;
   linkedRunId?: string | null;
   linkedQuestionId?: string | null;
+  chatDraft?: { objective: string; documentIds: string[] };
 }) {
   const { isCapabilityEnabled } = useProductProfile();
+  const initialChatDraft = useRef(chatDraft ?? null).current;
+  const chatDraftHasDocuments =
+    initialChatDraft !== null && initialChatDraft.documentIds.length > 0;
   const connectorsEnabled = isCapabilityEnabled("connectors");
   const [summaries, setSummaries] = useState<AssignmentSummary[]>([]);
   const [selected, setSelected] = useState(linkedRunId);
@@ -3045,9 +3109,18 @@ export function AssignmentPanel({
     Record<string, string>
   >({});
   const selectedSourceKeysInitialized = useRef(false);
+  const chatDraftExpectedSourcesApplied = useRef(false);
+  const chatDraftAgentInitialized = useRef(false);
+  const [chatDraftDocumentsResolved, setChatDraftDocumentsResolved] = useState(
+    !chatDraftHasDocuments,
+  );
+  const [chatDraftDocumentError, setChatDraftDocumentError] = useState<
+    string | null
+  >(null);
   const guidedSourceChanged = useRef(false);
   const newAssignmentSourceRef = useRef<HTMLSelectElement>(null);
   const formulaSetupRef = useRef<HTMLDetailsElement>(null);
+  const taskOptionsRef = useRef<HTMLDetailsElement>(null);
   const focusNewAssignmentSourceRef = useRef(false);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [measure, setMeasure] = useState("");
@@ -3063,8 +3136,8 @@ export function AssignmentPanel({
   const [standingMax, setStandingMax] = useState("");
   const [reconcileEvidence, setReconcileEvidence] = useState("");
   const [reconcileProviderRef, setReconcileProviderRef] = useState("");
-  const [startDraft, setStartDraft] = useState({
-    objective: "",
+  const [startDraft, setStartDraft] = useState(() => ({
+    objective: initialChatDraft?.objective ?? "",
     deliverableKind: "document",
     content: "",
     recipient: "",
@@ -3073,10 +3146,10 @@ export function AssignmentPanel({
     correlation: "",
     discover: false,
     scopeQuery: "",
-    employeeDecides: false,
+    employeeDecides: initialChatDraft !== null,
     requestPublicTerms: false,
     publicSearchPublisherDomain: "",
-  });
+  }));
   const [correctsRunId, setCorrectsRunId] = useState("");
   const [quoteMode, setQuoteMode] = useState<"guided" | "json" | "sum" | "count" | "measurement">("guided");
   const [measurementUnitColumn, setMeasurementUnitColumn] = useState("");
@@ -3212,6 +3285,26 @@ export function AssignmentPanel({
       if (request !== sourceRequest.current) return;
       setSources(rows);
       sourcesRef.current = rows;
+      if (initialChatDraft) {
+        if (chatDraftHasDocuments) {
+          const resolved = resolveChatDraftSourceKeys(
+            rows,
+            initialChatDraft.documentIds,
+          );
+          if (resolved.error) {
+            setChatDraftDocumentsResolved(false);
+            setChatDraftDocumentError(resolved.error);
+          } else {
+            setChatDraftDocumentError(null);
+            if (!chatDraftExpectedSourcesApplied.current) {
+              chatDraftExpectedSourcesApplied.current = true;
+              setSelectedSourceKeys(resolved.keys);
+            }
+            setChatDraftDocumentsResolved(true);
+          }
+        }
+        return;
+      }
       const firstKey = rows[0] ? sourceKey(rows[0]) : "";
       setDefaultAnswerSourceKey((current) => current || firstKey);
       setSelectedSourceKey((current) => current || firstKey);
@@ -3223,6 +3316,12 @@ export function AssignmentPanel({
     } catch (err) {
       if (request === sourceRequest.current) {
         setSourceSearchError(userFacingError(err, "Could not load the data catalog"));
+        if (initialChatDraft && chatDraftHasDocuments) {
+          setChatDraftDocumentsResolved(false);
+          setChatDraftDocumentError(
+            "Could not load the data catalog. Refresh data before starting.",
+          );
+        }
       }
     } finally {
       if (request === sourceRequest.current) setSourcesLoading(false);
@@ -3278,6 +3377,16 @@ export function AssignmentPanel({
     try {
       const rows = await listAssignmentAgents();
       setAgents(rows);
+      if (initialChatDraft) {
+        if (!chatDraftAgentInitialized.current) {
+          chatDraftAgentInitialized.current = true;
+          const supplied = agentId?.trim() ?? "";
+          if (supplied && rows.some((agent) => agent.id === supplied)) {
+            setSelectedAgentId(supplied);
+          }
+        }
+        return;
+      }
       setSelectedAgentId((current) => current || rows[0]?.id || "");
     } catch {
       // The assignment still works without an employee binding.
@@ -3444,6 +3553,16 @@ export function AssignmentPanel({
 
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
+  const chatDraftAgentSelected = initialChatDraft !== null
+    && selectedAgentId.trim() !== ""
+    && agents.some((agent) => agent.id === selectedAgentId);
+  const chatDraftAgentMissing = initialChatDraft !== null
+    && !chatDraftAgentSelected;
+  const payloadAgentId = initialChatDraft
+    ? chatDraftAgentSelected
+      ? selectedAgentId
+      : undefined
+    : selectedAgentId || agentId || undefined;
   const employeeSourceKeys = connectedRead
     ? selectedSourceKeys.filter((key) => key !== automaticSourceKey)
     : selectedSourceKeys;
@@ -3909,6 +4028,7 @@ export function AssignmentPanel({
     const input = artifactContentRef.current;
     if (!input) return;
     lastFocusedArtifactContentErrorRef.current = artifactContentError;
+    if (taskOptionsRef.current) taskOptionsRef.current.open = true;
     if (artifactAdvancedRef.current) artifactAdvancedRef.current.open = true;
     input.focus();
     input.scrollIntoView?.({ block: "center" });
@@ -3967,6 +4087,19 @@ export function AssignmentPanel({
     try {
       if (!launchReady || pendingLaunch) {
         throw new Error("Check the original submission before starting another task.");
+      }
+      if (initialChatDraft && chatDraftAgentMissing) {
+        setError("Choose an employee before starting this chat draft.");
+        setBusy(false);
+        return;
+      }
+      if (initialChatDraft && !chatDraftDocumentsResolved) {
+        setError(
+          chatDraftDocumentError
+            ?? "Checking chat draft documents for this task. Wait for the data catalog before starting.",
+        );
+        setBusy(false);
+        return;
       }
       if (rowScopeIncomplete) {
         setError("Enter an exact row scope value, or choose all rows.");
@@ -4124,7 +4257,7 @@ export function AssignmentPanel({
         const publisherDomain = startDraft.publicSearchPublisherDomain.trim().toLowerCase();
         const servicePayload = reviewedServiceRateActive ? {
           objective: startDraft.objective,
-          agent_id: selectedAgentId || agentId || undefined,
+          agent_id: payloadAgentId,
           task_context: {
             ...(businessContext.trim()
               ? { business_category: businessContext.trim() }
@@ -4154,7 +4287,7 @@ export function AssignmentPanel({
         } : null;
         const payload = servicePayload || {
           objective: startDraft.objective,
-          agent_id: selectedAgentId || agentId || undefined,
+          agent_id: payloadAgentId,
           sources: sourceRefs,
           source_scope: startDraft.discover
             ? { query: startDraft.scopeQuery }
@@ -4242,7 +4375,9 @@ export function AssignmentPanel({
         });
         setConnectedRead("");
         setEmailAudience("");
-        const firstKey = sources[0] ? sourceKey(sources[0]) : "";
+        const firstKey = !initialChatDraft && sources[0]
+          ? sourceKey(sources[0])
+          : "";
         guidedSourceChanged.current = false;
         setAutomaticSourceKey(firstKey);
         setSelectedSourceKeys(firstKey ? [firstKey] : []);
@@ -4279,7 +4414,7 @@ export function AssignmentPanel({
       }
       const payload: Parameters<typeof createAssignment>[0] = {
         objective: startDraft.objective,
-        agent_id: selectedAgentId || agentId || undefined,
+        agent_id: payloadAgentId,
         sources: sourceRefs,
         discover: startDraft.discover,
         source_scope: startDraft.discover
@@ -4544,7 +4679,9 @@ export function AssignmentPanel({
       });
       setEmailAudience("");
       setCorrectsRunId("");
-      const firstKey = sources[0] ? sourceKey(sources[0]) : "";
+      const firstKey = !initialChatDraft && sources[0]
+        ? sourceKey(sources[0])
+        : "";
       guidedSourceChanged.current = false;
       setAutomaticSourceKey(firstKey);
       setSelectedSourceKeys(firstKey ? [firstKey] : []);
@@ -5014,6 +5151,7 @@ export function AssignmentPanel({
   const openFormulaSetup = () => {
     const setup = formulaSetupRef.current;
     if (!setup) return;
+    if (taskOptionsRef.current) taskOptionsRef.current.open = true;
     setup.open = true;
     setup.focus();
     setup.scrollIntoView?.({ block: "nearest" });
@@ -5071,6 +5209,124 @@ export function AssignmentPanel({
       ) : null}
     </select>
   );
+  const taskRulesActive = Boolean(
+    (!reviewedServiceRateActive && qualification.trim())
+    || taskScope.trim()
+    || (!guidedQuoteTermsActive && teachingTerms.trim()),
+  );
+  const chatDraftSelectedSources = selectedSourceKeys
+    .map((key) => sources.find((source) => sourceKey(source) === key))
+    .filter((source): source is AssignmentSource => Boolean(source));
+  const chatDraftSelectedDocumentLabels = chatDraftSelectedSources.map(
+    (source) => sourceLabels.get(sourceKey(source)) || sourceBaseLabel(source),
+  );
+  const chatDraftActiveConfig = [
+    advancedConfigured ? "Advanced" : "",
+    sendPermissionsConfigured ? "Send permissions" : "",
+    taskRulesActive ? "Task rules" : "",
+    guidedQuoteTermsActive ? "Quote terms" : "",
+  ].filter(Boolean);
+  const objectiveField = (
+    <textarea
+      id={initialChatDraft ? "assignment-objective-input" : undefined}
+      value={startDraft.objective}
+      onChange={(e) =>
+        setStartDraft((d) => ({ ...d, objective: e.target.value }))
+      }
+      placeholder="What should the employee do?"
+      rows={2}
+      className={initialChatDraft
+        ? "min-h-11 w-full rounded border px-2 py-2 text-base leading-6 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+        : "w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"}
+      aria-label="Assignment objective"
+      data-testid="assignment-objective-input"
+    />
+  );
+  const employeeField = (
+    <select
+      id={initialChatDraft ? "assignment-agent-select" : undefined}
+      value={selectedAgentId}
+      onChange={(e) => setSelectedAgentId(e.target.value)}
+      className={initialChatDraft
+        ? "min-h-11 w-full rounded border px-2 py-2 text-base dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+        : "w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"}
+      aria-label="Employee"
+      data-testid="assignment-agent-select"
+    >
+      <option value="">No employee selected</option>
+      {agents.map((agent) => (
+        <option key={agent.id} value={agent.id}>
+          {agent.name}{agent.category ? ` · ${agent.category}` : ""}
+        </option>
+      ))}
+    </select>
+  );
+  const startActions = (
+    <div className={initialChatDraft
+      ? "flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
+      : "flex flex-wrap items-center gap-2"}>
+      <Button
+        size="sm"
+        className={initialChatDraft
+          ? "min-h-11 w-full px-4 text-base sm:w-auto"
+          : undefined}
+        disabled={
+          busy ||
+          (!launchReady || pendingLaunch !== null) ||
+          !startDraft.objective.trim() ||
+          (!startDraft.discover && !startDraft.employeeDecides
+            && !selectedSource) ||
+          (startDraft.employeeDecides && !startDraft.discover
+            && hasStaleSelectedSources) ||
+          (initialChatDraft !== null && chatDraftAgentMissing) ||
+          (initialChatDraft !== null && !chatDraftDocumentsResolved) ||
+          (initialChatDraft !== null && chatDraftDocumentError !== null) ||
+          (startDraft.discover && !startDraft.scopeQuery.trim()) ||
+          (isDocumentReply && !documentReplyCalculationReady) ||
+          (catalogQuoteActive && !catalogQuoteReady) ||
+          (reviewedServiceRateActive && !reviewedServiceRateReady) ||
+          rowScopeIncomplete ||
+          formulaIncomplete
+        }
+        onClick={start}
+        data-testid="assignment-start-button"
+      >
+        <Play className="h-3 w-3" /> Start assignment
+      </Button>
+      {quoteFormulaIncomplete ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={openFormulaSetup}
+          data-testid="assignment-formula-incomplete-action"
+        >
+          Complete or clear optional formula
+        </Button>
+      ) : null}
+      {catalogQuoteFormulaScopeHint ? (
+        <>
+          <p
+            className="w-full text-[10px] text-muted-foreground"
+            data-testid="assignment-formula-scope-hint"
+          >
+            {"Optional: no formula scope is set. Formula guidance may need "
+              + "scope to apply to this quote; you can still start "
+              + "without it."}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={openFormulaSetup}
+            data-testid="assignment-formula-scope-hint-action"
+          >
+            Add formula scope
+          </Button>
+        </>
+      ) : null}
+    </div>
+  );
   return (
     <div className={`space-y-3 text-xs text-foreground dark:[color-scheme:dark] ${className}`} data-testid="assignment-panel">
       {pendingLaunch && (
@@ -5084,22 +5340,24 @@ export function AssignmentPanel({
         </div>
       )}
 
-      <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-sm">Assignments</h3>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            refreshList();
-            if (selected) refreshDetail(selected);
-            if (launchFailed.current) refreshLaunch();
-          }}
-          aria-label="Refresh assignments"
-          title="Refresh assignments. If task access could not be checked, this retries it and keeps your draft."
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      {!initialChatDraft ? (
+        <div className="flex items-center justify-between">
+          <h3 className="font-semibold text-sm">Assignments</h3>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              refreshList();
+              if (selected) refreshDetail(selected);
+              if (launchFailed.current) refreshLaunch();
+            }}
+            aria-label="Refresh assignments"
+            title="Refresh assignments. If task access could not be checked, this retries it and keeps your draft."
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      ) : null}
 
       {error ? (
         <div className="rounded border border-rose-200 bg-rose-50 p-2 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
@@ -5127,8 +5385,122 @@ export function AssignmentPanel({
           <summary className="cursor-pointer font-medium">Start a new assignment</summary>
         ) : null}
       <div className="space-y-1.5 rounded border bg-slate-50 p-2 text-slate-900 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-100" data-testid="assignment-start">
+        {initialChatDraft ? (
+          <>
+            <div
+              role="group"
+              aria-labelledby="assignment-chat-draft-objective-label"
+              className="space-y-1"
+              data-testid="assignment-chat-draft-objective"
+            >
+              <label
+                id="assignment-chat-draft-objective-label"
+                htmlFor="assignment-objective-input"
+                className="block text-sm font-medium"
+              >
+                Task objective
+              </label>
+              {objectiveField}
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor="assignment-agent-select"
+                className="block text-sm font-medium"
+              >
+                Employee
+              </label>
+              {employeeField}
+            </div>
+            {chatDraftHasDocuments
+              || chatDraftSelectedDocumentLabels.length > 0 ? (
+              <div
+                className="space-y-1"
+                data-testid="assignment-chat-draft-documents"
+              >
+                <p className="text-sm font-medium">Documents</p>
+                {chatDraftDocumentError ? (
+                  <div className="space-y-2">
+                    <p
+                      role="alert"
+                      data-testid="assignment-chat-draft-document-error"
+                      className="rounded border border-rose-300 bg-rose-50 p-2 text-sm leading-5 text-rose-800 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-100"
+                    >
+                      {chatDraftDocumentError}
+                    </p>
+                    <button
+                      type="button"
+                      className="inline-flex min-h-11 items-center rounded border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                      onClick={refreshSources}
+                      disabled={sourcesLoading}
+                      data-testid="assignment-chat-draft-document-retry"
+                    >
+                      Retry loading documents
+                    </button>
+                  </div>
+                ) : chatDraftHasDocuments && !chatDraftDocumentsResolved ? (
+                  <p
+                    role="status"
+                    className="text-sm text-muted-foreground"
+                    data-testid="assignment-chat-draft-document-loading"
+                  >
+                    Checking attached documents…
+                  </p>
+                ) : chatDraftSelectedDocumentLabels.length > 0 ? (
+                  <p className="text-sm leading-5 [overflow-wrap:anywhere]">
+                    <span data-testid="assignment-chat-draft-document-count">
+                      {chatDraftSelectedDocumentLabels.length} selected{" "}
+                      {chatDraftSelectedDocumentLabels.length === 1
+                        ? "document"
+                        : "documents"}
+                      :
+                    </span>{" "}
+                    <span
+                      className="font-medium"
+                      data-testid="assignment-chat-draft-document-names"
+                    >
+                      {chatDraftSelectedDocumentLabels.join(", ")}
+                    </span>
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No documents selected.
+                  </p>
+                )}
+              </div>
+            ) : null}
+            {chatDraftAgentMissing ? (
+              <p
+                className="text-sm leading-5 text-amber-800 dark:text-amber-200"
+                data-testid="assignment-chat-draft-agent-notice"
+              >
+                Choose an employee before starting this chat draft.
+              </p>
+            ) : null}
+            {startActions}
+          </>
+        ) : null}
+        <TaskOptionsDisclosure
+          enabled={initialChatDraft !== null}
+          ref={taskOptionsRef}
+          summary={(
+            <summary
+              className="flex min-h-11 cursor-pointer flex-wrap items-center gap-2 rounded px-3 py-2 text-sm font-medium leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
+              data-testid="assignment-chat-draft-options-summary"
+            >
+              <span>Task options</span>
+              {chatDraftActiveConfig.length ? (
+                <span
+                  className="rounded-full border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-xs font-medium leading-4 text-indigo-800 dark:border-indigo-500 dark:bg-indigo-950 dark:text-indigo-100"
+                  data-testid="assignment-chat-draft-options-active"
+                >
+                  Active: {chatDraftActiveConfig.join(", ")}
+                </span>
+              ) : null}
+            </summary>
+          )}
+        >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-medium">New assignment</p>
+          {!initialChatDraft ? <p className="font-medium">New assignment</p> : null}
           <div className="flex min-w-0 w-full flex-wrap items-center gap-2">
             <form
               className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-2"
@@ -5179,7 +5551,7 @@ export function AssignmentPanel({
             {sourceSearchNotice}
           </p>
         ) : null}
-        {sourceSearchError ? (
+        {!initialChatDraft && sourceSearchError ? (
           <p
             className="text-[10px] text-rose-700 dark:text-rose-300"
             data-testid="assignment-source-search-error"
@@ -5187,17 +5559,7 @@ export function AssignmentPanel({
             {sourceSearchError}
           </p>
         ) : null}
-        <textarea
-          value={startDraft.objective}
-          onChange={(e) =>
-            setStartDraft((d) => ({ ...d, objective: e.target.value }))
-          }
-          placeholder="What should the employee do?"
-          rows={2}
-          className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-          aria-label="Assignment objective"
-          data-testid="assignment-objective-input"
-        />
+        {!initialChatDraft ? objectiveField : null}
         {correctionSummaries.length ? (
           <>
             <details className="rounded border bg-white p-1.5 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
@@ -5247,20 +5609,7 @@ export function AssignmentPanel({
             ) : null}
           </>
         ) : null}
-        <select
-          value={selectedAgentId}
-          onChange={(e) => setSelectedAgentId(e.target.value)}
-          className="w-full rounded border px-1.5 py-1 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
-          aria-label="Employee"
-          data-testid="assignment-agent-select"
-        >
-          <option value="">No employee selected</option>
-          {agents.map((agent) => (
-            <option key={agent.id} value={agent.id}>
-              {agent.name}{agent.category ? ` · ${agent.category}` : ""}
-            </option>
-          ))}
-        </select>
+        {!initialChatDraft ? employeeField : null}
         <div className="flex items-center gap-1">
           <input
             type="file"
@@ -6615,7 +6964,7 @@ export function AssignmentPanel({
             />
           </details>
         ) : null}
-        {guidedQuoteTermsMixed ? (
+        {!initialChatDraft && guidedQuoteTermsMixed ? (
           <p
             className="text-rose-700 dark:text-rose-300"
             role="alert"
@@ -6989,6 +7338,27 @@ export function AssignmentPanel({
             </details>
           </div>
         </details>
+        </TaskOptionsDisclosure>
+        {initialChatDraft && sourceSearchError ? (
+          <p
+            role="alert"
+            className="text-sm leading-5 text-rose-700 dark:text-rose-300"
+            data-testid="assignment-source-search-error"
+          >
+            {sourceSearchError}
+          </p>
+        ) : null}
+        {initialChatDraft && guidedQuoteTermsMixed ? (
+          <p
+            className="text-sm leading-5 text-rose-700 dark:text-rose-300"
+            role="alert"
+            data-testid="assignment-guided-terms-mix-error"
+          >
+            Guided freight, freight currency authorization, Quote before tax,
+            and guided tax cannot be combined with Advanced teaching terms
+            JSON. Clear one of them before starting.
+          </p>
+        ) : null}
         {sendPermissionsConfigured ? (
           <section
             aria-label="Configured send permissions"
@@ -7087,6 +7457,7 @@ export function AssignmentPanel({
               onClick={() => {
                 const select = newAssignmentSourceRef.current;
                 if (!select) return;
+                if (taskOptionsRef.current) taskOptionsRef.current.open = true;
                 select.focus();
                 select.scrollIntoView?.({ block: "center" });
               }}
@@ -7096,67 +7467,14 @@ export function AssignmentPanel({
             </button>
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            disabled={
-              busy ||
-              (!launchReady || pendingLaunch !== null) ||
-              !startDraft.objective.trim() ||
-              (!startDraft.discover && !startDraft.employeeDecides
-                && !selectedSource) ||
-              (startDraft.employeeDecides && !startDraft.discover
-                && hasStaleSelectedSources) ||
-              (startDraft.discover && !startDraft.scopeQuery.trim()) ||
-              (isDocumentReply && !documentReplyCalculationReady) ||
-              (catalogQuoteActive && !catalogQuoteReady) ||
-              (reviewedServiceRateActive && !reviewedServiceRateReady) ||
-              rowScopeIncomplete ||
-              formulaIncomplete
-            }
-            onClick={start}
-            data-testid="assignment-start-button"
-          >
-            <Play className="h-3 w-3" /> Start assignment
-          </Button>
-          {quoteFormulaIncomplete ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={openFormulaSetup}
-              data-testid="assignment-formula-incomplete-action"
-            >
-              Complete or clear optional formula
-            </Button>
-          ) : null}
-          {catalogQuoteFormulaScopeHint ? (
-            <>
-              <p
-                className="w-full text-[10px] text-muted-foreground"
-                data-testid="assignment-formula-scope-hint"
-              >
-                {"Optional: no formula scope is set. Formula guidance may need "
-                  + "scope to apply to this quote; you can still start "
-                  + "without it."}
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={openFormulaSetup}
-                data-testid="assignment-formula-scope-hint-action"
-              >
-                Add formula scope
-              </Button>
-            </>
-          ) : null}
-        </div>
+        {!initialChatDraft ? startActions : null}
       </div>
       </ComposerContainer>
 
       {summaries.length === 0 ? (
-        <p className="text-muted-foreground">No assignments yet.</p>
+        initialChatDraft ? null : (
+          <p className="text-muted-foreground">No assignments yet.</p>
+        )
       ) : (
         <div className="space-y-1">
           {summaries.map((item) => {
