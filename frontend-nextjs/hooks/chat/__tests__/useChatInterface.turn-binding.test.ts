@@ -1948,4 +1948,128 @@ describe('useChatInterface — turn binding', () => {
       expect(result.current.isProcessing).toBe(false);
     });
   });
+
+  describe('local schedule review handoff', () => {
+    const SCHEDULE_REQUEST = 'Schedule Weekly Report every Monday at 9 AM Toronto time';
+
+    const mountSettledChat = async () => {
+      const rendered = mountChat();
+      await act(async () => {
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      return rendered;
+    };
+
+    const scheduleReviews = (result: { current: any }) =>
+      result.current.messages.filter((m: any) => m.scheduleReviewRequest);
+
+    it('appends a local user/assistant review without model or network dispatch', async () => {
+      const { result } = await mountSettledChat();
+      mockGet.mockClear();
+      mockPost.mockClear();
+      mockPatch.mockClear();
+
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      let sent = false;
+      await act(async () => { sent = await result.current.handleSend(); });
+
+      expect(sent).toBe(true);
+      expect(result.current.input).toBe('');
+      expect(result.current.isProcessing).toBe(false);
+      const users = result.current.messages.filter((m: any) => m.type === 'user');
+      expect(users).toHaveLength(1);
+      expect(users[0].content).toBe(SCHEDULE_REQUEST);
+      const reviews = scheduleReviews(result);
+      expect(reviews).toHaveLength(1);
+      expect(reviews[0].type).toBe('assistant');
+      expect(reviews[0].scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(reviews[0].content).toMatch(/local/i);
+      expect(reviews[0].content).toMatch(/unsaved|not saved/i);
+      expect(reviews[0].content).toMatch(/confirm/i);
+      expect(reviews[0].content).toMatch(/activate/i);
+      expect(reviews[0].executionId).toBeUndefined();
+      expect(reviews[0].streaming).not.toBe(true);
+      expect(mockPost).not.toHaveBeenCalled();
+      expect(mockPatch).not.toHaveBeenCalled();
+      expect(mockGet).not.toHaveBeenCalled();
+    });
+
+    it('does not duplicate the local review or dispatch on repeated sends', async () => {
+      const { result } = await mountSettledChat();
+      mockPost.mockClear();
+
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => { await result.current.handleSend(); });
+      await act(async () => { await result.current.handleSend(); });
+
+      expect(result.current.messages.filter((m: any) => m.type === 'user')).toHaveLength(1);
+      expect(scheduleReviews(result)).toHaveLength(1);
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it('keeps schedule-like media and other plain text on the normal single dispatch', async () => {
+      const { result } = await mountSettledChat();
+      mockPost.mockClear();
+
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => {
+        await result.current.handleSend(undefined, ['data:image/png;base64,AAAA']);
+      });
+      expect(scheduleReviews(result)).toHaveLength(0);
+      expect(mockPost.mock.calls.filter(([url]) => url === '/api/chat/message')).toHaveLength(1);
+
+      await act(async () => { result.current.setInput('What is on my calendar?'); });
+      await act(async () => { await result.current.handleSend(); });
+      expect(scheduleReviews(result)).toHaveLength(0);
+      expect(mockPost.mock.calls.filter(([url]) => url === '/api/chat/message')).toHaveLength(2);
+    });
+
+    it('preserves the busy lock without dispatching a schedule shortcut', async () => {
+      const { result } = await mountSettledChat();
+      let resolvePost!: (v: any) => void;
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') return new Promise((res) => { resolvePost = res; });
+        return Promise.resolve({ data: { success: true } });
+      });
+      await act(async () => { result.current.setInput('normal question'); });
+      act(() => { void result.current.handleSend(); });
+      await waitFor(() => expect(mockPost.mock.calls.filter(([url]) => url === '/api/chat/message')).toHaveLength(1));
+      expect(result.current.isProcessing).toBe(true);
+
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      let sent = true;
+      await act(async () => { sent = await result.current.handleSend(); });
+      expect(sent).toBe(false);
+      expect(result.current.isProcessing).toBe(true);
+      expect(result.current.input).toBe(SCHEDULE_REQUEST);
+      expect(scheduleReviews(result)).toHaveLength(0);
+      expect(mockPost.mock.calls.filter(([url]) => url === '/api/chat/message')).toHaveLength(1);
+
+      await act(async () => {
+        resolvePost({ data: { success: true, message: 'answer', session_id: SESSION } });
+      });
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+    });
+
+    it('never builds a schedule review from old history, streaming, or model answers', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: { messages: [{ id: 'old-schedule', message: SCHEDULE_REQUEST, response: { message: 'old model reply' } }] },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) return Promise.resolve({ status: 200, data: { title: 'S' } });
+        return Promise.resolve({ status: 200, data: {} });
+      });
+      const { result } = await mountSettledChat();
+      await waitFor(() => expect(result.current.messages.some((m: any) => m.id === 'old-schedule')).toBe(true));
+
+      emitBurst([token('exec-schedule-text', SCHEDULE_REQUEST)]);
+      emit(tokenDone('exec-schedule-text', SCHEDULE_REQUEST));
+      expect(scheduleReviews(result)).toHaveLength(0);
+      expect(mockPost).not.toHaveBeenCalled();
+      expect(mockGet.mock.calls.some(([url]) => String(url).includes('/api/v1/workflows'))).toBe(false);
+    });
+  });
 });

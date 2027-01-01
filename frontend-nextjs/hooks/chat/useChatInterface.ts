@@ -10,6 +10,7 @@ import { chatTurnTouchedCanvas, syncCanvasFromStore } from "@/lib/canvasSync";
 import { useTurnStream } from "@/hooks/chat/useTurnStream";
 import { explicitPartialOutcome } from "@/hooks/chat/partialOutcome";
 import { resolveSession } from "@/hooks/chat/turnBinding";
+import { scheduleRequest } from "@/components/chat/ScheduleReview";
 
 interface UseChatInterfaceProps {
     sessionId: string | null;
@@ -577,7 +578,11 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         }
     };
 
-    const handleSend = async (overrideText?: string, images?: string[]): Promise<boolean> => {
+    const handleSend = async (
+        overrideText?: string,
+        images?: string[],
+        options?: { allowScheduleReview?: boolean },
+    ): Promise<boolean> => {
         // overrideText is used by handleRegenerate to re-send the original
         // prompt (input is empty at that point). Without it, regenerate would
         // silently delete the exchange and produce nothing.
@@ -585,6 +590,38 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         if (!currentInput && !(images && images.length)) return false;
         // An image with no text still needs a message body for the model.
         const effectiveInput = currentInput || (images && images.length ? "What do you see in this image?" : "");
+
+        const plainTextOnly = !(images && images.length)
+            && pendingImages.length === 0
+            && activeAttachments.length === 0;
+        const localScheduleRequest = options?.allowScheduleReview !== false
+            && plainTextOnly
+            && scheduleRequest(currentInput)
+            ? currentInput
+            : null;
+        if (localScheduleRequest) {
+            if (isProcessing) return false;
+            const seq = ++_localMessageSeqRef.current;
+            setMessages(prev => [...prev,
+                {
+                    id: `schedule-user-${seq}`,
+                    type: "user",
+                    content: localScheduleRequest,
+                    timestamp: new Date(),
+                    localOptimistic: true,
+                },
+                {
+                    id: `schedule-assistant-${seq}`,
+                    type: "assistant",
+                    content: "This schedule review is local and unsaved. Nothing is scheduled until you review and confirm it below to activate.",
+                    timestamp: new Date(),
+                    actions: [],
+                    scheduleReviewRequest: localScheduleRequest,
+                },
+            ]);
+            setInput("");
+            return true;
+        }
 
         // Clear any prior provider-error banner before attempting another send.
         setProviderError(null);
@@ -1177,7 +1214,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         // handleSend never throws (it swallows errors internally), so the
         // boolean return is the failure signal: restore the original exchange
         // so the user doesn't lose their conversation.
-        const ok = await handleSend(originalPrompt);
+        const ok = await handleSend(originalPrompt, undefined, { allowScheduleReview: false });
         if (!ok) {
             setMessages(originalMessages);
             toast({

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import WorkbookResultCard from "@/components/chat/WorkbookResultCard";
+import { ScheduleReview } from "@/components/chat/ScheduleReview";
 import ChatMarkdown from "@/components/canvas/ChatMarkdown";
 import { TeachingNotice, type TeachingNoticeData } from "@/components/chat/TeachingNotice";
 import { AGENT_CHAT } from "@/src/lib/testIds";
@@ -99,6 +100,8 @@ export interface ChatMessageData {
     /** Backend-supplied documents for this turn. Rendered as a separate
      * "Sources supplied" disclosure; never derived from the answer text. */
     documentSources?: DocumentSource[];
+    /** Explicit local schedule request for this turn only. */
+    scheduleReviewRequest?: string;
 }
 
 export interface ReasoningStep {
@@ -331,6 +334,10 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                             lesson is anchored to the turn that taught it. */}
                         {!isUser && message.teaching && (
                             <TeachingNotice notice={message.teaching} />
+                        )}
+
+                        {!isUser && message.scheduleReviewRequest && (
+                            <ScheduleReview request={message.scheduleReviewRequest} />
                         )}
                     </CardContent>
 

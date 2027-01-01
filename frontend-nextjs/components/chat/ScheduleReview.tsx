@@ -1,0 +1,1721 @@
+'use client';
+
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import apiClientDefault, { apiClient as apiClientNamed } from "@/lib/api-client";
+
+/**
+ * Inline, self-contained schedule review card for chat.
+ *
+ * This file deliberately has no dependency on the workflows page or on a
+ * persisted draft: the parsed request lives in component state only, no
+ * network request happens before "Review schedule", and every write is an
+ * explicit, non-retried user action whose result is verified with a GET.
+ */
+
+export interface ScheduleIntent {
+  workflowName: string;
+  /** 0 = Monday, 1 = Tuesday, ... 6 = Sunday (APScheduler/backend order). */
+  dayOfWeek: number;
+  hour: number;
+  minute: number;
+  timezone: string;
+}
+
+export interface ScheduleReviewProps {
+  request: string;
+}
+
+interface WorkflowOption {
+  id: string;
+  name: string;
+  description: string;
+  revision: number | string | null;
+}
+
+type JobState = "active" | "paused";
+
+interface JobVerification {
+  workflow_id: string;
+  job_id: string;
+  state: JobState;
+  next_run_time: string | null;
+}
+
+interface ParsedTime {
+  hour: number;
+  minute: number;
+}
+
+type BusyAction = "review" | "schedule" | "verify" | "pause" | "resume" | null;
+type VerificationContext = "schedule" | "check" | "pause" | "resume";
+
+interface ApiClientLike {
+  get: (url: string, config?: Record<string, unknown>) => Promise<unknown>;
+  post: (url: string, data?: unknown, config?: Record<string, unknown>) => Promise<unknown>;
+}
+
+// The real module exports the same client as both a default and a named
+// export. Accept either shape so test doubles (and the app) work either way.
+const client = (apiClientNamed ?? apiClientDefault) as unknown as ApiClientLike;
+
+const WORKFLOWS_URL = "/api/v1/workflows/workflows";
+const NO_RETRY: Record<string, unknown> = { retry: false };
+const DEFAULT_TIMEZONE = "UTC";
+const MAX_REQUEST_LENGTH = 500;
+
+const WORKDAY_LABELS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
+
+const WEEKDAY_OPTIONS = WORKDAY_LABELS.map((label, value) => ({ value, label }));
+
+/* -------------------------------------------------------------------------- */
+/* Request parsing                                                            */
+/* -------------------------------------------------------------------------- */
+
+const WEEKDAY_PATTERN =
+  "monday|mon|tuesday|tues|tue|wednesday|weds|wed|thursday|thurs|thur|thu|friday|fri|saturday|sat|sunday|sun";
+
+const WEEKDAY_ALIASES: Record<string, number> = {
+  monday: 0,
+  mon: 0,
+  tuesday: 1,
+  tue: 1,
+  wednesday: 2,
+  wed: 2,
+  thursday: 3,
+  thur: 3,
+  friday: 4,
+  fri: 4,
+  saturday: 5,
+  sat: 5,
+  sunday: 6,
+  sun: 6,
+};
+
+function weekdayNumber(token: string): number | null {
+  // Handles plural/abbreviated forms ("Mondays", "Tues", "Thurs", "Weds").
+  const normalized = token.toLowerCase().replace(/s$/, "");
+  const value = WEEKDAY_ALIASES[normalized];
+  return typeof value === "number" ? value : null;
+}
+
+// Every/each + weekday, "weekly on weekday", and plural weekdays ("Mondays",
+// "on Mondays"). A singular bare weekday ("Monday at 9") is intentionally not
+// a recurring schedule and is rejected.
+const RECURRENCE_PATTERNS: RegExp[] = [
+  new RegExp(
+    `\\b(?:every|each)\\s+(?:(?:single\\s+)?week[,\\s]+on\\s+|week[,\\s]+)?(?:on\\s+)?(${WEEKDAY_PATTERN})s?\\b`,
+    "i",
+  ),
+  new RegExp(`\\bweekly(?:[,\\s]+(?:on|every))?[,\\s]+(${WEEKDAY_PATTERN})s?\\b`, "i"),
+  new RegExp(`\\b(?:on\\s+)?(${WEEKDAY_PATTERN})s\\b`, "i"),
+];
+
+// 12-hour time, with an optional :MM and a required AM/PM marker.
+const TIME_12_RE =
+  /(?:^|[^0-9:])(1[0-2]|0?[1-9])(?::([0-5][0-9]))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/i;
+// 24-hour time with minutes (09:30, 9:30, 21:05).
+const TIME_24_RE = /(?:^|[^0-9:])([01]?[0-9]|2[0-3]):([0-5][0-9])(?![0-9])/;
+const NOON_RE = /\b(noon|midnight)\b/i;
+// Hour with "at" and no minutes ("at 9", "at 9 o'clock"), but not a 12/24h
+// time that already failed validation or a trailing malformed AM/PM marker.
+const BARE_HOUR_RE =
+  /\bat\s+([01]?[0-9]|2[0-3])(?:\s*o'?clock)?(?![\d:])(?!\s*(?:a\.?m\.?|p\.?m\.?))/i;
+
+const IANA_ZONE_RE =
+  /\b((?:(?:Africa|America|Antarctica|Asia|Atlantic|Australia|Europe|Indian|Pacific|Arctic|Etc|US|Canada|Brazil|Chile|Mexico)\/)[A-Za-z0-9_+\-]+(?:\/[A-Za-z0-9_+\-]+)*)\b/i;
+
+interface FoundTime extends ParsedTime {
+  index: number;
+  end: number;
+}
+
+function findTime(text: string): FoundTime | null {
+  const twelve = TIME_12_RE.exec(text);
+  if (twelve) {
+    let hour = Number(twelve[1]);
+    const minute = Number(twelve[2] ?? "0");
+    const meridiem = twelve[3].toLowerCase().replace(/\./g, "");
+    if (meridiem === "am") {
+      if (hour === 12) hour = 0;
+    } else if (hour !== 12) {
+      hour += 12;
+    }
+    if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+      return { hour, minute, index: twelve.index, end: twelve.index + twelve[0].length };
+    }
+  }
+
+  const twentyFour = TIME_24_RE.exec(text);
+  if (twentyFour) {
+    const hour = Number(twentyFour[1]);
+    const minute = Number(twentyFour[2]);
+    return {
+      hour,
+      minute,
+      index: twentyFour.index,
+      end: twentyFour.index + twentyFour[0].length,
+    };
+  }
+
+  const noon = NOON_RE.exec(text);
+  if (noon) {
+    return {
+      hour: /^noon$/i.test(noon[1]) ? 12 : 0,
+      minute: 0,
+      index: noon.index,
+      end: noon.index + noon[0].length,
+    };
+  }
+
+  const bare = BARE_HOUR_RE.exec(text);
+  if (bare) {
+    return {
+      hour: Number(bare[1]),
+      minute: 0,
+      index: bare.index,
+      end: bare.index + bare[0].length,
+    };
+  }
+
+  return null;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function phrasePattern(phrases: string[]): RegExp {
+  const alternatives = [...phrases]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join("|");
+  return new RegExp(`\\b(?:${alternatives})\\b`, "i");
+}
+
+function canonicalizeIanaTimeZone(value: string): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 64 || /\s/.test(trimmed)) return null;
+  // Accept canonical IANA names and UTC/GMT. Reject raw numeric offsets.
+  if (!/^(?:UTC|GMT|(?:[A-Za-z][A-Za-z0-9_+\-]*\/)+[A-Za-z0-9_+\-]+)$/.test(trimmed)) {
+    return null;
+  }
+  try {
+    const resolved = new Intl.DateTimeFormat("en-US", { timeZone: trimmed }).resolvedOptions().timeZone;
+    if (!resolved) return null;
+    return /^(?:UTC|GMT)$/i.test(trimmed) ? "UTC" : resolved;
+  } catch {
+    return null;
+  }
+}
+
+export function isValidIanaTimeZone(value: string): boolean {
+  return canonicalizeIanaTimeZone(value) !== null;
+}
+
+function getSupportedTimeZones(): string[] {
+  try {
+    const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+    if (typeof intl.supportedValuesOf === "function") {
+      const zones = intl.supportedValuesOf("timeZone");
+      if (Array.isArray(zones)) return zones;
+    }
+  } catch {
+    // Older runtimes: curated aliases and fallback suggestions still work.
+  }
+  return [];
+}
+
+const REGION_ZONE_PATTERNS: Array<[RegExp, string]> = [
+  [/\b(?:china\s+(?:standard\s+)?time|CST\s+China)\b/i, "Asia/Shanghai"],
+  [/\b(?:india(?:n)?\s+(?:standard\s+)?time|IST)\b/i, "Asia/Kolkata"],
+  [/\b(?:japan(?:ese)?\s+(?:standard\s+)?time|JST)\b/i, "Asia/Tokyo"],
+  [/\b(?:singapore\s+(?:standard\s+)?time|SGT)\b/i, "Asia/Singapore"],
+  [/\b(?:gulf\s+standard\s+time|GST)\b/i, "Asia/Dubai"],
+  [/\b(?:australian\s+eastern\s+(?:(?:standard|daylight)\s+)?time|AEST|AEDT)\b/i, "Australia/Sydney"],
+  [/\b(?:new\s+zealand\s+(?:(?:standard|daylight)\s+)?time|NZST|NZDT)\b/i, "Pacific/Auckland"],
+  [/\b(?:central\s+european\s+(?:(?:standard|summer)\s+)?time|CET|CEST)\b/i, "Europe/Paris"],
+  [/\b(?:eastern\s+european\s+(?:(?:standard|summer)\s+)?time|EET|EEST)\b/i, "Europe/Athens"],
+  [/\b(?:western\s+european\s+(?:(?:standard|summer)\s+)?time|WET|WEST)\b/i, "Europe/Lisbon"],
+  [/\b(?:eastern\s+(?:(?:standard|daylight)\s+)?time|ET|EST|EDT)\b/i, "America/New_York"],
+  [/\b(?:central\s+(?:(?:standard|daylight)\s+)?time|CT|CST|CDT)\b/i, "America/Chicago"],
+  [/\b(?:mountain\s+(?:(?:standard|daylight)\s+)?time|MT|MST|MDT)\b/i, "America/Denver"],
+  [/\b(?:pacific\s+(?:(?:standard|daylight)\s+)?time|PT|PST|PDT)\b/i, "America/Los_Angeles"],
+  [/\b(?:atlantic\s+(?:(?:standard|daylight)\s+)?time|AST|ADT)\b/i, "America/Halifax"],
+  [/\b(?:newfoundland\s+(?:(?:standard|daylight)\s+)?time|NST|NDT)\b/i, "America/St_Johns"],
+];
+
+const CITY_ZONE_GROUPS: Array<[string[], string]> = [
+  [["toronto", "ottawa", "montreal"], "America/Toronto"],
+  [["vancouver"], "America/Vancouver"],
+  [["calgary", "edmonton"], "America/Edmonton"],
+  [["winnipeg"], "America/Winnipeg"],
+  [["halifax"], "America/Halifax"],
+  [["st. john's", "st johns", "newfoundland"], "America/St_Johns"],
+  [
+    [
+      "new york",
+      "new york city",
+      "nyc",
+      "boston",
+      "philadelphia",
+      "washington",
+      "washington dc",
+      "miami",
+      "atlanta",
+      "detroit",
+    ],
+    "America/New_York",
+  ],
+  [
+    [
+      "chicago",
+      "dallas",
+      "houston",
+      "austin",
+      "san antonio",
+      "minneapolis",
+      "st. louis",
+      "kansas city",
+    ],
+    "America/Chicago",
+  ],
+  [["denver", "salt lake city"], "America/Denver"],
+  [["phoenix"], "America/Phoenix"],
+  [
+    ["los angeles", "san francisco", "seattle", "san diego", "las vegas", "portland"],
+    "America/Los_Angeles",
+  ],
+  [["anchorage"], "America/Anchorage"],
+  [["honolulu", "hawaii"], "Pacific/Honolulu"],
+  [["london", "uk", "united kingdom"], "Europe/London"],
+  [["dublin", "ireland"], "Europe/Dublin"],
+  [["lisbon", "portugal"], "Europe/Lisbon"],
+  [["paris", "france"], "Europe/Paris"],
+  [["berlin", "germany", "frankfurt", "munich"], "Europe/Berlin"],
+  [["madrid", "barcelona", "spain"], "Europe/Madrid"],
+  [["rome", "milan", "italy"], "Europe/Rome"],
+  [["amsterdam", "netherlands"], "Europe/Amsterdam"],
+  [["brussels", "belgium"], "Europe/Brussels"],
+  [["vienna", "austria"], "Europe/Vienna"],
+  [["zurich", "geneva", "switzerland"], "Europe/Zurich"],
+  [["stockholm", "sweden"], "Europe/Stockholm"],
+  [["oslo", "norway"], "Europe/Oslo"],
+  [["copenhagen", "denmark"], "Europe/Copenhagen"],
+  [["helsinki", "finland"], "Europe/Helsinki"],
+  [["warsaw", "poland"], "Europe/Warsaw"],
+  [["prague", "czechia", "czech republic"], "Europe/Prague"],
+  [["budapest", "hungary"], "Europe/Budapest"],
+  [["athens", "greece"], "Europe/Athens"],
+  [["istanbul", "turkey"], "Europe/Istanbul"],
+  [["moscow", "russia"], "Europe/Moscow"],
+  [["kyiv", "kiev", "ukraine"], "Europe/Kyiv"],
+  [["tokyo", "japan"], "Asia/Tokyo"],
+  [["seoul", "south korea"], "Asia/Seoul"],
+  [["beijing", "shanghai", "china"], "Asia/Shanghai"],
+  [["hong kong"], "Asia/Hong_Kong"],
+  [["singapore"], "Asia/Singapore"],
+  [["kolkata", "mumbai", "delhi", "new delhi", "india"], "Asia/Kolkata"],
+  [["karachi", "pakistan"], "Asia/Karachi"],
+  [["dhaka", "bangladesh"], "Asia/Dhaka"],
+  [["dubai", "uae", "united arab emirates"], "Asia/Dubai"],
+  [["bangkok", "thailand"], "Asia/Bangkok"],
+  [["jakarta", "indonesia"], "Asia/Jakarta"],
+  [["manila", "philippines"], "Asia/Manila"],
+  [["kuala lumpur", "malaysia"], "Asia/Kuala_Lumpur"],
+  [["sydney", "canberra"], "Australia/Sydney"],
+  [["melbourne"], "Australia/Melbourne"],
+  [["brisbane"], "Australia/Brisbane"],
+  [["perth"], "Australia/Perth"],
+  [["auckland", "new zealand"], "Pacific/Auckland"],
+  [["cairo", "egypt"], "Africa/Cairo"],
+  [["johannesburg", "south africa"], "Africa/Johannesburg"],
+  [["lagos", "nigeria"], "Africa/Lagos"],
+  [["nairobi", "kenya"], "Africa/Nairobi"],
+  [["sao paulo", "são paulo", "brazil"], "America/Sao_Paulo"],
+  [["mexico city", "mexico"], "America/Mexico_City"],
+  [["buenos aires", "argentina"], "America/Argentina/Buenos_Aires"],
+  [["bogota", "bogotá", "colombia"], "America/Bogota"],
+  [["santiago", "chile"], "America/Santiago"],
+  [["lima", "peru"], "America/Lima"],
+];
+
+const CITY_ZONE_PATTERNS: Array<[RegExp, string]> = CITY_ZONE_GROUPS.map(
+  ([phrases, zone]) => [phrasePattern(phrases), zone],
+);
+
+let dynamicCityPatterns: Array<[RegExp, string]> | null = null;
+
+function getDynamicCityPatterns(): Array<[RegExp, string]> {
+  if (dynamicCityPatterns) return dynamicCityPatterns;
+  const patterns: Array<[RegExp, string]> = [];
+  for (const zone of getSupportedTimeZones()) {
+    if (typeof zone !== "string" || !zone.includes("/")) continue;
+    const city = zone.slice(zone.lastIndexOf("/") + 1).replace(/_/g, " ");
+    if (city.length < 4) continue;
+    patterns.push([new RegExp(`\\b${escapeRegExp(city)}\\b`, "i"), zone]);
+  }
+  dynamicCityPatterns = patterns;
+  return patterns;
+}
+
+function matchTimeZoneAlias(text: string): string | null {
+  // A named city is more specific than a region label ("Eastern Time
+  // (Toronto)"), so check the curated city names first.
+  for (const [pattern, zone] of CITY_ZONE_PATTERNS) {
+    if (pattern.test(text)) return zone;
+  }
+  for (const [pattern, zone] of REGION_ZONE_PATTERNS) {
+    if (pattern.test(text)) return zone;
+  }
+  // Common city names not in the curated list ("Nairobi", "Casablanca", ...).
+  for (const [pattern, zone] of getDynamicCityPatterns()) {
+    if (pattern.test(text)) return zone;
+  }
+  return null;
+}
+
+function extractTimeZone(
+  scheduleSpec: string,
+  afterTime: string,
+): { timezone: string | null; invalid: boolean } {
+  const texts = [afterTime, scheduleSpec].filter((text) => text.trim().length > 0);
+
+  for (const text of texts) {
+    const iana = IANA_ZONE_RE.exec(text);
+    if (iana) {
+      const canonical = canonicalizeIanaTimeZone(iana[1]);
+      return canonical
+        ? { timezone: canonical, invalid: false }
+        : { timezone: null, invalid: true };
+    }
+  }
+
+  for (const text of texts) {
+    // Numeric offsets are not IANA zone names; do not silently turn them into
+    // UTC or a nearby city.
+    if (/\b(?:UTC|GMT)\s*[+-]\s*\d/i.test(text)) {
+      return { timezone: null, invalid: true };
+    }
+    if (/\b(?:UTC|GMT|Zulu)\b/i.test(text) || /\bcoordinated\s+universal\s+time\b/i.test(text)) {
+      return { timezone: "UTC", invalid: false };
+    }
+    const alias = matchTimeZoneAlias(text);
+    if (alias) return { timezone: alias, invalid: false };
+  }
+
+  return { timezone: null, invalid: false };
+}
+
+function findRecurrence(
+  text: string,
+): { index: number; length: number; dayOfWeek: number } | null {
+  let best: { index: number; length: number; dayOfWeek: number } | null = null;
+  for (const pattern of RECURRENCE_PATTERNS) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    const dayOfWeek = weekdayNumber(match[1]);
+    if (dayOfWeek === null) continue;
+    if (
+      !best ||
+      match.index < best.index ||
+      (match.index === best.index && match[0].length > best.length)
+    ) {
+      best = { index: match.index, length: match[0].length, dayOfWeek };
+    }
+  }
+  return best;
+}
+
+const REQUEST_PREFIX_RE =
+  /^(?:(?:hi|hello|hey)(?:\s+atom)?[,!]?\s+)?(?:(?:please|kindly)\s+){0,2}(?:(?:(?:can|could|would|will)\s+(?:you|we|i)\s+(?:(?:please|kindly)\s+)?)|(?:(?:i|we)\s+(?:want|need)(?:\s+you)?\s+to\s+)|(?:(?:i|we)(?:'d|\s+would)\s+like(?:\s+you)?\s+to\s+))?schedule\b/i;
+
+const NEGATED_SCHEDULE_RE =
+  /\b(?:don'?t|do\s+not|does\s+not|doesn'?t|did\s+not|didn'?t|never|not|no|won'?t|will\s+not|wouldn'?t|shouldn'?t|should\s+not|cannot|can'?t|avoid|stop|cancel|without|skip)\b[^.!?]{0,45}?\bschedul(?:e|ing)\b/i;
+
+const HYPOTHETICAL_SCHEDULE_RE =
+  /\b(?:what\s+if|if|suppose|supposing|assuming|imagine|imagining|hypothetically|hypothetical|pretend|pretending|in\s+theory|theoretically|for\s+example|for\s+instance|e\.g\.|maybe|perhaps|possibly)\b[^.!?]{0,100}?\bschedule\b/i;
+
+// A request that talks itself out of scheduling at the end ("...? No, cancel
+// that.") is not a positive scheduling request.
+const TRAILING_CANCEL_RE =
+  /(?:[.!?]\s*|\s*[,;–—-]\s*|\s+)(?:actually\s+)?(?:no|nope|never\s*mind|nevermind|forget\s+that|forget\s+it|cancel\s+that|don'?t(?:\s+do\s+it)?|do\s+not(?:\s+do\s+it)?)\b[.!?]*\s*$/i;
+
+const GENERIC_TARGET_RE =
+  /^(?:it|this|that|these|those|something|anything|nothing|everything|stuff|things?|tasks?|jobs?|workflows?|automations?|schedules?|the|a|an|my|our|some|one|another|cron|cronexpr(?:ession)?|existing|new|current|same)$/i;
+
+// Targets that are clearly a single non-workflow object/task, not a named
+// workflow. A leading "workflow" marker in the original request exempts an
+// otherwise ambiguous name (for example "the Email Digest workflow").
+const OTHER_TARGET_RE =
+  /^(?:(?:a|an|the|my|our|this|that|some|one|another|new)\s+)?(?:(?:team|weekly|monthly|daily|client|staff|sales|status|stand-?up|check-?in|sync|demo|1:1|one-on-one)\s+)?(?:meetings?|appointments?|calls?|events?|reminders?|emails?|mail|messages?|text|post|tweet|alarms?|timers?|tasks?|jobs?|cron\s+job|backups?|downloads?|uploads?|payments?|bills?|dentist|doctor|lunch|dinner|breakfast|flights?|trips?|vacations?|interviews?|part(?:y|ies)|webinars?|demos?|sessions?|sync|stand-?up|check-?in|1:1|one-on-one|catch-?up)\b/i;
+
+const ARTICLE_TASK_RE =
+  /^(?:a|an|some)\s+(?:(?:[\w-]+)\s+){0,2}(?:reports?|summar(?:y|ies)|digests?|newsletters?|exports?|downloads?|uploads?|backups?|emails?|messages?|reminders?|meetings?|appointments?|calls?|events?|tasks?|jobs?|notifications?|alerts?)\b/i;
+
+function hasUnsafeQuotes(text: string): boolean {
+  // Any double quote, opening single quote, or backtick makes the request
+  // quoted/markup instead of a direct instruction.
+  if (/["“”‘`]/.test(text)) return true;
+  // A right curly apostrophe is allowed only inside a contraction/possessive
+  // word (Don’t, St. John’s); otherwise it is a closing quote.
+  let remainder = text.replace(/([A-Za-z])’([A-Za-z])/g, "$1$2");
+  if (remainder.includes("’")) return true;
+  // Same rule for straight single quotes. Double-quoted names and whole
+  // quoted requests are rejected; apostrophes inside words survive.
+  remainder = remainder.replace(/([A-Za-z])'([A-Za-z])/g, "$1$2");
+  return remainder.includes("'");
+}
+
+function cleanWorkflowName(raw: string): { name: string; explicitWorkflow: boolean } {
+  const explicitWorkflow = /\b(?:workflow|automation)\b/i.test(raw);
+  let value = raw.replace(/\s+/g, " ").trim();
+  value = value.replace(/^[,;:\-–—]+/, "").replace(/[,;:!?\-–—]+$/, "").trim();
+
+  for (let pass = 0; pass < 4; pass += 1) {
+    const previous = value;
+
+    // Purpose/timing lead-ins that belong to the schedule clause, not the name.
+    value = value
+      .replace(
+        /\s+(?:to\s+(?:run|execute|fire|start|send|be\s+sent|be\s+run|be\s+executed|be\s+started)|for|on|at)\s*$/i,
+        "",
+      )
+      .trim();
+    value = value.replace(/^(?:(?:please|kindly)\s+)+/i, "").trim();
+
+    // "the workflow", "my workflow named", "a workflow called", etc.
+    value = value
+      .replace(
+        /^(?:(?:the|my|our|a|an|this|that)\s+)?(?:existing\s+)?workflow(?:\s+(?:named|called)\s+|\s*[:,=\-]\s*|\s+)/i,
+        "",
+      )
+      .trim();
+    value = value.replace(/^(?:the|my|our|a|an)\s+/i, "").trim();
+
+    // A trailing "workflow"/"automation" label.
+    value = value.replace(/\s+(?:workflow|automation)(?:\s+(?:named|called))?\s*$/i, "").trim();
+
+    if (value === previous) break;
+  }
+
+  value = value
+    .replace(/^[,;:\-–—]+/, "")
+    .replace(/[,;:.!?\-–—]+$/, "")
+    .trim();
+
+  return { name: value, explicitWorkflow };
+}
+
+/**
+ * Parse an explicit user request to put an EXISTING, named workflow on a
+ * weekly schedule. Returns null for anything that is not a direct, positive,
+ * unquoted, non-hypothetical request with a named workflow, one recurring
+ * weekday, a time, and (optionally) a recognizable IANA timezone.
+ *
+ * Examples:
+ *   scheduleRequest("Schedule Weekly Report every Monday at 9 AM Toronto time")
+ *   // => { workflowName: "Weekly Report", dayOfWeek: 0, hour: 9, minute: 0,
+ *   //      timezone: "America/Toronto" }
+ */
+export function scheduleRequest(request: string): ScheduleIntent | null {
+  if (typeof request !== "string") return null;
+
+  const raw = request.trim();
+  if (!raw || raw.length > MAX_REQUEST_LENGTH) return null;
+  if (hasUnsafeQuotes(raw)) return null;
+
+  // Normalize curly apostrophes in contractions after quote checks, and collapse
+  // whitespace/newlines so the anchored patterns stay predictable.
+  const text = raw.replace(/’/g, "'").replace(/\s+/g, " ");
+
+  if (NEGATED_SCHEDULE_RE.test(text)) return null;
+  if (HYPOTHETICAL_SCHEDULE_RE.test(text)) return null;
+  if (TRAILING_CANCEL_RE.test(text)) return null;
+
+  const prefix = REQUEST_PREFIX_RE.exec(text);
+  if (!prefix) return null;
+
+  const tail = text.slice(prefix[0].length).trimStart();
+  if (!tail) return null;
+
+  const recurrence = findRecurrence(tail);
+  if (!recurrence) return null;
+
+  const scheduleSpec = tail.slice(recurrence.index);
+  const weekdayTokens =
+    scheduleSpec.match(new RegExp(`\\b(?:${WEEKDAY_PATTERN})s?\\b`, "gi")) ?? [];
+  const distinctDays = new Set<number>();
+  for (const token of weekdayTokens) {
+    const day = weekdayNumber(token);
+    if (day !== null) distinctDays.add(day);
+  }
+  // Only one recurring weekday is supported; reject ranges/lists like
+  // "Monday and Wednesday" or "Monday-Friday" instead of silently choosing one.
+  if (distinctDays.size !== 1 || !distinctDays.has(recurrence.dayOfWeek)) return null;
+
+  // Normal order is "every Monday at 9 AM"; also tolerate "at 9 AM every
+  // Monday" by falling back to a time before the recurrence phrase.
+  let time = findTime(scheduleSpec);
+  let targetEnd = recurrence.index;
+  let coreEnd: number;
+  if (time) {
+    const recurrenceEnd = recurrence.index + recurrence.length;
+    const timeStart = recurrence.index + time.index;
+    const gap = tail.slice(recurrenceEnd, timeStart);
+    // Only a connector ("at", with optional comma/whitespace) may sit between
+    // the recurring day and its time.
+    if (timeStart < recurrenceEnd || !/^\s*(?:,\s*)?(?:at\s*)?$/i.test(gap)) return null;
+    coreEnd = recurrence.index + time.end;
+  } else {
+    time = findTime(tail);
+    if (!time) return null;
+    targetEnd = Math.min(recurrence.index, time.index);
+    // The time may precede the recurrence ("at 9 AM every Monday" / "at 9 AM on
+    // Mondays"), but nothing else may be spliced into that connector.
+    const gap = tail.slice(time.end, recurrence.index);
+    if (time.end > recurrence.index || !/^\s*(?:,\s*)?(?:on\s+)?$/i.test(gap)) return null;
+    coreEnd = recurrence.index + recurrence.length;
+  }
+
+  // Anything after the day/time core must be fully consumed by an optional
+  // supported timezone, an optional polite suffix, and final punctuation.
+  let remainder = tail.slice(coreEnd).replace(/^\s*,?\s*/, "");
+  const inMatch = /^in\s+/i.exec(remainder);
+  const zoneText = inMatch ? remainder.slice(inMatch[0].length) : remainder;
+
+  const parseTimeZone = (
+    input: string,
+  ): { timezone: string | null; length: number; invalid: boolean } => {
+    if (/^(?:UTC|GMT)\s*[+-]\s*\d/i.test(input)) {
+      return { timezone: null, length: 0, invalid: true };
+    }
+    const consumeTimeWord = (baseLength: number): number => {
+      const extra = /^\s*(?:time(?:\s*zone)?|timezone|zone)\b/i.exec(input.slice(baseLength));
+      return extra ? baseLength + extra[0].length : baseLength;
+    };
+
+    const iana = IANA_ZONE_RE.exec(input);
+    if (iana && iana.index === 0) {
+      const canonical = canonicalizeIanaTimeZone(iana[1]);
+      if (!canonical) return { timezone: null, length: 0, invalid: true };
+      return { timezone: canonical, length: consumeTimeWord(iana[0].length), invalid: false };
+    }
+
+    const utc = /^(?:UTC|GMT|Zulu)\b/i.exec(input);
+    if (utc) {
+      return { timezone: "UTC", length: consumeTimeWord(utc[0].length), invalid: false };
+    }
+    const universal = /^coordinated\s+universal\s+time\b/i.exec(input);
+    if (universal) {
+      return { timezone: "UTC", length: universal[0].length, invalid: false };
+    }
+
+    let best: { timezone: string; length: number } | null = null;
+    for (const [pattern, zone] of [
+      ...REGION_ZONE_PATTERNS,
+      ...CITY_ZONE_PATTERNS,
+      ...getDynamicCityPatterns(),
+    ]) {
+      const match = pattern.exec(input);
+      if (!match || match.index !== 0) continue;
+      const length = consumeTimeWord(match[0].length);
+      if (!best || length > best.length) best = { timezone: zone, length };
+    }
+    return best
+      ? { timezone: best.timezone, length: best.length, invalid: false }
+      : { timezone: null, length: 0, invalid: false };
+  };
+
+  const parsedZone = parseTimeZone(zoneText);
+  if (parsedZone.invalid) return null;
+
+  let rest: string;
+  let timezone = parsedZone.timezone;
+  if (timezone) {
+    rest = zoneText.slice(parsedZone.length);
+  } else {
+    timezone = null;
+    rest = remainder;
+  }
+
+  const polite = /^\s*(?:,\s*)?(?:please|kindly|thanks|thank\s+you)\b/i.exec(rest);
+  if (polite) rest = rest.slice(polite[0].length);
+  if (!/^\s*[.!?]*\s*$/.test(rest)) return null;
+
+  const rawTarget = tail.slice(0, targetEnd);
+  const { name, explicitWorkflow } = cleanWorkflowName(rawTarget);
+  if (!name || name.length > 120 || !/[A-Za-z0-9]/.test(name)) return null;
+  if (GENERIC_TARGET_RE.test(name)) return null;
+  if (/^(?:for|to|about|regarding|with)\b/i.test(name)) return null;
+
+  // Meetings/appointments are never workflow schedules, even when the user says
+  // "workflow". Other obvious single-task objects are rejected unless the
+  // caller explicitly labelled the target as a workflow.
+  if (/\b(?:meetings?|appointments?|calendar\s+events?)\b/i.test(name)) return null;
+  if (!explicitWorkflow && ARTICLE_TASK_RE.test(rawTarget.trim())) return null;
+  if (!explicitWorkflow && OTHER_TARGET_RE.test(name)) return null;
+
+  return {
+    workflowName: name,
+    dayOfWeek: recurrence.dayOfWeek,
+    hour: time.hour,
+    minute: time.minute,
+    timezone: timezone ?? DEFAULT_TIMEZONE,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* API and display helpers                                                    */
+/* -------------------------------------------------------------------------- */
+
+function unwrapPayload(response: unknown): unknown {
+  if (response && typeof response === "object" && !Array.isArray(response) && "data" in response) {
+    const candidate = response as Record<string, unknown>;
+    // A domain payload could theoretically carry a "data" property of its own.
+    // Only treat it as an axios-like envelope when there are no domain fields
+    // at the top level.
+    const hasDomainField = ["success", "job_id", "workflow_id", "state", "next_run_time"].some(
+      (key) => key in candidate,
+    );
+    if (!hasDomainField) return candidate.data;
+  }
+  return response;
+}
+
+function workflowSchedulePath(workflowId: string): string {
+  return `${WORKFLOWS_URL}/${encodeURIComponent(workflowId)}/schedule`;
+}
+
+function jobSchedulePath(workflowId: string, jobId: string): string {
+  return `${workflowSchedulePath(workflowId)}/${encodeURIComponent(jobId)}`;
+}
+
+function jobActionPath(workflowId: string, jobId: string, action: "pause" | "resume"): string {
+  return `${jobSchedulePath(workflowId, jobId)}/${action}`;
+}
+
+function describeApiError(error: unknown): string {
+  let detail: unknown;
+  if (error && typeof error === "object") {
+    const candidate = error as Record<string, unknown>;
+    const response = candidate.response as Record<string, unknown> | undefined;
+    const body = response?.data ?? candidate.data ?? candidate;
+    if (body && typeof body === "object") {
+      const record = body as Record<string, unknown>;
+      detail = record.detail ?? record.message ?? record.error;
+    } else if (typeof body === "string") {
+      detail = body;
+    }
+    if (!detail && typeof candidate.message === "string") detail = candidate.message;
+  } else if (typeof error === "string") {
+    detail = error;
+  }
+
+  let message = "";
+  if (typeof detail === "string") {
+    message = detail;
+  } else if (Array.isArray(detail)) {
+    message = detail
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object" && typeof (item as { msg?: unknown }).msg === "string") {
+          return (item as { msg: string }).msg;
+        }
+        return "";
+      })
+      .filter(Boolean)
+      .join("; ");
+  } else if (detail && typeof detail === "object") {
+    const nested = detail as Record<string, unknown>;
+    if (typeof nested.message === "string") message = nested.message;
+    else if (typeof nested.error === "string") message = nested.error;
+  }
+
+  // Axios's generic "Request failed with status code 500" adds little beyond
+  // the HTTP status; keep it only when nothing more useful exists.
+  if (message && !/^Request failed with status code \d+$/i.test(message)) {
+    return message.replace(/\s+/g, " ").trim().slice(0, 200);
+  }
+  if (error && typeof error === "object") {
+    const response = (error as Record<string, unknown>).response as Record<string, unknown> | undefined;
+    if (typeof response?.status === "number") return `HTTP ${response.status}`;
+  }
+  return message.replace(/\s+/g, " ").trim().slice(0, 200);
+}
+
+function parseWorkflowList(payload: unknown): WorkflowOption[] | null {
+  if (!Array.isArray(payload)) return null;
+  const workflows: WorkflowOption[] = [];
+  for (const item of payload) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const candidate = item as Record<string, unknown>;
+    if (typeof candidate.id !== "string" || candidate.id.trim().length === 0) return null;
+    if (typeof candidate.name !== "string" || candidate.name.trim().length === 0) return null;
+    if (
+      candidate.description !== undefined &&
+      candidate.description !== null &&
+      typeof candidate.description !== "string"
+    ) {
+      return null;
+    }
+    const revision = candidate.revision;
+    if (
+      revision !== undefined &&
+      revision !== null &&
+      typeof revision !== "number" &&
+      typeof revision !== "string"
+    ) {
+      return null;
+    }
+    workflows.push({
+      id: candidate.id,
+      name: candidate.name,
+      description: typeof candidate.description === "string" ? candidate.description : "",
+      revision: (revision as number | string | null | undefined) ?? null,
+    });
+  }
+  return workflows;
+}
+
+function readCreatedJobId(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const candidate = payload as Record<string, unknown>;
+  if (candidate.success !== true) return null;
+  return typeof candidate.job_id === "string" && candidate.job_id.trim().length > 0
+    ? candidate.job_id.trim()
+    : null;
+}
+
+function parseJobVerification(
+  payload: unknown,
+  expectedWorkflowId: string,
+  expectedJobId: string,
+): JobVerification | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const candidate = payload as Record<string, unknown>;
+  if (candidate.workflow_id !== expectedWorkflowId) return null;
+  if (candidate.job_id !== expectedJobId) return null;
+  if (candidate.state !== "active" && candidate.state !== "paused") return null;
+  if (!Object.prototype.hasOwnProperty.call(candidate, "next_run_time")) return null;
+
+  const nextRunTime = candidate.next_run_time;
+  if (nextRunTime === null) {
+    // A paused job legitimately has no next run. An active job without a next
+    // run is not a complete verification response.
+    if (candidate.state === "active") return null;
+  } else if (
+    typeof nextRunTime !== "string" ||
+    nextRunTime.trim().length === 0 ||
+    Number.isNaN(Date.parse(nextRunTime))
+  ) {
+    return null;
+  }
+
+  return {
+    workflow_id: candidate.workflow_id,
+    job_id: candidate.job_id,
+    state: candidate.state,
+    next_run_time: nextRunTime as string | null,
+  };
+}
+
+function toTimeInput(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function parseTimeInput(value: string): ParsedTime | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(value.trim());
+  if (!match) return null;
+  return { hour: Number(match[1]), minute: Number(match[2]) };
+}
+
+function formatTime12(hour: number, minute: number): string {
+  const normalizedHour = ((hour % 24) + 24) % 24;
+  const suffix = normalizedHour >= 12 ? "PM" : "AM";
+  const hour12 = normalizedHour % 12 === 0 ? 12 : normalizedHour % 12;
+  return `${hour12}:${String(minute).padStart(2, "0")} ${suffix}`;
+}
+
+function formatNextRun(value: string, timeZone: string | null): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const options: Intl.DateTimeFormatOptions = {
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  };
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      ...options,
+      ...(timeZone ? { timeZone } : {}),
+    }).format(date);
+  } catch {
+    try {
+      return new Intl.DateTimeFormat("en-US", options).format(date);
+    } catch {
+      return value;
+    }
+  }
+}
+
+const WORKFLOW_MATCHING_NOTE =
+  "Select the existing workflow you want to schedule. Matching by name is never automatic.";
+
+const TIMEZONE_SUGGESTIONS = Array.from(
+  new Set([
+    "UTC",
+    "America/Toronto",
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Los_Angeles",
+    "America/Vancouver",
+    "America/Halifax",
+    "Europe/London",
+    "Europe/Paris",
+    "Europe/Berlin",
+    "Europe/Madrid",
+    "Asia/Kolkata",
+    "Asia/Singapore",
+    "Asia/Tokyo",
+    "Australia/Sydney",
+    "Pacific/Auckland",
+    ...getSupportedTimeZones().slice(0, 24),
+  ]),
+);
+
+/* -------------------------------------------------------------------------- */
+/* Styles (light + dark, compact/mobile-first)                                */
+/* -------------------------------------------------------------------------- */
+
+const CARD_CLASS =
+  "my-2 w-full min-w-0 max-w-xl overflow-hidden rounded-xl border border-neutral-200 bg-white text-neutral-950 shadow-sm dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-50";
+const BODY_CLASS = "space-y-3 p-3 sm:p-4";
+const HEADING_CLASS = "text-sm font-semibold leading-5 text-neutral-950 dark:text-neutral-50";
+const MUTED_CLASS = "text-xs leading-5 text-neutral-600 dark:text-neutral-300";
+const PANEL_CLASS =
+  "min-w-0 rounded-lg border border-neutral-200 bg-neutral-50 p-2.5 dark:border-neutral-700 dark:bg-neutral-950/60";
+const LABEL_CLASS = "mb-1 block text-xs font-medium text-neutral-800 dark:text-neutral-200";
+const INPUT_CLASS =
+  "block min-h-11 w-full min-w-0 rounded-md border border-neutral-300 bg-white px-2.5 py-2 text-sm text-neutral-950 shadow-sm outline-none transition-colors placeholder:text-neutral-500 focus-visible:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-600/30 disabled:cursor-not-allowed disabled:opacity-60 dark:border-neutral-600 dark:bg-neutral-950 dark:text-neutral-50 dark:placeholder:text-neutral-400 dark:focus-visible:border-blue-400 dark:focus-visible:ring-blue-400/30 [color-scheme:light] dark:[color-scheme:dark]";
+const ERROR_BOX_CLASS =
+  "rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-xs leading-5 text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200";
+const INFO_BOX_CLASS =
+  "rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-2 text-xs leading-5 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-950/60 dark:text-neutral-300";
+const PRIMARY_BUTTON_CLASS =
+  "inline-flex min-h-11 items-center justify-center rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white shadow-sm outline-none transition-colors hover:bg-blue-700 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950 dark:hover:bg-blue-400 dark:focus-visible:ring-blue-400 dark:focus-visible:ring-offset-neutral-900";
+const SECONDARY_BUTTON_CLASS =
+  "inline-flex min-h-11 items-center justify-center rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm font-medium text-neutral-900 shadow-sm outline-none transition-colors hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-600 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700 dark:focus-visible:ring-blue-400 dark:focus-visible:ring-offset-neutral-900";
+const ACTIVE_BADGE_CLASS =
+  "inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200";
+const PAUSED_BADGE_CLASS =
+  "inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200";
+
+/* -------------------------------------------------------------------------- */
+/* Component                                                                  */
+/* -------------------------------------------------------------------------- */
+
+export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactElement | null {
+  const intent = useMemo(() => scheduleRequest(request), [request]);
+  const intentKey = intent
+    ? `${intent.workflowName}\u0000${intent.dayOfWeek}\u0000${intent.hour}\u0000${intent.minute}\u0000${intent.timezone}`
+    : "";
+  const baseId = useId();
+
+  const [phase, setPhase] = useState<"offer" | "review" | "scheduled">("offer");
+  const [busyAction, setBusyAction] = useState<BusyAction>(null);
+
+  const [workflows, setWorkflows] = useState<WorkflowOption[]>([]);
+  const [listStatus, setListStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [listError, setListError] = useState("");
+
+  const [selectedId, setSelectedId] = useState("");
+  const [dayOfWeek, setDayOfWeek] = useState(intent?.dayOfWeek ?? 0);
+  const [timeValue, setTimeValue] = useState(
+    intent ? toTimeInput(intent.hour, intent.minute) : "09:00",
+  );
+  const [timezone, setTimezone] = useState(intent?.timezone ?? DEFAULT_TIMEZONE);
+
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [verification, setVerification] = useState<JobVerification | null>(null);
+  const [jobMessage, setJobMessage] = useState("");
+  const [jobMessageIsError, setJobMessageIsError] = useState(false);
+
+  // Synchronous locks prevent a rapid double click from issuing a duplicate GET
+  // or (more importantly) a duplicate POST before React re-renders.
+  const busyRef = useRef(false);
+  const requestGenerationRef = useRef(0);
+
+  // A new parsed request (or a fresh mount) starts from the offer step. No
+  // network work is started here and nothing is persisted outside the instance.
+  useEffect(() => {
+    requestGenerationRef.current += 1;
+    busyRef.current = false;
+    setPhase("offer");
+    setBusyAction(null);
+    setWorkflows([]);
+    setListStatus("idle");
+    setListError("");
+    setSelectedId("");
+    setDayOfWeek(intent?.dayOfWeek ?? 0);
+    setTimeValue(intent ? toTimeInput(intent.hour, intent.minute) : "09:00");
+    setTimezone(intent?.timezone ?? DEFAULT_TIMEZONE);
+    setJobId(null);
+    setVerification(null);
+    setJobMessage("");
+    setJobMessageIsError(false);
+    // intentKey captures every parsed field; `intent` itself is a new object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intentKey]);
+
+  useEffect(() => {
+    return () => {
+      // Invalidate every in-flight callback after unmount.
+      requestGenerationRef.current += 1;
+      busyRef.current = false;
+    };
+  }, []);
+
+  const selectedWorkflow = useMemo(
+    () => workflows.find((workflow) => workflow.id === selectedId) ?? null,
+    [workflows, selectedId],
+  );
+
+  const parsedTime = useMemo(() => parseTimeInput(timeValue), [timeValue]);
+  const canonicalTimezone = useMemo(() => canonicalizeIanaTimeZone(timezone), [timezone]);
+  const timezoneIsInvalid = timezone.trim().length > 0 && canonicalTimezone === null;
+
+  if (!intent) return null;
+
+  const headingId = `${baseId}-heading`;
+  const workflowFieldId = `${baseId}-workflow`;
+  const weekdayFieldId = `${baseId}-weekday`;
+  const timeFieldId = `${baseId}-time`;
+  const timezoneFieldId = `${baseId}-timezone`;
+  const timezoneHelpId = `${baseId}-timezone-help`;
+  const timezoneListId = `${baseId}-timezone-list`;
+  const descriptionId = `${baseId}-description`;
+
+  const weekdayLabel = WORKDAY_LABELS[dayOfWeek] ?? WORKDAY_LABELS[0];
+  const displayTime = parsedTime
+    ? formatTime12(parsedTime.hour, parsedTime.minute)
+    : "an invalid time";
+  const displayTimezone = canonicalTimezone ?? (timezone.trim() || "an invalid timezone");
+  const summaryText = `Every ${weekdayLabel} at ${displayTime} (${displayTimezone})`;
+
+  const canConfirm =
+    busyAction === null &&
+    listStatus === "ready" &&
+    selectedWorkflow !== null &&
+    parsedTime !== null &&
+    canonicalTimezone !== null;
+
+  const isChecking = busyAction === "verify";
+
+  async function fetchVerification(
+    workflowId: string,
+    currentJobId: string,
+    generation: number,
+    context: VerificationContext,
+  ): Promise<void> {
+    try {
+      const response = await client.get(jobSchedulePath(workflowId, currentJobId), NO_RETRY);
+      if (generation !== requestGenerationRef.current) return;
+
+      const checked = parseJobVerification(
+        unwrapPayload(response),
+        workflowId,
+        currentJobId,
+      );
+      if (!checked) {
+        setVerification(null);
+        setJobMessageIsError(true);
+        if (context === "schedule") {
+          setJobMessage(
+            `Job ${currentJobId} was created, but the scheduler's verification response did not match this workflow and job. No status is assumed, and the schedule was not retried. Use Check status to verify.`,
+          );
+        } else if (context === "pause" || context === "resume") {
+          setJobMessage(
+            `The ${context} request was sent, but the scheduler's verification response did not match this job. No status is assumed, and the request was not retried. Use Check status to verify.`,
+          );
+        } else {
+          setJobMessage(
+            "The scheduler's verification response did not match this workflow and job. No status is assumed. Use Check status to verify again.",
+          );
+        }
+        return;
+      }
+
+      setVerification(checked);
+      setJobMessageIsError(false);
+      if (context === "pause" && checked.state !== "paused") {
+        setJobMessage(
+          "The scheduler reports the verified state below after the pause request. It was not retried.",
+        );
+      } else if (context === "resume" && checked.state !== "active") {
+        setJobMessage(
+          "The scheduler reports the verified state below after the resume request. It was not retried.",
+        );
+      } else {
+        setJobMessage("");
+      }
+    } catch (error) {
+      if (generation !== requestGenerationRef.current) return;
+      setVerification(null);
+      setJobMessageIsError(true);
+      const detail = describeApiError(error);
+      const suffix = detail ? ` (${detail})` : "";
+      if (context === "schedule") {
+        setJobMessage(
+          `Job ${currentJobId} was created, but its status could not be verified${suffix}. No status is assumed, and the schedule was not retried. Use Check status to verify.`,
+        );
+      } else if (context === "pause" || context === "resume") {
+        setJobMessage(
+          `The ${context} request was sent, but the job's status could not be verified${suffix}. No status is assumed, and the request was not retried. Use Check status to verify.`,
+        );
+      } else {
+        setJobMessage(
+          `The job's status could not be verified${suffix}. No status is assumed. Use Check status to try again.`,
+        );
+      }
+    }
+  }
+
+  async function handleLoadWorkflows(): Promise<void> {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    const generation = requestGenerationRef.current;
+
+    setBusyAction("review");
+    setPhase("review");
+    setListStatus("loading");
+    setListError("");
+
+    try {
+      const response = await client.get(WORKFLOWS_URL, NO_RETRY);
+      if (generation !== requestGenerationRef.current) return;
+
+      const parsed = parseWorkflowList(unwrapPayload(response));
+      if (!parsed) throw new Error("The workflows response was not a valid list.");
+
+      setWorkflows(parsed);
+      setSelectedId((previous) =>
+        parsed.some((workflow) => workflow.id === previous) ? previous : "",
+      );
+      setListStatus("ready");
+    } catch (error) {
+      if (generation !== requestGenerationRef.current) return;
+      setWorkflows([]);
+      setSelectedId("");
+      setListStatus("error");
+      setListError(describeApiError(error) || "Could not load workflows.");
+    } finally {
+      if (generation === requestGenerationRef.current) {
+        busyRef.current = false;
+        setBusyAction(null);
+      }
+    }
+  }
+
+  function handleCancel(): void {
+    if (busyRef.current || phase !== "review") return;
+    setPhase("offer");
+    setBusyAction(null);
+    setWorkflows([]);
+    setListStatus("idle");
+    setListError("");
+    setSelectedId("");
+    setDayOfWeek(intent?.dayOfWeek ?? 0);
+    setTimeValue(intent ? toTimeInput(intent.hour, intent.minute) : "09:00");
+    setTimezone(intent?.timezone ?? DEFAULT_TIMEZONE);
+  }
+
+  async function handleConfirm(): Promise<void> {
+    if (busyRef.current || phase !== "review") return;
+    const workflow = selectedWorkflow;
+    const time = parsedTime;
+    const zone = canonicalTimezone;
+    if (!workflow || !time || !zone) return;
+
+    busyRef.current = true;
+    const generation = requestGenerationRef.current;
+
+    // Leave the editable review immediately: once a write is in flight, the
+    // inputs must not change and the user must not be able to submit again.
+    setBusyAction("schedule");
+    setPhase("scheduled");
+    setJobId(null);
+    setVerification(null);
+    setJobMessage("");
+    setJobMessageIsError(false);
+
+    try {
+      const response = await client.post(
+        workflowSchedulePath(workflow.id),
+        {
+          trigger_type: "cron",
+          trigger_config: {
+            day_of_week: dayOfWeek,
+            hour: time.hour,
+            minute: time.minute,
+            timezone: zone,
+          },
+        },
+        NO_RETRY,
+      );
+      if (generation !== requestGenerationRef.current) return;
+
+      const createdJobId = readCreatedJobId(unwrapPayload(response));
+      if (!createdJobId) {
+        const payload = unwrapPayload(response);
+        const explicitFailure =
+          payload && typeof payload === "object" && !Array.isArray(payload) &&
+          (payload as Record<string, unknown>).success === false;
+        setJobId(null);
+        setVerification(null);
+        setJobMessageIsError(true);
+        if (explicitFailure) {
+          const detail = describeApiError(payload);
+          setJobMessage(
+            `Scheduling was not accepted${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried.`,
+          );
+        } else {
+          setJobMessage(
+            "Scheduling could not be confirmed because no job ID was returned. No status is shown, and the request was not retried. Check your scheduled workflows before trying again.",
+          );
+        }
+        return;
+      }
+
+      setJobId(createdJobId);
+      setBusyAction("verify");
+      await fetchVerification(workflow.id, createdJobId, generation, "schedule");
+    } catch (error) {
+      if (generation !== requestGenerationRef.current) return;
+      setJobId(null);
+      setVerification(null);
+      setJobMessageIsError(true);
+      const detail = describeApiError(error);
+      setJobMessage(
+        `Scheduling failed or its outcome is unknown${detail ? ` (${detail})` : ""}. No automatic retry was made. Check your scheduled workflows before trying again.`,
+      );
+    } finally {
+      if (generation === requestGenerationRef.current) {
+        busyRef.current = false;
+        setBusyAction(null);
+      }
+    }
+  }
+
+  async function handleToggle(action: "pause" | "resume"): Promise<void> {
+    if (busyRef.current || !selectedWorkflow || !jobId || !verification) return;
+
+    busyRef.current = true;
+    const generation = requestGenerationRef.current;
+    const workflowId = selectedWorkflow.id;
+    const currentJobId = jobId;
+
+    // Hide the last verified state while the write and its re-verification are
+    // in flight; the UI never guesses what the scheduler will report.
+    setBusyAction(action);
+    setVerification(null);
+    setJobMessage("");
+    setJobMessageIsError(false);
+
+    try {
+      const response = await client.post(
+        jobActionPath(workflowId, currentJobId, action),
+        undefined,
+        NO_RETRY,
+      );
+      if (generation !== requestGenerationRef.current) return;
+
+      const payload = unwrapPayload(response);
+      if (
+        payload &&
+        typeof payload === "object" &&
+        !Array.isArray(payload) &&
+        (payload as Record<string, unknown>).success === false
+      ) {
+        const detail = describeApiError(payload);
+        setVerification(null);
+        setJobMessageIsError(true);
+        setJobMessage(
+          `The ${action} request was not accepted${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried. Use Check status to verify the job.`,
+        );
+        return;
+      }
+
+      setBusyAction("verify");
+      await fetchVerification(workflowId, currentJobId, generation, action);
+    } catch (error) {
+      if (generation !== requestGenerationRef.current) return;
+      setVerification(null);
+      setJobMessageIsError(true);
+      const detail = describeApiError(error);
+      setJobMessage(
+        `The ${action} request failed or its outcome is unknown${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried. Use Check status to verify the job.`,
+      );
+    } finally {
+      if (generation === requestGenerationRef.current) {
+        busyRef.current = false;
+        setBusyAction(null);
+      }
+    }
+  }
+
+  async function handleCheckStatus(): Promise<void> {
+    if (busyRef.current || !selectedWorkflow || !jobId) return;
+
+    busyRef.current = true;
+    const generation = requestGenerationRef.current;
+
+    setBusyAction("verify");
+    setJobMessage("");
+    setJobMessageIsError(false);
+
+    try {
+      await fetchVerification(selectedWorkflow.id, jobId, generation, "check");
+    } finally {
+      if (generation === requestGenerationRef.current) {
+        busyRef.current = false;
+        setBusyAction(null);
+      }
+    }
+  }
+
+  const heading =
+    phase === "offer"
+      ? "Schedule a workflow"
+      : phase === "review"
+        ? "Review schedule"
+        : jobId || busyAction === "schedule"
+          ? "Schedule status"
+          : "Schedule not confirmed";
+  const topBadge =
+    phase !== "scheduled"
+      ? "Review first"
+      : verification
+        ? "Verified"
+        : busyAction === "schedule" ||
+            busyAction === "verify" ||
+            busyAction === "pause" ||
+            busyAction === "resume"
+          ? "In progress"
+          : "Not confirmed";
+
+  return (
+    <section
+      className={CARD_CLASS}
+      aria-labelledby={headingId}
+      aria-busy={busyAction !== null}
+      data-testid="schedule-review"
+    >
+      <div className={BODY_CLASS}>
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <h3 id={headingId} className={HEADING_CLASS}>
+            {heading}
+          </h3>
+          <span className="shrink-0 rounded-full border border-neutral-200 px-2 py-0.5 text-[11px] font-medium leading-4 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300">
+            {topBadge}
+          </span>
+        </div>
+
+        {phase === "offer" && (
+          <div className="space-y-3" data-testid="schedule-review-offer">
+            <p className={MUTED_CLASS}>
+              Review the workflow, day, time, and timezone before anything is scheduled.
+            </p>
+            <div className={PANEL_CLASS}>
+              <p className="text-sm font-medium leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
+                {intent.workflowName}
+              </p>
+              <p className={`mt-0.5 ${MUTED_CLASS}`}>
+                {summaryText}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className={PRIMARY_BUTTON_CLASS}
+                onClick={() => void handleLoadWorkflows()}
+              >
+                Review schedule
+              </button>
+            </div>
+            <p className={MUTED_CLASS}>
+              Nothing is scheduled until you review and confirm.
+            </p>
+          </div>
+        )}
+
+        {phase === "review" && (
+          <div className="space-y-3" data-testid="schedule-review-form">
+            {listStatus === "loading" && (
+              <p role="status" className={MUTED_CLASS}>
+                Loading workflows…
+              </p>
+            )}
+
+            {listStatus === "error" && (
+              <div className="space-y-2">
+                <div role="alert" className={ERROR_BOX_CLASS}>
+                  Could not load workflows{listError ? `: ${listError}` : "."}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={SECONDARY_BUTTON_CLASS}
+                    onClick={() => void handleLoadWorkflows()}
+                    disabled={busyAction !== null}
+                  >
+                    Try again
+                  </button>
+                  <button
+                    type="button"
+                    className={SECONDARY_BUTTON_CLASS}
+                    onClick={handleCancel}
+                    disabled={busyAction !== null}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {listStatus === "ready" && workflows.length === 0 && (
+              <div className="space-y-2">
+                <div role="alert" className={INFO_BOX_CLASS}>
+                  No workflows found. Create a workflow before scheduling one.
+                </div>
+                <button
+                  type="button"
+                  className={SECONDARY_BUTTON_CLASS}
+                  onClick={handleCancel}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+
+            {listStatus === "ready" && workflows.length > 0 && (
+              <>
+                <p className={MUTED_CLASS}>{WORKFLOW_MATCHING_NOTE}</p>
+
+                <div>
+                  <label htmlFor={workflowFieldId} className={LABEL_CLASS}>
+                    Workflow
+                  </label>
+                  <select
+                    id={workflowFieldId}
+                    className={INPUT_CLASS}
+                    value={selectedWorkflow ? selectedId : ""}
+                    onChange={(event) => setSelectedId(event.target.value)}
+                    disabled={busyAction !== null}
+                    aria-describedby={descriptionId}
+                  >
+                    <option value="">Select a workflow…</option>
+                    {workflows.map((workflow) => (
+                      <option key={workflow.id} value={workflow.id}>
+                        {workflow.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div id={descriptionId} className={PANEL_CLASS} aria-live="polite">
+                  {selectedWorkflow ? (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
+                          Action description
+                        </p>
+                        {selectedWorkflow.revision !== null && (
+                          <span className="text-[11px] text-neutral-600 dark:text-neutral-300">
+                            Revision {selectedWorkflow.revision}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 whitespace-pre-wrap text-sm leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
+                        {selectedWorkflow.description || "No description provided."}
+                      </p>
+                      <p
+                        className={`mt-1.5 ${MUTED_CLASS}`}
+                        data-testid="schedule-action-summary"
+                      >
+                        Runs “{selectedWorkflow.name}” {summaryText}.
+                      </p>
+                    </>
+                  ) : (
+                    <p className={MUTED_CLASS}>
+                      Select a workflow to see its action description.
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <label htmlFor={weekdayFieldId} className={LABEL_CLASS}>
+                      Weekday
+                    </label>
+                    <select
+                      id={weekdayFieldId}
+                      className={INPUT_CLASS}
+                      value={String(dayOfWeek)}
+                      onChange={(event) => {
+                        const next = Number(event.target.value);
+                        if (Number.isInteger(next) && next >= 0 && next <= 6) {
+                          setDayOfWeek(next);
+                        }
+                      }}
+                      disabled={busyAction !== null}
+                    >
+                      {WEEKDAY_OPTIONS.map((option) => (
+                        <option key={option.value} value={String(option.value)}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="min-w-0">
+                    <label htmlFor={timeFieldId} className={LABEL_CLASS}>
+                      Time
+                    </label>
+                    <input
+                      id={timeFieldId}
+                      type="time"
+                      className={INPUT_CLASS}
+                      value={timeValue}
+                      onChange={(event) => setTimeValue(event.target.value)}
+                      disabled={busyAction !== null}
+                      aria-invalid={parsedTime === null}
+                    />
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <label htmlFor={timezoneFieldId} className={LABEL_CLASS}>
+                    IANA timezone
+                  </label>
+                  <input
+                    id={timezoneFieldId}
+                    type="text"
+                    className={INPUT_CLASS}
+                    value={timezone}
+                    onChange={(event) => setTimezone(event.target.value)}
+                    list={timezoneListId}
+                    placeholder="America/Toronto"
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    disabled={busyAction !== null}
+                    aria-invalid={timezoneIsInvalid}
+                    aria-describedby={timezoneHelpId}
+                  />
+                  <datalist id={timezoneListId}>
+                    {TIMEZONE_SUGGESTIONS.map((zone) => (
+                      <option key={zone} value={zone} />
+                    ))}
+                  </datalist>
+                  <p
+                    id={timezoneHelpId}
+                    className={
+                      timezoneIsInvalid
+                        ? "mt-1 text-xs leading-5 text-red-700 dark:text-red-300"
+                        : `mt-1 ${MUTED_CLASS}`
+                    }
+                    role={timezoneIsInvalid ? "alert" : undefined}
+                  >
+                    {timezoneIsInvalid
+                      ? "Enter a valid IANA timezone, for example America/Toronto."
+                      : "Use an IANA name such as America/Toronto; the time is interpreted in this zone."}
+                  </p>
+                </div>
+
+                <div className={PANEL_CLASS}>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
+                    Schedule summary
+                  </p>
+                  <p className="mt-1 text-sm leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
+                    {selectedWorkflow ? selectedWorkflow.name : "No workflow selected"} —{" "}
+                    {summaryText}
+                  </p>
+                </div>
+
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+                  <button
+                    type="button"
+                    className={`${PRIMARY_BUTTON_CLASS} sm:w-auto`}
+                    onClick={() => void handleConfirm()}
+                    disabled={!canConfirm}
+                  >
+                    {busyAction === "schedule" ? "Scheduling…" : "Confirm schedule"}
+                  </button>
+                  <button
+                    type="button"
+                    className={SECONDARY_BUTTON_CLASS}
+                    onClick={handleCancel}
+                    disabled={busyAction !== null}
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                <p className={MUTED_CLASS}>
+                  Confirming creates the schedule. It is submitted only once; failed or uncertain
+                  writes are never retried automatically.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
+        {phase === "scheduled" && (
+          <div className="space-y-3" data-testid="schedule-review-status">
+            {busyAction === "schedule" && (
+              <p role="status" className={MUTED_CLASS}>
+                Scheduling “{selectedWorkflow?.name ?? intent.workflowName}”…
+              </p>
+            )}
+
+            {jobId && (
+              <>
+                <div className={PANEL_CLASS}>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
+                    Job ID
+                  </p>
+                  <code
+                    className="mt-1 block break-all font-mono text-sm text-neutral-950 dark:text-neutral-50"
+                    data-testid="schedule-job-id"
+                  >
+                    {jobId}
+                  </code>
+                  <p className={`mt-1.5 ${MUTED_CLASS}`}>
+                    {selectedWorkflow ? selectedWorkflow.name : intent.workflowName} — {summaryText}
+                  </p>
+                </div>
+
+                {verification && (
+                  <div
+                    className={PANEL_CLASS}
+                    role="status"
+                    aria-live="polite"
+                    data-testid="schedule-verification"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={
+                          verification.state === "active"
+                            ? ACTIVE_BADGE_CLASS
+                            : PAUSED_BADGE_CLASS
+                        }
+                        data-testid="schedule-state"
+                      >
+                        {verification.state === "active" ? "Active" : "Paused"}
+                      </span>
+                      <span className={MUTED_CLASS}>Verified with the scheduler</span>
+                    </div>
+                    <p className="mt-1.5 text-sm leading-5 text-neutral-950 dark:text-neutral-50">
+                      Next run:{" "}
+                      {verification.next_run_time ? (
+                        <time dateTime={verification.next_run_time} title={verification.next_run_time}>
+                          {formatNextRun(verification.next_run_time, canonicalTimezone)}
+                        </time>
+                      ) : (
+                        "—"
+                      )}
+                    </p>
+                  </div>
+                )}
+
+                {!verification && (busyAction === "verify" || busyAction === "pause" || busyAction === "resume") && (
+                  <p role="status" className={MUTED_CLASS}>
+                    {busyAction === "verify"
+                      ? "Verifying status with the scheduler…"
+                      : busyAction === "pause"
+                        ? "Sending pause request…"
+                        : "Sending resume request…"}
+                  </p>
+                )}
+
+                {!verification && busyAction === null && jobMessageIsError && (
+                  <div role="alert" className={ERROR_BOX_CLASS}>
+                    {jobMessage}
+                  </div>
+                )}
+
+                {verification && jobMessage && (
+                  <p
+                    role={jobMessageIsError ? "alert" : "status"}
+                    className={jobMessageIsError ? ERROR_BOX_CLASS : INFO_BOX_CLASS}
+                  >
+                    {jobMessage}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  {verification && (
+                    <button
+                      type="button"
+                      className={PRIMARY_BUTTON_CLASS}
+                      onClick={() =>
+                        void handleToggle(verification.state === "active" ? "pause" : "resume")
+                      }
+                      disabled={busyAction !== null}
+                    >
+                      {busyAction === "pause"
+                        ? "Pausing…"
+                        : busyAction === "resume"
+                          ? "Resuming…"
+                          : verification.state === "active"
+                            ? "Pause schedule"
+                            : "Resume schedule"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={SECONDARY_BUTTON_CLASS}
+                    onClick={() => void handleCheckStatus()}
+                    disabled={busyAction !== null}
+                  >
+                    {isChecking ? "Checking…" : "Check status"}
+                  </button>
+                </div>
+
+                {!verification && (
+                  <p className={MUTED_CLASS}>
+                    Status is shown only after the scheduler verifies this job. Checking status is
+                    a read-only request; it never resubmits a schedule or a pause/resume request.
+                  </p>
+                )}
+              </>
+            )}
+
+            {!jobId && busyAction !== "schedule" && (
+              <div role="alert" className={ERROR_BOX_CLASS}>
+                {jobMessage || "Scheduling could not be confirmed. No automatic retry was made."}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export default ScheduleReview;
