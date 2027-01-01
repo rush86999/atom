@@ -355,10 +355,15 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     const historyFailureIdentities = chatMessages
                         .map((m) => m.failureIdentity)
                         .filter((identity): identity is FailureIdentity => !!identity);
+                    const historyAnswerExecutions = new Set(chatMessages
+                        .filter((m) => m.type === "assistant" && m.executionId)
+                        .map((m) => m.executionId));
                     const historyIds = new Set(chatMessages.map((m) => m.id));
                     setMessages((prev) => [
                         ...chatMessages,
                         ...prev.filter((m) => !historyIds.has(m.id)
+                            && !(m.type === "assistant" && m.executionId
+                                && historyAnswerExecutions.has(m.executionId))
                             && !historyFailureIdentities.some((identity) =>
                                 sameFailureIdentity(m.failureIdentity, identity))),
                     ]);
@@ -806,7 +811,8 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     data.metadata?.document_sources,
                 );
                 const partialOutcome = explicitPartialOutcome(data.outcome);
-                const agentMsg: ChatMessageData = {
+                const executionId = optionalHistoryString(data.execution_id);
+                const agentMsg: TurnBoundMessage = {
                     id: (Date.now() + 1).toString(),
                     type: "assistant",
                     content: data.message,
@@ -820,6 +826,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         || undefined,
                     reasoning: data.reasoning || undefined,
                     ...(partialOutcome ? { outcome: partialOutcome } : {}),
+                    ...(executionId ? { executionId } : {}),
                     ...(documentSources.length ? { documentSources } : {}),
                     // Train-from-chat: the backend attaches `teaching` to the
                     // turn (a /teach confirmation, or a detected directive
@@ -839,21 +846,32 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 // Run inside the functional update so a token/done update still
                 // queued in the same React batch is seen: a stale snapshot would
                 // miss the pending draft and append a duplicate beside it.
-                setMessages(prev => turn.converge(prev, {
-                    content: data.message,
-                    actions: agentMsg.actions,
-                    model: agentMsg.model,
-                    provider: agentMsg.provider,
-                    memoryContext: agentMsg.memoryContext,
-                    reasoning: agentMsg.reasoning,
-                    ...(agentMsg.teaching ? { teaching: agentMsg.teaching } : {}),
-                    ...(agentMsg.outcome ? { outcome: agentMsg.outcome } : {}),
-                    ...(agentMsg.documentSources ? { documentSources: agentMsg.documentSources } : {}),
-                    ...(reasoningTrace.length ? { reasoningTrace } : {}),
-                    // The HTTP response is the authoritative result: the
-                    // streamed draft is no longer pending.
-                    pending: false,
-                }) ?? [...prev, agentMsg]);
+                setMessages(prev => {
+                    // A session-history request can already contain the saved
+                    // reply even while this POST is settling. Its assistant
+                    // row carries the same execution and the durable ID.
+                    if (executionId && prev.some(m => m.type === "assistant"
+                        && m.executionId === executionId && m.id !== streamBubbleId(executionId))) {
+                        return prev.filter(m => m.type !== "assistant"
+                            || m.id !== streamBubbleId(executionId));
+                    }
+                    return turn.converge(prev, {
+                        content: data.message,
+                        ...(executionId ? { executionId } : {}),
+                        actions: agentMsg.actions,
+                        model: agentMsg.model,
+                        provider: agentMsg.provider,
+                        memoryContext: agentMsg.memoryContext,
+                        reasoning: agentMsg.reasoning,
+                        ...(agentMsg.teaching ? { teaching: agentMsg.teaching } : {}),
+                        ...(agentMsg.outcome ? { outcome: agentMsg.outcome } : {}),
+                        ...(agentMsg.documentSources ? { documentSources: agentMsg.documentSources } : {}),
+                        ...(reasoningTrace.length ? { reasoningTrace } : {}),
+                        // The HTTP response is the authoritative result: the
+                        // streamed draft is no longer pending.
+                        pending: false,
+                    }) ?? [...prev, agentMsg];
+                });
                 // Mark this generation as REST-fulfilled so the WebSocket
                 // streaming:complete path doesn't append a duplicate.
                 _restFulfilledRef.current = true;
