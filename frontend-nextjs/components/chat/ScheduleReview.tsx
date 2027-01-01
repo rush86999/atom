@@ -793,7 +793,9 @@ function describeApiError(error: unknown): string {
   }
   if (error && typeof error === "object") {
     const response = (error as Record<string, unknown>).response as Record<string, unknown> | undefined;
-    if (typeof response?.status === "number") return `HTTP ${response.status}`;
+    if (typeof response?.status === "number") {
+      return `The service returned an error (${response.status}).`;
+    }
   }
   return message.replace(/\s+/g, " ").trim().slice(0, 200);
 }
@@ -1119,7 +1121,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
           const found = parseScheduleLookup(unwrapPayload(response));
           if (!found) {
             setLookupState("error");
-            setLookupError("Could not check for an existing schedule: unexpected response.");
+            setLookupError("Could not check for an existing schedule: the reply could not be read.");
             return;
           }
 
@@ -1189,7 +1191,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   const displayTime = parsedTime
     ? formatTime12(parsedTime.hour, parsedTime.minute)
     : "an invalid time";
-  const displayTimezone = canonicalTimezone ?? (timezone.trim() || "an invalid timezone");
+  const displayTimezone = canonicalTimezone ?? (timezone.trim() || "an invalid time zone");
   const summaryText = `Every ${weekdayLabel} at ${displayTime} (${displayTimezone})`;
 
   const canConfirm =
@@ -1207,9 +1209,9 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     selectedWorkflow !== null && parsedTime !== null && canonicalTimezone !== null;
   const lookupIsError = lookupHasValidInputs && lookupState === "error";
   const lookupMessage = !selectedWorkflow
-    ? "Select a workflow to check for an existing schedule."
+    ? "Choose a workflow to check its schedule."
     : !lookupHasValidInputs
-      ? "Enter a valid time and timezone to check."
+      ? "Enter a valid time and time zone to check."
       : lookupState === "none"
         ? "No existing schedule found."
         : lookupIsError
@@ -1236,15 +1238,15 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         setJobMessageIsError(true);
         if (context === "schedule") {
           setJobMessage(
-            `Job ${currentJobId} was created, but the scheduler's verification response did not match this workflow and job. No status is assumed, and the schedule was not retried. Use Check status to verify.`,
+            "The schedule was created, but its status could not be confirmed. No status is shown, and the schedule was not retried. Use Check status to check again.",
           );
         } else if (context === "pause" || context === "resume") {
           setJobMessage(
-            `The ${context} request was sent, but the scheduler's verification response did not match this job. No status is assumed, and the request was not retried. Use Check status to verify.`,
+            `The ${context} request was sent, but its status could not be confirmed. No status is shown, and the request was not retried. Use Check status to check again.`,
           );
         } else {
           setJobMessage(
-            "The scheduler's verification response did not match this workflow and job. No status is assumed. Use Check status to verify again.",
+            "The status could not be confirmed. No status is shown. Use Check status to check again.",
           );
         }
         return;
@@ -1254,11 +1256,11 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       setJobMessageIsError(false);
       if (context === "pause" && checked.state !== "paused") {
         setJobMessage(
-          "The scheduler reports the verified state below after the pause request. It was not retried.",
+          "The status below is what the service reported after the pause request. The request was not retried.",
         );
       } else if (context === "resume" && checked.state !== "active") {
         setJobMessage(
-          "The scheduler reports the verified state below after the resume request. It was not retried.",
+          "The status below is what the service reported after the resume request. The request was not retried.",
         );
       } else {
         setJobMessage("");
@@ -1271,15 +1273,15 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       const suffix = detail ? ` (${detail})` : "";
       if (context === "schedule") {
         setJobMessage(
-          `Job ${currentJobId} was created, but its status could not be verified${suffix}. No status is assumed, and the schedule was not retried. Use Check status to verify.`,
+          `The schedule was created, but its status could not be confirmed${suffix}. No status is shown, and the schedule was not retried. Use Check status to check again.`,
         );
       } else if (context === "pause" || context === "resume") {
         setJobMessage(
-          `The ${context} request was sent, but the job's status could not be verified${suffix}. No status is assumed, and the request was not retried. Use Check status to verify.`,
+          `The ${context} request was sent, but its status could not be confirmed${suffix}. No status is shown, and the request was not retried. Use Check status to check again.`,
         );
       } else {
         setJobMessage(
-          `The job's status could not be verified${suffix}. No status is assumed. Use Check status to try again.`,
+          `The status could not be confirmed${suffix}. No status is shown. Use Check status to try again.`,
         );
       }
     }
@@ -1295,7 +1297,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       if (generation !== requestGenerationRef.current) return;
 
       const parsed = parseWorkflowList(unwrapPayload(response));
-      if (!parsed) throw new Error("The workflows response was not a valid list.");
+      if (!parsed) throw new Error("The reply could not be read.");
 
       setWorkflows(parsed);
       setSelectedId((previous) =>
@@ -1430,11 +1432,11 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         if (explicitFailure) {
           const detail = describeApiError(payload);
           setJobMessage(
-            `Scheduling was not accepted${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried.`,
+            `The schedule was not created${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried.`,
           );
         } else {
           setJobMessage(
-            "Scheduling could not be confirmed because no job ID was returned. No status is shown, and the request was not retried. Check your scheduled workflows before trying again.",
+            "The service did not confirm that the schedule was created. No status is shown, and the request was not retried. Check your scheduled workflows before trying again.",
           );
         }
         return;
@@ -1461,7 +1463,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         setJobMessage("");
         setJobMessageIsError(false);
         setReviewNotice(
-          "This workflow changed (HTTP 409). Select it again to review the latest version before scheduling.",
+          "This workflow changed while you were reviewing it. Select it again to review the latest version before scheduling.",
         );
         await fetchWorkflows(generation, true, workflows);
         return;
@@ -1513,7 +1515,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         setVerification(null);
         setJobMessageIsError(true);
         setJobMessage(
-          `The ${action} request was not accepted${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried. Use Check status to verify the job.`,
+          `The ${action} request was not accepted${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried. Use Check status to check again.`,
         );
         return;
       }
@@ -1526,7 +1528,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       setJobMessageIsError(true);
       const detail = describeApiError(error);
       setJobMessage(
-        `The ${action} request failed or its outcome is unknown${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried. Use Check status to verify the job.`,
+        `The ${action} request failed or its outcome is unknown${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried. Use Check status to check again.`,
       );
     } finally {
       if (generation === requestGenerationRef.current) {
@@ -1596,7 +1598,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         {phase === "offer" && (
           <div className="space-y-3" data-testid="schedule-review-offer">
             <p className={MUTED_CLASS}>
-              Nothing is scheduled until you review and confirm.
+              Review an existing schedule or set up a new one.
+            </p>
+            <p className={MUTED_CLASS}>
+              Nothing changes until you review and confirm.
             </p>
             <div className={PANEL_CLASS}>
               <p className="text-sm font-medium leading-5 text-neutral-950 dark:text-neutral-50 [overflow-wrap:anywhere]">
@@ -1692,7 +1697,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                     disabled={busyAction !== null}
                     aria-describedby={descriptionId}
                   >
-                    <option value="">Select a workflow…</option>
+                    <option value="">Choose a workflow…</option>
                     {workflows.map((workflow) => (
                       <option key={workflow.id} value={workflow.id}>
                         {workflow.name}
@@ -1743,7 +1748,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                           role="alert"
                           className="mt-1 text-xs leading-5 text-red-700 dark:text-red-300"
                         >
-                          Revision unavailable. Review the workflow again before scheduling.
+                          This workflow's version could not be checked. Review the workflow again before scheduling.
                         </p>
                       )}
                     </>
@@ -1801,7 +1806,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
 
                 <div className="min-w-0">
                   <label htmlFor={timezoneFieldId} className={LABEL_CLASS}>
-                    IANA timezone
+                    Time zone
                   </label>
                   <input
                     id={timezoneFieldId}
@@ -1837,7 +1842,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                     role={timezoneIsInvalid ? "alert" : undefined}
                   >
                     {timezoneIsInvalid
-                      ? "Enter a valid IANA timezone, for example America/Toronto."
+                      ? "Enter a valid time zone, such as America/Toronto."
                       : "The time is interpreted in this time zone."}
                   </p>
                 </div>
@@ -1891,10 +1896,6 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                     Cancel
                   </button>
                 </div>
-
-                <p className={MUTED_CLASS}>
-                  Confirm submits once. Writes are never retried automatically.
-                </p>
               </>
             )}
           </div>
@@ -2027,8 +2028,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
 
                 {!verification && (
                   <p className={MUTED_CLASS}>
-                    Status appears only after scheduler verification. Check status is read-only and
-                    never resubmits a write.
+                    Status appears only after it is confirmed. Check status only reads the current
+                    status and never resubmits anything.
                   </p>
                 )}
               </>

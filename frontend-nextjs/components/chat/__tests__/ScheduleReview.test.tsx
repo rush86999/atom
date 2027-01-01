@@ -245,6 +245,7 @@ describe("ScheduleReview", () => {
   test("offers review first and performs no network work before the click", async () => {
     render(<ScheduleReview request={REQUEST} />);
 
+    expect(screen.getByText("Review an existing schedule or set up a new one.")).toBeTruthy();
     expect(screen.getByText("Weekly Report")).toBeTruthy();
     expect(screen.getByText(/Every Monday at 9:00 AM \(America\/Toronto\)/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /review schedule/i })).toBeTruthy();
@@ -278,7 +279,8 @@ describe("ScheduleReview", () => {
     }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     expect(screen.getByText(/Select a workflow to see its action description/i)).toBeTruthy();
-    expect(screen.getByText(/Select a workflow to check for an existing schedule/i)).toBeTruthy();
+    expect(screen.getByText("Choose a workflow to check its schedule.")).toBeTruthy();
+    expect(screen.queryByText(/Select a workflow to check for an existing schedule/i)).toBeNull();
     expect(screen.queryByText(/No existing schedule/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /check for existing schedule|retry check/i })).toBeNull();
 
@@ -340,7 +342,7 @@ describe("ScheduleReview", () => {
 
     const weekday = screen.getByLabelText("Weekday") as HTMLSelectElement;
     const time = screen.getByLabelText("Time") as HTMLInputElement;
-    const timezone = screen.getByLabelText("IANA timezone") as HTMLInputElement;
+    const timezone = screen.getByLabelText("Time zone") as HTMLInputElement;
     const confirm = () =>
       screen.getByRole("button", { name: /confirm schedule/i }) as HTMLButtonElement;
 
@@ -349,8 +351,8 @@ describe("ScheduleReview", () => {
 
     fireEvent.change(timezone, { target: { value: "Mars/Olympus" } });
     expect(confirm().disabled).toBe(true);
-    expect(screen.getByText(/Enter a valid IANA timezone/i)).toBeTruthy();
-    expect(screen.getByText(/Enter a valid time and timezone to check/i)).toBeTruthy();
+    expect(screen.getByText(/Enter a valid time zone/i)).toBeTruthy();
+    expect(screen.getByText(/Enter a valid time and time zone to check/i)).toBeTruthy();
     expect(screen.getByTestId("schedule-action-summary").textContent).toContain("Every Friday");
     expect(screen.getByTestId("schedule-action-summary").textContent).toContain("4:45 PM");
 
@@ -509,7 +511,9 @@ describe("ScheduleReview", () => {
     await waitForConfirmEnabled();
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
 
-    expect(await screen.findByText(/no job ID was returned/i)).toBeTruthy();
+    expect(
+      await screen.findByText(/did not confirm that the schedule was created/i),
+    ).toBeTruthy();
     expect(mockPost).toHaveBeenCalledTimes(1);
     expect(mockGet).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("Active")).toBeNull();
@@ -534,7 +538,7 @@ describe("ScheduleReview", () => {
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
 
     const check = await screen.findByRole("button", { name: /check status/i });
-    expect(screen.getByText(/could not be verified/i)).toBeTruthy();
+    expect(screen.getByText(/could not be confirmed/i)).toBeTruthy();
     expect(screen.queryByText("Active")).toBeNull();
     expect(screen.queryByText("Paused")).toBeNull();
     expect(screen.queryByRole("button", { name: /pause schedule/i })).toBeNull();
@@ -652,7 +656,7 @@ describe("ScheduleReview", () => {
     fireEvent.click(screen.getByRole("button", { name: /pause schedule/i }));
 
     expect(
-      await screen.findByText(/pause request was sent, but the job's status could not be verified/i),
+      await screen.findByText(/pause request was sent, but its status could not be confirmed/i),
     ).toBeTruthy();
     expect(screen.queryByText("Active")).toBeNull();
     expect(screen.queryByText("Paused")).toBeNull();
@@ -835,7 +839,7 @@ describe("ScheduleReview", () => {
     );
     await waitFor(() => expect(confirm().disabled).toBe(false));
 
-    fireEvent.change(screen.getByLabelText("IANA timezone"), {
+    fireEvent.change(screen.getByLabelText("Time zone"), {
       target: { value: "Europe/London" },
     });
     expect(confirm().disabled).toBe(true);
@@ -872,7 +876,7 @@ describe("ScheduleReview", () => {
     expect(mockGet).toHaveBeenCalledTimes(2);
     expect(mockPost).not.toHaveBeenCalled();
 
-    const timezone = screen.getByLabelText("IANA timezone") as HTMLInputElement;
+    const timezone = screen.getByLabelText("Time zone") as HTMLInputElement;
     const confirm = screen.getByRole("button", {
       name: /confirm schedule/i,
     }) as HTMLButtonElement;
@@ -957,7 +961,7 @@ describe("ScheduleReview", () => {
     expect(mockGet).toHaveBeenCalledTimes(2);
 
     fireEvent.click(retry());
-    expect(await screen.findByText(/unexpected response/i)).toBeTruthy();
+    expect(await screen.findByText(/reply could not be read/i)).toBeTruthy();
     expect(confirm().disabled).toBe(true);
     expect(mockGet).toHaveBeenCalledTimes(3);
     expect(mockPost).not.toHaveBeenCalled();
@@ -965,7 +969,7 @@ describe("ScheduleReview", () => {
     fireEvent.click(retry());
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
     await waitFor(() => expect(retry().disabled).toBe(false));
-    expect(await screen.findByText(/unexpected response/i)).toBeTruthy();
+    expect(await screen.findByText(/reply could not be read/i)).toBeTruthy();
     expect(confirm().disabled).toBe(true);
     expect(mockPost).not.toHaveBeenCalled();
     expect(screen.queryByTestId("schedule-job-id")).toBeNull();
@@ -986,7 +990,7 @@ describe("ScheduleReview", () => {
     const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
     fireEvent.change(select, { target: { value: noRevision.id } });
 
-    expect(screen.getByText(/Revision unavailable/i)).toBeTruthy();
+    expect(screen.getByText(/version could not be checked/i)).toBeTruthy();
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
     expect(await screen.findByText(/No existing schedule found/i)).toBeTruthy();
 
@@ -1140,7 +1144,7 @@ describe("ScheduleReview", () => {
     await waitForConfirmEnabled();
 
     fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
-    expect(await screen.findByText(/HTTP 409/i)).toBeTruthy();
+    expect(await screen.findByText(/changed while you were reviewing it/i)).toBeTruthy();
     expect(mockPost).toHaveBeenNthCalledWith(
       1,
       SCHEDULE_URL,
