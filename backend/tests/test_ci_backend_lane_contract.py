@@ -31,7 +31,7 @@ PRESERVATION_STEP = "Run backend lane preservation contract"
 AUTHORIZED_SPLIT_STEP = (
     "Run reserved workflow event owner and pending-dispatch controls")
 AUTHORIZED_SPLIT_FROM = "backend-core"
-AUTHORIZED_SPLIT_TO = "backend-core-extra-middle"
+AUTHORIZED_SPLIT_TO = "backend-core-extra-isolated"
 AUTHORIZED_EXTRA_MOVE_STEP = (
     "Run durable pre-work task approval continuation controls")
 
@@ -433,11 +433,11 @@ def test_lineage_ownership_is_single_lane():
     jobs = workflow()
     owners = _lineage_owners(jobs)
     assert owners["S1"] == [
-        "backend-core", "backend-core-extra-middle"]
+        "backend-core", AUTHORIZED_SPLIT_TO]
     assert owners["S2"] == ["backend-core"]
     assert owners["T"] and owners["U"]
     assert [step.get("name") for step in _shared_db_steps(
-        _test_steps(jobs, "backend-core-extra-middle"))] == [
+        _test_steps(jobs, AUTHORIZED_SPLIT_TO))] == [
             AUTHORIZED_SPLIT_STEP]
     assert _shared_db_steps(
         _test_steps(jobs, "backend-core-balanced")) == []
@@ -515,8 +515,7 @@ def test_layout_negative_controls_reject_coverage_or_ownership_changes():
     split["backend-core"]["steps"].remove(shared_step)
     split["backend-core-isolated"]["steps"].append(shared_step)
     assert _lineage_owners(split)["S1"] == [
-        "backend-core", "backend-core-extra-middle",
-        "backend-core-isolated"]
+        "backend-core", AUTHORIZED_SPLIT_TO, "backend-core-isolated"]
     assert _lineage_ownership_violations(split)
     assert _layout_violations(split)
 
@@ -528,8 +527,7 @@ def test_layout_negative_controls_reject_coverage_or_ownership_changes():
     other_shared["backend-core"]["steps"].remove(other_shared_step)
     other_shared["backend-core-balanced"]["steps"].insert(3, other_shared_step)
     assert _lineage_owners(other_shared)["S1"] == [
-        "backend-core", "backend-core-balanced",
-        "backend-core-extra-middle"]
+        "backend-core", "backend-core-balanced", AUTHORIZED_SPLIT_TO]
     assert _lineage_ownership_violations(other_shared)
     assert _layout_violations(other_shared)
 

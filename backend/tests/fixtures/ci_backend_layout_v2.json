@@ -86,8 +86,6 @@
       "Run graduation measured dispatch authority controls"
     ],
     "backend-core-extra-middle": [
-      "Run reserved workflow event owner and pending-dispatch controls",
-      "Run durable pre-work task approval continuation controls",
       "Run generated Canvas Office export receipt and file controls",
       "Run shared email draft writer and attachment authority controls",
       "Run controlled dynamic topology DAG contracts",
@@ -95,6 +93,7 @@
       "Retain controlled coordination results"
     ],
     "backend-core-extra-isolated": [
+      "Run reserved workflow event owner and pending-dispatch controls",
       "Run durable LLM settlement and existing-database upgrade controls",
       "Run atomic hard-stop reservation and dispatch identity controls",
       "Run ordinary BYOK success settlement controls",
@@ -129,6 +128,7 @@
       "Run owner-scoped audit evidence and correction controls",
       "Run native subscription target and private-error controls",
       "Run owned async workflow notification controls",
+      "Run durable pre-work task approval continuation controls",
       "Run web task approval acknowledgement and owner-locator controls",
       "Run conversation learning current-authority and caller-ownership controls",
       "Run conversation learning proposal intent and current-state recovery controls",
@@ -239,13 +239,12 @@
       "Run recorded episode validation coverage controls",
       "Run graduation audit recent-episode controls",
       "Run graduation measured dispatch authority controls",
-      "Run reserved workflow event owner and pending-dispatch controls",
-      "Run durable pre-work task approval continuation controls",
       "Run generated Canvas Office export receipt and file controls",
       "Run shared email draft writer and attachment authority controls",
       "Run controlled dynamic topology DAG contracts",
       "Run controlled coordination and admitted-authority regression",
       "Retain controlled coordination results",
+      "Run reserved workflow event owner and pending-dispatch controls",
       "Run durable LLM settlement and existing-database upgrade controls",
       "Run atomic hard-stop reservation and dispatch identity controls",
       "Run ordinary BYOK success settlement controls",
@@ -278,6 +277,7 @@
       "Run owner-scoped audit evidence and correction controls",
       "Run native subscription target and private-error controls",
       "Run owned async workflow notification controls",
+      "Run durable pre-work task approval continuation controls",
       "Run web task approval acknowledgement and owner-locator controls",
       "Run conversation learning current-authority and caller-ownership controls",
       "Run conversation learning proposal intent and current-state recovery controls",
@@ -298,7 +298,7 @@
   "lineage_owners": {
     "S1": [
       "backend-core",
-      "backend-core-extra-middle"
+      "backend-core-extra-isolated"
     ],
     "S2": [
       "backend-core"
@@ -309,7 +309,7 @@
       {
         "step": "Run reserved workflow event owner and pending-dispatch controls",
         "from": "backend-core",
-        "to": "backend-core-extra-middle",
+        "to": "backend-core-extra-isolated",
         "reason": "The reserved workflow event batch stays intact. Each GitHub runner resolves sqlite:///test_ci.db in its own workspace, so the destination does not share the source DB."
       }
     ]
