@@ -12305,8 +12305,12 @@ async def execute_tool_plan(
                     exact_subject = exact_subjects[0]
                 exact_subject_requested = any(
                     not re.search(
-                        r"\b(?:not|never|no|without|don['’]?t|do\s+not|does\s+not)\b"
-                        r"[^.!?\r\n]{0,40}$",
+                        r"\b(?:not|never|no|without|cannot|can['’]?t|"
+                        r"don['’]?t|doesn['’]?t|didn['’]?t)\b"
+                        r"(?:\s+(?:use|using|match|matching|search|searching|"
+                        r"want|need|require|apply))?"
+                        r"(?:\s+(?:by|for|with|on))?"
+                        r"(?:\s+(?:the|a|an|any))?\s*$",
                         original_message[:match.start()],
                         re.IGNORECASE,
                     )
