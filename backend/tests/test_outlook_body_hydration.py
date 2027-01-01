@@ -264,6 +264,8 @@ def test_explicit_subject_search_filters_before_body_hydration():
     assert [call.kwargs["email_id"] for call in fetch_body.await_args_list] == ["matching"]
     assert "Expected synthetic evidence" in result
     assert "Unrelated" not in result
+    assert f"exact subject equality, subject={subject!r}, matches=1" in result
+    assert "query=" not in result
 
 
 def test_exact_subject_miss_does_not_open_or_ingest_other_mail():
