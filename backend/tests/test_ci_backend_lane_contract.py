@@ -4,8 +4,7 @@ The immutable pre-parallel baseline and additive ledgers stay the source of
 truth.  ``ci_backend_layout_v2.json`` only models where those same step
 dictionaries live now: every step is registered exactly once, each lane keeps
 the relative order of its cohort, only the named event step changes shared-DB
-lineage owner, the durable pre-work approval batch is the only extra-lane
-reorder, and the required aggregate waits for every lane with
+lineage owner, and the required aggregate waits for every lane with
 ``always()``.
 """
 from collections import Counter
@@ -31,9 +30,7 @@ PRESERVATION_STEP = "Run backend lane preservation contract"
 AUTHORIZED_SPLIT_STEP = (
     "Run reserved workflow event owner and pending-dispatch controls")
 AUTHORIZED_SPLIT_FROM = "backend-core"
-AUTHORIZED_SPLIT_TO = "backend-core-extra-isolated"
-AUTHORIZED_EXTRA_MOVE_STEP = (
-    "Run durable pre-work task approval continuation controls")
+AUTHORIZED_SPLIT_TO = "backend-core-balanced"
 
 # The four lanes of the original, already-landed split keep their 5^4 status
 # matrix as the baseline control set (see the parametrization below).
@@ -266,16 +263,7 @@ def _layout_violations(jobs):
         for name in lanes[lane]]
     if extra_joined != order_reference["backend-core-extra"]:
         violations.append("extra shards do not preserve the declared extra order")
-    # The core S1 event step now lives in an extra shard, and the durable
-    # pre-work approval batch is the only extra-lane reorder; all other extra
-    # ledger steps must keep their original relative order.
-    extra_reference = [
-        name for name in extra_joined
-        if name not in (AUTHORIZED_SPLIT_STEP, AUTHORIZED_EXTRA_MOVE_STEP)]
-    extra_ledger = [
-        name for name in _load(CORE_EXTRA)["step_names"]
-        if name not in (AUTHORIZED_SPLIT_STEP, AUTHORIZED_EXTRA_MOVE_STEP)]
-    if extra_reference != extra_ledger:
+    if extra_joined != _load(CORE_EXTRA)["step_names"]:
         violations.append("extra shard concatenation changed the extra ledger")
 
     # Shared lineages: only the exact authorized S1 split may move, every
@@ -395,11 +383,9 @@ def test_every_existing_backend_command_environment_and_setup_is_preserved():
         canonical,
         core_actual + isolated_actual + balanced_actual + extra_actual,
     )) == Counter(map(canonical, core_expected))
-    extra_step_names = set(_load(CORE_EXTRA)["step_names"]) | {
-        AUTHORIZED_SPLIT_STEP}
     assert Counter(map(canonical, extra_actual)) == Counter(
         map(canonical, [step for step in core_expected
-                        if step.get("name") in extra_step_names]))
+                        if step.get("name") in set(_load(CORE_EXTRA)["step_names"])]))
     assert Counter(map(canonical, docker_actual)) == Counter(
         map(canonical, docker_steps))
     assert Counter(map(
@@ -412,12 +398,12 @@ def test_every_existing_backend_command_environment_and_setup_is_preserved():
                for step in jobs["backend-core"]["steps"])
 
     # Shared-resource cohort: test_ci.db stays in original backend-core except
-    # for the exact authorized one-step S1 split in extra-middle; all other
-    # extra lanes, isolated, and balanced may carry only isolated DB steps.
-    assert [step.get("name") for step in _shared_db_steps(extra_actual)] == [
-        AUTHORIZED_SPLIT_STEP]
+    # for the exact authorized one-step S1 split in balanced; all extra lanes
+    # and isolated may carry only isolated DB steps.
+    assert _shared_db_steps(extra_actual) == []
     assert _shared_db_steps(isolated_actual) == []
-    assert _shared_db_steps(balanced_actual) == []
+    assert [step.get("name") for step in _shared_db_steps(balanced_actual)] == [
+        AUTHORIZED_SPLIT_STEP]
     assert AUTHORIZED_SPLIT_STEP not in _names(core_actual)
     assert len(_shared_db_steps(core_actual)) >= 1
     names = _names(core_actual + isolated_actual + balanced_actual)
@@ -432,15 +418,11 @@ def test_every_existing_backend_command_environment_and_setup_is_preserved():
 def test_lineage_ownership_is_single_lane():
     jobs = workflow()
     owners = _lineage_owners(jobs)
-    assert owners["S1"] == [
-        "backend-core", AUTHORIZED_SPLIT_TO]
+    assert owners["S1"] == ["backend-core", "backend-core-balanced"]
     assert owners["S2"] == ["backend-core"]
     assert owners["T"] and owners["U"]
     assert [step.get("name") for step in _shared_db_steps(
-        _test_steps(jobs, AUTHORIZED_SPLIT_TO))] == [
-            AUTHORIZED_SPLIT_STEP]
-    assert _shared_db_steps(
-        _test_steps(jobs, "backend-core-balanced")) == []
+        _test_steps(jobs, "backend-core-balanced"))] == [AUTHORIZED_SPLIT_STEP]
     assert AUTHORIZED_SPLIT_STEP not in _names(_shared_db_steps(
         _test_steps(jobs, "backend-core")))
     assert _lineage_ownership_violations(jobs) == []
@@ -515,7 +497,7 @@ def test_layout_negative_controls_reject_coverage_or_ownership_changes():
     split["backend-core"]["steps"].remove(shared_step)
     split["backend-core-isolated"]["steps"].append(shared_step)
     assert _lineage_owners(split)["S1"] == [
-        "backend-core", AUTHORIZED_SPLIT_TO, "backend-core-isolated"]
+        "backend-core", "backend-core-balanced", "backend-core-isolated"]
     assert _lineage_ownership_violations(split)
     assert _layout_violations(split)
 
@@ -527,7 +509,7 @@ def test_layout_negative_controls_reject_coverage_or_ownership_changes():
     other_shared["backend-core"]["steps"].remove(other_shared_step)
     other_shared["backend-core-balanced"]["steps"].insert(3, other_shared_step)
     assert _lineage_owners(other_shared)["S1"] == [
-        "backend-core", "backend-core-balanced", AUTHORIZED_SPLIT_TO]
+        "backend-core", "backend-core-balanced"]
     assert _lineage_ownership_violations(other_shared)
     assert _layout_violations(other_shared)
 

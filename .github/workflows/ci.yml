@@ -836,6 +836,14 @@ jobs:
           ENVIRONMENT: "development"
         run: |
           python -m pytest tests/test_employee_source_selection_contract.py -q --tb=short --timeout=300 --timeout-method=thread --durations=20
+      - name: Run reserved workflow event owner and pending-dispatch controls
+        env:
+          TESTING: "1"
+          DATABASE_URL: "sqlite:///test_ci.db"
+          SECRET_KEY: "ci-test-secret-key"
+          ENVIRONMENT: "development"
+        run: |
+          python -m pytest tests/test_microsoft365_subscription_target_contract.py tests/test_workflow_event_transport_resumption.py tests/test_workflow_event_transport_replan.py tests/test_workflow_event_transport_lineage.py tests/test_workflow_event_source_replacement.py tests/test_workflow_event_source_checkpoint_transition.py tests/test_workflow_event_source_recovery.py tests/test_workflow_event_source_status.py tests/test_workflow_event_source_lost_document.py tests/test_workflow_event_source_catchup.py tests/test_workflow_event_temporal.py tests/test_workflow_event_temporal_policy.py tests/test_workflow_event_observation_restart.py tests/test_workflow_event_observation_callback.py tests/test_workflow_event_observation.py tests/test_workflow_event_admission.py tests/test_workflow_event_source_lost_claim.py tests/test_workflow_event_source_claim_allocation.py tests/test_generic_approved_material_contract.py tests/test_generic_request_expectations.py tests/test_oracle_shopify_product_replay.py tests/test_workflow_event_source_renewal_receipt_guard.py tests/test_workflow_event_source_receipt_admission.py tests/test_workflow_event_source_receipt_persistence.py tests/test_workflow_event_source_receipt_proof.py tests/test_workflow_event_source_receipt_claim.py tests/test_workflow_event_source_immutable_ids.py tests/test_microsoft365_immutable_id_transport.py tests/test_workflow_event_source_binding_readback.py tests/test_workflow_event_source_binding.py tests/test_workflow_event_source_binding_authority.py tests/test_workflow_event_activation.py tests/test_workflow_event_source_delta_adapter.py tests/test_workflow_event_source_resumption.py tests/test_workflow_event_source_lifecycle.py tests/test_workflow_event_source_lifecycle_adapter.py tests/test_workflow_event_source_maintenance.py tests/test_workflow_event_source_renewal.py tests/test_workflow_event_source_renewal_adapter.py tests/test_scoped_connection_refresh.py tests/test_operation_transition_effect.py tests/test_workflow_event_source_http.py tests/test_workflow_event_source_enrollment.py tests/test_workflow_event_source_registration.py tests/test_workflow_event_source_options_declaration.py tests/test_outlook_subscription_receiver_state.py tests/test_workflow_event_intake.py tests/test_workflow_event_trigger_dispatch.py tests/test_workflow_event_registration.py tests/test_workflow_event_connection_metadata.py tests/test_workflow_event_policy_owner.py tests/test_workflow_event_pending_dispatch.py tests/test_workflow_event_worker.py tests/test_workflow_engine_reserved_event_launch.py tests/test_workflow_event_reservation.py tests/test_workflow_event_source_calendar_adapter.py tests/test_workflow_event_source_multi_domain.py -q --tb=short --timeout=120 --timeout-method=thread
       - name: Run verified assignment source observation controls
         env:
           TESTING: "1"
@@ -1115,7 +1123,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-
       - name: Run generated Canvas Office export receipt and file controls
         env:
           TESTING: "1"
@@ -1179,15 +1186,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Run reserved workflow event owner and pending-dispatch controls
-        env:
-          TESTING: "1"
-          DATABASE_URL: "sqlite:///test_ci.db"
-          SECRET_KEY: "ci-test-secret-key"
-          ENVIRONMENT: "development"
-        run: |
-          python -m pytest tests/test_microsoft365_subscription_target_contract.py tests/test_workflow_event_transport_resumption.py tests/test_workflow_event_transport_replan.py tests/test_workflow_event_transport_lineage.py tests/test_workflow_event_source_replacement.py tests/test_workflow_event_source_checkpoint_transition.py tests/test_workflow_event_source_recovery.py tests/test_workflow_event_source_status.py tests/test_workflow_event_source_lost_document.py tests/test_workflow_event_source_catchup.py tests/test_workflow_event_temporal.py tests/test_workflow_event_temporal_policy.py tests/test_workflow_event_observation_restart.py tests/test_workflow_event_observation_callback.py tests/test_workflow_event_observation.py tests/test_workflow_event_admission.py tests/test_workflow_event_source_lost_claim.py tests/test_workflow_event_source_claim_allocation.py tests/test_generic_approved_material_contract.py tests/test_generic_request_expectations.py tests/test_oracle_shopify_product_replay.py tests/test_workflow_event_source_renewal_receipt_guard.py tests/test_workflow_event_source_receipt_admission.py tests/test_workflow_event_source_receipt_persistence.py tests/test_workflow_event_source_receipt_proof.py tests/test_workflow_event_source_receipt_claim.py tests/test_workflow_event_source_immutable_ids.py tests/test_microsoft365_immutable_id_transport.py tests/test_workflow_event_source_binding_readback.py tests/test_workflow_event_source_binding.py tests/test_workflow_event_source_binding_authority.py tests/test_workflow_event_activation.py tests/test_workflow_event_source_delta_adapter.py tests/test_workflow_event_source_resumption.py tests/test_workflow_event_source_lifecycle.py tests/test_workflow_event_source_lifecycle_adapter.py tests/test_workflow_event_source_maintenance.py tests/test_workflow_event_source_renewal.py tests/test_workflow_event_source_renewal_adapter.py tests/test_scoped_connection_refresh.py tests/test_operation_transition_effect.py tests/test_workflow_event_source_http.py tests/test_workflow_event_source_enrollment.py tests/test_workflow_event_source_registration.py tests/test_workflow_event_source_options_declaration.py tests/test_outlook_subscription_receiver_state.py tests/test_workflow_event_intake.py tests/test_workflow_event_trigger_dispatch.py tests/test_workflow_event_registration.py tests/test_workflow_event_connection_metadata.py tests/test_workflow_event_policy_owner.py tests/test_workflow_event_pending_dispatch.py tests/test_workflow_event_worker.py tests/test_workflow_engine_reserved_event_launch.py tests/test_workflow_event_reservation.py tests/test_workflow_event_source_calendar_adapter.py tests/test_workflow_event_source_multi_domain.py -q --tb=short --timeout=120 --timeout-method=thread
-
       - name: Run durable LLM settlement and existing-database upgrade controls
         env:
           TESTING: "1"
@@ -1662,7 +1660,6 @@ jobs:
           ENVIRONMENT: "development"
         run: |
           python -m pytest tests/test_workflow_notification_async_boundary.py tests/test_workflow_notification_boundary.py tests/test_covpush_w21_workflow_engine.py::TestWorkflowNotification -q --tb=short --timeout=120 --timeout-method=thread
-
 
       - name: Run durable pre-work task approval continuation controls
         env:

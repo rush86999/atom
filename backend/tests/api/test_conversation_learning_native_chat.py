@@ -24,12 +24,11 @@ from core.models import (
 
 
 class World:
-    def __init__(self, tmp_path):
+    def __init__(self, path):
         self.engine = create_engine(
-            f"sqlite:///{tmp_path}/learn.db",
+            f"sqlite:///{path}",
             connect_args={"check_same_thread": False},
         )
-        Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine, expire_on_commit=False)
         s = uuid.uuid4().hex[:8]
         self.tenant = f"tenant-{s}"
@@ -162,9 +161,26 @@ class World:
         return fn(path, headers=headers, **kwargs)
 
 
+@pytest.fixture(scope="module")
+def blank_learn_db(tmp_path_factory):
+    path = tmp_path_factory.mktemp("learn-schema") / "blank.db"
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        Base.metadata.create_all(engine)
+    finally:
+        engine.dispose()
+    return path.read_bytes()
+
+
 @pytest.fixture
-def world(tmp_path, monkeypatch):
-    return World(tmp_path)
+def world(tmp_path, blank_learn_db):
+    path = tmp_path / "learn.db"
+    path.write_bytes(blank_learn_db)
+    world = World(path)
+    try:
+        yield world
+    finally:
+        world.engine.dispose()
 
 
 def test_native_positive_email_positive_and_typed_evidence(world):

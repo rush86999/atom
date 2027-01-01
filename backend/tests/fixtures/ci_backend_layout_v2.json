@@ -63,6 +63,7 @@
     "backend-core-balanced": [
       "Run workflow model qualification controls",
       "Run procurement source selection controls",
+      "Run reserved workflow event owner and pending-dispatch controls",
       "Run verified assignment source observation controls",
       "Run reviewed lesson correction conversation learning controls",
       "Run never-autonomous task boundary controls",
@@ -93,7 +94,6 @@
       "Retain controlled coordination results"
     ],
     "backend-core-extra-isolated": [
-      "Run reserved workflow event owner and pending-dispatch controls",
       "Run durable LLM settlement and existing-database upgrade controls",
       "Run atomic hard-stop reservation and dispatch identity controls",
       "Run ordinary BYOK success settlement controls",
@@ -187,6 +187,7 @@
       "Run goal-write authority regression controls",
       "Run automatic source-answer continuation controls",
       "Run procurement source selection controls",
+      "Run reserved workflow event owner and pending-dispatch controls",
       "Run verified assignment source observation controls",
       "Run evidence manifest Git-ref controls",
       "Run real MCP governance-budget controls",
@@ -244,7 +245,6 @@
       "Run controlled dynamic topology DAG contracts",
       "Run controlled coordination and admitted-authority regression",
       "Retain controlled coordination results",
-      "Run reserved workflow event owner and pending-dispatch controls",
       "Run durable LLM settlement and existing-database upgrade controls",
       "Run atomic hard-stop reservation and dispatch identity controls",
       "Run ordinary BYOK success settlement controls",
@@ -298,7 +298,7 @@
   "lineage_owners": {
     "S1": [
       "backend-core",
-      "backend-core-extra-isolated"
+      "backend-core-balanced"
     ],
     "S2": [
       "backend-core"
@@ -309,8 +309,8 @@
       {
         "step": "Run reserved workflow event owner and pending-dispatch controls",
         "from": "backend-core",
-        "to": "backend-core-extra-isolated",
-        "reason": "The reserved workflow event batch stays intact. Each GitHub runner resolves sqlite:///test_ci.db in its own workspace, so the destination does not share the source DB."
+        "to": "backend-core-balanced",
+        "reason": "sqlite:///test_ci.db is relative, so the same path resolves to a fresh scratch file on each GitHub runner. Moving only this intact step to backend-core-balanced, immediately after Run procurement source selection controls and before Run verified assignment source observation controls, preserves its original relative order."
       }
     ]
   }
