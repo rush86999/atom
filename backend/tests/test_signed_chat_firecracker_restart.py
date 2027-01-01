@@ -239,6 +239,7 @@ for runtime in (MiniAppDevRuntime,):'''
         try:
             assert second_pid != first_pid
             base = child["base_url"]
+            app_path = f"{base}/api/mini-apps/{app_id}"
             token = fixture._login(base, email, password)
             _check_total(base, token, "mini_app_get_state", canvas_id,
                          None, first_total)
