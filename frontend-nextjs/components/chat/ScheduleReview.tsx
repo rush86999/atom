@@ -2106,6 +2106,33 @@ export function ScheduleReview({
     setLookupRetry((previous) => previous + 1);
   }
 
+  function handleChangeWorkflow(): void {
+    if (phase !== "scheduled" || !jobId) return;
+    // Never leave a job while a write is in flight. A read-only status check
+    // may be superseded safely; its generations are invalidated below.
+    if (
+      busyAction === "schedule" ||
+      busyAction === "pause" ||
+      busyAction === "resume" ||
+      busyAction === "review"
+    ) {
+      return;
+    }
+    busyRef.current = false;
+    checkGenerationRef.current += 1;
+    lookupDelayRef.current = 0;
+    resetWeeklyList();
+    resetJobState();
+    setPhase("review");
+    setSelectedId("");
+    setBusyAction(null);
+    setLookupState("unchecked");
+    setLookupError("");
+    setReviewNotice("");
+    setLinkStatus("idle");
+    setLinkError("");
+  }
+
   async function handleConfirm(): Promise<void> {
     if (busyRef.current || phase !== "review") return;
     const workflow = selectedWorkflow;
@@ -3038,6 +3065,19 @@ export function ScheduleReview({
                             : "Resume schedule"}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className={SECONDARY_BUTTON_CLASS}
+                    onClick={handleChangeWorkflow}
+                    disabled={
+                      busyAction === "schedule" ||
+                      busyAction === "pause" ||
+                      busyAction === "resume" ||
+                      busyAction === "review"
+                    }
+                  >
+                    Change workflow
+                  </button>
                   <button
                     type="button"
                     className={SECONDARY_BUTTON_CLASS}

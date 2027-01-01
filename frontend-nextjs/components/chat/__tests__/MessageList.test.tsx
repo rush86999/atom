@@ -8,9 +8,18 @@
  */
 
 import React from 'react';
+import { fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders, screen } from '../../../tests/test-utils';
-import { MessageList } from '../MessageList';
+import { MessageList, messageRenderKey } from '../MessageList';
 import type { ChatMessageData } from '../../GlobalChat/ChatMessage';
+
+jest.mock('../../../lib/api-client', () => {
+  const apiClient = { get: jest.fn(), post: jest.fn(), patch: jest.fn() };
+  return { __esModule: true, default: apiClient, apiClient };
+});
+
+import { apiClient } from '../../../lib/api-client';
+const mockGet = apiClient.get as jest.Mock;
 
 describe('MessageList', () => {
   const mockHandleActionClick = jest.fn();
@@ -472,5 +481,115 @@ describe('background-run indicator', () => {
         const chip = screen.getByTestId('background-run-indicator');
         expect(chip.textContent).toContain('Still running in the background');
         jest.useRealTimers();
+    });
+});
+
+describe('message rendering identity', () => {
+    const SCHEDULE_REQUEST = 'Schedule Weekly Report every Monday at 9 AM Toronto time';
+    const baseProps = {
+        currentStreamId: null,
+        streamingContent: new Map(),
+        isProcessing: false,
+        statusMessage: '',
+        messagesEndRef: { current: null } as React.RefObject<HTMLDivElement>,
+        handleActionClick: jest.fn(),
+        handleFeedback: jest.fn(),
+    };
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+    });
+
+    it('keeps the real ScheduleReview selection and result mounted when a live turn adopts its saved id', async () => {
+        mockGet.mockImplementation((url: string) => {
+            if (url === '/api/v1/workflows/workflows') {
+                return Promise.resolve({
+                    data: [{
+                        id: 'wf-weekly',
+                        name: 'Weekly Report',
+                        description: 'Monday report workflow',
+                        revision: 3,
+                    }],
+                });
+            }
+            if (url.includes('/weekly-match')) {
+                return Promise.resolve({ data: { job_id: null } });
+            }
+            return Promise.resolve({ data: {} });
+        });
+
+        const liveMessage: ChatMessageData & { executionId?: string } = {
+            id: 'temp-assistant-live',
+            type: 'assistant',
+            content: 'Review this schedule',
+            timestamp: new Date(),
+            executionId: 'exec-schedule-review-live',
+            scheduleReviewRequest: SCHEDULE_REQUEST,
+        };
+        const view = renderWithProviders(
+            <MessageList {...baseProps} messages={[liveMessage]} />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Review schedule' }));
+        await waitFor(() => expect(screen.getByLabelText('Workflow')).toBeInTheDocument());
+        fireEvent.change(screen.getByLabelText('Workflow'), {
+            target: { value: 'wf-weekly' },
+        });
+        await waitFor(() =>
+            expect(screen.getByText('No existing schedule found.')).toBeInTheDocument(),
+        );
+
+        const reviewNode = screen.getByTestId('schedule-review');
+        expect((screen.getByLabelText('Workflow') as HTMLSelectElement).value).toBe('wf-weekly');
+
+        // History adoption replaces the temporary row id with the persisted one,
+        // while the same server execution identifies this turn.
+        view.rerender(
+            <MessageList
+                {...baseProps}
+                messages={[{
+                    ...liveMessage,
+                    id: 'saved-assistant-history',
+                    timestamp: new Date(Date.now() + 1000),
+                }]}
+            />,
+        );
+
+        expect(screen.getByTestId('schedule-review')).toBe(reviewNode);
+        expect((screen.getByLabelText('Workflow') as HTMLSelectElement).value).toBe('wf-weekly');
+        expect(screen.getByText('No existing schedule found.')).toBeInTheDocument();
+    });
+
+    it('keeps turn identity stable across saved-id replacement and separates kinds, sessions, and retries', () => {
+        const live = {
+            id: 'temp-assistant-live',
+            type: 'assistant',
+            content: 'answer',
+            timestamp: new Date(),
+            executionId: 'exec-1',
+        } as ChatMessageData & { executionId?: string };
+        const saved = { ...live, id: 'saved-assistant-history' };
+        expect(messageRenderKey(saved)).toBe(messageRenderKey(live));
+
+        const user = {
+            id: 'temp-assistant-live',
+            type: 'user',
+            content: 'question',
+            timestamp: new Date(),
+            executionId: 'exec-1',
+        } as ChatMessageData & { executionId?: string };
+        expect(messageRenderKey(user)).not.toBe(messageRenderKey(live));
+
+        const failed = (sessionId: string, errorType: string) => ({
+            id: 'saved-error-history',
+            type: 'error',
+            content: 'failed',
+            timestamp: new Date(),
+            failureIdentity: { sessionId, executionId: 'exec-failed', errorType },
+        }) as unknown as ChatMessageData;
+        expect(messageRenderKey(failed('session-a', 'busy')))
+            .not.toBe(messageRenderKey(failed('session-b', 'busy')));
+        expect(messageRenderKey(failed('session-a', 'busy')))
+            .not.toBe(messageRenderKey(failed('session-a', 'timeout')));
     });
 });

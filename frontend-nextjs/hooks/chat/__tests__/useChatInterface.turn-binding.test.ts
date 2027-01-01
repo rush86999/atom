@@ -29,6 +29,7 @@
 import { StrictMode, createElement, useCallback, useState } from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useChatInterface } from '../useChatInterface';
+import { messageRenderKey } from '../../../components/chat/MessageList';
 
 /** Bridge between the tests and the mocked socket hook. */
 const bridge: {
@@ -2352,6 +2353,9 @@ describe('useChatInterface — turn binding', () => {
       expect(scheduleReviews(result)).toHaveLength(1);
       expect(scheduleReviews(result)[0].scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
       expect(result.current.sessionTitle).toBe(SCHEDULE_REQUEST);
+      const liveReview = scheduleReviews(result)[0];
+      const liveRenderKey = messageRenderKey(liveReview);
+      expect(liveReview.id).not.toBe('sched-adopt-assistant');
 
       await act(async () => {
         resolveAdoptionHistory({ status: 200, data: { messages: durableRows() } });
@@ -2364,9 +2368,12 @@ describe('useChatInterface — turn binding', () => {
       expect(result.current.messages.filter((m: any) => m.type === 'user')).toHaveLength(1);
       expect(scheduleReviews(result)).toHaveLength(1);
       expect(scheduleReviews(result)[0].scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
-      expect(
-        result.current.messages.find((m: any) => m.id === 'sched-adopt-assistant').scheduleReviewRequest,
-      ).toBe(SCHEDULE_REQUEST);
+      const adoptedReview = result.current.messages.find(
+        (m: any) => m.id === 'sched-adopt-assistant',
+      );
+      expect(adoptedReview.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(adoptedReview.executionId).toBe(EXECUTION_ID);
+      expect(messageRenderKey(adoptedReview)).toBe(liveRenderKey);
 
       unmount();
       serveReload = true;
