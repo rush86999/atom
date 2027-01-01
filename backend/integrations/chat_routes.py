@@ -1143,6 +1143,20 @@ async def get_chat_memory(
         raise HTTPException(status_code=500, detail="Failed to retrieve chat memory")
 
 
+def _sql_history_timestamp(value: Any) -> Optional[str]:
+    """Serialize a durable SQL timestamp with an explicit UTC offset.
+
+    SQLite strips tzinfo even though ChatMessage.created_at is written with
+    datetime.now(timezone.utc), so a naive readback is still UTC and must not
+    be reinterpreted as browser-local time. Aware values keep their instant.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=timezone.utc).isoformat()
+    return value.isoformat()
+
+
 @router.get("/history/{session_id}")
 async def get_chat_history(
     session_id: str,
@@ -1212,7 +1226,7 @@ async def get_chat_history(
                         "role": row.role,
                         "message": row.content if row.role == "user" else None,
                         "response": {"message": row.content} if row.role == "assistant" else None,
-                        "timestamp": row.created_at.isoformat() if row.created_at else None,
+                        "timestamp": _sql_history_timestamp(row.created_at),
                     }
                     # MACHINE STATUS ON HISTORY RELOAD: the persisted
                     # success/error_code/outcome ride the history entry,
@@ -1499,6 +1513,166 @@ async def get_session_task_record(
         raise HTTPException(status_code=500, detail="Failed to retrieve task record")
 
 
+_SESSION_DISPLAY_TITLE_MAX_CHARS = 60
+_SESSION_TITLE_WHITESPACE = (
+    " \t\n\r\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+    "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+)
+
+
+def _nonblank_session_title(value: Any) -> Optional[str]:
+    """Return an existing title unchanged when it carries visible text."""
+    if value is None:
+        return None
+    text = value if isinstance(value, str) else str(value)
+    if not text.strip():
+        return None
+    return text
+
+
+def _session_display_title_from_question(content: Any) -> Optional[str]:
+    """Derive a compact display title from a user question only."""
+    if content is None:
+        return None
+    normalized = " ".join(str(content).split())
+    if not normalized:
+        return None
+    return normalized[:_SESSION_DISPLAY_TITLE_MAX_CHARS].rstrip()
+
+
+def _enrich_session_list_for_read(
+    sessions: Dict[str, Any], current_user: User
+) -> Dict[str, Any]:
+    """Enrich copies of returned durable sessions from scoped SQL aggregates.
+
+    Only sessions already present in the authorized list are considered. The
+    owner is matched exactly against ``ChatSession.user_id``; the tenant scope
+    is ``ChatMessage.tenant_id`` (``ChatSession`` has no tenant column). Session
+    cache entries are never mutated; the returned mapping contains shallow
+    copies for enriched durable sessions with their actual scoped message count
+    and a separate display title (durable custom title first, otherwise the
+    first nonblank user question). A null/blank durable title is reported as
+    null and never falls back to a stale cached title. Non-durable legacy
+    records are returned unchanged, preserving their legacy title. No
+    transcript is read back into the list.
+    """
+    if not sessions or current_user is None:
+        return sessions
+    from sqlalchemy import func
+    from core.database import get_db_session
+    from core.models import ChatMessage, ChatSession
+
+    key_by_session_id = {
+        str(session_id): session_id for session_id in sessions
+    }
+    session_ids = list(key_by_session_id)
+    if not session_ids:
+        return sessions
+    owner_id = str(current_user.id)
+    tenant_id = getattr(current_user, "tenant_id", None) or "default"
+
+    with get_db_session() as read_db:
+        stats = (
+            read_db.query(
+                ChatSession.id.label("session_id"),
+                ChatSession.title.label("stored_title"),
+                func.count(ChatMessage.id).label("actual_message_count"),
+            )
+            .outerjoin(
+                ChatMessage,
+                (ChatMessage.conversation_id == ChatSession.id)
+                & (ChatMessage.tenant_id == tenant_id),
+            )
+            .filter(
+                ChatSession.id.in_(session_ids),
+                ChatSession.user_id == owner_id,
+            )
+            .group_by(ChatSession.id, ChatSession.title)
+            .all()
+        )
+
+        copies: Dict[str, Dict[str, Any]] = {}
+        missing_title_ids: list = []
+        for row in stats:
+            session_id = str(row.session_id)
+            key = key_by_session_id.get(session_id)
+            if key is None:
+                continue
+            original = sessions.get(key)
+            if not isinstance(original, dict):
+                continue
+            copy = dict(original)
+            copy["message_count"] = int(row.actual_message_count or 0)
+            durable_title = _nonblank_session_title(row.stored_title)
+            # The durable row is authoritative for a durable session: a stale
+            # cached title must never replace a null/blank SQL title, and the
+            # cache entry itself is never mutated.
+            copy["title"] = durable_title
+            if durable_title is not None:
+                copy["display_title"] = durable_title
+            else:
+                copy["display_title"] = None
+                missing_title_ids.append(session_id)
+            copies[key] = copy
+
+        if missing_title_ids:
+            ranked_questions = (
+                read_db.query(
+                    ChatMessage.conversation_id.label("conversation_id"),
+                    ChatMessage.content.label("content"),
+                    func.row_number()
+                    .over(
+                        partition_by=ChatMessage.conversation_id,
+                        order_by=(
+                            ChatMessage.created_at.asc(),
+                            ChatMessage.id.asc(),
+                        ),
+                    )
+                    .label("row_num"),
+                )
+                .select_from(ChatMessage)
+                .join(
+                    ChatSession,
+                    ChatMessage.conversation_id == ChatSession.id,
+                )
+                .filter(
+                    ChatSession.id.in_(missing_title_ids),
+                    ChatSession.user_id == owner_id,
+                    ChatMessage.tenant_id == tenant_id,
+                    ChatMessage.role == "user",
+                    ChatMessage.content.isnot(None),
+                    func.trim(
+                        ChatMessage.content, _SESSION_TITLE_WHITESPACE
+                    ) != "",
+                )
+                .subquery()
+            )
+            question_rows = (
+                read_db.query(
+                    ranked_questions.c.conversation_id,
+                    ranked_questions.c.content,
+                )
+                .filter(ranked_questions.c.row_num == 1)
+                .all()
+            )
+            derived_titles: Dict[str, str] = {}
+            for row in question_rows:
+                session_id = str(row.conversation_id)
+                title = _session_display_title_from_question(row.content)
+                if title:
+                    derived_titles[session_id] = title
+            for key, copy in copies.items():
+                session_id = str(key)
+                if session_id in derived_titles:
+                    copy["display_title"] = derived_titles[session_id]
+
+    if not copies:
+        return sessions
+    enriched = dict(sessions)
+    enriched.update(copies)
+    return enriched
+
+
 def _filter_session_list_for_read(
     sessions: Dict[str, Any], current_user: User
 ) -> Dict[str, Any]:
@@ -1544,6 +1718,8 @@ async def get_user_sessions(
 
         user_sessions = chat_orchestrator.get_user_sessions(str(current_user.id))
         user_sessions = _filter_session_list_for_read(
+            user_sessions or {}, current_user)
+        user_sessions = _enrich_session_list_for_read(
             user_sessions or {}, current_user)
         return {
             "user_id": str(current_user.id),
@@ -1918,7 +2094,7 @@ async def get_session_details(
              # session even if the manager projection is unavailable.
              session = {
                  "id": session_id,
-                 "title": read_decision.get("durable_title") or "New Chat",
+                 "title": read_decision.get("durable_title"),
                  "created_at": read_decision.get("durable_created_at"),
                  "user_id": str(current_user.id),
              }
@@ -1935,10 +2111,20 @@ async def get_session_details(
         else:
             _sync_session_owner_from_read(session, current_user, read_decision)
 
+        # The durable title is authoritative for a durable session, even when
+        # null/blank; a cached title is only the real title of a legacy
+        # session that has no durable row.
+        if read_decision.get("durable_session"):
+            raw_title = read_decision.get("durable_title")
+        else:
+            raw_title = session.get("title")
+        actual_title = _nonblank_session_title(raw_title)
+
         return {
             "success": True,
             "session_id": session.get("id") or session.get("session_id") or session_id,
-            "title": session.get("title") or "New Chat",
+            "title": actual_title or "New Chat",
+            "title_is_default": actual_title is None,
             "created_at": session.get("created_at") or datetime.now().isoformat(),
             "user_id": session.get("user_id") or str(current_user.id)
         }

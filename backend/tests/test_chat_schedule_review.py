@@ -106,6 +106,22 @@ def test_schedule_review_nonexecuting_persists_and_sql_readback_after_cache_clea
     }
     assert str(update_session.get("user_id")) == str(route_env["user"].id)
 
+    # Pin both durable rows to a known UTC instant; SQLite stores it naive.
+    from datetime import datetime as _datetime, timezone as _timezone
+    from core.models import ChatMessage
+
+    known_utc = _datetime(2026, 1, 15, 17, 25, 30, tzinfo=_timezone.utc)
+    with route_env["factory"]() as db:
+        rows = (
+            db.query(ChatMessage)
+            .filter(ChatMessage.conversation_id == session_id)
+            .all()
+        )
+        assert len(rows) == 2
+        for row in rows:
+            row.created_at = known_utc
+        db.commit()
+
     # SQL readback after discarding the in-memory session cache.
     cr.chat_orchestrator.conversation_sessions.pop(session_id, None)
     history_response = route_env["client"].get(
@@ -115,6 +131,10 @@ def test_schedule_review_nonexecuting_persists_and_sql_readback_after_cache_clea
     assert history_response.status_code == 200, history_response.text
     messages = history_response.json()["messages"]
     assert [entry["role"] for entry in messages] == ["user", "assistant"]
+    assert [entry["timestamp"] for entry in messages] == [
+        "2026-01-15T17:25:30+00:00",
+        "2026-01-15T17:25:30+00:00",
+    ]
     assert messages[0]["message"] == message
     assert messages[1]["response"]["message"] == (
         cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
@@ -327,6 +347,24 @@ def test_schedule_review_old_replay_without_pin_omits_message_id(
             .all()
         )
         assert [row.id for row in rows] == [first_id]
+
+
+def test_sql_history_timestamp_explicit_utc_naive_aware_and_none():
+    from datetime import datetime, timedelta, timezone
+
+    from integrations import chat_routes as cr
+
+    assert cr._sql_history_timestamp(
+        datetime(2026, 1, 15, 17, 25, 30)
+    ) == "2026-01-15T17:25:30+00:00"
+    aware = datetime(
+        2026, 1, 15, 12, 25, 30, tzinfo=timezone(timedelta(hours=-5))
+    )
+    assert cr._sql_history_timestamp(aware) == (
+        "2026-01-15T12:25:30-05:00"
+    )
+    assert cr._sql_history_timestamp(aware) == aware.isoformat()
+    assert cr._sql_history_timestamp(None) is None
 
 
 def test_strip_untrusted_schedule_review_marker_strips_identity():
@@ -716,3 +754,320 @@ def test_schedule_review_keyed_ownership_failure_replays_403_without_reexecution
         assert stored["success"] is False
         assert stored["failure_reason"] == "403"
         assert stored["message"] == "Access denied"
+
+
+def _create_review_session(route_env, monkeypatch, session_id, message):
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": message,
+            "user_id": "user-1",
+            "session_id": session_id,
+            "context": {"schedule_review": True},
+        },
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_sessions_list_enriches_count_and_display_title_after_cache_clear(
+        route_env, monkeypatch):
+    from core.models import ChatMessage, ChatSession
+    from integrations import chat_routes as cr
+
+    session_id = f"list-count-title-{uuid.uuid4().hex[:8]}"
+    message = (
+        "  Please   review\n this schedule   for the team and summarize "
+        "every conflict it contains today  "
+    )
+    _create_review_session(route_env, monkeypatch, session_id, message)
+    with route_env["factory"]() as db:
+        session_row = (
+            db.query(ChatSession)
+            .filter(ChatSession.id == session_id)
+            .one()
+        )
+        session_row.title = None
+        session_row.message_count = 0
+        db.commit()
+        assert (
+            db.query(ChatMessage)
+            .filter(ChatMessage.conversation_id == session_id)
+            .count()
+        ) == 2
+
+    cr.chat_orchestrator.conversation_sessions.pop(session_id, None)
+    response = route_env["client"].get("/api/chat/sessions")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    entry = body["sessions"][session_id]
+    expected_title = " ".join(message.split())[:60].rstrip()
+    assert entry["message_count"] == 2
+    assert entry["display_title"] == expected_title
+    assert len(entry["display_title"]) <= 60
+    assert "summarize" in message
+
+    with route_env["factory"]() as db:
+        stored = (
+            db.query(ChatSession)
+            .filter(ChatSession.id == session_id)
+            .one()
+        )
+        assert stored.title is None
+        assert stored.message_count == 0
+
+
+def test_sessions_list_preserves_custom_and_legacy_titles(
+        route_env, monkeypatch):
+    from core.models import ChatSession
+    from integrations import chat_routes as cr
+
+    custom_id = f"list-custom-{uuid.uuid4().hex[:8]}"
+    _create_review_session(
+        route_env, monkeypatch, custom_id, "custom title source question")
+    with route_env["factory"]() as db:
+        row = db.query(ChatSession).filter(ChatSession.id == custom_id).one()
+        row.title = "My Custom Title"
+        row.message_count = 0
+        db.commit()
+
+    cr.chat_orchestrator.conversation_sessions.pop(custom_id, None)
+    legacy_id = f"list-legacy-{uuid.uuid4().hex[:8]}"
+    legacy_message = "legacy cached title source question"
+    _create_review_session(
+        route_env, monkeypatch, legacy_id, legacy_message)
+    with route_env["factory"]() as db:
+        row = db.query(ChatSession).filter(ChatSession.id == legacy_id).one()
+        row.title = None
+        row.message_count = 0
+        db.commit()
+    legacy_cache = cr.chat_orchestrator.conversation_sessions[legacy_id]
+    legacy_cache["title"] = "Legacy File Title"
+
+    response = route_env["client"].get("/api/chat/sessions")
+    assert response.status_code == 200, response.text
+    sessions = response.json()["sessions"]
+    assert sessions[custom_id]["title"] == "My Custom Title"
+    assert sessions[custom_id]["display_title"] == "My Custom Title"
+    assert sessions[custom_id]["message_count"] == 2
+    assert sessions[legacy_id]["title"] is None
+    assert sessions[legacy_id]["display_title"] == legacy_message
+    assert sessions[legacy_id]["message_count"] == 2
+    assert legacy_cache["title"] == "Legacy File Title"
+    assert legacy_cache is not sessions[legacy_id]
+    with route_env["factory"]() as db:
+        custom_row = (
+            db.query(ChatSession)
+            .filter(ChatSession.id == custom_id)
+            .one()
+        )
+        legacy_row = (
+            db.query(ChatSession)
+            .filter(ChatSession.id == legacy_id)
+            .one()
+        )
+        assert custom_row.title == "My Custom Title"
+        assert custom_row.message_count == 0
+        assert legacy_row.title is None
+        assert legacy_row.message_count == 0
+
+
+def test_sessions_list_enrichment_preserves_pure_legacy_title(route_env):
+    from integrations import chat_routes as cr
+
+    legacy_id = f"list-pure-legacy-{uuid.uuid4().hex[:8]}"
+    legacy = {
+        "id": legacy_id,
+        "title": "Legacy File Title",
+        "history": [{"message": "legacy turn"}],
+    }
+    result = cr._enrich_session_list_for_read(
+        {legacy_id: legacy}, route_env["user"])
+    assert result[legacy_id] is legacy
+    assert result[legacy_id]["title"] == "Legacy File Title"
+    assert result[legacy_id]["history"] == [{"message": "legacy turn"}]
+
+
+def test_session_details_title_flags_prefer_durable_title(
+        route_env, monkeypatch):
+    from core.models import ChatSession
+    from integrations import chat_routes as cr
+
+    session_id = f"details-title-{uuid.uuid4().hex[:8]}"
+    _create_review_session(
+        route_env, monkeypatch, session_id,
+        "first prompt should not replace explicit title")
+
+    with route_env["factory"]() as db:
+        row = db.query(ChatSession).filter(ChatSession.id == session_id).one()
+        row.title = "Explicit Durable Title"
+        db.commit()
+    response = route_env["client"].get(f"/api/chat/sessions/{session_id}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["title"] == "Explicit Durable Title"
+    assert body["title_is_default"] is False
+
+    with route_env["factory"]() as db:
+        row = db.query(ChatSession).filter(ChatSession.id == session_id).one()
+        row.title = "New Chat"
+        db.commit()
+    response = route_env["client"].get(f"/api/chat/sessions/{session_id}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["title"] == "New Chat"
+    assert body["title_is_default"] is False
+
+    cache = cr.chat_orchestrator.conversation_sessions[session_id]
+    cache["title"] = "Stale Cached Legacy Title"
+    with route_env["factory"]() as db:
+        row = db.query(ChatSession).filter(ChatSession.id == session_id).one()
+        row.title = None
+        db.commit()
+    response = route_env["client"].get(f"/api/chat/sessions/{session_id}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["title"] == "New Chat"
+    assert body["title_is_default"] is True
+    assert cache["title"] == "Stale Cached Legacy Title"
+
+    with route_env["factory"]() as db:
+        row = db.query(ChatSession).filter(ChatSession.id == session_id).one()
+        row.title = "   "
+        db.commit()
+    response = route_env["client"].get(f"/api/chat/sessions/{session_id}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["title"] == "New Chat"
+    assert body["title_is_default"] is True
+
+
+def test_session_details_uses_real_legacy_title_without_durable_row(
+        route_env):
+    from integrations import chat_routes as cr
+
+    legacy_id = f"details-pure-legacy-{uuid.uuid4().hex[:8]}"
+    legacy = {
+        "id": legacy_id,
+        "user_id": str(route_env["user"].id),
+        "title": "Legacy File Title",
+        "history": [{"message": "legacy turn"}],
+    }
+    cr.chat_orchestrator.conversation_sessions[legacy_id] = legacy
+    try:
+        response = route_env["client"].get(f"/api/chat/sessions/{legacy_id}")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["title"] == "Legacy File Title"
+        assert body["title_is_default"] is False
+
+        legacy["title"] = "   "
+        response = route_env["client"].get(f"/api/chat/sessions/{legacy_id}")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["title"] == "New Chat"
+        assert body["title_is_default"] is True
+    finally:
+        cr.chat_orchestrator.conversation_sessions.pop(legacy_id, None)
+
+
+def test_sessions_list_excludes_foreign_and_wrong_tenant_sessions(
+        route_env, monkeypatch):
+    from core.models import ChatMessage, ChatSession
+    from integrations import chat_routes as cr
+
+    visible_id = f"list-visible-{uuid.uuid4().hex[:8]}"
+    _create_review_session(
+        route_env, monkeypatch, visible_id, "visible owner question")
+    foreign_id = f"list-foreign-{uuid.uuid4().hex[:8]}"
+    _create_review_session(
+        route_env, monkeypatch, foreign_id, "foreign secret question")
+    with route_env["factory"]() as db:
+        foreign_row = (
+            db.query(ChatSession)
+            .filter(ChatSession.id == foreign_id)
+            .one()
+        )
+        foreign_row.user_id = "foreign-user"
+        db.commit()
+
+    cr.chat_orchestrator.conversation_sessions.pop(visible_id, None)
+    cr.chat_orchestrator.conversation_sessions.pop(foreign_id, None)
+    response = route_env["client"].get("/api/chat/sessions")
+    assert response.status_code == 200, response.text
+    sessions = response.json()["sessions"]
+    assert visible_id in sessions
+    assert foreign_id not in sessions
+    assert sessions[visible_id]["message_count"] == 2
+    assert sessions[visible_id]["display_title"] == "visible owner question"
+
+    # Tenant scope lives on ChatMessage; messages from another tenant must not
+    # contribute to the count or the derived title.
+    with route_env["factory"]() as db:
+        message_rows = (
+            db.query(ChatMessage)
+            .filter(ChatMessage.conversation_id == visible_id)
+            .all()
+        )
+        assert len(message_rows) == 2
+        assistant_row = next(
+            row for row in message_rows if row.role == "assistant"
+        )
+        assistant_row.tenant_id = "t-other"
+        db.commit()
+    untouched = {"id": visible_id, "title": None, "history": []}
+    result = cr._enrich_session_list_for_read(
+        {visible_id: untouched}, route_env["user"])
+    assert result[visible_id] is not untouched
+    assert result[visible_id]["message_count"] == 1
+    assert result[visible_id]["display_title"] == "visible owner question"
+
+    with route_env["factory"]() as db:
+        remaining_rows = (
+            db.query(ChatMessage)
+            .filter(
+                ChatMessage.conversation_id == visible_id,
+                ChatMessage.role == "user",
+            )
+            .all()
+        )
+        for message_row in remaining_rows:
+            message_row.tenant_id = "t-other"
+        db.commit()
+    result = cr._enrich_session_list_for_read(
+        {visible_id: untouched}, route_env["user"])
+    assert result[visible_id]["message_count"] == 0
+    assert result[visible_id]["display_title"] is None
+    assert result[visible_id]["title"] is None
+
+
+def test_sessions_list_duplicate_messages_count_and_single_entry(
+        route_env, monkeypatch):
+    from core.models import ChatMessage, ChatSession
+    from integrations import chat_routes as cr
+
+    session_id = f"list-duplicate-{uuid.uuid4().hex[:8]}"
+    message = "duplicate question should count every persisted row"
+    _create_review_session(route_env, monkeypatch, session_id, message)
+    _create_review_session(route_env, monkeypatch, session_id, message)
+    with route_env["factory"]() as db:
+        row = db.query(ChatSession).filter(ChatSession.id == session_id).one()
+        row.title = None
+        row.message_count = 0
+        db.commit()
+        assert (
+            db.query(ChatMessage)
+            .filter(ChatMessage.conversation_id == session_id)
+            .count()
+        ) == 4
+
+    cr.chat_orchestrator.conversation_sessions.pop(session_id, None)
+    response = route_env["client"].get("/api/chat/sessions")
+    assert response.status_code == 200, response.text
+    sessions = response.json()["sessions"]
+    assert [key for key in sessions if key == session_id] == [session_id]
+    assert sessions[session_id]["message_count"] == 4
+    assert sessions[session_id]["display_title"] == message
