@@ -12308,7 +12308,8 @@ async def execute_tool_plan(
                     (?:^|[.!?;\n])\s*(?:the\s+)?\bexact\s+subject
                     (?:\s+line)?\b\s+(?:(?:is|was)\s+)?
                     (?:unknown|unclear|unspecified|not\s+(?:known|specified|provided))\b
-                    (?=\s*(?:[;.!?\n]|\Z))
+                    (?=\s*(?:[;:.!?\n—–]|-\s|\Z|
+                        ,?\s*\b(?:and|but|so|yet|or|nor)\b))
                     """,
                     original_message,
                     re.IGNORECASE | re.VERBOSE,

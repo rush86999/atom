@@ -444,6 +444,10 @@ def test_unknown_exact_subject_allows_requested_keyword_search():
         "I don’t know the exact subject; search for Fixture 27.",
         "Exact subject unknown; search for Fixture 27.",
         "The exact subject is unknown. Search for Fixture 27.",
+        "The exact subject is unknown, so search for Fixture 27.",
+        "The exact subject is unknown so search for Fixture 27.",
+        "The exact subject is unknown — search for Fixture 27.",
+        "The exact subject is unknown: search for Fixture 27.",
     ):
         with (
             patch.object(outlook_service, "search_emails", AsyncMock(return_value=[])) as search,
