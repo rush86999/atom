@@ -509,3 +509,283 @@ describe('TeachingNotice editable lessons and scope clarity', () => {
     expect(await screen.findByTestId('teaching-saved')).toBeInTheDocument();
   });
 });
+
+/**
+ * Lessons are never silently truncated. The client refuses to send more than
+ * 2000 trimmed characters and tells the user how many there are and how many
+ * to remove; shortening to exactly 2000 remains saveable.
+ */
+describe('TeachingNotice lesson length limit', () => {
+  const maxLesson = `${'A'.repeat(1999)}Z`;
+
+  it('blocks saving an original lesson over 2000 characters with count and correction help', () => {
+    render(<TeachingNotice notice={notice({ lesson: 'A'.repeat(2001) })} />);
+
+    expect(screen.getByTestId('teaching-character-count')).toHaveTextContent('2001 / 2000 characters');
+    expect(screen.getByTestId('teaching-length-error')).toHaveTextContent('remove 1 character to save');
+    const save = screen.getByTestId('teaching-save');
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(mockTeach).not.toHaveBeenCalled();
+  });
+
+  it('blocks an over-limit correction without truncating it and saves once shortened to exactly 2000', async () => {
+    const onTaught = jest.fn();
+    const tooLong = 'B'.repeat(2001);
+    render(<TeachingNotice notice={notice({ canvas_id: 'cv-limit' })} onTaught={onTaught} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), { target: { value: tooLong } });
+
+    expect(screen.getByTestId('teaching-edit-input')).toHaveValue(tooLong);
+    expect(screen.getByTestId('teaching-character-count')).toHaveTextContent('2001 / 2000 characters');
+    expect(screen.getByTestId('teaching-length-error')).toHaveTextContent('remove 1 character to save');
+    const save = screen.getByTestId('teaching-save');
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(mockTeach).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Lesson'), { target: { value: maxLesson } });
+
+    expect(screen.getByTestId('teaching-character-count')).toHaveTextContent('2000 / 2000 characters');
+    expect(screen.queryByTestId('teaching-length-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-save')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledWith(
+      'a1', maxLesson, undefined, 'cv-limit',
+    ));
+    expect(await screen.findByTestId('teaching-saved')).toBeInTheDocument();
+    expect(onTaught).toHaveBeenCalledWith(expect.objectContaining({ lesson: maxLesson }));
+  });
+
+  it('counts the trimmed lesson that is actually sent, so surrounding whitespace does not block it', async () => {
+    render(<TeachingNotice notice={notice()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: `  ${maxLesson}  ` },
+    });
+
+    expect(screen.getByTestId('teaching-character-count')).toHaveTextContent('2000 / 2000 characters');
+    expect(screen.getByTestId('teaching-save')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledWith(
+      'a1', maxLesson, undefined, undefined,
+    ));
+  });
+
+  it('blocks over-limit saves from every agent picker option', () => {
+    render(<TeachingNotice notice={notice({
+      status: 'needs_agent',
+      agent: undefined,
+      lesson: 'C'.repeat(2005),
+      message: 'Pick one below.',
+      agents: [
+        { id: 'a1', name: 'Sales Assistant', status: 'student' },
+        { id: 'a2', name: 'Finance Intern', status: 'intern' },
+      ],
+    })} />);
+
+    expect(screen.getByTestId('teaching-character-count')).toHaveTextContent('2005 / 2000 characters');
+    expect(screen.getByTestId('teaching-length-error')).toHaveTextContent('remove 5 characters to save');
+    for (const id of ['a1', 'a2']) {
+      const option = screen.getByTestId(`teaching-agent-option-${id}`);
+      expect(option).toBeDisabled();
+      fireEvent.click(option);
+    }
+    expect(mockTeach).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A rejected or skipped save must not collapse the card into a dead error
+ * notice: the edited draft, recipient and canvas stay put, the error is clear
+ * and retryable, and only an explicit retry or cancel moves the card on.
+ */
+describe('TeachingNotice rejected and skipped saves are retryable', () => {
+  it('preserves an edited draft, recipient and canvas after a rejected save and retries on request', async () => {
+    const onTaught = jest.fn();
+    mockTeach
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ status: 'ok' });
+    render(<TeachingNotice notice={notice({ canvas_id: 'cv-retry' })} onTaught={onTaught} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'Corrected lesson that must survive a failure' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    const error = await screen.findByTestId('teaching-notice');
+    expect(error).toHaveTextContent("couldn't save");
+    expect(error).toHaveTextContent(/try again/i);
+    expect(screen.getByTestId('teaching-suggestion')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-edit-input')).toHaveValue(
+      'Corrected lesson that must survive a failure',
+    );
+    expect(screen.getByTestId('teaching-recipient')).toHaveTextContent('Learner');
+    expect(screen.getByTestId('teaching-save')).toHaveTextContent('Try again');
+    expect(onTaught).not.toHaveBeenCalled();
+    expect(mockTeach).toHaveBeenCalledTimes(1);
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      1, 'a1', 'Corrected lesson that must survive a failure', undefined, 'cv-retry',
+    );
+
+    // Nothing retries on its own; the second call is the explicit retry.
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledTimes(2));
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      2, 'a1', 'Corrected lesson that must survive a failure', undefined, 'cv-retry',
+    );
+    expect(await screen.findByTestId('teaching-saved')).toHaveTextContent(
+      'Corrected lesson that must survive a failure',
+    );
+    expect(onTaught).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the error while retrying and keeps the draft locked during the retry', async () => {
+    let resolveRetry: (value: { status: string }) => void = () => {};
+    mockTeach
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockImplementationOnce(() => new Promise<{ status: string }>((resolve) => {
+        resolveRetry = resolve;
+      }));
+    render(<TeachingNotice notice={notice({ canvas_id: 'cv-pending' })} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'Retry this correction' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await screen.findByTestId('teaching-notice');
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    expect(screen.queryByTestId('teaching-notice')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-edit-input')).toBeDisabled();
+    expect(screen.getByTestId('teaching-edit-input')).toHaveValue('Retry this correction');
+    expect(screen.getByTestId('teaching-save')).toBeDisabled();
+    expect(screen.getByTestId('teaching-save')).toHaveTextContent('Saving…');
+    expect(screen.getByTestId('teaching-edit-cancel')).toBeDisabled();
+    expect(screen.getByTestId('teaching-dismiss')).toBeDisabled();
+
+    resolveRetry({ status: 'ok' });
+    expect(await screen.findByTestId('teaching-saved')).toHaveTextContent('Retry this correction');
+  });
+
+  it('cancels a failed correction, clears the error and restores the original lesson without saving', async () => {
+    mockTeach.mockRejectedValue(new Error('network down'));
+    render(<TeachingNotice notice={notice()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'Draft to abandon' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await screen.findByTestId('teaching-notice');
+
+    fireEvent.click(screen.getByTestId('teaching-edit-cancel'));
+
+    expect(screen.queryByTestId('teaching-notice')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Lesson')).not.toBeInTheDocument();
+    const card = screen.getByTestId('teaching-suggestion');
+    expect(card).toHaveTextContent('Always CC the lead on quotes');
+    expect(card).not.toHaveTextContent('Draft to abandon');
+    expect(mockTeach).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a skipped save as not saved and retries with the same edited draft and canvas', async () => {
+    const onTaught = jest.fn();
+    mockTeach
+      .mockResolvedValueOnce({ status: 'skipped' })
+      .mockResolvedValueOnce({ status: 'ok' });
+    render(<TeachingNotice notice={notice({ canvas_id: 'cv-skipped' })} onTaught={onTaught} />);
+
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'Edited lesson whose save was skipped' },
+    });
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    const error = await screen.findByTestId('teaching-notice');
+    expect(error).toHaveTextContent("couldn't save");
+    expect(screen.queryByTestId('teaching-saved')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-edit-input')).toHaveValue(
+      'Edited lesson whose save was skipped',
+    );
+    expect(screen.getByTestId('teaching-recipient')).toHaveTextContent('Learner');
+    expect(onTaught).not.toHaveBeenCalled();
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      1, 'a1', 'Edited lesson whose save was skipped', undefined, 'cv-skipped',
+    );
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledTimes(2));
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      2, 'a1', 'Edited lesson whose save was skipped', undefined, 'cv-skipped',
+    );
+    expect(await screen.findByTestId('teaching-saved')).toHaveTextContent(
+      'Edited lesson whose save was skipped',
+    );
+    expect(onTaught).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the suggestion, recipient and canvas after a failed one-click save', async () => {
+    mockTeach
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ status: 'ok' });
+    render(<TeachingNotice notice={notice({ canvas_id: 'cv-click' })} />);
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    const error = await screen.findByTestId('teaching-notice');
+    expect(error).toHaveTextContent("couldn't save");
+    expect(screen.getByTestId('teaching-suggestion')).toHaveTextContent('Always CC the lead on quotes');
+    expect(screen.getByTestId('teaching-recipient')).toHaveTextContent('Learner');
+    expect(screen.getByTestId('teaching-save')).toHaveTextContent('Try again');
+    expect(mockTeach).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledTimes(2));
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      2, 'a1', 'Always CC the lead on quotes', undefined, 'cv-click',
+    );
+    expect(await screen.findByTestId('teaching-saved')).toBeInTheDocument();
+  });
+
+  it('keeps the agent picker and canvas available to retry after a rejected picker save', async () => {
+    mockTeach
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce({ status: 'ok' });
+    render(<TeachingNotice notice={notice({
+      status: 'needs_agent',
+      agent: undefined,
+      canvas_id: 'cv-picker',
+      message: 'Pick one below.',
+      agents: [
+        { id: 'a1', name: 'Sales Assistant', status: 'student' },
+        { id: 'a2', name: 'Finance Intern', status: 'intern' },
+      ],
+    })} />);
+
+    fireEvent.click(screen.getByTestId('teaching-agent-option-a2'));
+
+    const error = await screen.findByTestId('teaching-notice');
+    expect(error).toHaveTextContent("couldn't save");
+    expect(screen.getByTestId('teaching-needs-agent')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-agent-option-a2')).toBeEnabled();
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      1, 'a2', 'Always CC the lead on quotes', undefined, 'cv-picker',
+    );
+
+    fireEvent.click(screen.getByTestId('teaching-agent-option-a2'));
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledTimes(2));
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      2, 'a2', 'Always CC the lead on quotes', undefined, 'cv-picker',
+    );
+    expect(await screen.findByTestId('teaching-saved')).toHaveTextContent('Finance Intern');
+  });
+});

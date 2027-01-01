@@ -102,9 +102,50 @@ function _isGoalScoped(notice: TeachingNoticeData): boolean {
 
 const GOAL_SCOPE_BLOCKED_MESSAGE =
   'This lesson is scoped to this goal — saving it here would make it global, so saving is blocked.';
+const MAX_LESSON_CHARS = 2000;
+const SAVE_FAILED_MESSAGE =
+  "I couldn't save that lesson — nothing was changed. Try again or cancel.";
+
+function _lessonLength(lesson: string): number {
+  return lesson.trim().length;
+}
+
+function _LessonLengthNote({
+  length,
+  always = false,
+  id,
+}: {
+  length: number;
+  always?: boolean;
+  id?: string;
+}) {
+  const excess = length - MAX_LESSON_CHARS;
+  if (!always && excess <= 0) return null;
+  return (
+    <p
+      id={id}
+      className={`mt-1 text-sm ${
+        excess > 0
+          ? 'text-red-700 dark:text-red-300'
+          : 'text-sky-900 dark:text-sky-100'
+      }`}
+      role={excess > 0 ? 'alert' : undefined}
+      aria-live="polite"
+      data-testid="teaching-character-count"
+    >
+      {length} / {MAX_LESSON_CHARS} characters
+      {excess > 0 ? (
+        <span data-testid="teaching-length-error">
+          {' '}— remove {excess} {excess === 1 ? 'character' : 'characters'} to save.
+        </span>
+      ) : null}
+    </p>
+  );
+}
 
 export function TeachingNotice({ notice, onTaught, className }: TeachingNoticeProps) {
   const [current, setCurrent] = useState<TeachingNoticeData>(notice);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const lessonInputId = useId();
@@ -170,10 +211,12 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
     const lessonToSave = rawLesson.trim();
     if (!agentId || !lessonToSave || busyId !== null || submittingRef.current) return;
     if (_isGoalScoped(current)) return;
+    if (lessonToSave.length > MAX_LESSON_CHARS) return;
 
     submittingRef.current = true;
     setBusyId(agentId);
     setUndoError(null);
+    setSaveError(null);
     try {
       const result = await teachAgent(
         agentId,
@@ -181,6 +224,12 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
         undefined,
         current.canvas_id || undefined,
       );
+      if (result?.status !== 'ok') {
+        // Rejected, skipped, or otherwise not saved: keep the card, draft,
+        // recipient and canvas intact so the user can retry or cancel.
+        setSaveError(SAVE_FAILED_MESSAGE);
+        return;
+      }
       const pickedAgent =
         current.agent?.id === agentId
           ? current.agent
@@ -192,34 +241,25 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
       const scopePhrase = current.scope === 'goal'
         ? `${_goalScopeLabel(current)}${current.goal_inferred ? ' (inferred)' : ''}`
         : `all of ${savedLearner}'s work`;
-      const saved: TeachingNoticeData =
-        result?.status === 'ok' || result?.status === 'skipped'
-          ? {
-              ...current,
-              status: result?.status === 'ok' ? 'saved' : 'error',
-              lesson: lessonToSave,
-              agent: savedAgent,
-              mode: (result?.mode as string) || current.mode || null,
-              teaching_point_id:
-                (result?.teaching_point_id as string) || current.teaching_point_id || null,
-              message:
-                result?.status === 'ok'
-                  ? `✓ Learned — saved as a permanent lesson for ${savedLearner}. Applies to ${scopePhrase} from now on.`
-                  : current.message,
-            }
-          : { ...current, status: 'error', message: 'I couldn\'t save that lesson — nothing was changed.' };
+      const saved: TeachingNoticeData = {
+        ...current,
+        status: 'saved',
+        lesson: lessonToSave,
+        agent: savedAgent,
+        mode: (result?.mode as string) || current.mode || null,
+        teaching_point_id:
+          (result?.teaching_point_id as string) || current.teaching_point_id || null,
+        message: `✓ Learned — saved as a permanent lesson for ${savedLearner}. Applies to ${scopePhrase} from now on.`,
+      };
       setEditing(false);
       setDraft(lessonToSave);
       setCurrent(saved);
+      setSaveError(null);
       onTaught?.(saved);
     } catch {
-      setEditing(false);
-      setDraft(current.lesson);
-      setCurrent({
-        ...current,
-        status: 'error',
-        message: "I couldn't save that lesson — nothing was changed.",
-      });
+      // Keep editing state, draft, recipient and canvas; expose a clear,
+      // retryable error without writing anything.
+      setSaveError(SAVE_FAILED_MESSAGE);
     } finally {
       submittingRef.current = false;
       setBusyId(null);
@@ -345,22 +385,35 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
     const learner = _agentLabel(current.agent);
     const busy = busyId !== null;
     const goalScoped = _isGoalScoped(current);
-    const canSaveCurrent = hasAgent && current.lesson.trim().length > 0 && !busy && !goalScoped;
-    const canSaveDraft = hasAgent && draft.trim().length > 0 && !busy && !goalScoped;
+    const currentLessonLength = _lessonLength(current.lesson);
+    const draftLength = _lessonLength(draft);
+    const canSaveCurrent = hasAgent
+      && currentLessonLength > 0
+      && currentLessonLength <= MAX_LESSON_CHARS
+      && !busy
+      && !goalScoped;
+    const canSaveDraft = hasAgent
+      && draftLength > 0
+      && draftLength <= MAX_LESSON_CHARS
+      && !busy
+      && !goalScoped;
 
     const startEdit = () => {
       setDraft(current.lesson);
       setEditing(true);
+      setSaveError(null);
     };
 
     const cancelEdit = () => {
       setDraft(current.lesson);
       setEditing(false);
+      setSaveError(null);
     };
 
     const dismiss = () => {
       setDraft(current.lesson);
       setEditing(false);
+      setSaveError(null);
       setCurrent({
         ...current,
         status: 'error',
@@ -406,6 +459,15 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             {GOAL_SCOPE_BLOCKED_MESSAGE}
           </div>
         )}
+        {saveError && (
+          <div
+            className="mt-1.5 whitespace-pre-wrap break-words text-sm text-red-700 dark:text-red-300 [overflow-wrap:anywhere]"
+            role="alert"
+            data-testid="teaching-notice"
+          >
+            <span data-testid="teaching-save-error">{saveError}</span>
+          </div>
+        )}
         {editing ? (
           <div className="mt-2">
             <label
@@ -418,11 +480,15 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
               id={lessonInputId}
               data-testid="teaching-edit-input"
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setSaveError(null);
+              }}
               rows={3}
               disabled={busy}
               autoFocus
-              aria-describedby={`${lessonInputId}-hint`}
+              aria-invalid={draftLength > MAX_LESSON_CHARS}
+              aria-describedby={`${lessonInputId}-hint ${lessonInputId}-count`}
               className="mt-1 block w-full min-w-0 rounded-md border border-sky-400 bg-white px-3 py-2 text-base leading-5 text-sky-950 shadow-sm placeholder:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-700 focus-visible:ring-offset-2 focus-visible:ring-offset-sky-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-sky-500 dark:bg-sky-950/70 dark:text-sky-50 dark:placeholder:text-sky-200 dark:focus-visible:ring-sky-200 dark:focus-visible:ring-offset-sky-950"
             />
             <p
@@ -431,11 +497,19 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             >
               Changes are saved only when you press Save lesson.
             </p>
+            <_LessonLengthNote
+              length={draftLength}
+              always
+              id={`${lessonInputId}-count`}
+            />
           </div>
         ) : (
-          <div className="mt-1.5 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
-            {current.lesson}
-          </div>
+          <>
+            <div className="mt-1.5 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
+              {current.lesson}
+            </div>
+            <_LessonLengthNote length={currentLessonLength} />
+          </>
         )}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {editing ? (
@@ -448,7 +522,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
                 onClick={() => save(current.agent?.id || '', draft)}
                 data-testid="teaching-save"
               >
-                {busy ? 'Saving…' : 'Save lesson'}
+                {busy ? 'Saving…' : saveError ? 'Try again' : 'Save lesson'}
               </Button>
               <Button
                 type="button"
@@ -472,7 +546,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
                 onClick={() => save(current.agent?.id || '', current.lesson)}
                 data-testid="teaching-save"
               >
-                {busy ? 'Saving…' : 'Save lesson'}
+                {busy ? 'Saving…' : saveError ? 'Try again' : 'Save lesson'}
               </Button>
               <Button
                 type="button"
@@ -505,6 +579,8 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
 
   if (current.status === 'needs_agent') {
     const goalScoped = _isGoalScoped(current);
+    const lessonLength = _lessonLength(current.lesson);
+    const lessonTooLong = lessonLength > MAX_LESSON_CHARS;
     return (
       <div
         className={`mt-2 max-w-full break-words rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-50 ${className || ''}`}
@@ -532,11 +608,21 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             {GOAL_SCOPE_BLOCKED_MESSAGE}
           </div>
         )}
+        {saveError && (
+          <div
+            className="mt-1.5 whitespace-pre-wrap break-words text-sm text-red-700 dark:text-red-300 [overflow-wrap:anywhere]"
+            role="alert"
+            data-testid="teaching-notice"
+          >
+            <span data-testid="teaching-save-error">{saveError}</span>
+          </div>
+        )}
         {current.lesson ? (
           <div className="mt-1 whitespace-pre-wrap break-words text-sm italic [overflow-wrap:anywhere]">
             &quot;{current.lesson}&quot;
           </div>
         ) : null}
+        <_LessonLengthNote length={lessonLength} />
         {(current.agents || []).length > 0 && (
           <div className="mt-2 flex flex-wrap gap-2" data-testid="teaching-agent-options">
             {(current.agents || []).map((agent) => (
@@ -546,7 +632,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
                 size="sm"
                 variant="outline"
                 className={`border-amber-300 bg-white text-amber-950 hover:bg-amber-100 dark:border-amber-600 dark:bg-amber-950/40 dark:text-amber-50 dark:hover:bg-amber-900/60 ${AMBER_CONTROL}`}
-                disabled={busyId !== null || goalScoped}
+                disabled={busyId !== null || goalScoped || lessonTooLong}
                 onClick={() => save(agent.id, current.lesson)}
                 data-testid={`teaching-agent-option-${agent.id}`}
               >
