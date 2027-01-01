@@ -120,6 +120,24 @@ const legacyStreamId = (msg: any): string | null => {
     return typeof id === "string" && id ? id : null;
 };
 
+const resolvedAssistant = (messages: TurnBoundMessage[], execution: string) =>
+    messages.find(m => m.type === "assistant" && m.executionId === execution
+        && m.id !== streamBubbleId(execution));
+
+const mergeSavedAssistant = (saved: TurnBoundMessage, live: TurnBoundMessage): TurnBoundMessage => ({
+    ...saved,
+    actions: live.actions ?? saved.actions,
+    model: live.model ?? saved.model,
+    provider: live.provider ?? saved.provider,
+    memoryContext: live.memoryContext ?? saved.memoryContext,
+    workbookResult: live.workbookResult ?? saved.workbookResult,
+    reasoning: live.reasoning ?? saved.reasoning,
+    teaching: live.teaching ?? saved.teaching,
+    outcome: live.outcome ?? saved.outcome,
+    documentSources: live.documentSources ?? saved.documentSources,
+    reasoningTrace: live.reasoningTrace ?? saved.reasoningTrace,
+});
+
 export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, onSessionCreated }: UseChatInterfaceProps) => {
     const [input, setInput] = useState("");
     // Pending user-submitted images (data URLs) for the next send — routed
@@ -355,10 +373,19 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     const historyFailureIdentities = chatMessages
                         .map((m) => m.failureIdentity)
                         .filter((identity): identity is FailureIdentity => !!identity);
+                    const historyAnswerExecutions = new Set(chatMessages
+                        .filter((m) => m.type === "assistant" && m.executionId)
+                        .map((m) => m.executionId));
                     const historyIds = new Set(chatMessages.map((m) => m.id));
                     setMessages((prev) => [
-                        ...chatMessages,
+                        ...chatMessages.map(saved => {
+                            const live = saved.type === "assistant" && saved.executionId
+                                ? resolvedAssistant(prev, saved.executionId) : undefined;
+                            return live ? mergeSavedAssistant(saved, live) : saved;
+                        }),
                         ...prev.filter((m) => !historyIds.has(m.id)
+                            && !(m.type === "assistant" && m.executionId
+                                && historyAnswerExecutions.has(m.executionId))
                             && !historyFailureIdentities.some((identity) =>
                                 sameFailureIdentity(m.failureIdentity, identity))),
                     ]);
@@ -806,7 +833,8 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     data.metadata?.document_sources,
                 );
                 const partialOutcome = explicitPartialOutcome(data.outcome);
-                const agentMsg: ChatMessageData = {
+                const executionId = optionalHistoryString(data.execution_id);
+                const agentMsg: TurnBoundMessage = {
                     id: (Date.now() + 1).toString(),
                     type: "assistant",
                     content: data.message,
@@ -820,6 +848,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         || undefined,
                     reasoning: data.reasoning || undefined,
                     ...(partialOutcome ? { outcome: partialOutcome } : {}),
+                    ...(executionId ? { executionId } : {}),
                     ...(documentSources.length ? { documentSources } : {}),
                     // Train-from-chat: the backend attaches `teaching` to the
                     // turn (a /teach confirmation, or a detected directive
@@ -839,21 +868,34 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 // Run inside the functional update so a token/done update still
                 // queued in the same React batch is seen: a stale snapshot would
                 // miss the pending draft and append a duplicate beside it.
-                setMessages(prev => turn.converge(prev, {
-                    content: data.message,
-                    actions: agentMsg.actions,
-                    model: agentMsg.model,
-                    provider: agentMsg.provider,
-                    memoryContext: agentMsg.memoryContext,
-                    reasoning: agentMsg.reasoning,
-                    ...(agentMsg.teaching ? { teaching: agentMsg.teaching } : {}),
-                    ...(agentMsg.outcome ? { outcome: agentMsg.outcome } : {}),
-                    ...(agentMsg.documentSources ? { documentSources: agentMsg.documentSources } : {}),
-                    ...(reasoningTrace.length ? { reasoningTrace } : {}),
-                    // The HTTP response is the authoritative result: the
-                    // streamed draft is no longer pending.
-                    pending: false,
-                }) ?? [...prev, agentMsg]);
+                setMessages(prev => {
+                    // A session-history request can already contain the saved
+                    // reply even while this POST is settling. Its assistant
+                    // row carries the same execution and the durable ID.
+                    const saved = executionId ? resolvedAssistant(prev, executionId) : undefined;
+                    if (saved && executionId) {
+                        const confirmed = mergeSavedAssistant(saved, agentMsg);
+                        return prev.filter(m => m.type !== "assistant"
+                            || m.id !== streamBubbleId(executionId))
+                            .map(m => m === saved ? confirmed : m);
+                    }
+                    return turn.converge(prev, {
+                        content: data.message,
+                        ...(executionId ? { executionId } : {}),
+                        actions: agentMsg.actions,
+                        model: agentMsg.model,
+                        provider: agentMsg.provider,
+                        memoryContext: agentMsg.memoryContext,
+                        reasoning: agentMsg.reasoning,
+                        ...(agentMsg.teaching ? { teaching: agentMsg.teaching } : {}),
+                        ...(agentMsg.outcome ? { outcome: agentMsg.outcome } : {}),
+                        ...(agentMsg.documentSources ? { documentSources: agentMsg.documentSources } : {}),
+                        ...(reasoningTrace.length ? { reasoningTrace } : {}),
+                        // The HTTP response is the authoritative result: the
+                        // streamed draft is no longer pending.
+                        pending: false,
+                    }) ?? [...prev, agentMsg];
+                });
                 // Mark this generation as REST-fulfilled so the WebSocket
                 // streaming:complete path doesn't append a duplicate.
                 _restFulfilledRef.current = true;
@@ -1223,7 +1265,8 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
             const applyFrameUnlessDiscarded = (
                 apply: (prev: TurnBoundMessage[]) => TurnBoundMessage[],
             ) => (prev: TurnBoundMessage[]) => {
-                if (_discardedExecutionsRef.current.has(action.execution)) return prev;
+                if (_discardedExecutionsRef.current.has(action.execution)
+                    || resolvedAssistant(prev, action.execution)) return prev;
                 return markLocalPending(apply(prev));
             };
             if (action.kind === "token") {
@@ -1294,7 +1337,15 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 _pendingStepsRef2.current = [..._pendingStepsRef2.current, step];
                 return;
             }
-            setMessages(prev => turn.applyStepFrame(prev, execution, step, agentId));
+            setMessages(prev => {
+                const saved = resolvedAssistant(prev, execution);
+                if (saved) {
+                    return prev.map(m => m === saved
+                        ? { ...m, reasoningTrace: [...(m.reasoningTrace || []), step] }
+                        : m);
+                }
+                return turn.applyStepFrame(prev, execution, step, agentId);
+            });
         },
         onHitl: (phase, msg) => {
             if (phase === "paused") {

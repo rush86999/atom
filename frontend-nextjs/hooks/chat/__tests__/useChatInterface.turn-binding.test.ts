@@ -498,6 +498,99 @@ describe('useChatInterface — turn binding', () => {
 
     it.each([
       ['history lands first', 'history-first'],
+      ['the success POST lands first', 'post-first'],
+    ])('converges a successful REST reply with durable history when %s while keeping same-text turns', async (_label: string, order: string) => {
+      const ANSWER = 'Same reply';
+      const teaching = {
+        status: 'suggested', lesson: 'Confirm service scope', message: 'Review before saving',
+      };
+      const durableSuccess = (id: string, executionId?: string) => ({
+        id,
+        ...(executionId ? { execution_id: executionId } : {}),
+        response: { message: ANSWER, success: true },
+      });
+      const history = {
+        status: 200,
+        data: {
+          messages: [
+            durableSuccess('durable-success-current', 'exec-success-identity'),
+            durableSuccess('durable-success-other', 'exec-success-other'),
+            durableSuccess('earlier-success-text'),
+          ],
+        },
+      };
+      let resolveHistory: (v: any) => void = () => {};
+      const pendingHistory = new Promise<any>((res) => { resolveHistory = res; });
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return order === 'history-first' ? Promise.resolve(history) : pendingHistory;
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountChat();
+      if (order === 'history-first') {
+        await waitFor(() => expect(answers(result)).toHaveLength(3));
+      }
+
+      await act(async () => { result.current.setInput('hello'); });
+      let resolvePost: (v: any) => void = () => {};
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return new Promise((res) => { resolvePost = res; });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+
+      act(() => { void result.current.handleSend(); });
+      await waitFor(() => expect(mockPost).toHaveBeenCalledWith(
+        '/api/chat/message', expect.anything(), expect.anything(),
+      ));
+
+      await act(async () => {
+        resolvePost({
+          data: {
+            success: true,
+            message: ANSWER,
+            session_id: SESSION,
+            execution_id: 'exec-success-identity',
+            metadata: { teaching },
+          },
+        });
+      });
+      await waitFor(() => expect(result.current.isProcessing).toBe(false));
+
+      if (order === 'post-first') {
+        await waitFor(() => expect(answers(result)).toHaveLength(1));
+        const beforeHistory = answers(result);
+        expect(beforeHistory[0].content).toBe(ANSWER);
+        expect(beforeHistory[0].executionId).toBe('exec-success-identity');
+        await act(async () => { resolveHistory(history); });
+      }
+
+      await waitFor(() => expect(
+        answers(result).map((m: any) => m.id).sort(),
+      ).toEqual([
+        'durable-success-current',
+        'durable-success-other',
+        'earlier-success-text',
+      ]));
+      emitBurst([
+        token('exec-success-identity', 'late chunk'),
+        tokenDone('exec-success-identity', 'late answer'),
+      ]);
+      expect(answers(result).map((m: any) => ({ id: m.id, content: m.content, teaching: m.teaching }))).toEqual([
+        { id: 'durable-success-current', content: ANSWER, teaching },
+        { id: 'durable-success-other', content: ANSWER, teaching: undefined },
+        { id: 'earlier-success-text', content: ANSWER, teaching: undefined },
+      ]);
+    });
+
+    it.each([
+      ['history lands first', 'history-first'],
       ['the busy POST lands first', 'post-first'],
     ])('converges model_busy with durable history when %s while keeping distinct busy rows', async (_label: string, order: string) => {
       const durableBusy = (id: string, executionId: string) => ({
