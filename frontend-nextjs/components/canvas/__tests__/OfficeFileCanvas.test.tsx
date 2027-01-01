@@ -390,6 +390,168 @@ describe("OfficeFileCanvas", () => {
       expect(screen.queryByText("Synced to file")).not.toBeInTheDocument();
     });
 
+    it("reconciles a docx WS echo of the same save arriving before the HTTP response", async () => {
+      let resolveSave!: (value: any) => void;
+      postMock.mockImplementationOnce(
+        () => new Promise((resolve) => { resolveSave = resolve; }),
+      );
+      const base: OfficeFileContent = {
+        format: "docx",
+        file_path: "/data/office/r.docx",
+        text: "Base",
+        paragraphs: [{ index: 0, text: "Base", style: "Normal" }],
+        tables: [{ index: 0, rows: [["A", "B"]] }],
+        source_identity: { file_name: "r.docx", sha256: "old-hash", size: 10 },
+        html: "<p>old preview</p>",
+      };
+      const savedStructured = {
+        format: "docx",
+        file_path: "/data/office/r.docx",
+        text: "First edit",
+        paragraphs: [{ index: 0, text: "First edit", style: "Normal" }],
+        tables: [{ index: 0, rows: [["A", "B"]] }],
+        source_identity: { file_name: "r.docx", sha256: "new-hash", size: 12 },
+      };
+      const { rerender } = render(
+        <OfficeFileCanvas canvasId="c-doc" data={base} />
+      );
+
+      const area = screen.getByDisplayValue("Base");
+      fireEvent.change(area, { target: { value: "First edit" } });
+      fireEvent.blur(area);
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+
+      // The WS echo carries its own rendered preview HTML.
+      rerender(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ ...savedStructured, html: "<p>ws preview</p>" }}
+        />
+      );
+      expect(
+        screen.getByRole("button", { name: /agent updated this file/i }),
+      ).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSave({
+          data: {
+            success: true,
+            content: { ...savedStructured, html: "<p>http preview</p>" },
+          },
+        });
+      });
+
+      expect(area).toHaveValue("First edit");
+      expect(screen.getByText("Synced to file")).toBeInTheDocument();
+      expect(screen.queryByTestId("office-docx-unsaved")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /agent updated this file/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("keeps a concurrent docx update with the same text but a changed table", async () => {
+      let resolveSave!: (value: any) => void;
+      postMock.mockImplementationOnce(
+        () => new Promise((resolve) => { resolveSave = resolve; }),
+      );
+      const base: OfficeFileContent = {
+        format: "docx",
+        file_path: "/data/office/r.docx",
+        text: "Base",
+        paragraphs: [{ index: 0, text: "Base", style: "Normal" }],
+        tables: [{ index: 0, rows: [["Cell", "Original"]] }],
+        source_identity: { file_name: "r.docx", sha256: "hash-1", size: 10 },
+      };
+      const savedStructured = {
+        format: "docx",
+        file_path: "/data/office/r.docx",
+        text: "First edit",
+        paragraphs: [{ index: 0, text: "First edit", style: "Normal" }],
+        tables: [{ index: 0, rows: [["Cell", "Original"]] }],
+        source_identity: { file_name: "r.docx", sha256: "hash-1", size: 10 },
+      };
+      const concurrent = {
+        ...savedStructured,
+        tables: [{ index: 0, rows: [["Cell", "Agent changed"]] }],
+      };
+      const { rerender } = render(
+        <OfficeFileCanvas canvasId="c-doc" data={base} />
+      );
+
+      const area = screen.getByDisplayValue("Base");
+      fireEvent.change(area, { target: { value: "First edit" } });
+      fireEvent.blur(area);
+      await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+
+      rerender(<OfficeFileCanvas canvasId="c-doc" data={concurrent} />);
+      expect(
+        screen.getByRole("button", { name: /agent updated this file/i }),
+      ).toBeInTheDocument();
+
+      await act(async () => {
+        resolveSave({
+          data: { success: true, content: savedStructured },
+        });
+      });
+
+      expect(area).toHaveValue("First edit");
+      expect(
+        screen.getByRole("button", { name: /agent updated this file/i }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Original")).toBeInTheDocument();
+      expect(screen.queryByText("Agent changed")).not.toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /agent updated this file/i }),
+      );
+      expect(screen.getByText("Agent changed")).toBeInTheDocument();
+    });
+
+    it("ignores a delayed same-content docx echo arriving during the next edit", async () => {
+      const base: OfficeFileContent = {
+        format: "docx",
+        file_path: "/data/office/r.docx",
+        text: "Base",
+        paragraphs: [{ index: 0, text: "Base", style: "Normal" }],
+        tables: [{ index: 0, rows: [["A", "B"]] }],
+        source_identity: { file_name: "r.docx", sha256: "old-hash", size: 10 },
+      };
+      const savedStructured = {
+        format: "docx",
+        file_path: "/data/office/r.docx",
+        text: "First edit",
+        paragraphs: [{ index: 0, text: "First edit", style: "Normal" }],
+        tables: [{ index: 0, rows: [["A", "B"]] }],
+        source_identity: { file_name: "r.docx", sha256: "new-hash", size: 12 },
+      };
+      postMock.mockResolvedValueOnce({
+        data: { success: true, content: savedStructured },
+      });
+      const { rerender } = render(
+        <OfficeFileCanvas canvasId="c-doc" data={base} />
+      );
+
+      const area = screen.getByDisplayValue("Base");
+      fireEvent.change(area, { target: { value: "First edit" } });
+      fireEvent.blur(area);
+      await waitFor(() => expect(screen.getByText("Synced to file")).toBeInTheDocument());
+
+      fireEvent.change(area, { target: { value: "Second edit" } });
+      expect(screen.getByTestId("office-docx-unsaved")).toBeInTheDocument();
+      rerender(
+        <OfficeFileCanvas
+          canvasId="c-doc"
+          data={{ ...savedStructured, html: "<p>delayed ws preview</p>" }}
+        />
+      );
+
+      expect(area).toHaveValue("Second edit");
+      expect(screen.getByTestId("office-docx-unsaved")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /agent updated this file/i }),
+      ).not.toBeInTheDocument();
+    });
+
     it("keeps newer text and a pending agent update after a stale failure, then retries latest text", async () => {
       let rejectSave!: (reason: any) => void;
       postMock.mockImplementationOnce(

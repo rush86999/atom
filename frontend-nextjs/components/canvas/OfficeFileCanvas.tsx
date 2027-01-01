@@ -71,6 +71,78 @@ const colLetter = (idx: number): string => {
     return s;
 };
 
+// Compare the document a snapshot actually represents, not transport extras
+// like the rendered preview HTML. A docx user save preserves paragraphs/tables
+// while changing text + file identity; agent edits can change any of them.
+const sameSourceIdentity = (a: OfficeFileContent, b: OfficeFileContent): boolean => {
+    const identityOf = (snap: OfficeFileContent) => {
+        const raw = snap.source_identity as Record<string, unknown> | undefined;
+        if (!raw || typeof raw !== "object") return null;
+        const fileName = typeof raw.file_name === "string" ? raw.file_name : undefined;
+        const sha256 = typeof raw.sha256 === "string" ? raw.sha256
+            : typeof raw.file_sha256 === "string" ? raw.file_sha256 : undefined;
+        const size = typeof raw.size === "number" ? raw.size
+            : typeof raw.file_size === "number" ? raw.file_size : undefined;
+        if (fileName === undefined && sha256 === undefined && size === undefined) return null;
+        return { fileName, sha256, size };
+    };
+    const ia = identityOf(a);
+    const ib = identityOf(b);
+    if (!ia || !ib) return true;
+    if (ia.fileName !== undefined && ib.fileName !== undefined && ia.fileName !== ib.fileName) return false;
+    if (ia.sha256 !== undefined && ib.sha256 !== undefined && ia.sha256 !== ib.sha256) return false;
+    if (ia.size !== undefined && ib.size !== undefined && ia.size !== ib.size) return false;
+    return true;
+};
+
+const sameParagraphs = (
+    a: NonNullable<OfficeFileContent["paragraphs"]>,
+    b: NonNullable<OfficeFileContent["paragraphs"]>,
+): boolean => {
+    const normalize = (paragraphs: NonNullable<OfficeFileContent["paragraphs"]>) =>
+        paragraphs
+            .map((p, i) => ({ index: p.index ?? i, text: p.text ?? "", style: p.style }))
+            .sort((p, q) => p.index - q.index);
+    const pa = normalize(a);
+    const pb = normalize(b);
+    return pa.length === pb.length && pa.every((p, i) => {
+        const q = pb[i];
+        return p.index === q.index
+            && p.text === q.text
+            && (p.style === undefined || q.style === undefined || p.style === q.style);
+    });
+};
+
+const sameTables = (
+    a: NonNullable<OfficeFileContent["tables"]>,
+    b: NonNullable<OfficeFileContent["tables"]>,
+): boolean => {
+    const normalize = (tables: NonNullable<OfficeFileContent["tables"]>) =>
+        tables
+            .map((table, i) => ({
+                index: table.index ?? i,
+                rows: (table.rows || []).map((row) =>
+                    (row || []).map((cell) => (cell == null ? "" : String(cell)))
+                ),
+            }))
+            .sort((p, q) => p.index - q.index);
+    return JSON.stringify(normalize(a)) === JSON.stringify(normalize(b));
+};
+
+const isSameOfficeDocument = (a: OfficeFileContent | null, b: OfficeFileContent | null): boolean => {
+    if (!a || !b) return false;
+    if (a.format && b.format && a.format !== b.format) return false;
+    const pathA = a.file_path || a.office_file || "";
+    const pathB = b.file_path || b.office_file || "";
+    if (pathA && pathB && pathA !== pathB) return false;
+    if ((a.text ?? "") !== (b.text ?? "")) return false;
+    if (a.paragraphs !== undefined && b.paragraphs !== undefined
+        && !sameParagraphs(a.paragraphs, b.paragraphs)) return false;
+    if (a.tables !== undefined && b.tables !== undefined
+        && !sameTables(a.tables, b.tables)) return false;
+    return sameSourceIdentity(a, b);
+};
+
 export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }: OfficeFileCanvasProps) {
     const filePath = data.file_path || data.office_file || "";
     const format = data.format || filePath.split(".").pop() || "";
@@ -78,6 +150,12 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
     const [content, setContent] = useState<OfficeFileContent>(data);
     // Queued snapshot that arrived while the user was mid-edit.
     const [pending, setPending] = useState<OfficeFileContent | null>(null);
+    const contentRef = useRef(content);
+    contentRef.current = content;
+    const pendingRef = useRef<OfficeFileContent | null>(null);
+    // Last docx snapshot the backend confirmed for a user save, used to drop
+    // both the in-flight WS echo and a delayed copy arriving during the next edit.
+    const lastConfirmedDocSnapshotRef = useRef<OfficeFileContent | null>(null);
     const [agentNotice, setAgentNotice] = useState(false);
     const [savingKeys, setSavingKeys] = useState<Set<string>>(new Set());
     const [error, setError] = useState<string | null>(null);
@@ -251,6 +329,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
     // user has uncommitted work in a field — then queue + notify instead.
     const applySnapshot = useCallback((snap: OfficeFileContent) => {
         snapshotEpochRef.current += 1;
+        contentRef.current = snap;
         setContent(snap);
         const nextText = snap.text ?? "";
         docTextRef.current = nextText;
@@ -261,12 +340,28 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
         else if (!snap.active_sheet && snap.sheets?.[0]) setActiveSheet((prev) => prev || snap.sheets![0].name);
     }, []);
 
+    const clearPending = useCallback(() => {
+        pendingRef.current = null;
+        docPendingManualRef.current = false;
+        setPending(null);
+        setAgentNotice(false);
+    }, []);
+
     useEffect(() => {
         const midEdit = focusedRef.current !== null || docDirtyRef.current || docDirty;
         if (midEdit) {
+            if (
+                format === "docx"
+                && lastConfirmedDocSnapshotRef.current
+                && isSameOfficeDocument(data, lastConfirmedDocSnapshotRef.current)
+            ) {
+                // A delayed echo of our own confirmed save is not an agent edit.
+                return;
+            }
             pendingVersionRef.current += 1;
             docPendingManualRef.current =
                 format === "docx" && docActiveSaveRef.current !== null;
+            pendingRef.current = data;
             setPending(data);
             setAgentNotice(true);
         } else {
@@ -286,9 +381,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
             && !(format === "docx" && docPendingManualRef.current)
         ) {
             applySnapshot(pending);
-            docPendingManualRef.current = false;
-            setPending(null);
-            setAgentNotice(false);
+            clearPending();
         }
     };
 
@@ -313,8 +406,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                 const snap = res.data?.content;
                 if (snap?.format) {
                     applySnapshot({ ...snap, file_path: filePath, html: snap.html || content.html });
-                    setPending(null);
-                    setAgentNotice(false);
+                    clearPending();
                 }
             } catch (e: any) {
                 setError(e?.response?.data?.detail || e?.message || "Failed to save edit");
@@ -326,7 +418,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                 });
             }
         },
-        [canvasId, filePath, content.html, applySnapshot]
+        [canvasId, filePath, content.html, applySnapshot, clearPending]
     );
 
     // Word saves are serialized and newest-text-wins: a blur/click duplicate
@@ -384,6 +476,35 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                         }
                         const stale = editSeq !== docEditSeqRef.current
                             || snapshotEpoch !== snapshotEpochRef.current;
+                        let confirmedForIdentity: OfficeFileContent;
+                        if (snap?.format) {
+                            const previous = contentRef.current;
+                            confirmedForIdentity = {
+                                ...snap,
+                                file_path: filePath,
+                                html: snap.html || contentHtmlRef.current,
+                                // Older/partial snapshots may omit structure that
+                                // a docx user save preserves; compare against the
+                                // last known tables only when it is missing.
+                                text: snap.text !== undefined ? snap.text : text,
+                                tables: snap.tables !== undefined
+                                    ? snap.tables : previous.tables,
+                            };
+                        } else if (payload?.success === true) {
+                            const previous = contentRef.current;
+                            confirmedForIdentity = {
+                                format: previous.format || "docx",
+                                file_path: filePath,
+                                text,
+                                tables: previous.tables,
+                                html: contentHtmlRef.current,
+                            };
+                        } else {
+                            // Empty/unconfirmed responses keep the editor dirty
+                            // so the user can retry.
+                            throw new Error("Save not confirmed");
+                        }
+                        lastConfirmedDocSnapshotRef.current = confirmedForIdentity;
                         if (!stale) {
                             if (snap?.format) {
                                 // Apply the authoritative snapshot.
@@ -392,22 +513,27 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                                     file_path: filePath,
                                     html: snap.html || contentHtmlRef.current,
                                 });
-                            } else if (payload?.success === true) {
+                            } else {
                                 // Explicit success without a snapshot is a
-                                // confirmed save; an empty/unconfirmed response
-                                // keeps the editor dirty so the user can retry.
+                                // confirmed save.
                                 docDirtyRef.current = false;
                                 setDocDirty(false);
-                            } else {
-                                throw new Error("Save not confirmed");
                             }
                             if (pendingVersionRef.current === pendingVersionAtStart) {
                                 // The confirmed save supersedes any agent update
                                 // queued before this request started.
-                                docPendingManualRef.current = false;
-                                setPending(null);
-                                setAgentNotice(false);
+                                clearPending();
                             }
+                        }
+                        const pendingNow = pendingRef.current;
+                        if (
+                            pendingNow
+                            && pendingVersionRef.current !== pendingVersionAtStart
+                            && isSameOfficeDocument(pendingNow, confirmedForIdentity)
+                        ) {
+                            // The pending update is merely this save's own WS
+                            // echo (possibly with different preview HTML).
+                            clearPending();
                         }
                     } catch (e: any) {
                         setError(e?.response?.data?.detail || e?.message || "Failed to save edit");
@@ -430,7 +556,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
         const promise = run();
         handle.promise = promise;
         return promise;
-    }, [canvasId, filePath, applySnapshot]);
+    }, [canvasId, filePath, applySnapshot, clearPending]);
 
     const isSaving = (key: string) => savingKeys.has(key);
 
@@ -498,9 +624,7 @@ export function OfficeFileCanvas({ canvasId, data, showPreview, onDirtyChange }:
                         type="button"
                         onClick={() => {
                             if (pending) applySnapshot(pending);
-                            docPendingManualRef.current = false;
-                            setPending(null);
-                            setAgentNotice(false);
+                            clearPending();
                         }}
                         className="text-sm min-h-[36px] px-3 py-1.5 rounded bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-900/50 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
                     >
