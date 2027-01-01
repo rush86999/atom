@@ -315,6 +315,35 @@ async def test_resume_rechecks_captured_authorized_critical_permission(
 
 
 @pytest.mark.asyncio
+async def test_resume_refuses_critical_when_persisted_authorized_is_false(
+        tmp_path, monkeypatch):
+    user = _user()
+    scheduler = _make_scheduler(tmp_path / "critical-unauthorized.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        job_id = _interval_job(
+            scheduler, "wf-critical-unauthorized", user, authorized=False)
+        paused = await endpoints.pause_workflow_schedule(
+            "wf-critical-unauthorized", job_id, user)
+        assert paused["state"] == "paused"
+
+        await _fake_admission(monkeypatch, critical=True)
+        monkeypatch.setattr(
+            endpoints.RBACService, "check_permission",
+            lambda actor, permission: True)
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.resume_workflow_schedule(
+                "wf-critical-unauthorized", job_id, user, None)
+        assert exc.value.status_code == 409
+        assert "reschedule" in str(exc.value.detail).lower()
+        remaining = scheduler.scheduler.get_job(job_id)
+        assert remaining is not None
+        assert remaining.next_run_time is None
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_resume_admission_failure_leaves_job_paused(
         tmp_path, monkeypatch):
     user = _user()
@@ -347,3 +376,162 @@ def test_unstarted_scheduler_is_rejected(tmp_path, monkeypatch):
     with pytest.raises(ScheduleControlError) as exc:
         scheduler.get_workflow_schedule("job_missing", "wf-stopped")
     assert exc.value.status_code == 503
+
+
+def _weekly_workflow(workflow_id: str = "wf-weekly"):
+    return {
+        "id": workflow_id,
+        "name": "Weekly review",
+        "description": "",
+        "version": "1",
+        "nodes": [],
+        "connections": [],
+        "triggers": [],
+        "enabled": True,
+    }
+
+
+def _weekly_trigger(**overrides):
+    trigger = {
+        "day_of_week": 0,
+        "hour": 9,
+        "minute": 0,
+        "timezone": "America/Toronto",
+    }
+    trigger.update(overrides)
+    return trigger
+
+
+def _wire_weekly_workflow(monkeypatch, workflow):
+    async def admit(workflow_id, schedule_config, user, db):
+        return {"workflow": workflow, "critical": False}
+
+    monkeypatch.setattr(endpoints, "_admit_workflow_schedule", admit)
+    monkeypatch.setattr(
+        endpoints,
+        "_find_visible_workflow",
+        lambda workflow_id, user: workflow
+        if workflow_id == workflow["id"] else None,
+    )
+    monkeypatch.setattr(
+        endpoints.RBACService, "check_permission",
+        lambda actor, permission: True,
+    )
+
+
+async def _post_weekly(workflow, user, *, revision=None, trigger=None):
+    body = {
+        "trigger_type": "cron",
+        "trigger_config": (
+            trigger if trigger is not None else _weekly_trigger()),
+        "expected_revision": (
+            revision if revision is not None
+            else endpoints._workflow_revision(workflow)),
+    }
+    return await endpoints.schedule_workflow(
+        workflow["id"], body, user, None)
+
+
+@pytest.mark.asyncio
+async def test_weekly_schedule_reuses_job_after_restart(tmp_path, monkeypatch):
+    db_path = tmp_path / "weekly-restart.db"
+    user = _user()
+    workflow = _weekly_workflow("wf-weekly-restart")
+    _wire_weekly_workflow(monkeypatch, workflow)
+
+    first = _make_scheduler(db_path, monkeypatch)
+    _wire_endpoints(monkeypatch, first)
+    try:
+        created = await _post_weekly(workflow, user)
+        job_id = created["job_id"]
+        assert first.scheduler.get_job(job_id) is not None
+    finally:
+        first.shutdown()
+
+    second = _make_scheduler(db_path, monkeypatch)
+    _wire_endpoints(monkeypatch, second)
+    try:
+        replayed = await _post_weekly(workflow, user)
+        assert replayed["job_id"] == job_id
+        assert [job.id for job in second.scheduler.get_jobs()] == [job_id]
+        assert await endpoints.get_workflow_weekly_match(
+            workflow["id"], 0, 9, 0, "America/Toronto", user,
+        ) == {"job_id": job_id}
+    finally:
+        second.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_weekly_conflict_preserves_paused_job(tmp_path, monkeypatch):
+    user = _user()
+    workflow = _weekly_workflow("wf-weekly-pause")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "weekly-pause.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        created = await _post_weekly(workflow, user)
+        job_id = created["job_id"]
+        paused = await endpoints.pause_workflow_schedule(
+            workflow["id"], job_id, user)
+        assert paused["state"] == "paused"
+
+        replayed = await _post_weekly(workflow, user)
+        assert replayed["job_id"] == job_id
+        job = scheduler.scheduler.get_job(job_id)
+        assert job is not None and job.next_run_time is None
+        assert len(scheduler.scheduler.get_jobs()) == 1
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_weekly_schedule_rejects_missing_or_changed_revision(
+        tmp_path, monkeypatch):
+    user = _user()
+    workflow = _weekly_workflow("wf-weekly-revision")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "weekly-revision.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        stale_revision = endpoints._workflow_revision(workflow)
+        workflow["name"] = "Changed weekly review"
+        with pytest.raises(HTTPException) as exc:
+            await _post_weekly(workflow, user, revision=stale_revision)
+        assert exc.value.status_code == 409
+
+        body = {
+            "trigger_type": "cron",
+            "trigger_config": _weekly_trigger(),
+            "expected_revision": None,
+        }
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.schedule_workflow(
+                workflow["id"], body, user, None)
+        assert exc.value.status_code == 409
+        assert scheduler.scheduler.get_jobs() == []
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_weekly_match_requires_exact_current_scope(tmp_path, monkeypatch):
+    owner = _user()
+    other = _user(user_id="u2")
+    workflow = _weekly_workflow("wf-weekly-scope")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "weekly-scope.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        created = await _post_weekly(workflow, owner)
+        job_id = created["job_id"]
+        assert await endpoints.get_workflow_weekly_match(
+            workflow["id"], 0, 9, 0, "America/Toronto", owner,
+        ) == {"job_id": job_id}
+        assert await endpoints.get_workflow_weekly_match(
+            workflow["id"], 0, 9, 0, "America/Toronto", other,
+        ) == {"job_id": None}
+        assert await endpoints.get_workflow_weekly_match(
+            workflow["id"], 0, 10, 0, "America/Toronto", owner,
+        ) == {"job_id": None}
+    finally:
+        scheduler.shutdown()

@@ -1,10 +1,12 @@
 from datetime import datetime, timezone
+import hashlib
 import importlib
 import inspect
+import json
 import logging
 import os
 from typing import Any, Dict, List, Optional
-from apscheduler.jobstores.base import JobLookupError
+from apscheduler.jobstores.base import ConflictingIdError, JobLookupError
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -30,6 +32,150 @@ class ScheduleControlError(Exception):
 
 
 _SCHEDULE_SCOPE_KEYS = ("tenant_id", "workspace_id", "user_id")
+
+_WEEKLY_TRIGGER_FIELDS = ("day_of_week", "hour", "minute", "timezone")
+_WEEKLY_INT_BOUNDS = {
+    "day_of_week": (0, 6),
+    "hour": (0, 23),
+    "minute": (0, 59),
+}
+
+
+def normalize_weekly_trigger_config(trigger_config: Any) -> Dict[str, Any]:
+    """Validate the opt-in weekly contract and return its canonical fields."""
+    if not isinstance(trigger_config, dict):
+        raise ValueError("weekly trigger_config must be an object")
+    if set(trigger_config.keys()) != set(_WEEKLY_TRIGGER_FIELDS):
+        raise ValueError(
+            "weekly cron requires exactly day_of_week, hour, minute and "
+            "timezone"
+        )
+    normalized: Dict[str, Any] = {}
+    for field in ("day_of_week", "hour", "minute"):
+        value = trigger_config.get(field)
+        lower, upper = _WEEKLY_INT_BOUNDS[field]
+        if type(value) is not int or not lower <= value <= upper:
+            raise ValueError(
+                f"weekly {field} must be an integer from {lower} to {upper}"
+            )
+        normalized[field] = value
+    tz = trigger_config.get("timezone")
+    if not isinstance(tz, str) or not tz or tz != tz.strip():
+        raise ValueError("weekly timezone must be an IANA timezone name")
+    try:
+        from zoneinfo import ZoneInfo
+
+        ZoneInfo(tz)
+    except Exception:
+        try:
+            from apscheduler.util import astimezone
+
+            astimezone(tz)
+        except Exception as exc:
+            raise ValueError(
+                "weekly timezone must be an IANA timezone name") from exc
+    normalized["timezone"] = tz
+    return normalized
+
+
+def _normalize_weekly_scope(scope: Any) -> Dict[str, str]:
+    if (not isinstance(scope, dict)
+            or set(scope.keys()) != set(_SCHEDULE_SCOPE_KEYS)):
+        raise ValueError("weekly schedule requires a complete frozen scope")
+    normalized: Dict[str, str] = {}
+    for key in _SCHEDULE_SCOPE_KEYS:
+        value = scope.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("weekly schedule requires a complete frozen scope")
+        normalized[key] = value
+    return normalized
+
+
+def weekly_schedule_job_id(
+    frozen_scope: Dict[str, str],
+    workflow_id: str,
+    trigger_config: Dict[str, Any],
+) -> str:
+    """Deterministic ID: frozen scope + workflow_id + canonical trigger only."""
+    scope = _normalize_weekly_scope(frozen_scope)
+    trigger = normalize_weekly_trigger_config(trigger_config)
+    if not isinstance(workflow_id, str) or not workflow_id:
+        raise ValueError("weekly schedule requires a workflow_id")
+    material = json.dumps(
+        {
+            "scope": scope,
+            "workflow_id": workflow_id,
+            "trigger": trigger,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return "weekly_" + hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _freeze_weekly_input(scope: Dict[str, str]) -> Dict[str, Any]:
+    from core.workflow_engine import freeze_execution_scope
+
+    return freeze_execution_scope(
+        {},
+        workspace_id=scope["workspace_id"],
+        tenant_id=scope["tenant_id"],
+        user_id=scope["user_id"],
+    )
+
+
+def _weekly_cron_trigger(trigger_config: Dict[str, Any]) -> CronTrigger:
+    return CronTrigger(
+        day_of_week=trigger_config["day_of_week"],
+        hour=trigger_config["hour"],
+        minute=trigger_config["minute"],
+        timezone=trigger_config["timezone"],
+    )
+
+
+def _cron_field_map(trigger: Any) -> Optional[Dict[str, Any]]:
+    fields = getattr(trigger, "fields", None)
+    if not isinstance(fields, (list, tuple)):
+        return None
+    names = getattr(trigger, "FIELD_NAMES", None)
+    result: Dict[str, Any] = {}
+    for index, field in enumerate(fields):
+        name = getattr(field, "name", None)
+        if not isinstance(name, str):
+            if not isinstance(names, (list, tuple)) or index >= len(names):
+                return None
+            name = names[index]
+        expressions = getattr(field, "expressions", None)
+        if isinstance(expressions, (list, tuple)):
+            value: Any = tuple(str(item) for item in expressions)
+        else:
+            value = str(field)
+        result[name] = value
+    return result
+
+
+def _cron_trigger_matches_weekly(
+    trigger: Any, trigger_config: Dict[str, Any],
+) -> bool:
+    if not isinstance(trigger, CronTrigger):
+        return False
+    expected = _weekly_cron_trigger(trigger_config)
+    try:
+        if (getattr(trigger, "start_date", None) is not None
+                or getattr(trigger, "end_date", None) is not None
+                or getattr(trigger, "jitter", None)
+                != getattr(expected, "jitter", None)):
+            return False
+        if (str(getattr(trigger, "timezone", None))
+                != str(getattr(expected, "timezone", None))):
+            return False
+        existing_fields = _cron_field_map(trigger)
+        expected_fields = _cron_field_map(expected)
+        if existing_fields is not None and expected_fields is not None:
+            return existing_fields == expected_fields
+        return str(trigger) == str(expected)
+    except Exception:
+        return False
 
 
 class WorkflowScheduler:
@@ -481,6 +627,117 @@ class WorkflowScheduler:
             replace_existing=True
         )
         return job_id
+
+    def _is_verified_weekly_job(
+        self,
+        job: Any,
+        *,
+        job_id: str,
+        workflow_id: str,
+        trigger_config: Dict[str, Any],
+        expected_scope: Dict[str, str],
+    ) -> bool:
+        if job is None or str(getattr(job, "id", "")) != job_id:
+            return False
+        try:
+            callback = job.func
+        except Exception:
+            return False
+        if not self._is_workflow_callback(callback):
+            return False
+        trigger = getattr(job, "trigger", None)
+        if not _cron_trigger_matches_weekly(trigger, trigger_config):
+            return False
+        args = getattr(job, "args", None)
+        if not isinstance(args, (list, tuple)) or len(args) != 3:
+            return False
+        job_workflow_id, input_data, authorized = args
+        if (not isinstance(job_workflow_id, str)
+                or job_workflow_id != workflow_id):
+            return False
+        if type(authorized) is not bool or not isinstance(input_data, dict):
+            return False
+        from core.workflow_engine import frozen_execution_scope
+
+        try:
+            scope = frozen_execution_scope(input_data)
+            if _normalize_weekly_scope(scope) != expected_scope:
+                return False
+            if input_data != _freeze_weekly_input(expected_scope):
+                return False
+        except Exception:
+            return False
+        return True
+
+    def _verified_weekly_job_id(
+        self,
+        workflow_id: str,
+        trigger_config: Dict[str, Any],
+        expected_scope: Dict[str, str],
+    ) -> Optional[str]:
+        self._require_started_scheduler()
+        scope = _normalize_weekly_scope(expected_scope)
+        normalized_trigger = normalize_weekly_trigger_config(trigger_config)
+        job_id = weekly_schedule_job_id(scope, workflow_id, normalized_trigger)
+        try:
+            job = self.scheduler.get_job(job_id)
+        except JobLookupError:
+            job = None
+        if not self._is_verified_weekly_job(
+            job,
+            job_id=job_id,
+            workflow_id=workflow_id,
+            trigger_config=normalized_trigger,
+            expected_scope=scope,
+        ):
+            return None
+        return job_id
+
+    def schedule_weekly_workflow(
+        self,
+        workflow_id: str,
+        trigger_config: Dict[str, Any],
+        frozen_scope: Dict[str, str],
+        authorized: bool = False,
+    ) -> str:
+        """Create the deterministic weekly job once, or verify/reuse it."""
+        require_scheduler_store_ready()
+        scope = _normalize_weekly_scope(frozen_scope)
+        normalized_trigger = normalize_weekly_trigger_config(trigger_config)
+        self._require_started_scheduler()
+        job_id = weekly_schedule_job_id(scope, workflow_id, normalized_trigger)
+        input_data = _freeze_weekly_input(scope)
+        trigger = _weekly_cron_trigger(normalized_trigger)
+        try:
+            self.scheduler.add_job(
+                self._execute_job,
+                trigger=trigger,
+                args=[workflow_id, input_data, bool(authorized)],
+                id=job_id,
+                replace_existing=False,
+            )
+        except ConflictingIdError:
+            existing_id = self._verified_weekly_job_id(
+                workflow_id, normalized_trigger, scope)
+            if existing_id is None:
+                raise ScheduleControlError(
+                    "schedule_conflict",
+                    "A different schedule already uses this weekly job ID",
+                    409,
+                )
+            return existing_id
+        return job_id
+
+    def find_weekly_workflow_schedule(
+        self,
+        workflow_id: str,
+        trigger_config: Dict[str, Any],
+        frozen_scope: Dict[str, str],
+    ) -> Optional[str]:
+        """Return the exact current scoped weekly job ID, if it exists."""
+        require_scheduler_store_ready()
+        return self._verified_weekly_job_id(
+            workflow_id, trigger_config, _normalize_weekly_scope(frozen_scope))
 
     def schedule_workflow_cron(self, job_id: str, workflow_id: str, cron_expression: str, authorized: bool = False):
         """Schedule a workflow using cron expression"""

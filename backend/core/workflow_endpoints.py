@@ -5168,7 +5168,67 @@ async def schedule_workflow(
     """
     from ai.workflow_scheduler import workflow_scheduler
 
-    await _admit_workflow_schedule(workflow_id, schedule_config, user, db)
+    admission = await _admit_workflow_schedule(
+        workflow_id, schedule_config, user, db)
+
+    if "expected_revision" in schedule_config:
+        from ai.workflow_scheduler import (
+            ScheduleControlError,
+            normalize_weekly_trigger_config,
+        )
+
+        current = _find_visible_workflow(workflow_id, user)
+        if current is None and isinstance(admission, dict):
+            candidate = admission.get("workflow")
+            if isinstance(candidate, dict):
+                current = candidate
+        current_revision = (
+            _workflow_response(current, user).get("revision")
+            if isinstance(current, dict) else None
+        )
+        expected_revision = schedule_config.get("expected_revision")
+        if (not isinstance(expected_revision, str)
+                or not expected_revision
+                or not isinstance(current_revision, str)
+                or expected_revision != current_revision):
+            raise _revision_conflict(
+                expected_revision if isinstance(expected_revision, str) else None,
+                current_revision if isinstance(current_revision, str) else "",
+            )
+        if "input_data" in schedule_config:
+            raise HTTPException(
+                status_code=400,
+                detail="Weekly review schedules do not accept input_data",
+            )
+        if schedule_config.get("trigger_type") != "cron":
+            raise HTTPException(
+                status_code=400,
+                detail="Weekly review schedules require a cron trigger",
+            )
+        try:
+            trigger_config = normalize_weekly_trigger_config(
+                schedule_config.get("trigger_config"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            job_id = workflow_scheduler.schedule_weekly_workflow(
+                workflow_id,
+                trigger_config,
+                _caller_frozen_scope(user),
+                authorized=RBACService.check_permission(
+                    user, Permission.WORKFLOW_MANAGE),
+            )
+        except ScheduleControlError as exc:
+            raise _schedule_control_http_error(exc) from exc
+        except SchedulerStoreUnavailable:
+            raise
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "success": True,
+            "job_id": job_id,
+            "message": f"Workflow scheduled with ID {job_id}",
+        }
 
     try:
         trigger_type = schedule_config.get('trigger_type')
@@ -5215,6 +5275,45 @@ async def schedule_workflow(
     except Exception as e:
         logger.error(f"Scheduling failed: {e}")
         raise HTTPException(status_code=500, detail="Internal error")
+
+@router.get("/workflows/{workflow_id}/schedule/weekly-match")
+async def get_workflow_weekly_match(
+    workflow_id: str,
+    day_of_week: int,
+    hour: int,
+    minute: int,
+    timezone: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+):
+    from ai.workflow_scheduler import (
+        ScheduleControlError,
+        normalize_weekly_trigger_config,
+        workflow_scheduler,
+    )
+
+    workflow = _find_visible_workflow(workflow_id, user)
+    if not workflow:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    try:
+        trigger_config = normalize_weekly_trigger_config({
+            "day_of_week": day_of_week,
+            "hour": hour,
+            "minute": minute,
+            "timezone": timezone,
+        })
+        job_id = workflow_scheduler.find_weekly_workflow_schedule(
+            workflow_id,
+            trigger_config,
+            _caller_frozen_scope(user),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+    return {"job_id": job_id}
 
 @router.get("/workflows/{workflow_id}/schedule/{job_id}")
 async def get_workflow_schedule_state(
@@ -5284,6 +5383,15 @@ async def resume_workflow_schedule(
 
     admission = await _admit_workflow_schedule(
         workflow_id, {"input_data": info["input_data"]}, user, db)
+    if admission.get("critical") and not info["authorized"]:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This critical schedule was created without WORKFLOW_MANAGE "
+                "authorization and cannot be resumed; reschedule it to "
+                "authorize future runs."
+            ),
+        )
     if (info["authorized"] and admission.get("critical")
             and not RBACService.check_permission(
                 user, Permission.WORKFLOW_MANAGE)):
