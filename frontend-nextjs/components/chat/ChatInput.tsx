@@ -74,6 +74,33 @@ const COMPOSER_LAYOUT_STYLES = `
     max-height: min(40dvh, 400px);
     overflow-y: auto;
   }
+  /* Five 44px controls plus four 4px gaps need 236px, and the expanded grid
+     needs 240px. When the composer itself is narrower, wrap the toolbar so
+     controls never squeeze into tracks narrower than their touch targets. */
+  @container chat-composer (max-width: 240px) {
+    .chat-composer-row,
+    .chat-composer-row-expanded {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    .chat-composer-input,
+    .chat-composer-row-expanded .chat-composer-input {
+      flex: 0 0 100%;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+    .chat-composer-action,
+    .chat-composer-row-expanded .chat-composer-action {
+      flex: 0 0 auto;
+    }
+    .chat-composer-send,
+    .chat-composer-row-expanded .chat-composer-send {
+      margin-left: auto;
+    }
+  }
 `;
 
 const TOUCH_TARGET_CLASSES = "h-11 w-11 min-h-[44px] min-w-[44px]";

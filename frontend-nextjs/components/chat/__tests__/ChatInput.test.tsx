@@ -668,6 +668,54 @@ describe('mobile composer layout and accessibility', () => {
     expect(textarea).toHaveAttribute('aria-label', 'Message');
   });
 
+  test('wraps the toolbar instead of overlapping controls when the composer is 240px wide or narrower', () => {
+    const { container } = render(
+      <ChatInput
+        {...props({
+          input: 'Draft text',
+          activeAttachments: [{ id: '1', title: 'spec.pdf' }],
+          pendingImages: ['data:image/png;base64,AAA'],
+        })}
+      />
+    );
+    const styles = container.querySelector('style')?.textContent ?? '';
+    const wrapStart = styles.indexOf('@container chat-composer (max-width: 240px)');
+
+    expect(wrapStart).toBeGreaterThan(-1);
+    // The override must come after the expanded grid so both modes wrap.
+    expect(wrapStart).toBeGreaterThan(styles.indexOf('.chat-composer-row-expanded'));
+
+    const wrapStyles = styles.slice(wrapStart);
+    expect(wrapStyles).toMatch(
+      /\.chat-composer-row,\s*\.chat-composer-row-expanded\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap;[^}]*align-items:\s*center;[^}]*gap:\s*0\.25rem;[^}]*\}/
+    );
+    expect(wrapStyles).toMatch(
+      /\.chat-composer-input,\s*\.chat-composer-row-expanded \.chat-composer-input\s*\{[^}]*flex:\s*0 0 100%;[^}]*width:\s*100%;[^}]*max-width:\s*100%;[^}]*min-width:\s*0;[^}]*\}/
+    );
+    expect(wrapStyles).toMatch(
+      /\.chat-composer-action,\s*\.chat-composer-row-expanded \.chat-composer-action\s*\{\s*flex:\s*0 0 auto;\s*\}/
+    );
+    expect(wrapStyles).toMatch(
+      /\.chat-composer-send,\s*\.chat-composer-row-expanded \.chat-composer-send\s*\{\s*margin-left:\s*auto;\s*\}/
+    );
+
+    // Expanding and collapsing keep the same labelled 44px controls.
+    fireEvent.click(screen.getByRole('button', { name: 'Expand message input' }));
+    expect(container.querySelector('.chat-composer-row')).toHaveClass('chat-composer-row-expanded');
+    expect(screen.getByRole('button', { name: 'Collapse message input' })).toHaveClass(
+      'min-h-[44px]',
+      'min-w-[44px]'
+    );
+    expect(screen.getByRole('button', { name: 'Send message' })).toHaveClass(
+      'min-h-[44px]',
+      'min-w-[44px]'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse message input' }));
+    expect(container.querySelector('.chat-composer-row')).not.toHaveClass('chat-composer-row-expanded');
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument();
+  });
+
   test('server-renders composer CSS without quoted grid areas or escaped quotes', () => {
     const element = <ChatInput {...props()} />;
     const { container } = render(element);
