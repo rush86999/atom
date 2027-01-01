@@ -705,3 +705,182 @@ def test_web_search_alone_is_not_a_confirmed_write_or_completion():
     outcome = chat._fallback_turn_outcome(session, "exec-search", {}, {})
     assert outcome["state"] != "completed"
     assert outcome["delivered"] is False
+
+
+def _grounded_call_with_intent(plan, block, *, intent, content,
+                               session, execution_id="exec-search"):
+    orchestrator = chat.ChatOrchestrator.__new__(chat.ChatOrchestrator)
+    task = SimpleNamespace(done=lambda: True, result=lambda: plan)
+    decision = {"origin": "resolved", "requested_actions": [
+        {"kind": "research", "authorization": "granted"}]}
+    answer = {} if content is None else {"content": content}
+    return orchestrator._grounded_search_fallback_intent(
+        intent, task, decision, {"executed_tool_block": block}, answer,
+        session=session, execution_id=execution_id)
+
+
+@pytest.mark.parametrize("intent_mode", ["recognized", "suggested"])
+def test_recognized_and_suggested_search_intent_require_cited_answer_delivery(
+        monkeypatch, intent_mode):
+    # Lifecycle disabled: only planner rows + the execution-bound carrier
+    # exist. The cited-answer check must still run for intent shapes that
+    # are NOT recovered from an unknown NLU.
+    monkeypatch.setattr(chat, "_task_lifecycle_for", lambda *a, **k: None)
+    plan, block = _grounding_fixture()
+    rows = chat._planner_receipt_rows(plan, block)
+    if intent_mode == "recognized":
+        intent = {
+            "command_type": SimpleNamespace(value="search"),
+            "primary_intent": chat.ChatIntent.SEARCH_REQUEST,
+            "confidence": 0.9,
+        }
+    else:
+        plan.suggested_intent = "search_request"
+        plan.routing_confidence = 0.9
+        orchestrator = chat.ChatOrchestrator.__new__(chat.ChatOrchestrator)
+        intent = orchestrator._intent_from_tool_plan(plan)
+        assert intent is not None
+        assert intent["primary_intent"] == chat.ChatIntent.SEARCH_REQUEST
+        assert intent["command_type"] == "search"
+
+    cited_session = {
+        "_planner_tool_receipts_exec-search": rows,
+    }
+    cited = _grounded_call_with_intent(
+        plan, block, intent=intent,
+        content=f"Measured value is 14.2 units. Source: {SEARCH_URL}",
+        session=cited_session)
+    assert cited["primary_intent"] == chat.ChatIntent.SEARCH_REQUEST
+    assert cited_session.get("_grounded_search_delivery_exec-search")
+    outcome = chat._fallback_turn_outcome(
+        cited_session, "exec-search", {}, {})
+    assert outcome["state"] == "completed"
+    assert outcome["delivered"] is True
+
+    uncited_session = {
+        "_planner_tool_receipts_exec-search": rows,
+    }
+    uncited = _grounded_call_with_intent(
+        plan, block, intent=intent,
+        content="Measured value is 14.2 units but cites no URL.",
+        session=uncited_session)
+    assert uncited["primary_intent"] == chat.ChatIntent.SEARCH_REQUEST
+    assert "_grounded_search_delivery_exec-search" not in uncited_session
+    outcome = chat._fallback_turn_outcome(
+        uncited_session, "exec-search", {}, {})
+    assert outcome["state"] != "completed"
+    assert outcome["delivered"] is False
+
+
+class _SyntheticLifecycle:
+    def __init__(self, record):
+        self._record = record
+
+    def get_task(self, run_id):
+        if str(run_id) == "run-search":
+            return self._record
+        return None
+
+    def find_active_task(self, session_id):
+        return self._record
+
+
+def _synthetic_operation(findings):
+    return {
+        "operation_id": "op-search",
+        "execution_id": "exec-search",
+        "status": "completed",
+        "execution": {
+            "invoked": True,
+            "outcome": "search_succeeded",
+            "findings": findings,
+            "items": {},
+        },
+    }
+
+
+def _synthetic_record(operations):
+    return {
+        "task_revision": {"unresolved": []},
+        "operations": operations,
+        "deliveries": [],
+    }
+
+
+def test_lifecycle_search_excerpt_findings_require_cited_answer_delivery(
+        monkeypatch):
+    plan, block = _grounding_fixture()
+    rows = chat._planner_receipt_rows(plan, block)
+    receipt = chat._search_execution_receipt(plan, block)
+    search_findings = chat._findings_from_receipt(receipt["receipt"])
+    assert search_findings
+    assert all(f.get("type") == "web_search_excerpt"
+               for f in search_findings)
+    search_op = _synthetic_operation(search_findings)
+    assert chat._operation_has_values(search_op) is False
+
+    record = _synthetic_record([search_op])
+    monkeypatch.setattr(
+        chat, "_task_lifecycle_for",
+        lambda *a, **k: _SyntheticLifecycle(record))
+
+    session = {
+        "_task_run_id": "run-search",
+        "_planner_tool_receipts_exec-search": rows,
+    }
+    outcome = chat._fallback_turn_outcome(
+        session, "exec-search", {}, {}, workspace_id="default")
+    assert outcome["state"] != "completed"
+    assert outcome["delivered"] is False
+    assert outcome["work_turn"] is True
+
+    # The same lifecycle operation completes only after the grounded
+    # cited-answer carrier is recorded for THIS execution.
+    _grounded_call(
+        plan, block,
+        content=f"Measured value is 14.2 units. Source: {SEARCH_URL}",
+        session=session, execution_id="exec-search")
+    assert session.get("_grounded_search_delivery_exec-search")
+    outcome = chat._fallback_turn_outcome(
+        session, "exec-search", {}, {}, workspace_id="default")
+    assert outcome["state"] == "completed"
+    assert outcome["delivered"] is True
+
+
+def test_lifecycle_ordinary_operation_evidence_still_validates_delivery(
+        monkeypatch):
+    ordinary_finding = {
+        "item": "WG-350DSAV",
+        "field": "price",
+        "value": "$12,345.00",
+        "raw": "12345",
+        "parsed": {"value": 12345},
+        "source": "price-list.xlsx!Sheet1!row2",
+    }
+    ordinary_op = _synthetic_operation([ordinary_finding])
+    assert chat._operation_has_values(ordinary_op) is True
+    record = _synthetic_record([ordinary_op])
+    monkeypatch.setattr(
+        chat, "_task_lifecycle_for",
+        lambda *a, **k: _SyntheticLifecycle(record))
+    session = {"_task_run_id": "run-search"}
+    outcome = chat._fallback_turn_outcome(
+        session, "exec-search", {}, {}, workspace_id="default")
+    assert outcome["state"] == "completed"
+    assert outcome["delivered"] is True
+
+    # A web-search excerpt operation in the same turn does not erase
+    # another operation's ordinary verified evidence.
+    plan, block = _grounding_fixture()
+    search_findings = chat._findings_from_receipt(
+        chat._search_execution_receipt(plan, block)["receipt"])
+    search_op = _synthetic_operation(search_findings)
+    record = _synthetic_record([search_op, ordinary_op])
+    monkeypatch.setattr(
+        chat, "_task_lifecycle_for",
+        lambda *a, **k: _SyntheticLifecycle(record))
+    outcome = chat._fallback_turn_outcome(
+        {"_task_run_id": "run-search"}, "exec-search", {}, {},
+        workspace_id="default")
+    assert outcome["state"] == "completed"
+    assert outcome["delivered"] is True
