@@ -14301,6 +14301,191 @@ test("detail overview shows a human status and one next action while original ta
   );
 });
 
+function retrievalOnlyBlockedDetail() {
+  const blocked = JSON.parse(JSON.stringify(detail));
+  blocked.model_planning_enabled = false;
+  blocked.assignment.status = "blocked";
+  blocked.assignment.deliverables = [];
+  blocked.assignment.progress = {
+    completed_steps: 1,
+    total_steps: 1,
+  };
+  blocked.assignment.steps = [{
+    ...blocked.assignment.steps[0],
+    step_id: "read",
+    title: "Read source rows",
+    operation_type: "retrieve",
+    adapter: "action.registry",
+    effect: "read_only",
+    status: "applied",
+    operation_id: "op-read",
+    result_summary: "Read source rows",
+    result_value: null,
+    failure: {},
+  }];
+  blocked.open_gaps = [];
+  blocked.employee_job = {
+    ...blocked.employee_job,
+    steps: [{
+      step_id: "read",
+      title: "Read source rows",
+      status: "applied",
+      readiness: null,
+    }],
+    open_obligations: [],
+  };
+  return blocked;
+}
+
+test("blocked retrieval-only assignment explains only data was read and suppresses Resume", async () => {
+  const blocked = retrievalOnlyBlockedDetail();
+  (getAssignment as jest.Mock).mockResolvedValue(blocked);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const overview = await screen.findByTestId("assignment-overview");
+  expect(within(overview).getByTestId("assignment-overview-status"))
+    .toHaveTextContent(/^Blocked$/);
+  const nextAction = within(overview).getByTestId(
+    "assignment-overview-next-action",
+  );
+  expect(nextAction).toHaveTextContent(
+    "This assignment only read data. No calculation or output was produced.",
+  );
+  expect(nextAction).toHaveTextContent(
+    "Start a new assignment that specifies a calculation or output.",
+  );
+  expect(nextAction).not.toHaveTextContent("Continue with the current step.");
+  expect(screen.queryAllByRole("button", { name: /resume/i })).toHaveLength(0);
+  expect(resumeAssignment).not.toHaveBeenCalled();
+  expect(screen.getByTestId("assignment-reassess")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+});
+
+test("blocked retrieval-only guidance recognizes multiple completed reads", async () => {
+  const blocked = retrievalOnlyBlockedDetail();
+  const secondRead = {
+    ...blocked.assignment.steps[0],
+    step_id: "read-2",
+    title: "Read related rows",
+    operation_id: "op-read-2",
+    result_summary: "Read related rows",
+  };
+  blocked.assignment.steps.push(secondRead);
+  blocked.employee_job.steps.push({
+    ...blocked.employee_job.steps[0],
+    step_id: "read-2",
+    title: "Read related rows",
+  });
+  blocked.assignment.progress = {
+    completed_steps: 2,
+    total_steps: 2,
+    required_steps: 2,
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(blocked);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const overview = await screen.findByTestId("assignment-overview");
+  const nextAction = within(overview).getByTestId(
+    "assignment-overview-next-action",
+  );
+  expect(nextAction).toHaveTextContent(
+    "This assignment only read data. No calculation or output was produced.",
+  );
+  expect(nextAction).toHaveTextContent(
+    "Start a new assignment that specifies a calculation or output.",
+  );
+  expect(screen.queryAllByRole("button", { name: /resume/i })).toHaveLength(0);
+  expect(resumeAssignment).not.toHaveBeenCalled();
+});
+
+test("blocked retrieval-only guidance also recognizes required step progress", async () => {
+  const blocked = retrievalOnlyBlockedDetail();
+  blocked.assignment.progress = {
+    completed_steps: 1,
+    required_steps: 1,
+  };
+  (getAssignment as jest.Mock).mockResolvedValue(blocked);
+  render(<AssignmentPanel linkedRunId="run-1" />);
+
+  const overview = await screen.findByTestId("assignment-overview");
+  expect(within(overview).getByTestId("assignment-overview-next-action"))
+    .toHaveTextContent(
+      "Start a new assignment that specifies a calculation or output.",
+    );
+  expect(screen.queryAllByRole("button", { name: /resume/i })).toHaveLength(0);
+});
+
+test.each<[string, (blocked: any) => void, string]>([
+  ["model planning enabled", (blocked) => {
+    blocked.model_planning_enabled = true;
+  }, "Continue with the current step."],
+  ["model planning unset", (blocked) => {
+    delete blocked.model_planning_enabled;
+  }, "Continue with the current step."],
+  ["assignment not blocked", (blocked) => {
+    blocked.assignment.status = "waiting";
+  }, "Continue with the current step."],
+  ["a step is not a retrieve", (blocked) => {
+    blocked.assignment.steps[0].operation_type = "calculate";
+  }, "Continue with the current step."],
+  ["progress total is not one", (blocked) => {
+    blocked.assignment.progress = { completed_steps: 1, total_steps: 2 };
+  }, "Continue with the current step."],
+  ["progress is incomplete", (blocked) => {
+    blocked.assignment.progress = { completed_steps: 0, total_steps: 1 };
+  }, "Continue with the current step."],
+  ["a deliverable exists", (blocked) => {
+    blocked.assignment.deliverables = [
+      JSON.parse(JSON.stringify(detail)).assignment.deliverables[0],
+    ];
+  }, "Continue with the current step."],
+  ["a step failure exists", (blocked) => {
+    blocked.assignment.steps[0].failure = { message: "read failed" };
+  }, "Continue with the current step."],
+  ["an assignment failure exists", (blocked) => {
+    blocked.assignment.failure = { message: "read failed" };
+  }, "Continue with the current step."],
+  ["an open question exists", (blocked) => {
+    blocked.open_gaps = [JSON.parse(JSON.stringify(detail)).open_gaps[0]];
+  }, "Answer the open question to continue."],
+  ["a model setup notice exists", (blocked) => {
+    blocked.employee_job.routing_notice = {
+      state: "configuration_required",
+      code: "no_suitable_configured_model",
+      message:
+        "No configured model currently meets this work's requirements. "
+        + "The employee's job, completed work and questions are preserved.",
+      next_action:
+        "Add or enable an eligible model in settings, then resume the same job.",
+    };
+  }, "Open AI Settings to add or enable a model, then resume this job."],
+])(
+  "retrieval-only guidance and Resume stay unchanged when %s",
+  async (_name, mutate, expectedNextAction) => {
+    const blocked = retrievalOnlyBlockedDetail();
+    mutate(blocked);
+    (getAssignment as jest.Mock).mockResolvedValue(blocked);
+    render(<AssignmentPanel linkedRunId="run-1" />);
+
+    const overview = await screen.findByTestId("assignment-overview");
+    const nextAction = within(overview).getByTestId(
+      "assignment-overview-next-action",
+    );
+    expect(nextAction).toHaveTextContent(expectedNextAction);
+    expect(nextAction).not.toHaveTextContent("only read data");
+    expect(screen.queryByText(/calculation or output/)).not.toBeInTheDocument();
+
+    const [resume] = screen.getAllByRole("button", { name: /resume/i });
+    expect(resume).toBeEnabled();
+    expect(resumeAssignment).not.toHaveBeenCalled();
+    fireEvent.click(resume);
+    await waitFor(() => {
+      expect(resumeAssignment).toHaveBeenCalledWith(detail.run_id);
+    });
+    expect(resumeAssignment).toHaveBeenCalledTimes(1);
+  },
+);
+
 test("bill specialist review keeps its focused card while the overview names the bill next action", async () => {
   const failed = failedRegisteredReadDetail();
   (getAssignment as jest.Mock).mockResolvedValue(failed);
@@ -16308,6 +16493,347 @@ test("chat draft preselects only unique exact document_id matches", async () => 
     }),
     { timeout: 300000, retry: false },
   ));
+});
+
+test("chat draft matches a unique uploaded workbook sheet by source_document_id and hands off its dataset without document_id", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "unique-upload-dataset",
+      file_name: "renamed-upload.xlsx",
+      sheet: "Catalog",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-1-catalog",
+      source_version: "v1",
+      source_document_id: "doc-upload-1",
+    },
+    {
+      dataset_name: "filename-lookalike",
+      file_name: "doc-upload-1",
+      sheet: "Catalog",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-2-catalog",
+      source_version: "v1",
+      source_document_id: "doc-upload-2",
+    },
+    {
+      dataset_name: "connector-lookalike",
+      file_name: "doc-upload-1.xlsx",
+      sheet: "Catalog",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "drive-doc-1",
+      source_version: "v1",
+      source_document_id: "doc-upload-1",
+      document_id: "drive-doc-1",
+    },
+    {
+      dataset_name: "uploaded-csv-lookalike",
+      file_name: "doc-upload-1.csv",
+      sheet: "Catalog",
+      kind: "dataset",
+      source: "upload",
+      external_id: "upload-csv-1",
+      source_version: "v1",
+      source_document_id: "doc-upload-1",
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{ objective: "Use the uploaded workbook", documentIds: ["doc-upload-1"] }}
+  />);
+
+  expect(await screen.findByTestId(
+    "assignment-source-checkbox-renamed-upload-xlsx",
+  )).toBeChecked();
+  expect(screen.getByTestId("assignment-source-checkbox-doc-upload-1"))
+    .not.toBeChecked();
+  expect(screen.getByTestId("assignment-source-checkbox-doc-upload-1-xlsx"))
+    .not.toBeChecked();
+  expect(screen.getByTestId("assignment-source-checkbox-doc-upload-1-csv"))
+    .not.toBeChecked();
+  expect(screen.queryByTestId("assignment-chat-draft-document-error"))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-chat-draft-document-count"))
+    .toHaveTextContent("1 selected document");
+  const start = screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      sources: [expect.objectContaining({
+        kind: "workbook",
+        dataset_name: "unique-upload-dataset",
+        source: "upload",
+        external_id: "upload-doc-1-catalog",
+        source_version: "v1",
+        sheet: "Catalog",
+      })],
+    }),
+    { timeout: 300000, retry: false },
+  ));
+  const launch = (apiClient.post as jest.Mock).mock.calls.find(
+    ([url]) => url === "/api/assignments/from-objective",
+  );
+  expect(launch?.[1].sources).toHaveLength(1);
+  expect(launch?.[1].sources[0].document_id).toBeUndefined();
+  expect(launch?.[1].sources[0]).not.toHaveProperty("source_document_id");
+});
+
+test("chat draft requires an explicit sheet choice for multi-sheet uploads and sends only the chosen dataset", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "upload-sheet-one",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet1",
+      source_version: "v1",
+      source_document_id: "doc-upload-multi",
+    },
+    {
+      dataset_name: "upload-sheet-two",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet2",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet2",
+      source_version: "v1",
+      source_document_id: "doc-upload-multi",
+    },
+    {
+      dataset_name: "unique-upload",
+      file_name: "unique.xlsx",
+      sheet: "Data",
+      kind: "workbook",
+      source: "upload",
+      external_id: "unique-upload-data",
+      source_version: "v1",
+      source_document_id: "doc-upload-unique",
+    },
+  ]);
+  (apiClient.post as jest.Mock).mockImplementation(async (_url, request) => {
+    const result = launchResult(request);
+    result.data.launch_kind = "employee_objective";
+    return result;
+  });
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Use one sheet from the upload",
+      documentIds: ["doc-upload-multi", "doc-upload-unique"],
+    }}
+  />);
+
+  const select = await screen.findByLabelText(
+    "Choose sheet for multi-sheet.xlsx",
+  ) as HTMLSelectElement;
+  await screen.findByRole("option", { name: /Service Desk/ });
+  expect(select).toHaveValue("");
+  expect(within(select).getAllByRole("option")
+    .map((option) => option.textContent)).toEqual([
+    "Select a sheet",
+    "multi-sheet.xlsx / Sheet1",
+    "multi-sheet.xlsx / Sheet2",
+  ]);
+  expect(screen.queryByTestId("assignment-chat-draft-document-error"))
+    .not.toBeInTheDocument();
+  expect(await screen.findByTestId(
+    "assignment-source-checkbox-unique-xlsx",
+  )).toBeChecked();
+  const sheetCheckboxes = screen.getAllByTestId(
+    "assignment-source-checkbox-multi-sheet-xlsx",
+  );
+  expect(sheetCheckboxes).toHaveLength(2);
+  for (const checkbox of sheetCheckboxes) expect(checkbox).not.toBeChecked();
+  const start = screen.getByTestId("assignment-start-button");
+  expect(start).toBeDisabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+
+  const sheetTwoKey = sourceOptionKey(
+    "upload-sheet-two",
+    "Sheet2",
+    "upload",
+    "upload-doc-multi-sheet2",
+  );
+  fireEvent.change(select, { target: { value: sheetTwoKey } });
+  await waitFor(() => expect(start).toBeEnabled());
+  expect(sheetCheckboxes[0]).not.toBeChecked();
+  expect(sheetCheckboxes[1]).toBeChecked();
+  fireEvent.click(start);
+  await waitFor(() => expect(apiClient.post).toHaveBeenCalledWith(
+    "/api/assignments/from-objective",
+    expect.objectContaining({
+      sources: expect.arrayContaining([
+        expect.objectContaining({
+          dataset_name: "upload-sheet-two",
+          sheet: "Sheet2",
+          kind: "workbook",
+          source: "upload",
+          external_id: "upload-doc-multi-sheet2",
+          source_version: "v1",
+        }),
+        expect.objectContaining({
+          dataset_name: "unique-upload",
+          sheet: "Data",
+          kind: "workbook",
+          source: "upload",
+          external_id: "unique-upload-data",
+          source_version: "v1",
+        }),
+      ]),
+    }),
+    { timeout: 300000, retry: false },
+  ));
+  const launch = (apiClient.post as jest.Mock).mock.calls.find(
+    ([url]) => url === "/api/assignments/from-objective",
+  );
+  expect(launch?.[1].sources).toHaveLength(2);
+  expect(launch?.[1].sources.find(
+    (source: any) => source.dataset_name === "upload-sheet-one",
+  )).toBeUndefined();
+  for (const source of launch?.[1].sources ?? []) {
+    expect(source).not.toHaveProperty("source_document_id");
+    expect(source).not.toHaveProperty("document_id");
+  }
+});
+
+test("chat draft sheet choices clear on refresh and version change without substitution", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  const catalog = (version: string) => [
+    {
+      dataset_name: "upload-sheet-one",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet1",
+      source_version: version,
+      source_document_id: "doc-upload-multi",
+    },
+    {
+      dataset_name: "upload-sheet-two",
+      file_name: "multi-sheet.xlsx",
+      sheet: "Sheet2",
+      kind: "workbook",
+      source: "upload",
+      external_id: "upload-doc-multi-sheet2",
+      source_version: version,
+      source_document_id: "doc-upload-multi",
+    },
+  ];
+  (listAssignmentSources as jest.Mock)
+    .mockResolvedValueOnce(catalog("v1"))
+    .mockResolvedValueOnce(catalog("v2"))
+    .mockResolvedValue(catalog("v2"));
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Keep the sheet choice current",
+      documentIds: ["doc-upload-multi"],
+    }}
+  />);
+
+  await screen.findByRole("option", { name: /Service Desk/ });
+  const selection = () => screen.getByLabelText(
+    "Choose sheet for multi-sheet.xlsx",
+  ) as HTMLSelectElement;
+  const start = () => screen.getByTestId("assignment-start-button");
+  await waitFor(() => expect(selection()).toHaveValue(""));
+  const taskOptions = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  taskOptions.open = true;
+  const sheetOneKey = sourceOptionKey(
+    "upload-sheet-one",
+    "Sheet1",
+    "upload",
+    "upload-doc-multi-sheet1",
+  );
+  fireEvent.change(selection(), { target: { value: sheetOneKey } });
+  await waitFor(() => expect(start()).toBeEnabled());
+
+  fireEvent.click(screen.getByRole("button", { name: /refresh data/i }));
+  await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(selection()).toHaveValue(""));
+  expect(start()).toBeDisabled();
+  for (const checkbox of screen.getAllByTestId(
+    "assignment-source-checkbox-multi-sheet-xlsx",
+  )) expect(checkbox).not.toBeChecked();
+
+  fireEvent.change(selection(), { target: { value: sheetOneKey } });
+  await waitFor(() => expect(start()).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: /refresh data/i }));
+  await waitFor(() => expect(listAssignmentSources).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(selection()).toHaveValue(""));
+  expect(start()).toBeDisabled();
+  for (const checkbox of screen.getAllByTestId(
+    "assignment-source-checkbox-multi-sheet-xlsx",
+  )) expect(checkbox).not.toBeChecked();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("chat draft keeps ordinary ambiguous attachments blocked without sheet choices", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "ambiguous-one",
+      file_name: "ambiguous.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "drive-1",
+      source_version: "v1",
+      document_id: "doc-ambiguous",
+    },
+    {
+      dataset_name: "ambiguous-two",
+      file_name: "ambiguous.xlsx",
+      sheet: "Sheet2",
+      kind: "workbook",
+      source: "onedrive",
+      external_id: "drive-2",
+      source_version: "v1",
+      document_id: "doc-ambiguous",
+    },
+  ]);
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Use the ambiguous document",
+      documentIds: ["doc-ambiguous"],
+    }}
+  />);
+
+  const notice = await screen.findByTestId(
+    "assignment-chat-draft-document-error",
+  );
+  expect(notice).toHaveTextContent(/more than one catalog source/i);
+  expect(screen.queryByLabelText(/choose sheet for/i)).not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
 });
 
 test("chat draft fails closed when a supplied document_id is missing", async () => {

@@ -6805,6 +6805,44 @@ def test_picker_blank_query_keeps_newest_first_order(route_env):
         "newest.xlsx", "middle.xlsx", "oldest.xlsx"]
 
 
+def test_picker_projects_uploaded_workbook_source_document_id_without_paths(
+        route_env):
+    db = route_env["db"]
+    now = datetime.now()
+    db.add_all([
+        _make_search_entry(
+            "lineage-workbook",
+            file_name="lineage budget.xlsx",
+            entity_name="Budget",
+            dataset_name="lineage_budget",
+            source_document_id="upload-doc-lineage",
+            ingested_at=now,
+        ),
+        _make_search_entry(
+            "plain-workbook",
+            file_name="plain budget.xlsx",
+            entity_name="Plain",
+            dataset_name="plain_budget",
+            ingested_at=now - timedelta(minutes=1),
+        ),
+    ])
+    db.commit()
+
+    response = route_env["client"].get("/api/assignments/sources")
+    assert response.status_code == 200, response.text
+    rows = {item["file_name"]: item for item in response.json()}
+    workbook = rows["lineage budget.xlsx"]
+    assert workbook["kind"] == "workbook"
+    assert workbook["source_document_id"] == "upload-doc-lineage"
+    assert "document_id" not in workbook
+    assert not any("path" in key.lower() for key in workbook)
+    assert "/tmp/" not in response.text
+    assert ".parquet" not in response.text
+    plain = rows["plain budget.xlsx"]
+    assert "source_document_id" not in plain
+    assert "document_id" not in plain
+
+
 def _formula_quote_world(
         route_env, tmp_path, monkeypatch, *, category="standard",
         with_unrelated=False, existing_freight=False):

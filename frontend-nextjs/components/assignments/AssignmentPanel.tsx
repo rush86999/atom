@@ -248,40 +248,123 @@ function sourceBaseLabel(source: AssignmentSource): string {
   return source.sheet ? `${name} / ${source.sheet}` : name;
 }
 
-function resolveChatDraftSourceKeys(
+function isUploadedWorkbookCatalogSheet(source: AssignmentSource): boolean {
+  return source.source === "upload" && source.kind === "workbook";
+}
+
+// source_document_id is match-only metadata for sheets of an uploaded
+// workbook. It must not affect sourceKey (each sheet keeps its dataset key)
+// or the launch payload (which preserves document_id serialization).
+function matchesChatDraftDocument(
+  source: AssignmentSource,
+  documentId: string,
+): boolean {
+  if (source.document_id === documentId) return true;
+  return isUploadedWorkbookCatalogSheet(source)
+    && source.source_document_id === documentId;
+}
+
+type ChatDraftSheetGroup = {
+  documentId: string;
+  sources: AssignmentSource[];
+};
+
+type ChatDraftSourceResolution = {
+  keys: string[];
+  sheetGroups: ChatDraftSheetGroup[];
+  error: string | null;
+};
+
+type ChatDraftSheetChoice = {
+  key: string;
+  version: string | null;
+};
+
+function sourceVersionToken(source: AssignmentSource): string | null {
+  return source.source_version == null
+    ? null
+    : String(source.source_version);
+}
+
+function matchesChatDraftUploadWorkbookSheet(
+  source: AssignmentSource,
+  documentId: string,
+): boolean {
+  return isUploadedWorkbookCatalogSheet(source)
+    && source.source_document_id === documentId;
+}
+
+function resolveChatDraftSources(
   sources: AssignmentSource[],
   documentIds: string[],
-): { keys: string[]; error: string | null } {
+): ChatDraftSourceResolution {
   if (documentIds.some(
     (documentId) => typeof documentId !== "string" || !documentId.trim(),
   )) {
     return {
       keys: [],
+      sheetGroups: [],
       error: "This chat draft has an invalid document reference. Reopen the draft from chat.",
     };
   }
   const missing: string[] = [];
-  const ambiguous: string[] = [];
+  const ambiguousSources: string[] = [];
   const keys: string[] = [];
+  const sheetGroups: ChatDraftSheetGroup[] = [];
   for (const documentId of Array.from(new Set(documentIds))) {
     const matches = sources.filter(
-      (source) => source.document_id === documentId,
+      (source) => matchesChatDraftDocument(source, documentId),
     );
-    if (matches.length === 0) missing.push(documentId);
-    else if (matches.length > 1) ambiguous.push(documentId);
-    else keys.push(sourceKey(matches[0]));
+    if (matches.length === 0) {
+      missing.push(documentId);
+    } else if (matches.length === 1) {
+      keys.push(sourceKey(matches[0]));
+    } else if (matches.every(
+      (source) => matchesChatDraftUploadWorkbookSheet(source, documentId),
+    )) {
+      sheetGroups.push({ documentId, sources: matches });
+    } else {
+      ambiguousSources.push(documentId);
+    }
   }
-  if (missing.length || ambiguous.length) {
-    return {
-      keys: [],
-      error: missing.length && ambiguous.length
-        ? "Some chat draft documents could not be matched to the data catalog. Refresh data or reopen the draft from chat."
-        : ambiguous.length
-          ? "Some chat draft documents match more than one catalog source. Refresh data or reopen the draft from chat."
-          : "Some chat draft documents were not found in the data catalog. Refresh data or reopen the draft from chat.",
-    };
+  const issues = [
+    missing.length
+      ? "Some chat draft documents were not found in the data catalog."
+      : "",
+    ambiguousSources.length
+      ? "Some match more than one catalog source."
+      : "",
+  ].filter(Boolean);
+  return {
+    keys,
+    sheetGroups,
+    error: issues.length
+      ? `${issues.join(" ")} Refresh data or reopen the draft from chat.`
+      : null,
+  };
+}
+
+function validChatDraftSheetChoice(
+  group: ChatDraftSheetGroup,
+  choice?: ChatDraftSheetChoice,
+): AssignmentSource | null {
+  if (!choice) return null;
+  return group.sources.find(
+    (source) => sourceKey(source) === choice.key
+      && sourceVersionToken(source) === choice.version,
+  ) || null;
+}
+
+function chatDraftSelectedKeys(
+  resolution: ChatDraftSourceResolution,
+  choices: Record<string, ChatDraftSheetChoice>,
+): string[] {
+  const keys = [...resolution.keys];
+  for (const group of resolution.sheetGroups) {
+    const chosen = validChatDraftSheetChoice(group, choices[group.documentId]);
+    if (chosen) keys.push(sourceKey(chosen));
   }
-  return { keys, error: null };
+  return Array.from(new Set(keys));
 }
 
 function shortFingerprint(value: string): string {
@@ -1183,6 +1266,41 @@ function deliverableKindLabel(kind: string): string {
   return labels[kind]
     || kind.replace(/[_\s]+/g, " ").trim()
     || "Artifact";
+}
+
+function hasNoFailure(value: unknown): boolean {
+  if (value === null || value === undefined || value === false || value === "") {
+    return true;
+  }
+  if (Array.isArray(value)) return value.length === 0;
+  const failure = recordValue(value);
+  return failure !== null && Object.keys(failure).length === 0;
+}
+
+function isRetrievalOnlyBlockedAssignment(detail: AssignmentDetail): boolean {
+  if (detail.model_planning_enabled !== false) return false;
+  const assignment = detail.assignment;
+  if (assignment.status !== "blocked") return false;
+  const steps = assignment.steps;
+  if (!Array.isArray(steps) || steps.length === 0) return false;
+  if (!steps.every((step) => (
+    step.status === "applied"
+    && step.operation_type === "retrieve"
+    && hasNoFailure(step.failure)
+  ))) return false;
+  const openGaps = detail.open_gaps ?? [];
+  if (!Array.isArray(openGaps) || openGaps.length !== 0) return false;
+  const deliverables = assignment.deliverables ?? [];
+  if (!Array.isArray(deliverables) || deliverables.length !== 0) return false;
+  if (!hasNoFailure(recordValue(detail)?.failure)) return false;
+  if (!hasNoFailure(recordValue(assignment)?.failure)) return false;
+  const progress = recordValue(assignment.progress);
+  if (!progress) return false;
+  const totals = [progress.total_steps, progress.required_steps]
+    .filter((value) => value !== undefined);
+  return progress.completed_steps === steps.length
+    && totals.length > 0
+    && totals.every((value) => value === steps.length);
 }
 
 const OVERVIEW_ARTIFACT_TITLE_LIMIT = 80;
@@ -3109,9 +3227,14 @@ export function AssignmentPanel({
     Record<string, string>
   >({});
   const selectedSourceKeysInitialized = useRef(false);
-  const chatDraftExpectedSourcesApplied = useRef(false);
+  const [chatDraftSheetChoices, setChatDraftSheetChoices] = useState<
+    Record<string, ChatDraftSheetChoice>
+  >({});
   const chatDraftAgentInitialized = useRef(false);
   const [chatDraftDocumentsResolved, setChatDraftDocumentsResolved] = useState(
+    !chatDraftHasDocuments,
+  );
+  const [chatDraftCatalogReady, setChatDraftCatalogReady] = useState(
     !chatDraftHasDocuments,
   );
   const [chatDraftDocumentError, setChatDraftDocumentError] = useState<
@@ -3280,6 +3403,12 @@ export function AssignmentPanel({
     setSourceSearchLoading(false);
     setSourceSearchNotice(null);
     setSourceSearchError(null);
+    if (initialChatDraft && chatDraftHasDocuments) {
+      setChatDraftDocumentsResolved(false);
+      setChatDraftCatalogReady(false);
+      setChatDraftSheetChoices({});
+      setSelectedSourceKeys([]);
+    }
     try {
       const rows = await listAssignmentSources();
       if (request !== sourceRequest.current) return;
@@ -3287,20 +3416,19 @@ export function AssignmentPanel({
       sourcesRef.current = rows;
       if (initialChatDraft) {
         if (chatDraftHasDocuments) {
-          const resolved = resolveChatDraftSourceKeys(
+          const resolved = resolveChatDraftSources(
             rows,
             initialChatDraft.documentIds,
           );
+          setChatDraftCatalogReady(true);
           if (resolved.error) {
             setChatDraftDocumentsResolved(false);
             setChatDraftDocumentError(resolved.error);
+            setSelectedSourceKeys([]);
           } else {
             setChatDraftDocumentError(null);
-            if (!chatDraftExpectedSourcesApplied.current) {
-              chatDraftExpectedSourcesApplied.current = true;
-              setSelectedSourceKeys(resolved.keys);
-            }
             setChatDraftDocumentsResolved(true);
+            setSelectedSourceKeys(resolved.keys);
           }
         }
         return;
@@ -3318,6 +3446,9 @@ export function AssignmentPanel({
         setSourceSearchError(userFacingError(err, "Could not load the data catalog"));
         if (initialChatDraft && chatDraftHasDocuments) {
           setChatDraftDocumentsResolved(false);
+          setChatDraftCatalogReady(false);
+          setChatDraftSheetChoices({});
+          setSelectedSourceKeys([]);
           setChatDraftDocumentError(
             "Could not load the data catalog. Refresh data before starting.",
           );
@@ -3551,6 +3682,38 @@ export function AssignmentPanel({
     }
   };
 
+  const chatDraftResolution = useMemo<ChatDraftSourceResolution>(
+    () => (initialChatDraft && chatDraftHasDocuments
+      ? resolveChatDraftSources(sources, initialChatDraft.documentIds)
+      : { keys: [], sheetGroups: [], error: null }),
+    [initialChatDraft, chatDraftHasDocuments, sources],
+  );
+  const chatDraftSheetChoiceMissing = chatDraftResolution.sheetGroups.some(
+    (group) => !validChatDraftSheetChoice(
+      group,
+      chatDraftSheetChoices[group.documentId],
+    ),
+  );
+  useEffect(() => {
+    if (!initialChatDraft || !chatDraftHasDocuments) return;
+    if (!chatDraftDocumentsResolved || chatDraftResolution.error) return;
+    const next = chatDraftSelectedKeys(
+      chatDraftResolution,
+      chatDraftSheetChoices,
+    );
+    setSelectedSourceKeys((current) => (
+      current.length === next.length
+      && current.every((key, index) => key === next[index])
+        ? current
+        : next
+    ));
+  }, [
+    chatDraftDocumentsResolved,
+    chatDraftHasDocuments,
+    chatDraftResolution,
+    chatDraftSheetChoices,
+    initialChatDraft,
+  ]);
   const selectedSource =
     sources.find((source) => sourceKey(source) === selectedSourceKey) || null;
   const chatDraftAgentSelected = initialChatDraft !== null
@@ -4098,6 +4261,16 @@ export function AssignmentPanel({
           chatDraftDocumentError
             ?? "Checking chat draft documents for this task. Wait for the data catalog before starting.",
         );
+        setBusy(false);
+        return;
+      }
+      if (initialChatDraft && chatDraftHasDocuments && chatDraftResolution.error) {
+        setError(chatDraftResolution.error);
+        setBusy(false);
+        return;
+      }
+      if (initialChatDraft && chatDraftHasDocuments && chatDraftSheetChoiceMissing) {
+        setError("Choose a sheet for each uploaded workbook before starting.");
         setBusy(false);
         return;
       }
@@ -5028,6 +5201,9 @@ export function AssignmentPanel({
       )
     : [];
   const verifiedResult = detail ? verifiedAggregateResult(detail) : null;
+  const retrievalOnlyBlocked = detail
+    ? isRetrievalOnlyBlockedAssignment(detail)
+    : false;
   const modelSetupRequired = detail?.employee_job?.routing_notice?.state
     === "configuration_required"
     && detail?.assignment?.status === "blocked"
@@ -5038,6 +5214,8 @@ export function AssignmentPanel({
     && !openGaps.length
     && step?.status !== "awaiting_approval"
     && step?.status !== "waiting"
+    && !(formulaReviewAvailable && !completedWithCurrentFreightGuidance);
+  const retrievalOnlyGuidance = retrievalOnlyBlocked && !modelSetupRequired
     && !(formulaReviewAvailable && !completedWithCurrentFreightGuidance);
   const overviewNextAction = (() => {
     if (!detail) return "";
@@ -5129,9 +5307,13 @@ export function AssignmentPanel({
     if (detail.assignment.status === "running") {
       return "Let the current step finish, or use the run controls below.";
     }
+    if (retrievalOnlyGuidance) {
+      return "This assignment only read data. No calculation or output was produced. "
+        + "Start a new assignment that specifies a calculation or output.";
+    }
     return "Continue with the current step.";
   })();
-  const resumeButton = detail && (
+  const resumeButton = detail && !retrievalOnlyGuidance && (
     <Button
       size="sm"
       variant="outline"
@@ -5281,6 +5463,9 @@ export function AssignmentPanel({
           (initialChatDraft !== null && chatDraftAgentMissing) ||
           (initialChatDraft !== null && !chatDraftDocumentsResolved) ||
           (initialChatDraft !== null && chatDraftDocumentError !== null) ||
+          (initialChatDraft !== null && chatDraftHasDocuments
+            && (chatDraftResolution.error !== null
+              || chatDraftSheetChoiceMissing)) ||
           (startDraft.discover && !startDraft.scopeQuery.trim()) ||
           (isDocumentReply && !documentReplyCalculationReady) ||
           (catalogQuoteActive && !catalogQuoteReady) ||
@@ -5461,11 +5646,85 @@ export function AssignmentPanel({
                       {chatDraftSelectedDocumentLabels.join(", ")}
                     </span>
                   </p>
-                ) : (
+                ) : chatDraftResolution.sheetGroups.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
                     No documents selected.
                   </p>
-                )}
+                ) : null}
+                {chatDraftHasDocuments && chatDraftCatalogReady
+                  ? chatDraftResolution.sheetGroups.map((group) => {
+                      const chosen = validChatDraftSheetChoice(
+                        group,
+                        chatDraftSheetChoices[group.documentId],
+                      );
+                      const attachmentLabel = group.sources[0]?.file_name
+                        || group.sources[0]?.dataset_name
+                        || "uploaded workbook";
+                      const selectId = `assignment-chat-draft-sheet-${
+                        testIdPart(group.documentId)
+                      }`;
+                      return (
+                        <div
+                          key={group.documentId}
+                          className="space-y-1"
+                          data-testid={`assignment-chat-draft-sheet-group-${
+                            testIdPart(group.documentId)
+                          }`}
+                        >
+                          <label
+                            htmlFor={selectId}
+                            className="block text-sm font-medium"
+                          >
+                            Choose sheet for {attachmentLabel}
+                          </label>
+                          <select
+                            id={selectId}
+                            value={chosen ? sourceKey(chosen) : ""}
+                            onChange={(event) => {
+                              const key = event.target.value;
+                              const selected = group.sources.find(
+                                (source) => sourceKey(source) === key,
+                              );
+                              const nextChoices = {
+                                ...chatDraftSheetChoices,
+                              };
+                              if (selected) {
+                                nextChoices[group.documentId] = {
+                                  key,
+                                  version: sourceVersionToken(selected),
+                                };
+                              } else {
+                                delete nextChoices[group.documentId];
+                              }
+                              setChatDraftSheetChoices(nextChoices);
+                              if (chatDraftDocumentsResolved
+                                && !chatDraftResolution.error) {
+                                setSelectedSourceKeys(
+                                  chatDraftSelectedKeys(
+                                    chatDraftResolution,
+                                    nextChoices,
+                                  ),
+                                );
+                              }
+                            }}
+                            className="min-h-11 w-full min-w-0 rounded border border-slate-300 bg-white px-2 py-2 text-base text-slate-900 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+                            data-testid="assignment-chat-draft-sheet-select"
+                          >
+                            <option value="">Select a sheet</option>
+                            {group.sources.map((source) => {
+                              const key = sourceKey(source);
+                              return (
+                                <option key={key} value={key}>
+                                  {sourceLabels.get(key)
+                                    || sourceBaseLabel(source)}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+                      );
+                    })
+                  : null}
               </div>
             ) : null}
             {chatDraftAgentMissing ? (

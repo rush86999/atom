@@ -5969,7 +5969,7 @@ async def list_assignment_sources(
         file_name = str(entry.get("file_name") or "")
         kind = "workbook" if file_name.lower().endswith(
             (".xlsx", ".xls", ".xlsm", ".csv")) else "document"
-        rows.append({
+        row = {
             "dataset_name": entry.get("dataset_name"),
             "sheet": entry.get("entity_name"),
             "file_name": file_name,
@@ -5983,7 +5983,16 @@ async def list_assignment_sources(
             "row_count": int(entry.get("row_count") or 0),
             "coverage": entry.get("coverage") or {},
             "ingested_at": entry.get("ingested_at"),
-        })
+        }
+        source_document_id = entry.get("source_document_id")
+        if (
+            kind == "workbook"
+            and str(entry.get("source") or "").strip().lower() == "upload"
+            and source_document_id is not None
+            and str(source_document_id).strip()
+        ):
+            row["source_document_id"] = source_document_id
+        rows.append(row)
     # Ordinary uploaded documents are authorized sources too. They are
     # selected by durable document_id, never by a caller-supplied path.
     import itertools

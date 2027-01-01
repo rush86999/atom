@@ -319,6 +319,7 @@ export interface AssignmentSummary {
 
 export interface AssignmentSource {
   document_id?: string | null;
+  source_document_id?: string | null;
   dataset_name: string;
   sheet: string;
   file_name: string;
