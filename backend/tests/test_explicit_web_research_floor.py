@@ -72,6 +72,15 @@ def test_detector_ignores_web_research_discussion_and_public_website():
         "What is public web research?")
 
 
+def test_detector_fires_after_discussion_clause():
+    assert _explicit_web_research_requested(
+        "Explain how to install it, then search the web for current "
+        "instructions.")
+    assert _explicit_web_research_requested(
+        "Explain how to install it then search the web for current "
+        "instructions.")
+
+
 def test_detector_ignores_negated_instructions():
     assert not _explicit_web_research_requested(
         "don't web research, just use the file in WorkDrive")

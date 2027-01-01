@@ -1346,6 +1346,16 @@ _WEB_RESEARCH_DISCUSSION_RE = re.compile(
     r"|\bwhat\s+(?:is|are)\s+(?:(?:public|online|the)\s+)?$",
     re.IGNORECASE,
 )
+_WEB_RESEARCH_CLAUSE_BOUNDARY_RE = re.compile(
+    r"[,;.!?\n]|\b(?:and\s+)?then\b", re.IGNORECASE)
+
+
+def _web_research_discussion_prefix(text: str, start: int) -> str:
+    """Only the current clause can mark this mention as discussion."""
+    before = text[max(0, start - 40):start]
+    cuts = [
+        m.end() for m in _WEB_RESEARCH_CLAUSE_BOUNDARY_RE.finditer(before)]
+    return before[cuts[-1]:] if cuts else before
 
 
 def _explicit_web_research_requested(message: str) -> bool:
@@ -1365,7 +1375,8 @@ def _explicit_web_research_requested(message: str) -> bool:
             before = text[max(0, start - 40):start]
             if _NEGATED_WEB_RESEARCH_RE.search(before):
                 continue
-            if _WEB_RESEARCH_DISCUSSION_RE.search(before):
+            if _WEB_RESEARCH_DISCUSSION_RE.search(
+                    _web_research_discussion_prefix(text, start)):
                 continue
             return True
     return False
@@ -2210,25 +2221,74 @@ _NEGATED_OTHER_SOURCE_RE = re.compile(
     r"spreadsheets?|workbooks?)\b",
     re.IGNORECASE,
 )
-_OTHER_SOURCE_REQUEST_RE = re.compile(
-    r"""(?ix)
-    \b(?:search|check|look\s+(?:up|in|through|at)|read|open|consult|
-        query|use|using|include|compare|combine|cross[- ]?check|
-        draw\s+on|summari[sz]e|extract|pull|get)\b
-    [^.!?;\n]{0,80}
-    \b(?:
-        workspace|memory
-       |internal\s+(?:docs?|documents?|files?|records?|e-?mails?|
-                     notes?|knowledge|data|polic(?:y|ies)|sources?)
-       |(?:our|my|company)\s+(?:internal\s+)?(?:docs?|documents?|
-                     files?|records?|e-?mails?|notes?|knowledge|data|
-                     polic(?:y|ies)|spreadsheets?|workbooks?|inbox|
-                     mailbox|workspace)
-       |outlook|gmail|slack|teams|google\s+drive|onedrive|dropbox
-       |datasets?|spreadsheets?|workbooks?
-    )\b
-    """,
+_OTHER_SOURCE_GENERIC = (
+    r"workspace|memory"
+    r"|internal\s+(?:docs?|documents?|files?|records?|e-?mails?|"
+    r"notes?|knowledge|data|polic(?:y|ies)|sources?)"
+    r"|(?:our|my|company)\s+(?:internal\s+)?(?:docs?|documents?|"
+    r"files?|records?|e-?mails?|notes?|knowledge|data|polic(?:y|ies)|"
+    r"spreadsheets?|workbooks?|inbox|mailbox|workspace)"
+    r"|datasets?|spreadsheets?|workbooks?"
 )
+_OTHER_SOURCE_RE_CACHE: Optional[re.Pattern] = None
+
+
+def _shared_source_terms() -> set:
+    """Source names from the planner's shared catalog/service vocabulary."""
+    terms = set(_SERVICE_DESCRIPTIONS) | set(_INTENT_ACTIONS)
+    for group in (
+        _STORAGE_SERVICES, _COMMUNICATION_SERVICES, _MAILBOX_SERVICES,
+        _ITEM_SEARCH_SERVICES, _LOCAL_STORE_SERVICES,
+        tuple(_PROVIDER_ALIASES), tuple(_PROVIDER_ALIASES.values()),
+    ):
+        terms.update(group)
+    try:
+        from integrations.universal_integration_service import (
+            SEARCHABLE_SERVICES,
+        )
+        terms.update(SEARCHABLE_SERVICES)
+    except Exception:  # noqa: BLE001 — planner's own sets still cover sources
+        pass
+    excluded = {"", "default", *_PLATFORM_SERVICES}
+    out = set()
+    for term in terms:
+        text = str(term or "").strip().lower()
+        if text and text not in excluded:
+            out.add(text)
+    return out
+
+
+def _shared_source_alternation() -> str:
+    variants = set()
+    for term in _shared_source_terms():
+        parts = [p for p in re.split(r"[_\-\s]+", term) if p]
+        if not parts:
+            continue
+        spellings = [parts, parts[1:]] if len(parts) > 1 else [parts]
+        for chosen in spellings:
+            if chosen:
+                variants.add(" ".join(chosen))
+                variants.add("".join(chosen))
+        variants.add(term)
+    return "|".join(
+        r"\s+".join(re.escape(part) for part in variant.split())
+        for variant in sorted(variants, key=len, reverse=True)
+    )
+
+
+def _other_source_request_re() -> re.Pattern:
+    global _OTHER_SOURCE_RE_CACHE  # noqa: PLW0603
+    if _OTHER_SOURCE_RE_CACHE is None:
+        pattern = (
+            r"\b(?:search|check|look\s+(?:up|in|through|at)|read|open|"
+            r"consult|query|use|using|include|compare|combine|"
+            r"cross[- ]?check|draw\s+on|summari[sz]e|extract|pull|get)\b"
+            r"[^.!?;\n]{0,80}\b(?:"
+            + _OTHER_SOURCE_GENERIC + "|" + _shared_source_alternation()
+            + r")\b"
+        )
+        _OTHER_SOURCE_RE_CACHE = re.compile(pattern, re.IGNORECASE)
+    return _OTHER_SOURCE_RE_CACHE
 
 
 def _negated_near(text: str, start: int) -> bool:
@@ -2251,8 +2311,9 @@ def _requests_other_source(message: str) -> bool:
     scrubbed = re.sub(r"https?://\S+", " URL ", message or "",
                       flags=re.IGNORECASE)
     scrubbed = _NEGATED_OTHER_SOURCE_RE.sub(" ", scrubbed)
+    request_re = _other_source_request_re()
     for sentence in re.split(r"[.!?;\n]+", scrubbed):
-        for match in _OTHER_SOURCE_REQUEST_RE.finditer(sentence):
+        for match in request_re.finditer(sentence):
             if _negated_near(sentence, match.start()):
                 continue
             return True
@@ -2328,6 +2389,9 @@ def _web_fetch_allowed_for_message(message: str) -> bool:
         return False
 
 
+_EXPLICIT_PAGE_SCOPE_BASIS = "explicit-page-scope"
+
+
 def _apply_explicit_single_public_page_scope(
     plan: Optional[ToolPlan], message: str,
 ) -> Optional[ToolPlan]:
@@ -2352,7 +2416,7 @@ def _apply_explicit_single_public_page_scope(
         plan.query = url
         plan.reason = reason
         plan.relevance_verdict = "relevant"
-        plan.relevance_basis = "explicit-page-scope"
+        plan.relevance_basis = _EXPLICIT_PAGE_SCOPE_BASIS
         return plan
     reason = (
         f"explicit single-page scope requested for {url}, but web_fetch is "
@@ -2369,6 +2433,34 @@ def _apply_explicit_single_public_page_scope(
     plan.relevance_verdict = None
     plan.relevance_basis = None
     return plan
+
+
+def _explicit_single_page_scope_target(
+    plan: Optional[ToolPlan], query: Optional[str],
+    context: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Exact URL for a plan carrying the latest turn's single-page scope.
+
+    The scope gate stores it on existing plan fields so execution keeps the
+    constraint without needing context. A current context message is only a
+    fallback; prior-turn history is deliberately not consulted.
+    """
+    if getattr(plan, "service", None) != "web_fetch":
+        return None
+    reason = str(getattr(plan, "reason", "") or "")
+    if (getattr(plan, "relevance_basis", None) == _EXPLICIT_PAGE_SCOPE_BASIS
+            or reason.startswith("explicit single-page scope")):
+        target = str(query or "").strip()
+        if target:
+            return target
+    message = (
+        str((context or {}).get("message") or "").strip()
+        if isinstance(context, dict) else "")
+    if message:
+        url = _explicit_single_public_page_only_url(message)
+        if url:
+            return url
+    return None
 
 
 async def plan_tool_use(
@@ -2410,6 +2502,24 @@ async def plan_tool_use(
     if _explicit_no_tools_requested(message):
         # Explicit prohibition wins before discovery or any LLM work.
         return None
+    # An explicit single-page-only read is fully resolved here (exact
+    # web_fetch, or the existing honest typed decline). Apply it before the
+    # planner call and before every planner return path — repair declines,
+    # unavailable providers/services and invalid proposals must not bypass it.
+    _scoped_page_plan = _apply_explicit_single_public_page_scope(None, message)
+    if _scoped_page_plan is not None:
+        try:
+            _scoped_meta = getattr(_scoped_page_plan, "_result_meta", None)
+            if not isinstance(_scoped_meta, dict):
+                _scoped_meta = {}
+                _scoped_page_plan._result_meta = _scoped_meta
+            _scoped_meta.setdefault("planning", {
+                "source": "explicit_public_page_scope",
+                "recovered": True,
+            })
+        except Exception:  # noqa: BLE001 — provenance must not break planning
+            pass
+        return _scoped_page_plan
     if llm_service is None:
         return None
     connected = get_connected_services(user_id)
@@ -11517,6 +11627,15 @@ def _approved_page_error_block(url: Optional[str], error: str) -> str:
     )
 
 
+def _explicit_page_unavailable_block(url: str, error: str) -> str:
+    return _with_grounding(
+        f"LIVE TOOL RESULTS (web_fetch, url={url}): page unreadable — "
+        f"{str(error or 'page unavailable')[:240]}; the requested page is "
+        "unavailable and the explicit single-page scope was not widened to "
+        "search"
+    )
+
+
 def _extract_public_page_text(html: str, fallback) -> str:
     """Prefer visible main/article text on HTML pages, else generic text."""
     import re
@@ -11857,6 +11976,12 @@ async def execute_tool_plan(
             return await _mailbox_ingest_block(service, user_id, query, context)
         return await _integration_ingest_block(service, user_id, query, context)
 
+    # Preserve an explicit single-page-only scope through execution. The
+    # planner stores it on existing plan fields; context is not required.
+    _page_scope_url = _explicit_single_page_scope_target(plan, query, context)
+    if _page_scope_url:
+        query = _page_scope_url
+
     # KEYLESS APPROVED PUBLIC PAGE: before any query rewrite, re-check the
     # exact configured URL and read it with a direct, bounded GET only.
     if service == "web_fetch" and not os.getenv("TAVILY_API_KEY"):
@@ -11887,7 +12012,7 @@ async def execute_tool_plan(
                 f"{_content[:6000]}"
             )
 
-    if service in ("web_search", "web_fetch"):
+    if service in ("web_search", "web_fetch") and not _page_scope_url:
         try:
             from core.intelligent_search import build_search_query
 
@@ -12096,9 +12221,36 @@ async def execute_tool_plan(
                 )
 
             # web_fetch: read the page; when unreadable, degrade to search.
-            res = await _mcp.web_fetch(query, tenant_id)
+            # An explicit single-page scope is preserved through execution:
+            # never widen to search, and reject a different final URL.
+            try:
+                res = await _mcp.web_fetch(query, tenant_id)
+            except Exception as fetch_err:
+                if not _page_scope_url:
+                    raise
+                logger.warning(
+                    f"explicit-scope web_fetch failed: {fetch_err}")
+                return _explicit_page_unavailable_block(
+                    _page_scope_url, f"{type(fetch_err).__name__}: {fetch_err}")
+            if _page_scope_url and not isinstance(res, dict):
+                res = {}
             err = str(res.get("error") or "").strip()
             content = str(res.get("content") or "").strip()
+            if _page_scope_url:
+                if not content:
+                    return _explicit_page_unavailable_block(
+                        _page_scope_url, err or "no readable text extracted")
+                actual_url = str(res.get("url") or "").strip()
+                if actual_url != _page_scope_url:
+                    return _explicit_page_unavailable_block(
+                        _page_scope_url,
+                        "source mismatch: expected "
+                        f"{_page_scope_url}, received "
+                        f"{actual_url or 'no matching URL'}")
+                return _with_grounding(
+                    f"LIVE TOOL RESULTS (web_fetch, url={_page_scope_url}) — the actual "
+                    f"content of this website; use it to answer:\n{content[:6000]}"
+                )
             if not content:
                 # Site unreadable (bot-blocked 403, JS-only page, offline) —
                 # a web_search about the same company usually still answers
