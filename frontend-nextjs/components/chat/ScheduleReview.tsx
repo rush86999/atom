@@ -708,9 +708,14 @@ function unwrapPayload(response: unknown): unknown {
     // A domain payload could theoretically carry a "data" property of its own.
     // Only treat it as an axios-like envelope when there are no domain fields
     // at the top level.
-    const hasDomainField = ["success", "job_id", "workflow_id", "state", "next_run_time"].some(
-      (key) => key in candidate,
-    );
+    const hasDomainField = [
+      "success",
+      "job_id",
+      "workflow_id",
+      "state",
+      "next_run_time",
+      "history_unavailable",
+    ].some((key) => key in candidate);
     if (!hasDomainField) return candidate.data;
   }
   return response;
@@ -866,6 +871,11 @@ function readCreatedJobId(payload: unknown): string | null {
     : null;
 }
 
+function readHistoryUnavailable(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+  return (payload as Record<string, unknown>).history_unavailable === true;
+}
+
 function parseJobVerification(
   payload: unknown,
   expectedWorkflowId: string,
@@ -955,6 +965,7 @@ function formatHistoryTimestamp(value: string, timeZone: string | null): string 
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    second: "2-digit",
     timeZoneName: "short",
   };
   try {
@@ -1017,6 +1028,9 @@ function formatNextRun(value: string, timeZone: string | null): string {
 const WORKFLOW_MATCHING_NOTE =
   "Select an existing workflow manually; matching by name is never automatic.";
 
+const HISTORY_UNAVAILABLE_MESSAGE =
+  "The schedule change succeeded, but its history may be incomplete because an audit entry could not be recorded.";
+
 const TIMEZONE_SUGGESTIONS = Array.from(
   new Set([
     "UTC",
@@ -1058,6 +1072,8 @@ const ERROR_BOX_CLASS =
   "rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-xs leading-5 text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200";
 const INFO_BOX_CLASS =
   "rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-2 text-xs leading-5 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-950/60 dark:text-neutral-300";
+const WARNING_BOX_CLASS =
+  "rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-5 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200";
 const PRIMARY_BUTTON_CLASS =
   "inline-flex min-h-11 items-center justify-center rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white shadow-sm outline-none transition-colors hover:bg-blue-700 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-blue-500 dark:text-neutral-950 dark:hover:bg-blue-400 dark:focus-visible:ring-blue-400 dark:focus-visible:ring-offset-neutral-900";
 const SECONDARY_BUTTON_CLASS =
@@ -1109,6 +1125,9 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   const [auditOpen, setAuditOpen] = useState(false);
   const [history, setHistory] = useState<HistoryView>({ status: "idle" });
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  // Keyed to the job whose mutation reported history_unavailable so the
+  // warning survives status refreshes but never appears for another job.
+  const [historyUnavailableJobKey, setHistoryUnavailableJobKey] = useState<string | null>(null);
 
   // Synchronous locks prevent a rapid double click from issuing a duplicate GET
   // or (more importantly) a duplicate POST before React re-renders.
@@ -1144,6 +1163,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setReviewNotice("");
     setAuditOpen(false);
     setHistory({ status: "idle" });
+    setHistoryUnavailableJobKey(null);
     lookupDelayRef.current = 0;
     // intentKey captures every parsed field; `intent` itself is a new object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1242,6 +1262,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
           setPhase("scheduled");
           setJobId(found.jobId);
           setVerification(null);
+          setHistoryUnavailableJobKey(null);
           setJobMessage("");
           setJobMessageIsError(false);
           busyRef.current = true;
@@ -1288,6 +1309,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     phase === "scheduled" && jobId && historyWorkflowId
       ? `${historyWorkflowId}\u0000${jobId}`
       : "";
+  const historyUnavailable =
+    historyUnavailableJobKey !== null && historyUnavailableJobKey === historyJobKey;
 
   // Read-only job history for the scheduled job. The effect starts a GET only
   // while the Audit details expander is explicitly open; collapsing, changing
@@ -1348,6 +1371,17 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     // a schedule change or status check finishes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auditOpen, historyJobKey, historyRefresh]);
+
+  // A warning belongs only to the job whose mutation reported it. Clear it if
+  // the displayed job changes so it can never resurface for a later job.
+  useEffect(() => {
+    if (
+      historyUnavailableJobKey !== null &&
+      historyUnavailableJobKey !== historyJobKey
+    ) {
+      setHistoryUnavailableJobKey(null);
+    }
+  }, [historyJobKey, historyUnavailableJobKey]);
 
   if (!intent) return null;
 
@@ -1522,6 +1556,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setJobMessageIsError(false);
     setAuditOpen(false);
     setHistory({ status: "idle" });
+    setHistoryUnavailableJobKey(null);
 
     try {
       await fetchWorkflows(generation);
@@ -1549,6 +1584,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setLookupState("unchecked");
     setLookupError("");
     setReviewNotice("");
+    setHistoryUnavailableJobKey(null);
   }
 
   function handleRetryLookup(): void {
@@ -1581,6 +1617,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setReviewNotice("");
     setAuditOpen(false);
     setHistory({ status: "idle" });
+    setHistoryUnavailableJobKey(null);
 
     try {
       const response = await client.post(
@@ -1599,9 +1636,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       );
       if (generation !== requestGenerationRef.current) return;
 
-      const createdJobId = readCreatedJobId(unwrapPayload(response));
+      const payload = unwrapPayload(response);
+      const createdJobId = readCreatedJobId(payload);
+      const createdHistoryUnavailable = readHistoryUnavailable(payload);
       if (!createdJobId) {
-        const payload = unwrapPayload(response);
         const explicitFailure =
           payload && typeof payload === "object" && !Array.isArray(payload) &&
           (payload as Record<string, unknown>).success === false;
@@ -1622,6 +1660,9 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       }
 
       setJobId(createdJobId);
+      if (createdHistoryUnavailable) {
+        setHistoryUnavailableJobKey(`${workflow.id}\u0000${createdJobId}`);
+      }
       setBusyAction("verify");
       await fetchVerification(workflow.id, createdJobId, generation, "schedule");
     } catch (error) {
@@ -1697,6 +1738,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
           `The ${action} request was not accepted${detail ? ` (${detail})` : ""}. No status is shown, and the request was not retried. Use Check status to check again.`,
         );
         return;
+      }
+
+      if (readHistoryUnavailable(payload)) {
+        setHistoryUnavailableJobKey(`${workflowId}\u0000${currentJobId}`);
       }
 
       setBusyAction("verify");
@@ -2202,6 +2247,16 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                       )}
                     </div>
                   </details>
+                  {historyUnavailable && (
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      className={`mt-1.5 ${WARNING_BOX_CLASS}`}
+                      data-testid="schedule-history-warning"
+                    >
+                      {HISTORY_UNAVAILABLE_MESSAGE}
+                    </p>
+                  )}
                 </div>
 
                 {verification && (

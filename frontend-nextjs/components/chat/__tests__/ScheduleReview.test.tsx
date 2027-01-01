@@ -1558,4 +1558,171 @@ describe("ScheduleReview audit history", () => {
     );
     expect(mockPost).not.toHaveBeenCalled();
   });
+
+  test("warns when a successful schedule POST reports history_unavailable, keeps it across Check status, and never retries", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap(activeJob))
+      .mockResolvedValueOnce(wrap(activeJob));
+    mockPost.mockResolvedValueOnce(
+      wrap({ success: true, job_id: activeJob.job_id, history_unavailable: true }),
+    );
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
+
+    expect(await screen.findByText("Active")).toBeTruthy();
+    const warning = await screen.findByTestId("schedule-history-warning");
+    expect(warning.textContent).toMatch(/history may be incomplete/i);
+    expect(warning.textContent).not.toMatch(/failed|failure|not created|unknown/i);
+    expect(warning.getAttribute("role")).toBe("status");
+    const details = screen
+      .getByTestId("schedule-job-id")
+      .closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.contains(warning)).toBe(false);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /check status/i }));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(4));
+    expect(screen.getByTestId("schedule-history-warning")).toBeTruthy();
+    expect(screen.getByTestId("schedule-history-warning").textContent).toMatch(
+      /history may be incomplete/i,
+    );
+    expect(screen.getByText("Active")).toBeTruthy();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+  });
+
+  test("warns when a successful pause POST reports history_unavailable and keeps it across status refresh", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap(activeJob))
+      .mockResolvedValueOnce(wrap(pausedJob))
+      .mockResolvedValueOnce(wrap(pausedJob));
+    mockPost
+      .mockResolvedValueOnce(wrap({ success: true, job_id: activeJob.job_id }))
+      .mockResolvedValueOnce(wrap({ success: true, history_unavailable: true }));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(screen.queryByTestId("schedule-history-warning")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /pause schedule/i }));
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    const warning = await screen.findByTestId("schedule-history-warning");
+    expect(warning.textContent).toMatch(/history may be incomplete/i);
+    expect(warning.textContent).not.toMatch(/failed|failure|not accepted|unknown/i);
+    const details = screen
+      .getByTestId("schedule-job-id")
+      .closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.contains(warning)).toBe(false);
+    expect(mockPost).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole("button", { name: /check status/i }));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(5));
+    expect(screen.getByTestId("schedule-history-warning")).toBeTruthy();
+    expect(screen.getByText("Paused")).toBeTruthy();
+    expect(mockPost).toHaveBeenCalledTimes(2);
+  });
+
+  test("warns when a successful resume POST reports history_unavailable and keeps it across status refresh", async () => {
+    const details = await openExistingPausedJob();
+    mockGet.mockResolvedValueOnce(wrap(activeJob)).mockResolvedValueOnce(wrap(activeJob));
+    mockPost.mockResolvedValueOnce(wrap({ success: true, history_unavailable: true }));
+
+    fireEvent.click(screen.getByRole("button", { name: /resume schedule/i }));
+    expect(await screen.findByText("Active")).toBeTruthy();
+    const warning = await screen.findByTestId("schedule-history-warning");
+    expect(warning.textContent).toMatch(/history may be incomplete/i);
+    expect(warning.textContent).not.toMatch(/failed|failure|not accepted|unknown/i);
+    expect(details.open).toBe(false);
+    expect(details.contains(warning)).toBe(false);
+    expect(mockPost).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /check status/i }));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(5));
+    expect(screen.getByTestId("schedule-history-warning")).toBeTruthy();
+    expect(screen.getByText("Active")).toBeTruthy();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+  });
+
+  test("clears the history warning when the request changes and never leaks it to another job", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap(activeJob));
+    mockPost.mockResolvedValueOnce(
+      wrap({ success: true, job_id: activeJob.job_id, history_unavailable: true }),
+    );
+
+    const { rerender } = render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(await screen.findByTestId("schedule-history-warning")).toBeTruthy();
+
+    const nextJob = {
+      workflow_id: invoiceChaser.id,
+      job_id: "job_2",
+      state: "active" as const,
+      next_run_time: "2027-01-05T15:00:00.000Z",
+    };
+    mockGet
+      .mockResolvedValueOnce(wrap([invoiceChaser]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap(nextJob));
+    mockPost.mockResolvedValueOnce(wrap({ success: true, job_id: nextJob.job_id }));
+
+    rerender(
+      <ScheduleReview request="Schedule Invoice Chaser every Tuesday at 10 AM Toronto time." />,
+    );
+    expect(screen.queryByTestId("schedule-history-warning")).toBeNull();
+    expect(screen.queryByTestId("schedule-job-id")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const nextSelect = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(nextSelect, { target: { value: invoiceChaser.id } });
+    await waitForConfirmEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(screen.queryByTestId("schedule-history-warning")).toBeNull();
+    expect(screen.getByTestId("schedule-job-id").textContent).toBe(nextJob.job_id);
+    expect(mockPost).toHaveBeenCalledTimes(2);
+  });
+
+  test("shows seconds in history timestamps to distinguish rapid changes", async () => {
+    const details = await openExistingPausedJob();
+    mockGet.mockResolvedValueOnce(
+      wrap({
+        events: [
+          { action: "resumed", actor_id: "ops-user", at: "2027-01-05T15:30:02.000Z" },
+          { action: "paused", actor_id: "ops-user", at: "2027-01-05T15:30:01.000Z" },
+        ],
+        truncated: false,
+      }),
+    );
+
+    await setAuditDetailsOpen(details, true);
+
+    const items = await screen.findAllByTestId("schedule-history-event");
+    const times = items.map((item) => item.querySelector("time")?.textContent ?? "");
+    expect(times[0]).toMatch(/:30:02/);
+    expect(times[1]).toMatch(/:30:01/);
+    expect(times[0]).not.toBe(times[1]);
+  });
 });
