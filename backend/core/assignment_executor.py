@@ -1875,10 +1875,30 @@ def _audit_plain_text(value: Any) -> str:
     return " ".join(str(value).split()).replace("|", "/")
 
 
+def _draft_quote_title_applies(
+    kind: str,
+    inputs: Dict[str, Any],
+    context: Dict[str, Any],
+    quote_summaries: Sequence[Sequence[str]],
+) -> bool:
+    """Whether composed document content takes the internal draft title."""
+    if kind != "document" or not quote_summaries:
+        return False
+    explicit_title = str(inputs.get("title") or "").strip()
+    objective = str(context.get("objective") or "").strip()
+    return (
+        not explicit_title
+        or " ".join(explicit_title.split()).casefold()
+        == " ".join(objective.split()).casefold()
+    )
+
+
 def _compose_evidence_content(
     kind: str,
     inputs: Dict[str, Any],
     context: Dict[str, Any],
+    *,
+    quote_summaries: Optional[Sequence[Sequence[str]]] = None,
 ) -> str:
     only = inputs.get("result_step_ids")
     evidence = _collect_evidence(
@@ -1889,9 +1909,10 @@ def _compose_evidence_content(
     sources = evidence["sources"]
     population = evidence["population"]
     population_line = _population_line(population)
-    quote_summaries = (
-        _document_quote_receipt_summaries(inputs, context)
-        if kind == "document" else [])
+    if quote_summaries is None:
+        quote_summaries = (
+            _document_quote_receipt_summaries(inputs, context)
+            if kind == "document" else [])
     assignment = context.get("assignment") or {}
     steps = (
         assignment.get("steps") or []
@@ -1902,6 +1923,10 @@ def _compose_evidence_content(
     title = str(inputs.get("title") or context.get("objective")
                 or "Assignment result")[:200]
     objective = str(context.get("objective") or "").strip()
+    draft_quote_title = _draft_quote_title_applies(
+        kind, inputs, context, quote_summaries)
+    if draft_quote_title:
+        title = "Draft quote"
     if kind == "presentation":
         lines = [f"Slide 1: Overview", f"- {objective or title}"]
         slide = 2
@@ -1951,8 +1976,10 @@ def _compose_evidence_content(
             slide += 1
         return "\n".join(lines)
 
-    lines = [f"# {title}", "", "## Objective", objective or title, "",
-             "## Summary"]
+    lines = [f"# {title}", ""]
+    if not draft_quote_title:
+        lines += ["## Objective", objective or title, ""]
+    lines += ["## Summary"]
     if facts:
         lines += [f"- {fact['label']}" for fact in facts]
     elif not quote_summaries or row_sets:
@@ -15318,12 +15345,17 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
         and isinstance(inputs.get("literal_evidence_sources"), (list, tuple))
         and bool(inputs.get("literal_evidence_sources"))
     )
+    draft_quote_title = False
     if paired_quote:
         content = _compose_paired_reply_quote_content(inputs, context) or ""
     elif literal_evidence:
         content = inputs["literal_evidence_text"]
     elif not content.strip() and inputs.get("compose_from_results"):
-        content = _compose_evidence_content("document", inputs, context)
+        quote_summaries = _document_quote_receipt_summaries(inputs, context)
+        content = _compose_evidence_content(
+            "document", inputs, context, quote_summaries=quote_summaries)
+        draft_quote_title = _draft_quote_title_applies(
+            "document", inputs, context, quote_summaries)
     if not path or not content.strip():
         raise NeedsContext({
             "concept": "artifact_content",
@@ -15372,8 +15404,10 @@ async def _artifact_document(inputs: Dict[str, Any], context: Dict[str, Any]) ->
     else:
         result = await asyncio.to_thread(
             service.word.create_from_markdown,
-            path, content, title=("Quote" if paired_quote
-                                  else str(inputs.get("title") or "")),
+            path, content, title=(
+                "Quote" if paired_quote
+                else "Draft quote" if draft_quote_title
+                else str(inputs.get("title") or "")),
             sources=[] if paired_quote else list(inputs.get("sources") or []),
             format_spec=spec,
             literal_public_sources=public_sources,
