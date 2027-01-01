@@ -39,6 +39,10 @@ _WEEKLY_INT_BOUNDS = {
     "hour": (0, 23),
     "minute": (0, 59),
 }
+_WEEKLY_LIST_LIMIT = 20
+_WEEKLY_WEEKDAY_NAMES = {
+    "mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6,
+}
 
 
 def normalize_weekly_trigger_config(trigger_config: Any) -> Dict[str, Any]:
@@ -176,6 +180,52 @@ def _cron_trigger_matches_weekly(
         return str(trigger) == str(expected)
     except Exception:
         return False
+
+
+def _single_cron_int(value: Any) -> Optional[int]:
+    if not isinstance(value, tuple) or len(value) != 1:
+        return None
+    raw = value[0]
+    if not isinstance(raw, str) or not raw or raw != raw.strip():
+        return None
+    try:
+        number = int(raw)
+    except ValueError:
+        return None
+    if raw != str(number):
+        return None
+    return number
+
+
+def _weekly_trigger_config_from_trigger(trigger: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(trigger, CronTrigger):
+        return None
+    fields = _cron_field_map(trigger)
+    if not isinstance(fields, dict):
+        return None
+    hour = _single_cron_int(fields.get("hour"))
+    minute = _single_cron_int(fields.get("minute"))
+    day_of_week = _single_cron_int(fields.get("day_of_week"))
+    if day_of_week is None:
+        raw_day = fields.get("day_of_week")
+        if isinstance(raw_day, tuple) and len(raw_day) == 1:
+            raw_value = raw_day[0]
+            if isinstance(raw_value, str):
+                day_of_week = _WEEKLY_WEEKDAY_NAMES.get(raw_value.strip().lower())
+    if hour is None or minute is None or day_of_week is None:
+        return None
+    try:
+        config = normalize_weekly_trigger_config({
+            "day_of_week": day_of_week,
+            "hour": hour,
+            "minute": minute,
+            "timezone": str(getattr(trigger, "timezone", None) or ""),
+        })
+    except Exception:
+        return None
+    if not _cron_trigger_matches_weekly(trigger, config):
+        return None
+    return config
 
 
 class WorkflowScheduler:
@@ -775,6 +825,57 @@ class WorkflowScheduler:
         require_scheduler_store_ready()
         return self._verified_weekly_job_id(
             workflow_id, trigger_config, _normalize_weekly_scope(frozen_scope))
+
+    def list_weekly_workflow_schedules(
+        self,
+        workflow_id: str,
+        frozen_scope: Dict[str, str],
+    ) -> Dict[str, Any]:
+        """List current verified scoped weekly schedules for one workflow."""
+        require_scheduler_store_ready()
+        self._require_started_scheduler()
+        scope = _normalize_weekly_scope(frozen_scope)
+        if not isinstance(workflow_id, str) or not workflow_id:
+            raise ValueError("weekly schedule requires a workflow_id")
+        schedules = []
+        for job in self.scheduler.get_jobs():
+            job_id = getattr(job, "id", None)
+            if not isinstance(job_id, str) or not job_id.startswith("weekly_"):
+                continue
+            trigger_config = _weekly_trigger_config_from_trigger(
+                getattr(job, "trigger", None))
+            if trigger_config is None:
+                continue
+            try:
+                expected_job_id = weekly_schedule_job_id(
+                    scope, workflow_id, trigger_config)
+            except Exception:
+                continue
+            if job_id != expected_job_id:
+                continue
+            if not self._is_verified_weekly_job(
+                job,
+                job_id=expected_job_id,
+                workflow_id=workflow_id,
+                trigger_config=trigger_config,
+                expected_scope=scope,
+            ):
+                continue
+            schedules.append({
+                "job_id": expected_job_id,
+                "day_of_week": trigger_config["day_of_week"],
+                "hour": trigger_config["hour"],
+                "minute": trigger_config["minute"],
+                "timezone": trigger_config["timezone"],
+            })
+        schedules.sort(key=lambda item: (
+            item["day_of_week"], item["hour"], item["minute"],
+            item["timezone"], item["job_id"]))
+        truncated = len(schedules) > _WEEKLY_LIST_LIMIT
+        return {
+            "schedules": schedules[:_WEEKLY_LIST_LIMIT],
+            "truncated": truncated,
+        }
 
     def schedule_workflow_cron(self, job_id: str, workflow_id: str, cron_expression: str, authorized: bool = False):
         """Schedule a workflow using cron expression"""

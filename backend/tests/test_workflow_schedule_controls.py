@@ -713,6 +713,194 @@ async def test_weekly_match_missing_template_remains_not_found(
         scheduler.shutdown()
 
 
+@pytest.mark.asyncio
+async def test_weekly_list_scoped_verified_and_hides_details(
+        tmp_path, monkeypatch):
+    owner = _user()
+    workflow = _weekly_workflow("wf-weekly-list")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "weekly-list.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        first = await _post_weekly(
+            workflow, owner, trigger=_weekly_trigger(hour=9))
+        second = await _post_weekly(
+            workflow, owner, trigger=_weekly_trigger(hour=10))
+        await endpoints.pause_workflow_schedule(
+            workflow["id"], second["job_id"], owner)
+
+        owner_scope = endpoints._caller_frozen_scope(owner)
+        other_scope_cases = [
+            (_user(user_id="u2"), 11),
+            (_user(tenant_id="t2"), 12),
+            (_user(workspace_id="w2"), 13),
+        ]
+        other_scope_jobs = [
+            scheduler.schedule_weekly_workflow(
+                workflow["id"], _weekly_trigger(hour=hour),
+                endpoints._caller_frozen_scope(stranger))
+            for stranger, hour in other_scope_cases
+        ]
+        scheduler.schedule_weekly_workflow(
+            "wf-weekly-list-other", _weekly_trigger(hour=14), owner_scope)
+        _interval_job(scheduler, workflow["id"], owner)
+        scheduler.schedule_workflow(
+            workflow["id"], "cron", {"cron_expr": "0 9 * * 0"},
+            input_data=_scoped_input(owner))
+
+        # Revalidate on read: extra input keys, a non-deterministic trigger
+        # under a deterministic ID, and a non-workflow callback are excluded.
+        extra_input = await _post_weekly(
+            workflow, owner, trigger=_weekly_trigger(hour=15))
+        scheduler.scheduler.modify_job(
+            extra_input["job_id"],
+            args=[
+                workflow["id"],
+                {**_scoped_input(owner), "message": "extra"},
+                False,
+            ],
+        )
+        changed_trigger = await _post_weekly(
+            workflow, owner, trigger=_weekly_trigger(hour=16))
+        scheduler.scheduler.modify_job(
+            changed_trigger["job_id"],
+            trigger=CronTrigger(
+                day_of_week=0, hour=17, minute=0,
+                timezone="America/Toronto"),
+        )
+        from ai.workflow_scheduler import weekly_schedule_job_id
+
+        fake_trigger = _weekly_trigger(hour=18)
+        fake_id = weekly_schedule_job_id(
+            owner_scope, workflow["id"], fake_trigger)
+        scheduler.scheduler.add_job(
+            _other_fire,
+            CronTrigger(
+                day_of_week=0, hour=18, minute=0,
+                timezone="America/Toronto"),
+            args=[workflow["id"], _scoped_input(owner), False],
+            id=fake_id,
+            replace_existing=True,
+        )
+
+        listed = await endpoints.list_workflow_weekly_schedules(
+            workflow["id"], owner, None)
+        assert listed == {
+            "schedules": [
+                {
+                    "job_id": first["job_id"],
+                    "day_of_week": 0,
+                    "hour": 9,
+                    "minute": 0,
+                    "timezone": "America/Toronto",
+                },
+                {
+                    "job_id": second["job_id"],
+                    "day_of_week": 0,
+                    "hour": 10,
+                    "minute": 0,
+                    "timezone": "America/Toronto",
+                },
+            ],
+            "truncated": False,
+        }
+        for item in listed["schedules"]:
+            assert type(item["day_of_week"]) is int
+            assert type(item["hour"]) is int
+            assert type(item["minute"]) is int
+        # Other exact-scope actors see only their own seeded schedule, never
+        # any of the owner's schedules.
+        owner_job_ids = {first["job_id"], second["job_id"]}
+        for (stranger, hour), own_job_id in zip(
+            other_scope_cases, other_scope_jobs,
+        ):
+            stranger_listed = await endpoints.list_workflow_weekly_schedules(
+                workflow["id"], stranger, None)
+            assert stranger_listed == {
+                "schedules": [{
+                    "job_id": own_job_id,
+                    "day_of_week": 0,
+                    "hour": hour,
+                    "minute": 0,
+                    "timezone": "America/Toronto",
+                }],
+                "truncated": False,
+            }
+            assert owner_job_ids.isdisjoint(
+                item["job_id"] for item in stranger_listed["schedules"])
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_weekly_list_caps_at_twenty_and_reports_truncation(
+        tmp_path, monkeypatch):
+    owner = _user()
+    workflow = _weekly_workflow("wf-weekly-list-cap")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "weekly-list-cap.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        job_ids = []
+        for minute in range(21):
+            created = await _post_weekly(
+                workflow, owner, trigger=_weekly_trigger(minute=minute))
+            job_ids.append(created["job_id"])
+
+        listed = await endpoints.list_workflow_weekly_schedules(
+            workflow["id"], owner, None)
+        assert listed["truncated"] is True
+        assert len(listed["schedules"]) == 20
+        assert [item["minute"] for item in listed["schedules"]] == list(
+            range(20))
+        assert {item["job_id"] for item in listed["schedules"]} == set(
+            job_ids[:20])
+        for item in listed["schedules"]:
+            assert set(item) == {
+                "job_id", "day_of_week", "hour", "minute", "timezone"}
+    finally:
+        scheduler.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_weekly_list_fails_closed_and_requires_visible_workflow(
+        tmp_path, monkeypatch):
+    owner = _user()
+    workflow = _weekly_workflow("wf-weekly-list-unavailable")
+    _wire_weekly_workflow(monkeypatch, workflow)
+    scheduler = _make_scheduler(tmp_path / "weekly-list-unavailable.db", monkeypatch)
+    _wire_endpoints(monkeypatch, scheduler)
+    try:
+        await _post_weekly(workflow, owner)
+
+        def unavailable():
+            raise endpoints.SchedulerStoreUnavailable(
+                "scheduler store unavailable")
+
+        monkeypatch.setattr(
+            scheduler_module, "require_scheduler_store_ready", unavailable)
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.list_workflow_weekly_schedules(
+                workflow["id"], owner, None)
+        assert exc.value.status_code == 503
+        assert exc.value.detail == "Scheduler store unavailable"
+
+        monkeypatch.setattr(
+            scheduler_module, "require_scheduler_store_ready", lambda: None)
+        monkeypatch.setattr(
+            endpoints, "_find_visible_workflow",
+            lambda workflow_id, user: None)
+        monkeypatch.setattr(
+            endpoints, "_load_template_definition",
+            lambda workflow_id, user=None, db=None: None)
+        with pytest.raises(HTTPException) as exc:
+            await endpoints.list_workflow_weekly_schedules(
+                workflow["id"], owner, None)
+        assert exc.value.status_code == 404
+    finally:
+        scheduler.shutdown()
+
+
 def _wire_history_db(monkeypatch, tmp_path):
     from contextlib import contextmanager
     from sqlalchemy import create_engine

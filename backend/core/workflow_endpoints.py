@@ -5384,6 +5384,31 @@ async def get_workflow_weekly_match(
             status_code=503, detail="Scheduler store unavailable") from exc
     return {"job_id": job_id}
 
+
+@router.get("/workflows/{workflow_id}/schedule/weekly-list")
+async def list_workflow_weekly_schedules(
+    workflow_id: str,
+    user: User = Depends(require_permission(Permission.WORKFLOW_RUN)),
+    db: Optional[Session] = Depends(get_db),
+):
+    from ai.workflow_scheduler import ScheduleControlError, workflow_scheduler
+
+    workflow = _resolve_visible_workflow_for_schedule(
+        workflow_id, user, db)
+    if not workflow:
+        raise HTTPException(status_code=404, detail="Workflow not found")
+    try:
+        return workflow_scheduler.list_weekly_workflow_schedules(
+            workflow_id, _caller_frozen_scope(user))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ScheduleControlError as exc:
+        raise _schedule_control_http_error(exc) from exc
+    except SchedulerStoreUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="Scheduler store unavailable") from exc
+
+
 @router.get("/workflows/{workflow_id}/schedule/{job_id}")
 async def get_workflow_schedule_state(
     workflow_id: str,
