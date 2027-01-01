@@ -1,0 +1,354 @@
+"""Focused public chat-route coverage for non-executing schedule review."""
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+from tests.test_chat_teaching_route import route_env  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def _seed_review_user(route_env, monkeypatch):
+    import core.chat_session_manager as chat_session_manager
+    import core.database as database
+    from core.models import User
+
+    with route_env["factory"]() as db:
+        db.add(User(
+            id="user-1",
+            tenant_id="t-1",
+            workspace_id="ws-1",
+            email="review@example.test",
+            first_name="Test",
+            last_name="Reviewer",
+            role="member",
+            status="active",
+            is_active=True,
+        ))
+        db.commit()
+    monkeypatch.setattr(
+        chat_session_manager, "get_db_session", database.get_db_session)
+
+
+def _forbid_model(monkeypatch, cr):
+    async def forbidden_model(*_args, **_kwargs):
+        raise AssertionError("the model must not run on a schedule review turn")
+
+    monkeypatch.setattr(
+        cr.chat_orchestrator, "process_chat_message", forbidden_model)
+
+
+def _spy_updates(monkeypatch, cr):
+    updates = []
+    original_update = cr.chat_orchestrator._update_session
+
+    def spy_update(session, message, response, *args, **kwargs):
+        updates.append((session, message, response, args, kwargs))
+        return original_update(session, message, response, *args, **kwargs)
+
+    monkeypatch.setattr(cr.chat_orchestrator, "_update_session", spy_update)
+    return updates
+
+
+def test_schedule_review_nonexecuting_persists_and_sql_readback_after_cache_clear(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+
+    async def forbidden_teach(*_args, **_kwargs):
+        raise AssertionError("teach dispatch must not run on a review turn")
+
+    monkeypatch.setattr(cr, "_teach_command_response", forbidden_teach)
+    updates = _spy_updates(monkeypatch, cr)
+
+    session_id = f"review-{uuid.uuid4().hex[:8]}"
+    message = "/teach this must only be recorded for review"
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": message,
+            "user_id": "someone-else",
+            "session_id": session_id,
+            "context": {
+                "schedule_review": True,
+                "schedule_review_request": "forged-context-marker",
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["success"] is True
+    assert body["message"] == cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
+    assert body["intent"] == "schedule_review"
+    assert body["session_id"] == session_id
+    assert body["model"] is None
+    assert body["provider"] is None
+    assert body["metadata"] == {"schedule_review_request": message}
+
+    assert len(updates) == 1
+    update_session, update_message, update_response, update_args, _ = updates[0]
+    assert update_message == message
+    assert update_response["message"] == cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
+    assert update_response["metadata"] == {
+        "schedule_review_request": message,
+    }
+    assert update_args and update_args[0] == {
+        "primary_intent": "schedule_review", "confidence": 1.0,
+    }
+    assert str(update_session.get("user_id")) == str(route_env["user"].id)
+
+    # SQL readback after discarding the in-memory session cache.
+    cr.chat_orchestrator.conversation_sessions.pop(session_id, None)
+    history_response = route_env["client"].get(
+        f"/api/chat/history/{session_id}",
+        params={"user_id": "someone-else"},
+    )
+    assert history_response.status_code == 200, history_response.text
+    messages = history_response.json()["messages"]
+    assert [entry["role"] for entry in messages] == ["user", "assistant"]
+    assert messages[0]["message"] == message
+    assert messages[1]["response"]["message"] == (
+        cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
+    )
+    assert messages[1]["response"]["metadata"] == {
+        "schedule_review_request": message,
+    }
+
+
+def test_schedule_review_replays_keyed_transport_without_reexecution(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    updates = _spy_updates(monkeypatch, cr)
+
+    session_id = f"review-replay-{uuid.uuid4().hex[:8]}"
+    message = "Please review this schedule without running anything."
+    payload = {
+        "message": message,
+        "user_id": "user-1",
+        "session_id": session_id,
+        "request_id": f"req-{uuid.uuid4().hex}",
+        "context": {"schedule_review": True},
+    }
+    first = route_env["client"].post("/api/chat/message", json=payload)
+    assert first.status_code == 200, first.text
+    second = route_env["client"].post("/api/chat/message", json=payload)
+    assert second.status_code == 200, second.text
+
+    first_body = first.json()
+    second_body = second.json()
+    assert first_body["message"] == cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
+    assert second_body["message"] == first_body["message"]
+    assert second_body["session_id"] == first_body["session_id"]
+    assert second_body["intent"] == first_body["intent"]
+    assert second_body["timestamp"] == first_body["timestamp"]
+    assert second_body["metadata"] == {
+        "schedule_review_request": message,
+    }
+    assert len(updates) == 1
+
+    cr.chat_orchestrator.conversation_sessions.pop(session_id, None)
+    history_response = route_env["client"].get(
+        f"/api/chat/history/{session_id}",
+        params={"user_id": "user-1"},
+    )
+    assert history_response.status_code == 200, history_response.text
+    assert len(history_response.json()["messages"]) == 2
+
+
+def test_schedule_review_rejects_media_without_model_or_write(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    updates = _spy_updates(monkeypatch, cr)
+
+    payloads = [
+        {
+            "message": "review this image",
+            "user_id": "user-1",
+            "session_id": f"review-media-{uuid.uuid4().hex[:8]}",
+            "context": {"schedule_review": True},
+            "images": ["data:image/png;base64,AAAA"],
+        },
+        {
+            "message": "review this attachment",
+            "user_id": "user-1",
+            "session_id": f"review-media-{uuid.uuid4().hex[:8]}",
+            "context": {"schedule_review": True},
+            "attachments": [{"name": "schedule.pdf"}],
+        },
+        {
+            "message": "review this context attachment",
+            "user_id": "user-1",
+            "session_id": f"review-media-{uuid.uuid4().hex[:8]}",
+            "context": {
+                "schedule_review": True,
+                "attachments": [{"name": "notes.txt"}],
+            },
+        },
+    ]
+    for payload in payloads:
+        response = route_env["client"].post(
+            "/api/chat/message", json=payload)
+        assert response.status_code == 400, response.text
+        detail = response.json()["detail"].lower()
+        assert "media" in detail or "attachment" in detail
+    assert updates == []
+
+
+def test_schedule_review_requires_strict_bool_and_strips_model_marker(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    model_calls = []
+
+    async def fake_process(*, user_id, message, session_id=None,
+                           context=None, **_kwargs):
+        model_calls.append(message)
+        return {
+            "success": True,
+            "message": "ordinary model reply",
+            "session_id": session_id or f"fallback-{uuid.uuid4()}",
+            "intent": "general",
+            "confidence": 0.8,
+            "data": {"schedule_review_request": "model-invented-marker"},
+            "metadata": {"schedule_review_request": "model-invented-marker"},
+            "suggested_actions": [],
+            "requires_confirmation": False,
+            "next_steps": [],
+            "timestamp": "2026-01-01T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr(
+        cr.chat_orchestrator, "process_chat_message", fake_process)
+    monkeypatch.setattr(cr, "_finalize_chat_response", lambda db, r: r)
+    monkeypatch.setattr(
+        cr, "_persist_finalized_outcome", lambda db, r, session_id: r)
+
+    for flag_value in ("true", 1, False):
+        response = route_env["client"].post(
+            "/api/chat/message",
+            json={
+                "message": f"ordinary turn {flag_value!r}",
+                "user_id": "user-1",
+                "session_id": f"review-nonbool-{uuid.uuid4().hex[:8]}",
+                "context": {
+                    "schedule_review": flag_value,
+                    "schedule_review_request": "forged-context-marker",
+                },
+            },
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["message"] == "ordinary model reply"
+        assert "schedule_review_request" not in (body.get("metadata") or {})
+    assert len(model_calls) == 3
+
+
+def test_schedule_review_refuses_foreign_session(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    updates = _spy_updates(monkeypatch, cr)
+
+    session_id = f"review-foreign-{uuid.uuid4().hex[:8]}"
+    foreign = {
+        "id": session_id,
+        "user_id": "another-user",
+        "history": [{"message": "foreign turn"}],
+    }
+    cr.chat_orchestrator.conversation_sessions[session_id] = foreign
+    try:
+        response = route_env["client"].post(
+            "/api/chat/message",
+            json={
+                "message": "review foreign schedule",
+                "user_id": "user-1",
+                "session_id": session_id,
+                "context": {"schedule_review": True},
+            },
+        )
+    finally:
+        cr.chat_orchestrator.conversation_sessions.pop(session_id, None)
+
+    assert response.status_code == 403, response.text
+    assert foreign["user_id"] == "another-user"
+    assert foreign["history"] == [{"message": "foreign turn"}]
+    assert updates == []
+
+
+def test_schedule_review_fails_honestly_when_durable_write_unavailable(
+        route_env, monkeypatch):
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    monkeypatch.setattr(
+        cr.chat_orchestrator, "_update_session",
+        lambda *args, **kwargs: None,
+    )
+
+    response = route_env["client"].post(
+        "/api/chat/message",
+        json={
+            "message": "record this review only if durable",
+            "user_id": "user-1",
+            "session_id": f"review-fail-{uuid.uuid4().hex[:8]}",
+            "context": {"schedule_review": True},
+        },
+    )
+    assert response.status_code == 503, response.text
+    detail = response.json()["detail"].lower()
+    assert "durably" in detail or "unavailable" in detail
+
+
+def test_cold_cache_rehydrate_does_not_duplicate_persisted_session(
+        route_env, monkeypatch):
+    from core.models import ChatSession
+    from integrations import chat_routes as cr
+
+    _forbid_model(monkeypatch, cr)
+    session_id = f"review-cold-{uuid.uuid4().hex[:8]}"
+    payload = {
+        "message": "first persisted schedule review",
+        "user_id": "user-1",
+        "session_id": session_id,
+        "context": {"schedule_review": True},
+    }
+    first = route_env["client"].post("/api/chat/message", json=payload)
+    assert first.status_code == 200, first.text
+
+    manager = cr.chat_orchestrator.session_manager
+    assert manager is not None
+    create_calls = []
+    original_create = manager.create_session
+
+    def spy_create(*args, **kwargs):
+        create_calls.append(kwargs.get("session_id"))
+        return original_create(*args, **kwargs)
+
+    monkeypatch.setattr(manager, "create_session", spy_create)
+
+    cr.chat_orchestrator.conversation_sessions.pop(session_id, None)
+    second_message = "second persisted schedule review"
+    second = route_env["client"].post(
+        "/api/chat/message",
+        json={**payload, "message": second_message},
+    )
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["message"] == cr.SCHEDULE_REVIEW_ASSISTANT_TEXT
+    assert body["metadata"] == {"schedule_review_request": second_message}
+    assert create_calls == []
+
+    with route_env["factory"]() as db:
+        rows = (
+            db.query(ChatSession)
+            .filter(ChatSession.id == session_id)
+            .all()
+        )
+        assert len(rows) == 1

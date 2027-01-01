@@ -16,7 +16,11 @@ from pydantic import BaseModel, Field
 
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 
-from integrations.chat_orchestrator import ChatOrchestrator
+from integrations.chat_orchestrator import (
+    ChatOrchestrator,
+    SCHEDULE_REVIEW_ASSISTANT_TEXT,
+    SCHEDULE_REVIEW_INTENT,
+)
 from core.auth import get_current_user
 from core.chat_fork_write_service import (
     fork_chat_session as _fork_chat_session_decision,
@@ -417,6 +421,122 @@ def _normalize_request_attachments(request: "ChatMessageRequest") -> None:
             )
         return
     request.context = {**context, "attachments": attachments}
+
+
+def _strip_untrusted_schedule_review_marker(response: Any) -> Any:
+    """Remove a review marker unless produced by the trusted internal path.
+
+    Schedule-review responses are returned directly by that branch, so the
+    ordinary model-reply path must never relay a marker copied from request
+    context or invented by a model.
+    """
+    if not isinstance(response, dict):
+        return response
+    for key in ("data", "metadata"):
+        container = response.get(key)
+        if isinstance(container, dict) and "schedule_review_request" in container:
+            cleaned = dict(container)
+            cleaned.pop("schedule_review_request", None)
+            response[key] = cleaned
+    return response
+
+
+async def _schedule_review_response(
+    *,
+    request: "ChatMessageRequest",
+    db: _Session,
+    current_user: User,
+    active_user_id: str,
+    session_id: Optional[str],
+) -> "ChatMessageResponse":
+    """Non-executing, review-only chat turn.
+
+    Uses the same durable ownership gate as chat reads, refuses media, and
+    records the prompt plus fixed neutral assistant text through the
+    orchestrator's explicit trusted review writer. Never dispatches teach,
+    training recall, workflows, or a model call.
+    """
+    import uuid as _uuid
+
+    context = request.context if isinstance(request.context, dict) else {}
+    resolved_session_id = session_id or str(_uuid.uuid4())
+
+    if session_id:
+        read_decision = _authorize_chat_read(session_id, current_user, db=db)
+        known_session = chat_orchestrator.conversation_sessions.get(session_id)
+        if known_session is not None:
+            if read_decision.get("source") == "no_durable_session":
+                if not _ensure_session_access(known_session, current_user):
+                    raise HTTPException(status_code=403, detail="Access denied")
+            else:
+                _sync_session_owner_from_read(
+                    known_session, current_user, read_decision
+                )
+
+    if _request_has_media_or_attachments(request):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Schedule review is a text-only review turn; media and "
+                "attachments are not supported."
+            ),
+        )
+
+    session_context = {
+        **context,
+        "agent_id": getattr(request, "agent_id", None) or context.get("agent_id"),
+    }
+    try:
+        session = chat_orchestrator._get_or_create_session(
+            active_user_id, resolved_session_id, session_context
+        )
+        if isinstance(session, dict):
+            resolved_session_id = str(
+                session.get("id")
+                or session.get("session_id")
+                or resolved_session_id
+            )
+        durable_id = chat_orchestrator.record_schedule_review_turn(
+            session, request.message
+        )
+    except HTTPException:
+        raise
+    except Exception as record_err:  # noqa: BLE001 — honest unavailability
+        logger.warning(
+            "Schedule review durable record failed for session %s: %s",
+            resolved_session_id, type(record_err).__name__,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Schedule review could not be confirmed as recorded durably; "
+                "the save outcome is uncertain, so check chat history before "
+                "retrying."
+            ),
+        ) from record_err
+
+    if not durable_id:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Schedule review could not be confirmed as recorded durably; "
+                "the save outcome is uncertain, so check chat history before "
+                "retrying."
+            ),
+        )
+
+    return ChatMessageResponse(
+        success=True,
+        message=SCHEDULE_REVIEW_ASSISTANT_TEXT,
+        session_id=resolved_session_id,
+        intent=SCHEDULE_REVIEW_INTENT,
+        confidence=1.0,
+        suggested_actions=[],
+        requires_confirmation=False,
+        next_steps=[],
+        timestamp=datetime.utcnow().isoformat(),
+        metadata={"schedule_review_request": request.message},
+    )
 
 
 def _request_has_media_or_attachments(request: "ChatMessageRequest") -> bool:
@@ -1015,10 +1135,19 @@ async def get_chat_history(
                                    "model", "provider"):
                             if _meta.get(_k) is not None:
                                 _entry[_k] = _meta[_k]
+                    _assistant_response_meta: Dict[str, Any] = {}
                     if row.role == "assistant" and _meta.get("document_sources"):
-                        _entry["response"]["metadata"] = {
-                            "document_sources": _meta["document_sources"],
-                        }
+                        _assistant_response_meta["document_sources"] = (
+                            _meta["document_sources"]
+                        )
+                    if (row.role == "assistant"
+                            and isinstance(
+                                _meta.get("schedule_review_request"), str)):
+                        _assistant_response_meta["schedule_review_request"] = (
+                            _meta["schedule_review_request"]
+                        )
+                    if _assistant_response_meta:
+                        _entry["response"]["metadata"] = _assistant_response_meta
                     # Surface the persisted chain-of-thought so reloading a
                     # session re-renders the "Reasoning Process" drawer (the
                     # trace route only covers agent-tool steps, not CoT).
@@ -2385,6 +2514,21 @@ async def send_chat_message(
                         status_code=500,
                         detail={"error": "idempotent_replay_unavailable",
                                 "request_id": str(_req_id)})
+                _replay_ctx = (
+                    request.context if isinstance(request.context, dict) else {}
+                )
+                if (
+                    _replay_ctx.get("schedule_review") is True
+                    and _stored.get("success") is True
+                    and _stored.get("intent") == SCHEDULE_REVIEW_INTENT
+                    and not _request_has_media_or_attachments(request)
+                ):
+                    _stored = {
+                        **_stored,
+                        "metadata": {
+                            "schedule_review_request": request.message,
+                        },
+                    }
                 try:
                     from core.invocation_events import (
                         record as _record_event,
@@ -2436,6 +2580,24 @@ async def send_chat_message(
                                       "a different payload; mint a new ID "
                                       "for a new turn."})
             _treq = (_record, _tenant)
+
+        # Explicit review-only turn: strict boolean opt-in from request
+        # context, handled before teach/recall/model dispatch with no workflow
+        # execution and no LLM call.
+        _schedule_review_ctx = (
+            request.context if isinstance(request.context, dict) else None
+        )
+        if (_schedule_review_ctx is not None
+                and _schedule_review_ctx.get("schedule_review") is True):
+            _review_response = await _schedule_review_response(
+                request=request,
+                db=db,
+                current_user=current_user,
+                active_user_id=active_user_id,
+                session_id=session_id,
+            )
+            _complete_transport_request(db, _treq, _review_response)
+            return _review_response
 
         # Parse optional x-atom-* routing override headers.
         try:
@@ -2692,6 +2854,7 @@ async def send_chat_message(
                 routing_overrides=routing_overrides or None,
                 images=_images,
             )
+            response = _strip_untrusted_schedule_review_marker(response)
 
             # Riding the reply, not replacing it: a detected cue attaches the
             # confirm-first lesson card to whichever leg answered (LLM reply,

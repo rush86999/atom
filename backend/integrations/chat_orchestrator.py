@@ -89,6 +89,21 @@ def _presentation_record_from_meta(
 
 logger = logging.getLogger(__name__)
 
+SCHEDULE_REVIEW_INTENT = "schedule_review"
+SCHEDULE_REVIEW_ASSISTANT_TEXT = (
+    "Review request recorded. No workflow was executed."
+)
+
+
+class _TrustedScheduleReviewResponse(dict):
+    """Marker carrier for responses authored by the internal review writer.
+
+    Plain dicts built from request context or model output are deliberately
+    NOT instances of this class, so ``_update_session`` can persist the typed
+    ``schedule_review_request`` marker only from the explicit trusted path.
+    """
+
+
 _EMAIL_ADDRESS_RE = re.compile(
     r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 
@@ -40129,6 +40144,7 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         # exist from a previous app run — load them back so the LLM sees the
         # full conversation, not just the turns after this restart.
         self._hydrate_session_history(session_id, self.conversation_sessions[session_id])
+        _persisted = None
         try:
             _persisted = self.session_manager.get_session(session_id) if self.session_manager else None
             _metadata = (_persisted or {}).get("metadata") or {}
@@ -40141,19 +40157,28 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                 self.conversation_sessions[session_id][
                     "_pending_teaching_clarification"] = _teaching_pending
         except Exception:
-            pass
+            _persisted = None
         # Persist the session row so it survives restarts and appears in the
-        # session list sidebar.
-        try:
-            if self.session_manager:
-                self.session_manager.create_session(
-                    user_id=str(user_id),
-                    session_id=session_id,
-                    channel_id=channel_id,
-                    thread_id=thread_id,
-                )
-        except Exception as e:
-            logger.debug(f"Could not persist ChatSession row (non-fatal): {e}")
+        # session list sidebar. A cold-cache session that was hydrated from an
+        # existing durable row must not be inserted again (that raises a SQL
+        # UNIQUE violation and falls back to the legacy file store): confirm
+        # the row idempotently instead. Brand-new sessions keep the direct
+        # create path so file-store persistence is unchanged.
+        if _persisted:
+            self._ensure_session_row(
+                session_id, self.conversation_sessions[session_id],
+                channel_id, thread_id)
+        else:
+            try:
+                if self.session_manager:
+                    self.session_manager.create_session(
+                        user_id=str(user_id),
+                        session_id=session_id,
+                        channel_id=channel_id,
+                        thread_id=thread_id,
+                    )
+            except Exception as e:
+                logger.debug(f"Could not persist ChatSession row (non-fatal): {e}")
         return self.conversation_sessions[session_id]
 
     def _ensure_session_row(
@@ -40189,7 +40214,60 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
         except Exception as e:
             logger.debug(f"ChatSession row backfill skipped for {session_id}: {e}")
 
+    def record_schedule_review_turn(
+        self, session: Dict, message: str
+    ) -> Optional[str]:
+        """Explicit internal, non-executing schedule-review transcript writer.
+
+        This is the only producer of the typed ``schedule_review_request``
+        marker. It records the user prompt and fixed neutral assistant text
+        through ``_update_session`` and returns the durable assistant-row id,
+        or ``None`` when the durable write did not land.
+        """
+        response = _TrustedScheduleReviewResponse({
+            "success": True,
+            "message": SCHEDULE_REVIEW_ASSISTANT_TEXT,
+            "intent": SCHEDULE_REVIEW_INTENT,
+            "confidence": 1.0,
+            "data": {"schedule_review_request": message},
+            "metadata": {"schedule_review_request": message},
+            "suggested_actions": [],
+            "requires_confirmation": False,
+            "next_steps": [],
+        })
+        durable_id = self._update_session(
+            session,
+            message,
+            response,
+            {"primary_intent": SCHEDULE_REVIEW_INTENT, "confidence": 1.0},
+        )
+        if not durable_id:
+            try:
+                history = session.get("history") if isinstance(session, dict) else None
+                if history and history[-1].get("response") is response:
+                    history.pop()
+            except Exception:
+                pass
+            return None
+        return durable_id
+
     def _update_session(self, session: Dict, message: str, response, intent: Dict):
+        _trusted_schedule_review = (
+            isinstance(response, _TrustedScheduleReviewResponse)
+            and isinstance(response.get("metadata"), dict)
+            and isinstance(response["metadata"].get("schedule_review_request"), str)
+            and response["metadata"].get("schedule_review_request") == message
+        )
+        if isinstance(response, dict) and not _trusted_schedule_review:
+            # An arbitrary model reply / request-context echo must never emit
+            # the review marker, in memory or in durable SQL metadata.
+            for _marker_container_key in ("data", "metadata"):
+                _marker_container = response.get(_marker_container_key)
+                if (isinstance(_marker_container, dict)
+                        and "schedule_review_request" in _marker_container):
+                    _clean_container = dict(_marker_container)
+                    _clean_container.pop("schedule_review_request", None)
+                    response[_marker_container_key] = _clean_container
         # TURN-DECISION SHADOW (2026-09-30 consolidation, directive
         # step 2): one structured decision per turn, composed from the
         # same gates that routed it — recorded for evaluation; NOTHING
@@ -40365,6 +40443,8 @@ When users ask to fetch live data (like CRM leads), acknowledge that the integra
                         _asst_msg_id = str(_uuid_msg.uuid4())
                         _msg_meta: Dict[str, Any] = {}
                         _msg_meta["assistant_message_id"] = _asst_msg_id
+                        if _trusted_schedule_review:
+                            _msg_meta["schedule_review_request"] = message
                         if document_sources:
                             _msg_meta["document_sources"] = document_sources
                         _turn_execution_id = (
