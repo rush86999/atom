@@ -64,6 +64,12 @@ Endpoints are exposed under the `/api/v1/office` prefix:
 
 ## How It Works: Co-Editing Sync
 
+1. Atom checks access to the active Canvas and its bound file.
+2. Atom writes the file, reads back its structured contents and attempts
+   to save the Canvas snapshot.
+3. Preview and update delivery are best-effort. If a response is
+   unsuccessful after a write, inspect the file and Canvas before retrying.
+
 ```mermaid
 sequenceDiagram
     User->>Canvas UI: Edit a document, sheet, or slide
