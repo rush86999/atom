@@ -109,6 +109,19 @@ const optionalHistoryString = (value: unknown): string | undefined =>
 const readScheduleReviewRequest = (value: unknown): string | undefined =>
     typeof value === "string" && scheduleRequest(value) ? value : undefined;
 
+const SCHEDULE_REVIEW_MESSAGE_ID_RE =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The optional review link key is trusted only as a UUID and only alongside
+ * a valid schedule_review_request in the same metadata payload. */
+const readScheduleReviewMessageId = (
+    value: unknown,
+    hasValidRequest: boolean,
+): string | undefined =>
+    hasValidRequest && typeof value === "string" && SCHEDULE_REVIEW_MESSAGE_ID_RE.test(value)
+        ? value
+        : undefined;
+
 const responseFailureType = (response: any): string | undefined =>
     optionalHistoryString(response?.error_code)
     || optionalHistoryString(response?.failure_reason)
@@ -136,23 +149,35 @@ const resolvedAssistant = (messages: TurnBoundMessage[], execution: string) =>
     messages.find(m => m.type === "assistant" && m.executionId === execution
         && m.id !== streamBubbleId(execution));
 
-const mergeSavedAssistant = (saved: TurnBoundMessage, live: TurnBoundMessage): TurnBoundMessage => ({
-    ...saved,
-    // The durable saved answer wins over a differing live/HTTP body so the
-    // panel matches what a reload reads from history.
-    ...(live.authoritative ? { authoritative: true } : {}),
-    actions: saved.actions?.length ? saved.actions : live.actions,
-    model: live.model ?? saved.model,
-    provider: live.provider ?? saved.provider,
-    memoryContext: live.memoryContext ?? saved.memoryContext,
-    workbookResult: live.workbookResult ?? saved.workbookResult,
-    reasoning: live.reasoning ?? saved.reasoning,
-    teaching: live.teaching ?? saved.teaching,
-    outcome: live.outcome ?? saved.outcome,
-    documentSources: live.documentSources ?? saved.documentSources,
-    reasoningTrace: live.reasoningTrace ?? saved.reasoningTrace,
-    scheduleReviewRequest: live.scheduleReviewRequest ?? saved.scheduleReviewRequest,
-});
+const mergeSavedAssistant = (saved: TurnBoundMessage, live: TurnBoundMessage): TurnBoundMessage => {
+    const scheduleReviewRequest = live.scheduleReviewRequest ?? saved.scheduleReviewRequest;
+    const scheduleReviewMessageId = scheduleReviewRequest
+        ? (live.scheduleReviewRequest === scheduleReviewRequest
+            ? live.scheduleReviewMessageId
+                ?? (saved.scheduleReviewRequest === scheduleReviewRequest
+                    ? saved.scheduleReviewMessageId
+                    : undefined)
+            : saved.scheduleReviewMessageId)
+        : undefined;
+    return {
+        ...saved,
+        // The durable saved answer wins over a differing live/HTTP body so the
+        // panel matches what a reload reads from history.
+        ...(live.authoritative ? { authoritative: true } : {}),
+        actions: saved.actions?.length ? saved.actions : live.actions,
+        model: live.model ?? saved.model,
+        provider: live.provider ?? saved.provider,
+        memoryContext: live.memoryContext ?? saved.memoryContext,
+        workbookResult: live.workbookResult ?? saved.workbookResult,
+        reasoning: live.reasoning ?? saved.reasoning,
+        teaching: live.teaching ?? saved.teaching,
+        outcome: live.outcome ?? saved.outcome,
+        documentSources: live.documentSources ?? saved.documentSources,
+        reasoningTrace: live.reasoningTrace ?? saved.reasoningTrace,
+        scheduleReviewRequest,
+        ...(scheduleReviewMessageId ? { scheduleReviewMessageId } : {}),
+    };
+};
 
 export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, onSessionCreated }: UseChatInterfaceProps) => {
     const [input, setInput] = useState("");
@@ -216,6 +241,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
     const _awaitingAuthoritativeRef = useRef(false);
     // Per-send generation so an old request's finally cannot unlock a newer turn.
     const _sendSeqRef = useRef(0);
+    // Monotonic counter for genuine conversation switches. A regenerate
+    // started in a previous conversation must not restore its exchange or
+    // warn after the switch.
+    const _sessionSwitchSeqRef = useRef(0);
     // Session id this panel itself announced (stream adoption or HTTP result).
     // Its echo back through the sessionId prop is adoption, not a session switch.
     const _announcedSessionRef = useRef<string | null>(null);
@@ -414,6 +443,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                             : readScheduleReviewRequest(
                                 responseObject.metadata?.schedule_review_request,
                             );
+                        const assistantScheduleReviewMessageId = readScheduleReviewMessageId(
+                            responseObject.metadata?.schedule_review_message_id,
+                            !!assistantScheduleReviewRequest,
+                        );
 
                         if (assistantContent && typeof assistantContent === 'string') {
                             const historyReasoningStep = reasoningTextToStep(historyItem.reasoning);
@@ -433,6 +466,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 ...(persistedProvider ? { provider: persistedProvider } : {}),
                                 ...(assistantDocumentSources.length ? { documentSources: assistantDocumentSources } : {}),
                                 ...(assistantScheduleReviewRequest ? { scheduleReviewRequest: assistantScheduleReviewRequest } : {}),
+                                ...(assistantScheduleReviewMessageId ? { scheduleReviewMessageId: assistantScheduleReviewMessageId } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });
                         } else if (assistantContent && typeof assistantContent === 'object' && assistantContent.message) {
@@ -452,6 +486,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                                 ...(persistedProvider ? { provider: persistedProvider } : {}),
                                 ...(assistantDocumentSources.length ? { documentSources: assistantDocumentSources } : {}),
                                 ...(assistantScheduleReviewRequest ? { scheduleReviewRequest: assistantScheduleReviewRequest } : {}),
+                                ...(assistantScheduleReviewMessageId ? { scheduleReviewMessageId: assistantScheduleReviewMessageId } : {}),
                                 ...(historyReasoningStep ? { reasoningTrace: [historyReasoningStep] } : {}),
                             });
                         }
@@ -1003,6 +1038,10 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 const scheduleReviewRequest = options?.allowScheduleReview !== false
                     ? readScheduleReviewRequest(data.metadata?.schedule_review_request)
                     : undefined;
+                const scheduleReviewMessageId = readScheduleReviewMessageId(
+                    data.metadata?.schedule_review_message_id,
+                    !!scheduleReviewRequest,
+                );
                 const partialOutcome = explicitPartialOutcome(data.outcome);
                 const executionId = optionalHistoryString(data.execution_id);
                 const agentMsg: TurnBoundMessage = {
@@ -1023,6 +1062,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                     ...(executionId ? { executionId } : {}),
                     ...(documentSources.length ? { documentSources } : {}),
                     ...(scheduleReviewRequest ? { scheduleReviewRequest } : {}),
+                    ...(scheduleReviewMessageId ? { scheduleReviewMessageId } : {}),
                     // Train-from-chat: the backend attaches `teaching` to the
                     // turn (a /teach confirmation, or a detected directive
                     // awaiting one-click confirmation). Rendered inline by
@@ -1065,6 +1105,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                         ...(agentMsg.outcome ? { outcome: agentMsg.outcome } : {}),
                         ...(agentMsg.documentSources ? { documentSources: agentMsg.documentSources } : {}),
                         ...(scheduleReviewRequest ? { scheduleReviewRequest } : {}),
+                        ...(scheduleReviewMessageId ? { scheduleReviewMessageId } : {}),
                         ...(reasoningTrace.length ? { reasoningTrace } : {}),
                         // The HTTP response is the authoritative result: the
                         // streamed draft is no longer pending.
@@ -1187,6 +1228,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         while (userIdx >= 0 && messages[userIdx].type !== 'user') userIdx -= 1;
         if (userIdx < 0) return;
         const originalPrompt = messages[userIdx].content;
+        const switchSeq = _sessionSwitchSeqRef.current;
 
         // Record an implicit negative signal for the response being regenerated
         // (the user asked for a different answer = the previous one wasn't good).
@@ -1203,6 +1245,9 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         } catch {
             // Non-fatal — the regenerate still proceeds.
         }
+        // A genuine switch during the feedback call means this exchange is no
+        // longer on screen; do not mutate or re-send into the new conversation.
+        if (_sessionSwitchSeqRef.current !== switchSeq) return;
 
         // Remove everything from the user message onward (the old exchange)
         // and re-send the original prompt to get a fresh response. Save the
@@ -1214,6 +1259,9 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         // so the user doesn't lose their conversation.
         const ok = await handleSend(originalPrompt, undefined, { allowScheduleReview: false });
         if (!ok) {
+            // The switch also aborted the POST: its failure belongs to the old
+            // conversation, so never restore stale messages or warn here.
+            if (_sessionSwitchSeqRef.current !== switchSeq) return;
             setMessages(originalMessages);
             toast({
                 title: "Regenerate failed",
@@ -1341,6 +1389,7 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
 
         // Genuine session switch (or initial mount): an in-flight turn from the
         // previous conversation must not append to the newly selected one.
+        _sessionSwitchSeqRef.current += 1;
         _sendSeqRef.current += 1;
         _awaitingAuthoritativeRef.current = false;
         if (processingTimeoutRef.current) {
@@ -1378,38 +1427,41 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
                 }
             ]);
             setSessionTitle("New Chat");
-            // Chatting WITH a hire: greet as that employee, not the generic
-            // platform assistant. Falls back to the generic welcome if the
-            // agent can't be fetched.
-            if (initialAgentId) {
-                let cancelled = false;
-                import('../../lib/api-client').then(({ apiClient }) => {
-                    apiClient.get(`/api/agents/${initialAgentId}`, {
-                        timeout: 5000,
-                        // @ts-ignore
-                        retry: false
-                    })
-                        .then((resp: any) => {
-                            if (cancelled) return;
-                            const a = resp?.data?.data ?? resp?.data;
-                            const name = a?.display_name || a?.name;
-                            if (!name) return;
-                            const role = a?.category ? `${a.category} ` : "";
-                            setMessages([
-                                {
-                                    id: "welcome",
-                                    type: "assistant",
-                                    content: `Hello! I'm ${name}, your ${role}hire. How can I help you today?`,
-                                    timestamp: new Date(),
-                                }
-                            ]);
-                        })
-                        .catch(() => { /* keep generic welcome */ });
-                });
-                return () => { cancelled = true; };
-            }
         }
     }, [sessionId, initialAgentId, loadSessionHistory]);
+
+    // Chatting WITH a hire: greet as that employee, not the generic platform
+    // assistant. Kept in its own effect so StrictMode's mount → cleanup →
+    // replay cancels the first fetch and still issues the second, without
+    // bypassing the session-switch guard above.
+    useEffect(() => {
+        if (resolveSession(sessionId) || !initialAgentId) return;
+        let cancelled = false;
+        import('../../lib/api-client').then(({ apiClient }) => {
+            apiClient.get(`/api/agents/${initialAgentId}`, {
+                timeout: 5000,
+                // @ts-ignore
+                retry: false
+            })
+                .then((resp: any) => {
+                    if (cancelled) return;
+                    const a = resp?.data?.data ?? resp?.data;
+                    const name = a?.display_name || a?.name;
+                    if (!name) return;
+                    const role = a?.category ? `${a.category} ` : "";
+                    setMessages([
+                        {
+                            id: "welcome",
+                            type: "assistant",
+                            content: `Hello! I'm ${name}, your ${role}hire. How can I help you today?`,
+                            timestamp: new Date(),
+                        }
+                    ]);
+                })
+                .catch(() => { /* keep generic welcome */ });
+        });
+        return () => { cancelled = true; };
+    }, [sessionId, initialAgentId]);
 
     const loadSessionHistoryRef = useRef<((sid: string) => Promise<void>) | null>(null);
     const toastRef = useRef(toast);

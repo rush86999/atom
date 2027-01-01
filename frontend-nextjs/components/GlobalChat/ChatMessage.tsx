@@ -102,6 +102,8 @@ export interface ChatMessageData {
     documentSources?: DocumentSource[];
     /** Explicit local schedule request for this turn only. */
     scheduleReviewRequest?: string;
+    /** Trusted assistant row UUID linking this review to a persisted schedule. */
+    scheduleReviewMessageId?: string;
 }
 
 export interface ReasoningStep {
@@ -337,7 +339,10 @@ export function ChatMessage({ message, onActionClick, onFeedback, onRegenerate, 
                         )}
 
                         {!isUser && message.scheduleReviewRequest && (
-                            <ScheduleReview request={message.scheduleReviewRequest} />
+                            <ScheduleReview
+                                request={message.scheduleReviewRequest}
+                                messageId={message.scheduleReviewMessageId}
+                            />
                         )}
                     </CardContent>
 

@@ -2528,3 +2528,263 @@ describe("ScheduleReview existing schedules list", () => {
     expect(mockPost).not.toHaveBeenCalled();
   });
 });
+
+describe("ScheduleReview linked message", () => {
+  const MESSAGE_ID = "assistant/row uuid 1";
+  const ENCODED_MESSAGE_ID = encodeURIComponent(MESSAGE_ID);
+  const LINK_URL = `/api/v1/workflows/schedule-reviews/${ENCODED_MESSAGE_ID}`;
+  const linkedJob = {
+    workflow_id: invoiceChaser.id,
+    job_id: "job/linked 1",
+    state: "paused" as const,
+    next_run_time: null,
+  };
+  const linkedPayload = {
+    workflow_id: invoiceChaser.id,
+    job_id: linkedJob.job_id,
+    day_of_week: 4,
+    hour: 16,
+    minute: 30,
+    timezone: "Europe/London",
+  };
+  const LINKED_JOB_URL = `/api/v1/workflows/workflows/${invoiceChaser.id}/schedule/job%2Flinked%201`;
+  const notFound = () =>
+    Object.assign(new Error("not found"), { response: { status: 404 } });
+
+  test("opens a valid linked review, restores workflow and time, and verifies the exact job without writing", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap(linkedPayload))
+      .mockResolvedValueOnce(wrap([weeklyReport, invoiceChaser]))
+      .mockResolvedValueOnce(wrap(linkedJob));
+
+    render(<ScheduleReview request={REQUEST} messageId={MESSAGE_ID} />);
+    expect(mockGet).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(mockGet).toHaveBeenNthCalledWith(
+      1,
+      LINK_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockGet).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/workflows/workflows",
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockGet).toHaveBeenNthCalledWith(
+      3,
+      LINKED_JOB_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockGet.mock.calls.map(([url]) => url)).not.toContain(LOOKUP_URL);
+    expect(screen.getByTestId("schedule-review-status").textContent).toContain(
+      "Invoice Chaser",
+    );
+    expect(screen.getByTestId("schedule-review-status").textContent).toContain(
+      "Every Friday at 4:30 PM (Europe/London)",
+    );
+    expect(screen.getByTestId("schedule-job-id").textContent).toBe(linkedJob.job_id);
+    expect(screen.getByRole("button", { name: /resume schedule/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /check status/i })).toBeTruthy();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("treats 404 as unlinked manual review and sends the message id only on confirm", async () => {
+    mockGet
+      .mockRejectedValueOnce(notFound())
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap(activeJob))
+      .mockResolvedValueOnce(wrap(pausedJob));
+    mockPost
+      .mockResolvedValueOnce(wrap({ success: true, job_id: activeJob.job_id }))
+      .mockResolvedValueOnce(wrap({ success: true }));
+
+    render(<ScheduleReview request={REQUEST} messageId={MESSAGE_ID} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    expect(mockGet).toHaveBeenNthCalledWith(
+      1,
+      LINK_URL,
+      expect.objectContaining({ retry: false }),
+    );
+    expect(mockGet).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/workflows/workflows",
+      expect.objectContaining({ retry: false }),
+    );
+    expect(select.value).toBe("");
+
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+    expect(mockPost).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
+
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost.mock.calls[0][1]).toMatchObject({
+      schedule_review_message_id: MESSAGE_ID,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /pause schedule/i }));
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    expect(mockPost).toHaveBeenNthCalledWith(
+      2,
+      `${JOB_BASE}/pause`,
+      undefined,
+      expect.objectContaining({ retry: false }),
+    );
+  });
+
+  test("omits schedule_review_message_id from a confirm POST without a message id", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap(activeJob));
+    mockPost.mockResolvedValueOnce(wrap({ success: true, job_id: activeJob.job_id }));
+
+    render(<ScheduleReview request={REQUEST} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
+
+    expect(await screen.findByText("Active")).toBeTruthy();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost.mock.calls[0][1]).not.toHaveProperty("schedule_review_message_id");
+    expect(mockGet.mock.calls.map(([url]) => url)).not.toContain(LINK_URL);
+  });
+
+  test("fails closed on a malformed linked lookup and retries only on demand", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap({ ...linkedPayload, day_of_week: "Friday" }))
+      .mockResolvedValueOnce(wrap(linkedPayload))
+      .mockResolvedValueOnce(wrap([invoiceChaser]))
+      .mockResolvedValueOnce(wrap(linkedJob));
+
+    render(<ScheduleReview request={REQUEST} messageId={MESSAGE_ID} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+
+    expect(await screen.findByText(/reply could not be read/i)).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Workflow")).toBeNull();
+    expect(mockPost).not.toHaveBeenCalled();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockGet).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(4);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("fails closed on an unavailable linked lookup and offers retry", async () => {
+    mockGet.mockRejectedValueOnce(new Error("lookup offline"));
+
+    render(<ScheduleReview request={REQUEST} messageId={MESSAGE_ID} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+
+    expect(await screen.findByText(/Could not open the linked schedule review \(lookup offline\)/i))
+      .toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Workflow")).toBeNull();
+    expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("fails closed when the linked workflow is missing and offers retry", async () => {
+    mockGet
+      .mockResolvedValueOnce(wrap(linkedPayload))
+      .mockResolvedValueOnce(wrap([weeklyReport]));
+
+    render(<ScheduleReview request={REQUEST} messageId={MESSAGE_ID} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+
+    expect(await screen.findByText(/linked workflow was not found/i)).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText("Workflow")).toBeNull();
+    expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();
+    expect(screen.queryByText("Active")).toBeNull();
+    expect(screen.queryByText("Paused")).toBeNull();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("ignores stale linked results when the message id changes for an identical prompt", async () => {
+    const OTHER_ID = "assistant/row uuid 2";
+    const staleLookup = deferred<{ data: unknown }>();
+    const freshLookup = deferred<{ data: unknown }>();
+    mockGet
+      .mockReturnValueOnce(staleLookup.promise)
+      .mockReturnValueOnce(freshLookup.promise)
+      .mockResolvedValueOnce(wrap([invoiceChaser]))
+      .mockResolvedValueOnce(wrap(linkedJob));
+
+    const { rerender } = render(
+      <ScheduleReview request={REQUEST} messageId={MESSAGE_ID} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(1));
+
+    rerender(<ScheduleReview request={REQUEST} messageId={OTHER_ID} />);
+    expect(screen.getByRole("button", { name: /review schedule/i })).toBeTruthy();
+
+    staleLookup.resolve(wrap(linkedPayload));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Paused")).toBeNull();
+    expect(screen.queryByTestId("schedule-job-id")).toBeNull();
+    expect(mockPost).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
+    expect(mockGet).toHaveBeenNthCalledWith(
+      2,
+      `/api/v1/workflows/schedule-reviews/${encodeURIComponent(OTHER_ID)}`,
+      expect.objectContaining({ retry: false }),
+    );
+    freshLookup.resolve(wrap(linkedPayload));
+    expect(await screen.findByText("Paused")).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledTimes(4);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("shows a concise warning when a successful schedule POST reports review_link_unavailable", async () => {
+    mockGet
+      .mockRejectedValueOnce(notFound())
+      .mockResolvedValueOnce(wrap([weeklyReport]))
+      .mockResolvedValueOnce(wrap({ job_id: null }))
+      .mockResolvedValueOnce(wrap(activeJob))
+      .mockResolvedValueOnce(wrap(activeJob));
+    mockPost.mockResolvedValueOnce(
+      wrap({
+        success: true,
+        job_id: activeJob.job_id,
+        review_link_unavailable: true,
+      }),
+    );
+
+    render(<ScheduleReview request={REQUEST} messageId={MESSAGE_ID} />);
+    fireEvent.click(screen.getByRole("button", { name: /review schedule/i }));
+    const select = (await screen.findByLabelText("Workflow")) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: weeklyReport.id } });
+    await waitForConfirmEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm schedule/i }));
+
+    expect(await screen.findByText("Active")).toBeTruthy();
+    const warning = await screen.findByTestId("schedule-review-link-warning");
+    expect(warning.textContent).toMatch(/could not be linked/i);
+    expect(warning.textContent).not.toMatch(/failed|not created/i);
+    expect(warning.getAttribute("role")).toBe("status");
+    expect(mockPost).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /check status/i }));
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(5));
+    expect(screen.getByTestId("schedule-review-link-warning")).toBeTruthy();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+  });
+});

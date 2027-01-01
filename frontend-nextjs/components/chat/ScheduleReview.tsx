@@ -26,6 +26,10 @@ export interface ScheduleIntent {
 
 export interface ScheduleReviewProps {
   request: string;
+  /** Trusted assistant row UUID linking this review to a persisted schedule. */
+  messageId?: string;
+  /** Explicit wire-name alias for messageId. */
+  scheduleReviewMessageId?: string;
 }
 
 interface WorkflowOption {
@@ -76,6 +80,15 @@ type ExistingScheduleLookup = { kind: "none" } | { kind: "existing"; jobId: stri
 interface WeeklyListSchedule {
   job_id: string;
   day_of_week: number;
+  hour: number;
+  minute: number;
+  timezone: string;
+}
+
+interface LinkedReviewTarget {
+  workflowId: string;
+  jobId: string;
+  dayOfWeek: number;
   hour: number;
   minute: number;
   timezone: string;
@@ -769,6 +782,58 @@ function weeklyMatchPath(
   return `${workflowSchedulePath(workflowId)}/weekly-match?${params.toString()}`;
 }
 
+function reviewLinkPath(messageId: string): string {
+  return `/api/v1/workflows/schedule-reviews/${encodeURIComponent(messageId)}`;
+}
+
+function parseReviewLink(payload: unknown): LinkedReviewTarget | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const candidate = payload as Record<string, unknown>;
+  if (typeof candidate.workflow_id !== "string" || candidate.workflow_id.trim().length === 0) {
+    return null;
+  }
+  if (typeof candidate.job_id !== "string" || candidate.job_id.trim().length === 0) {
+    return null;
+  }
+  if (
+    typeof candidate.day_of_week !== "number" ||
+    !Number.isInteger(candidate.day_of_week) ||
+    candidate.day_of_week < 0 ||
+    candidate.day_of_week > 6
+  ) {
+    return null;
+  }
+  if (
+    typeof candidate.hour !== "number" ||
+    !Number.isInteger(candidate.hour) ||
+    candidate.hour < 0 ||
+    candidate.hour > 23
+  ) {
+    return null;
+  }
+  if (
+    typeof candidate.minute !== "number" ||
+    !Number.isInteger(candidate.minute) ||
+    candidate.minute < 0 ||
+    candidate.minute > 59
+  ) {
+    return null;
+  }
+  const timezone =
+    typeof candidate.timezone === "string"
+      ? canonicalizeIanaTimeZone(candidate.timezone)
+      : null;
+  if (!timezone) return null;
+  return {
+    workflowId: candidate.workflow_id,
+    jobId: candidate.job_id,
+    dayOfWeek: candidate.day_of_week,
+    hour: candidate.hour,
+    minute: candidate.minute,
+    timezone,
+  };
+}
+
 function weeklyListPath(workflowId: string): string {
   return `${workflowSchedulePath(workflowId)}/weekly-list`;
 }
@@ -950,6 +1015,11 @@ function readHistoryUnavailable(payload: unknown): boolean {
   return (payload as Record<string, unknown>).history_unavailable === true;
 }
 
+function readReviewLinkUnavailable(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+  return (payload as Record<string, unknown>).review_link_unavailable === true;
+}
+
 function parseJobVerification(
   payload: unknown,
   expectedWorkflowId: string,
@@ -1111,6 +1181,8 @@ const WORKFLOW_MATCHING_NOTE =
 
 const HISTORY_UNAVAILABLE_MESSAGE =
   "The schedule change succeeded, but its history may be incomplete because an audit entry could not be recorded.";
+const REVIEW_LINK_UNAVAILABLE_MESSAGE =
+  "The schedule was created, but it could not be linked to this chat message.";
 // A status GET can surface a gap left by an earlier operation. It must not
 // imply that the current review or any change made here succeeded.
 const RECOVERED_HISTORY_UNAVAILABLE_MESSAGE =
@@ -1172,15 +1244,25 @@ const PAUSED_BADGE_CLASS =
 /* Component                                                                  */
 /* -------------------------------------------------------------------------- */
 
-export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactElement | null {
+export function ScheduleReview({
+  request,
+  messageId,
+  scheduleReviewMessageId,
+}: ScheduleReviewProps): React.ReactElement | null {
   const intent = useMemo(() => scheduleRequest(request), [request]);
   const intentKey = intent
     ? `${intent.workflowName}\u0000${intent.dayOfWeek}\u0000${intent.hour}\u0000${intent.minute}\u0000${intent.timezone}`
     : "";
+  const rawMessageId = messageId ?? scheduleReviewMessageId;
+  const linkedMessageId =
+    typeof rawMessageId === "string" && rawMessageId.trim().length > 0 ? rawMessageId : undefined;
+  const resetKey = `${intentKey}\u0000${linkedMessageId ?? ""}`;
   const baseId = useId();
 
   const [phase, setPhase] = useState<"offer" | "review" | "scheduled">("offer");
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
+  const [linkStatus, setLinkStatus] = useState<"idle" | "loading" | "error">("idle");
+  const [linkError, setLinkError] = useState("");
 
   const [workflows, setWorkflows] = useState<WorkflowOption[]>([]);
   const [listStatus, setListStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -1223,6 +1305,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   // wording stays read-only while the warning persists for the same job.
   const [recoveredHistoryUnavailableJobKey, setRecoveredHistoryUnavailableJobKey] =
     useState<string | null>(null);
+  // Keyed to the created job so a review_link_unavailable warning never leaks
+  // to another job or appears for a failed write.
+  const [reviewLinkUnavailableJobKey, setReviewLinkUnavailableJobKey] =
+    useState<string | null>(null);
 
   // Synchronous locks prevent a rapid double click from issuing a duplicate GET
   // or (more importantly) a duplicate POST before React re-renders.
@@ -1246,6 +1332,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     busyRef.current = false;
     setPhase("offer");
     setBusyAction(null);
+    setLinkStatus("idle");
+    setLinkError("");
     setWorkflows([]);
     setListStatus("idle");
     setListError("");
@@ -1267,10 +1355,13 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setHistory({ status: "idle" });
     setHistoryUnavailableJobKey(null);
     setRecoveredHistoryUnavailableJobKey(null);
+    setReviewLinkUnavailableJobKey(null);
     lookupDelayRef.current = 0;
-    // intentKey captures every parsed field; `intent` itself is a new object.
+    // resetKey captures every parsed field and the linked message id; `intent`
+    // itself is a new object. A different message id resets even for the same
+    // prompt text so stale linked results can never apply.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [intentKey]);
+  }, [resetKey]);
 
   useEffect(() => {
     return () => {
@@ -1376,6 +1467,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
           setHistory({ status: "idle" });
           setHistoryUnavailableJobKey(null);
           setRecoveredHistoryUnavailableJobKey(null);
+          setReviewLinkUnavailableJobKey(null);
           busyRef.current = true;
           setBusyAction("verify");
           try {
@@ -1498,6 +1590,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
   const recoveredHistoryUnavailable =
     recoveredHistoryUnavailableJobKey !== null &&
     recoveredHistoryUnavailableJobKey === historyJobKey;
+  const reviewLinkUnavailable =
+    reviewLinkUnavailableJobKey !== null && reviewLinkUnavailableJobKey === historyJobKey;
 
   // Read-only job history for the scheduled job. The effect starts a GET only
   // while the Audit details expander is explicitly open; collapsing, changing
@@ -1578,7 +1672,18 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     ) {
       setRecoveredHistoryUnavailableJobKey(null);
     }
-  }, [historyJobKey, historyUnavailableJobKey, recoveredHistoryUnavailableJobKey]);
+    if (
+      reviewLinkUnavailableJobKey !== null &&
+      reviewLinkUnavailableJobKey !== historyJobKey
+    ) {
+      setReviewLinkUnavailableJobKey(null);
+    }
+  }, [
+    historyJobKey,
+    historyUnavailableJobKey,
+    recoveredHistoryUnavailableJobKey,
+    reviewLinkUnavailableJobKey,
+  ]);
 
   if (!intent) return null;
 
@@ -1708,10 +1813,10 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     generation: number,
     clearSelection = false,
     fallbackWorkflows?: WorkflowOption[],
-  ): Promise<void> {
+  ): Promise<WorkflowOption[] | null> {
     try {
       const response = await client.get(WORKFLOWS_URL, NO_RETRY);
-      if (generation !== requestGenerationRef.current) return;
+      if (generation !== requestGenerationRef.current) return null;
 
       const parsed = parseWorkflowList(unwrapPayload(response));
       if (!parsed) throw new Error("The reply could not be read.");
@@ -1721,19 +1826,21 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
         !clearSelection && parsed.some((workflow) => workflow.id === previous) ? previous : "",
       );
       setListStatus("ready");
+      return parsed;
     } catch (error) {
-      if (generation !== requestGenerationRef.current) return;
+      if (generation !== requestGenerationRef.current) return null;
       if (fallbackWorkflows && fallbackWorkflows.length > 0) {
         // Keep the review form usable after a 409 even if the refresh read fails.
         setWorkflows(fallbackWorkflows);
         setSelectedId("");
         setListStatus("ready");
-        return;
+        return fallbackWorkflows;
       }
       setWorkflows([]);
       setSelectedId("");
       setListStatus("error");
       setListError(describeApiError(error) || "Could not load workflows.");
+      return null;
     }
   }
 
@@ -1763,6 +1870,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setHistory({ status: "idle" });
     setHistoryUnavailableJobKey(null);
     setRecoveredHistoryUnavailableJobKey(null);
+    setReviewLinkUnavailableJobKey(null);
   }
 
   function handleToggleWeeklyList(open: boolean): void {
@@ -1801,6 +1909,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       setHistory({ status: "idle" });
       setHistoryUnavailableJobKey(null);
       setRecoveredHistoryUnavailableJobKey(null);
+      setReviewLinkUnavailableJobKey(null);
       busyRef.current = true;
       setBusyAction("verify");
 
@@ -1843,6 +1952,8 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setPhase("review");
     setListStatus("loading");
     setListError("");
+    setLinkStatus("idle");
+    setLinkError("");
     setLookupState("unchecked");
     setLookupError("");
     setReviewNotice("");
@@ -1850,7 +1961,95 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     resetJobState();
 
     try {
-      await fetchWorkflows(generation);
+      let linked: LinkedReviewTarget | null = null;
+      if (linkedMessageId) {
+        setLinkStatus("loading");
+        try {
+          const response = await client.get(reviewLinkPath(linkedMessageId), NO_RETRY);
+          if (generation !== requestGenerationRef.current) return;
+          linked = parseReviewLink(unwrapPayload(response));
+          if (!linked) {
+            setListStatus("idle");
+            setLinkStatus("error");
+            setLinkError(
+              "Could not open the linked schedule review: the reply could not be read.",
+            );
+            return;
+          }
+        } catch (error) {
+          if (generation !== requestGenerationRef.current) return;
+          if (getHttpStatus(error) === 404) {
+            // 404 means this message is not linked yet: fall back to normal
+            // manual workflow review.
+            linked = null;
+          } else {
+            const detail = describeApiError(error);
+            setListStatus("idle");
+            setLinkStatus("error");
+            setLinkError(
+              `Could not open the linked schedule review${detail ? ` (${detail})` : ""}.`,
+            );
+            return;
+          }
+        }
+        if (generation !== requestGenerationRef.current) return;
+        setLinkStatus("idle");
+      }
+
+      const loaded = await fetchWorkflows(generation);
+      if (!loaded || generation !== requestGenerationRef.current) return;
+      if (!linked) return;
+
+      const workflow = loaded.find((item) => item.id === linked.workflowId);
+      if (!workflow) {
+        setListStatus("idle");
+        setLinkStatus("error");
+        setLinkError(
+          "Could not open the linked schedule review: the linked workflow was not found.",
+        );
+        return;
+      }
+
+      setSelectedId(workflow.id);
+      setDayOfWeek(linked.dayOfWeek);
+      setTimeValue(toTimeInput(linked.hour, linked.minute));
+      setTimezone(linked.timezone);
+      setLinkStatus("idle");
+      setLinkError("");
+
+      jobGenerationRef.current += 1;
+      const jobGeneration = jobGenerationRef.current;
+      historyGenerationRef.current += 1;
+      setLookupState("unchecked");
+      setPhase("scheduled");
+      setJobId(linked.jobId);
+      setVerification(null);
+      setJobMessage("");
+      setJobMessageIsError(false);
+      setAuditOpen(false);
+      setHistory({ status: "idle" });
+      setHistoryUnavailableJobKey(null);
+      setRecoveredHistoryUnavailableJobKey(null);
+      setReviewLinkUnavailableJobKey(null);
+      busyRef.current = true;
+      setBusyAction("verify");
+      try {
+        await fetchVerification(
+          workflow.id,
+          linked.jobId,
+          generation,
+          "check",
+          jobGeneration,
+        );
+      } finally {
+        if (
+          generation === requestGenerationRef.current &&
+          jobGeneration === jobGenerationRef.current
+        ) {
+          busyRef.current = false;
+          setBusyAction(null);
+        }
+      }
     } finally {
       if (generation === requestGenerationRef.current) {
         busyRef.current = false;
@@ -1914,6 +2113,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
     setHistory({ status: "idle" });
     setHistoryUnavailableJobKey(null);
     setRecoveredHistoryUnavailableJobKey(null);
+    setReviewLinkUnavailableJobKey(null);
 
     try {
       const response = await client.post(
@@ -1927,6 +2127,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
             timezone: zone,
           },
           expected_revision: revision,
+          ...(linkedMessageId ? { schedule_review_message_id: linkedMessageId } : {}),
         },
         NO_RETRY,
       );
@@ -1940,6 +2141,7 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       const payload = unwrapPayload(response);
       const createdJobId = readCreatedJobId(payload);
       const createdHistoryUnavailable = readHistoryUnavailable(payload);
+      const createdReviewLinkUnavailable = readReviewLinkUnavailable(payload);
       if (!createdJobId) {
         const explicitFailure =
           payload && typeof payload === "object" && !Array.isArray(payload) &&
@@ -1963,6 +2165,9 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
       setJobId(createdJobId);
       if (createdHistoryUnavailable) {
         setHistoryUnavailableJobKey(`${workflow.id}\u0000${createdJobId}`);
+      }
+      if (createdReviewLinkUnavailable) {
+        setReviewLinkUnavailableJobKey(`${workflow.id}\u0000${createdJobId}`);
       }
       setBusyAction("verify");
       await fetchVerification(workflow.id, createdJobId, generation, "schedule", jobGeneration);
@@ -2291,6 +2496,32 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
             {reviewNotice && (
               <div role="alert" className={ERROR_BOX_CLASS}>
                 {reviewNotice}
+              </div>
+            )}
+
+            {linkStatus === "error" && (
+              <div className="space-y-2" data-testid="schedule-review-link-error">
+                <div role="alert" className={ERROR_BOX_CLASS}>
+                  {linkError}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className={SECONDARY_BUTTON_CLASS}
+                    onClick={() => void handleLoadWorkflows()}
+                    disabled={busyAction !== null}
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    className={SECONDARY_BUTTON_CLASS}
+                    onClick={handleCancel}
+                    disabled={busyAction !== null}
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2682,6 +2913,16 @@ export function ScheduleReview({ request }: ScheduleReviewProps): React.ReactEle
                       {historyUnavailable
                         ? HISTORY_UNAVAILABLE_MESSAGE
                         : RECOVERED_HISTORY_UNAVAILABLE_MESSAGE}
+                    </p>
+                  )}
+                  {reviewLinkUnavailable && (
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      className={`mt-1.5 ${WARNING_BOX_CLASS}`}
+                      data-testid="schedule-review-link-warning"
+                    >
+                      {REVIEW_LINK_UNAVAILABLE_MESSAGE}
                     </p>
                   )}
                 </div>

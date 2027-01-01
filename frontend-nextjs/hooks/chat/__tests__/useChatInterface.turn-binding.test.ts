@@ -26,7 +26,7 @@
  *     arrival order, exactly as `useWebSocket` does.
  * A consumer therefore has to choose the lossless path deliberately.
  */
-import { useCallback, useState } from 'react';
+import { StrictMode, createElement, useCallback, useState } from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useChatInterface } from '../useChatInterface';
 
@@ -1947,6 +1947,95 @@ describe('useChatInterface — turn binding', () => {
       expect(assistantAnswers(result)).toEqual(['B saved answer']);
       expect(result.current.isProcessing).toBe(false);
     });
+
+    it('does not restore old messages or warn when a regenerate is aborted by a genuine session switch', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/session-a')) {
+          return Promise.resolve(historyResponse(durableTurn(
+            'a-user-row',
+            'a-assistant-row',
+            'A question',
+            'A answer',
+            'exec-a-durable',
+          )));
+        }
+        if (url.includes('/api/chat/history/session-b')) {
+          return Promise.resolve(historyResponse(durableTurn(
+            'b-user-row',
+            'b-assistant-row',
+            'B question',
+            'B answer',
+            'exec-b-durable',
+          )));
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = mountDynamicChat('session-a');
+      await waitFor(() => expect(assistantAnswers(result)).toEqual(['A answer']));
+
+      let rejectPost!: (e: any) => void;
+      const pendingPost = new Promise<any>((_res, rej) => { rejectPost = rej; });
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') return pendingPost;
+        return Promise.resolve({ data: { success: true } });
+      });
+
+      let regenerate!: Promise<void>;
+      act(() => { regenerate = result.current.handleRegenerate('a-assistant-row'); });
+      await waitFor(() => expect(mockPost).toHaveBeenCalledWith(
+        '/api/chat/message', expect.anything(), expect.anything(),
+      ));
+
+      await act(async () => { result.current.setSessionId('session-b'); });
+      await waitFor(() => expect(assistantAnswers(result)).toEqual(['B answer']));
+
+      await act(async () => {
+        rejectPost(new Error('aborted by session switch'));
+        await regenerate;
+      });
+
+      expect(userPrompts(result)).toEqual(['B question']);
+      expect(assistantAnswers(result)).toEqual(['B answer']);
+      expect(result.current.messages.some(
+        (m: any) => m.content === 'A question' || m.content === 'A answer',
+      )).toBe(false);
+      expect(mockToastFn).not.toHaveBeenCalledWith(expect.objectContaining({
+        title: 'Regenerate failed',
+      }));
+    });
+  });
+
+  describe('agent greeting', () => {
+    it('shows the agent greeting under StrictMode effect replay after cleanup cancels the first fetch', async () => {
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/agents/agent-greet')) {
+          return Promise.resolve({
+            status: 200,
+            data: { display_name: 'Ada', category: 'Research' },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = renderHook(
+        () => useChatInterface({ sessionId: null, initialAgentId: 'agent-greet' }),
+        { wrapper: ({ children }) => createElement(StrictMode, null, children) },
+      );
+
+      await waitFor(() => expect(result.current.messages).toEqual([
+        expect.objectContaining({
+          id: 'welcome',
+          content: "Hello! I'm Ada, your Research hire. How can I help you today?",
+        }),
+      ]));
+    });
   });
 
   describe('schedule review over normal chat', () => {
@@ -2288,6 +2377,198 @@ describe('useChatInterface — turn binding', () => {
       expect(scheduleReviews(reloaded.result)[0].scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
       expect(reloaded.result.current.messages.find((m: any) => m.id === 'sched-adopt-assistant').content)
         .toBe(DURABLE_ANSWER);
+    });
+
+    it('carries a valid schedule_review_message_id from an immediate review response only alongside a valid request', async () => {
+      const MESSAGE_ID = '11111111-1111-4111-8111-111111111111';
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              message: 'Linked review ready',
+              session_id: SESSION,
+              execution_id: 'exec-linked-review',
+              metadata: {
+                schedule_review_request: SCHEDULE_REQUEST,
+                schedule_review_message_id: MESSAGE_ID,
+              },
+            },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      const { result } = await mountSettledChat();
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => { await result.current.handleSend(); });
+
+      const review = scheduleReviews(result).find(
+        (m: any) => m.executionId === 'exec-linked-review',
+      );
+      expect(review?.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(review?.scheduleReviewMessageId).toBe(MESSAGE_ID);
+      expect(chatPosts()).toHaveLength(1);
+      expect(chatPosts()[0][1].context.schedule_review_message_id).toBeUndefined();
+    });
+
+    it.each([
+      ['without a valid request', { schedule_review_message_id: '11111111-1111-4111-8111-111111111111' }, undefined, undefined],
+      ['with a non-UUID id', { schedule_review_request: SCHEDULE_REQUEST, schedule_review_message_id: 'assistant-row-1' }, SCHEDULE_REQUEST, undefined],
+      ['with a non-string id', { schedule_review_request: SCHEDULE_REQUEST, schedule_review_message_id: 42 }, SCHEDULE_REQUEST, undefined],
+    ])('drops metadata.schedule_review_message_id %s', async (_label: string, metadata: Record<string, unknown>, expectedRequest: string | undefined, expectedId: string | undefined) => {
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              message: 'Review metadata check',
+              session_id: SESSION,
+              execution_id: 'exec-review-meta',
+              metadata,
+            },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+      const { result } = await mountSettledChat();
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => { await result.current.handleSend(); });
+
+      const review = result.current.messages.find(
+        (m: any) => m.executionId === 'exec-review-meta',
+      );
+      expect(review?.scheduleReviewRequest).toBe(expectedRequest);
+      expect(review?.scheduleReviewMessageId).toBe(expectedId);
+    });
+
+    it('restores schedule_review_message_id from history only alongside a valid typed request', async () => {
+      const MESSAGE_ID = '22222222-2222-4222-8222-222222222222';
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) {
+          return Promise.resolve({
+            status: 200,
+            data: {
+              messages: [
+                {
+                  id: 'linked-history-assistant',
+                  execution_id: 'exec-history-linked',
+                  response: {
+                    message: 'Saved linked review',
+                    success: true,
+                    metadata: {
+                      schedule_review_request: SCHEDULE_REQUEST,
+                      schedule_review_message_id: MESSAGE_ID,
+                    },
+                  },
+                },
+                {
+                  id: 'invalid-id-history-assistant',
+                  response: {
+                    message: 'Saved review with invalid id',
+                    metadata: {
+                      schedule_review_request: SCHEDULE_REQUEST,
+                      schedule_review_message_id: 'not-a-uuid',
+                    },
+                  },
+                },
+                {
+                  id: 'orphan-id-history-assistant',
+                  response: {
+                    message: 'Saved reply with orphan id',
+                    metadata: { schedule_review_message_id: MESSAGE_ID },
+                  },
+                },
+              ],
+            },
+          });
+        }
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+
+      const { result } = await mountSettledChat();
+      await waitFor(() => expect(
+        result.current.messages.some((m: any) => m.id === 'linked-history-assistant'),
+      ).toBe(true));
+
+      const linked = result.current.messages.find(
+        (m: any) => m.id === 'linked-history-assistant',
+      );
+      expect(linked.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(linked.scheduleReviewMessageId).toBe(MESSAGE_ID);
+      const invalidId = result.current.messages.find(
+        (m: any) => m.id === 'invalid-id-history-assistant',
+      );
+      expect(invalidId.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(invalidId.scheduleReviewMessageId).toBeUndefined();
+      const orphan = result.current.messages.find(
+        (m: any) => m.id === 'orphan-id-history-assistant',
+      );
+      expect(orphan.scheduleReviewRequest).toBeUndefined();
+      expect(orphan.scheduleReviewMessageId).toBeUndefined();
+    });
+
+    it('keeps schedule_review_message_id when the live response and durable history merge', async () => {
+      const MESSAGE_ID = '33333333-3333-4333-8333-333333333333';
+      let resolveHistory!: (v: any) => void;
+      const pendingHistory = new Promise<any>((res) => { resolveHistory = res; });
+      mockGet.mockImplementation((url: string) => {
+        if (url.includes('/api/chat/history/')) return pendingHistory;
+        if (url.includes('/api/chat/sessions/')) {
+          return Promise.resolve({ status: 200, data: { title: 'S' } });
+        }
+        return Promise.resolve({ status: 200, data: {} });
+      });
+      mockPost.mockImplementation((url: string) => {
+        if (url === '/api/chat/message') {
+          return Promise.resolve({
+            data: {
+              success: true,
+              message: 'Merged review answer',
+              session_id: SESSION,
+              execution_id: 'exec-review-merge',
+              metadata: { schedule_review_request: SCHEDULE_REQUEST },
+            },
+          });
+        }
+        return Promise.resolve({ data: { success: true } });
+      });
+
+      const { result } = await mountSettledChat();
+      await act(async () => { result.current.setInput(SCHEDULE_REQUEST); });
+      await act(async () => { await result.current.handleSend(); });
+
+      await act(async () => {
+        resolveHistory({
+          status: 200,
+          data: {
+            messages: [{
+              id: 'durable-linked-review',
+              execution_id: 'exec-review-merge',
+              response: {
+                message: 'Merged review answer',
+                success: true,
+                metadata: {
+                  schedule_review_request: SCHEDULE_REQUEST,
+                  schedule_review_message_id: MESSAGE_ID,
+                },
+              },
+            }],
+          },
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(
+        result.current.messages.some((m: any) => m.id === 'durable-linked-review'),
+      ).toBe(true));
+      const merged = result.current.messages.find(
+        (m: any) => m.id === 'durable-linked-review',
+      );
+      expect(merged.scheduleReviewRequest).toBe(SCHEDULE_REQUEST);
+      expect(merged.scheduleReviewMessageId).toBe(MESSAGE_ID);
     });
   });
 });
