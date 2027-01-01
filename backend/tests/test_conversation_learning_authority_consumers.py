@@ -3,7 +3,7 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 from core.models import User, AgentRegistry, ConversationEvent, DatasetEntry, ChatMessage
 from tests.test_conversation_learning_routes import route_env, _create_candidate
-from tests.api.test_conversation_learning_native_chat import blank_learn_db, world, _owner_candidate
+from tests.api.test_conversation_learning_native_chat import world, _owner_candidate
 
 
 def _peer_hook(monkeypatch, factory, user_id, agent_id, function_name, change):
