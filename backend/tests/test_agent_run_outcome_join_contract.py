@@ -12,7 +12,9 @@ import asyncio
 import json
 import os
 import sys
+import tempfile
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -72,12 +74,26 @@ class _WSManager:
         self.calls.append((channel, message))
 
 
+@lru_cache(maxsize=1)
+def _blank_outcome_db():
+    with tempfile.TemporaryDirectory(prefix="outcome-schema-") as directory:
+        path = Path(directory) / "blank.db"
+        engine = create_engine(f"sqlite:///{path}")
+        try:
+            Base.metadata.create_all(engine)
+        finally:
+            engine.dispose()
+        return path.read_bytes()
+
+
 def _build_route_env(tmp_path, monkeypatch):
+    db_path = Path(tmp_path) / "outcome-join.db"
+    if not db_path.exists():
+        db_path.write_bytes(_blank_outcome_db())
     engine = create_engine(
-        f"sqlite:///{tmp_path}/outcome-join.db",
+        f"sqlite:///{db_path}",
         connect_args={"check_same_thread": False, "timeout": 30},
     )
-    Base.metadata.create_all(engine)
     SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
     seed = SessionLocal()
