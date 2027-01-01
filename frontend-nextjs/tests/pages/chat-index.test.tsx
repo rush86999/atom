@@ -23,7 +23,22 @@ jest.mock("@/components/chat/ChatHistorySidebar", () => ({
   __esModule: true,
   default: (props: any) => {
     sidebarInstances.push(props);
-    return <div data-testid="chat-history-sidebar">History</div>;
+    return (
+      <div data-testid="chat-history-sidebar" data-collapsed={props.collapsed ? "true" : "false"}>
+        History
+        {props.onToggleCollapsed && (
+          <button
+            type="button"
+            aria-label={props.collapsed ? "Expand chat list" : "Collapse chat list"}
+            title={props.collapsed ? "Expand chat list" : "Collapse chat list"}
+            aria-expanded={!props.collapsed}
+            onClick={props.onToggleCollapsed}
+          >
+            Toggle chat list
+          </button>
+        )}
+      </div>
+    );
   },
 }));
 
@@ -324,5 +339,138 @@ describe("ChatPage workspace auto-show/hide", () => {
       jest.advanceTimersByTime(10000);
     });
     expect(latest(workspaceInstances).collapsed).toBe(false);
+  });
+});
+
+describe("ChatPage desktop chat history collapse", () => {
+  let getItemSpy: jest.SpyInstance;
+  let setItemSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+    mockQuery = {};
+    sidebarInstances = [];
+    chatInstances = [];
+    workspaceInstances = [];
+    window.localStorage.clear();
+    getItemSpy = jest.spyOn(Storage.prototype, "getItem").mockReturnValue(undefined);
+    setItemSpy = jest.spyOn(Storage.prototype, "setItem");
+  });
+
+  const getPane = () => screen.getByTestId("chat-history-pane");
+  const getToggle = () =>
+    screen.getByRole("button", { name: /(Collapse|Expand) chat list/ });
+
+  test("defaults to expanded with a single labelled desktop toggle", () => {
+    render(<ChatPage />);
+
+    const toggle = getToggle();
+    expect(toggle).toHaveAttribute("aria-label", "Collapse chat list");
+    expect(toggle).toHaveAttribute("title", "Collapse chat list");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveTextContent("Toggle chat list");
+
+    expect(latest(sidebarInstances).collapsed).toBe(false);
+    expect(latest(sidebarInstances).onToggleCollapsed).toEqual(expect.any(Function));
+    expect(getPane()).toHaveClass("w-[15%]", "min-w-[180px]", "max-w-[280px]");
+    expect(getPane()).not.toHaveClass("w-11");
+    // Default content is persisted only after a user toggle.
+    expect(setItemSpy).not.toHaveBeenCalledWith("atom_chat_list_open", expect.anything());
+  });
+
+  test("collapses to a 44px rail, keeps focus, and keeps sidebar and ChatInterface mounted", () => {
+    render(<ChatPage />);
+    const toggle = getToggle();
+    const sidebar = screen.getByTestId("chat-history-sidebar");
+    const chat = screen.getByTestId("chat-interface");
+    const workspace = screen.getByTestId("agent-workspace");
+
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+    fireEvent.click(toggle);
+
+    // Same persistent toggle node, relabelled, focus retained.
+    expect(getToggle()).toBe(toggle);
+    expect(toggle).toHaveAttribute("aria-label", "Expand chat list");
+    expect(toggle).toHaveAttribute("title", "Expand chat list");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
+
+    expect(getPane()).toHaveClass("w-11");
+    expect(getPane()).not.toHaveClass("w-[15%]", "min-w-[180px]");
+    expect(sidebarInstances[sidebarInstances.length - 1].collapsed).toBe(true);
+
+    // Sidebar stays mounted (hidden by the real component) and ChatInterface
+    // is not remounted, so the draft survives.
+    expect(screen.getByTestId("chat-history-sidebar")).toBe(sidebar);
+    expect(screen.getByTestId("chat-interface")).toBe(chat);
+    expect(screen.getByTestId("agent-workspace")).toBe(workspace);
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-label", "Collapse chat list");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveFocus();
+    expect(getPane()).toHaveClass("w-[15%]", "min-w-[180px]", "max-w-[280px]");
+    expect(screen.getByTestId("chat-history-sidebar")).toBe(sidebar);
+    expect(screen.getByTestId("chat-interface")).toBe(chat);
+  });
+
+  test("persists the preference and restores a collapsed list on remount", () => {
+    // Use real storage semantics for this round-trip.
+    getItemSpy.mockRestore();
+    const { unmount } = render(<ChatPage />);
+
+    fireEvent.click(getToggle());
+    expect(setItemSpy).toHaveBeenCalledWith("atom_chat_list_open", "false");
+
+    unmount();
+    render(<ChatPage />);
+
+    const restored = getToggle();
+    expect(restored).toHaveAttribute("aria-label", "Expand chat list");
+    expect(restored).toHaveAttribute("aria-expanded", "false");
+    expect(latest(sidebarInstances).collapsed).toBe(true);
+    expect(getPane()).toHaveClass("w-11");
+  });
+
+  test("restores a saved collapsed preference and treats absent/unknown values as expanded", () => {
+    getItemSpy.mockImplementation((key: string) =>
+      key === "atom_chat_list_open" ? "false" : null
+    );
+    const { unmount } = render(<ChatPage />);
+    expect(getToggle()).toHaveAttribute("aria-label", "Expand chat list");
+    expect(getPane()).toHaveClass("w-11");
+
+    unmount();
+    getItemSpy.mockImplementation((key: string) =>
+      key === "atom_chat_list_open" ? "not-a-known-value" : null
+    );
+    render(<ChatPage />);
+    expect(getToggle()).toHaveAttribute("aria-label", "Collapse chat list");
+    expect(getPane()).toHaveClass("w-[15%]", "min-w-[180px]");
+  });
+
+  test("still toggles in memory when localStorage is unavailable", () => {
+    getItemSpy.mockImplementation(() => {
+      throw new Error("storage disabled");
+    });
+    setItemSpy.mockImplementation(() => {
+      throw new Error("storage disabled");
+    });
+
+    expect(() => render(<ChatPage />)).not.toThrow();
+    const toggle = getToggle();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    toggle.focus();
+    expect(() => fireEvent.click(toggle)).not.toThrow();
+    expect(toggle).toHaveAttribute("aria-label", "Expand chat list");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
+
+    expect(() => fireEvent.click(toggle)).not.toThrow();
+    expect(toggle).toHaveAttribute("aria-label", "Collapse chat list");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
 });

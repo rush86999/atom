@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Search, Plus, GitFork, Trash2 } from "lucide-react";
+import { Search, Plus, GitFork, Trash2, PanelLeftOpen, PanelLeftClose } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AGENT_CHAT } from "@/src/lib/testIds";
 import { getCurrentUserId } from "@/lib/identity";
@@ -24,9 +24,20 @@ interface ChatHistorySidebarProps {
     onDeleteSession?: (id: string) => Promise<void>;
     /** Bump to re-fetch the list after a sibling (workspace) deletes a chat. */
     refreshKey?: number;
+    /** Desktop: render as a slim 44px rail with the list content hidden but mounted. */
+    collapsed?: boolean;
+    /** Desktop: toggles the rail/expanded state. Omit on mobile to hide the toggle. */
+    onToggleCollapsed?: () => void;
 }
 
-const ChatHistorySidebar: React.FC<ChatHistorySidebarProps> = ({ selectedSessionId, onSelectSession, onDeleteSession, refreshKey }) => {
+const ChatHistorySidebar: React.FC<ChatHistorySidebarProps> = ({
+    selectedSessionId,
+    onSelectSession,
+    onDeleteSession,
+    refreshKey,
+    collapsed = false,
+    onToggleCollapsed,
+}) => {
     const [history, setHistory] = useState<ChatSession[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState("");
@@ -34,6 +45,9 @@ const ChatHistorySidebar: React.FC<ChatHistorySidebarProps> = ({ selectedSession
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const fetchSeqRef = useRef(0);
     const idPrefix = useId();
+    // Keep the controlled-region id CSS-selector safe (useId can contain colons).
+    const contentId = `chat-history-content-${idPrefix.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+    const toggleLabel = collapsed ? "Expand chat list" : "Collapse chat list";
 
     useEffect(() => {
         fetchChatHistory();
@@ -211,23 +225,79 @@ const ChatHistorySidebar: React.FC<ChatHistorySidebarProps> = ({ selectedSession
     );
 
     return (
-        <div className="flex flex-col h-full w-full min-w-0 max-w-full overflow-hidden border-r border-slate-800 bg-[#0F172A]">
-            <div className="w-full min-w-0 max-w-full p-4 border-b border-slate-800 space-y-4">
-                <Button className="w-full justify-start gap-2 bg-indigo-600 hover:bg-indigo-700" onClick={handleNewChat} data-testid={AGENT_CHAT.HISTORY_BUTTON}>
-                    <Plus className="h-4 w-4" /> New Chat
-                </Button>
-                <div className="relative w-full min-w-0 max-w-full">
-                    <Search className="absolute left-2 top-2.5 h-4 w-4 text-slate-500 dark:text-slate-400" />
-                    <Input
-                        placeholder="Search chats..."
-                        className="w-full min-w-0 max-w-full pl-8 bg-slate-900 border-slate-700 text-slate-200"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                    />
-                </div>
-            </div>
+        <div
+            className={cn(
+                "relative flex flex-col h-full w-full min-w-0 max-w-full overflow-hidden",
+                // Collapsed: let the page's theme-aware rail background/border
+                // show through (works in dark and light themes). Expanded: keep
+                // the chat list's existing dark panel treatment.
+                collapsed
+                    ? "border-r-0 bg-transparent"
+                    : "border-r border-slate-800 bg-[#0F172A]"
+            )}
+        >
+            {/* One persistent toggle for both states: the same DOM node swaps
+                icon/label/position, so keyboard focus stays on it across toggles. */}
+            {onToggleCollapsed && (
+                <button
+                    type="button"
+                    onClick={onToggleCollapsed}
+                    aria-label={toggleLabel}
+                    title={toggleLabel}
+                    aria-expanded={!collapsed}
+                    aria-controls={contentId}
+                    data-testid="chat-history-toggle"
+                    className={cn(
+                        "absolute z-10 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2",
+                        collapsed
+                            ? "top-2 left-1/2 -translate-x-1/2 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 focus-visible:ring-offset-background dark:text-slate-300 dark:hover:bg-slate-100/10 dark:hover:text-white"
+                            : "top-3 right-3 text-slate-400 hover:bg-slate-800/60 hover:text-slate-100 focus-visible:ring-offset-slate-900"
+                    )}
+                >
+                    {collapsed ? (
+                        <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                        <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+                    )}
+                </button>
+            )}
 
-            <ScrollArea
+            {/* Controlled content region: stays mounted and hidden while
+                collapsed so the fetched list and search input/value survive. */}
+            <div
+                id={contentId}
+                hidden={collapsed}
+                data-testid="chat-history-content"
+                className={cn(
+                    "flex flex-col flex-1 min-h-0 w-full min-w-0 max-w-full",
+                    collapsed && "hidden"
+                )}
+            >
+                <div className="w-full min-w-0 max-w-full p-3 border-b border-slate-800 space-y-3">
+                    {/* Reserve room for the toggle so New Chat keeps its full
+                        label even at the 180px minimum expanded width. */}
+                    <div className={cn("w-full min-w-0 max-w-full", onToggleCollapsed && "pr-12")}>
+                        <Button
+                            className="w-full min-w-0 justify-start gap-1.5 !px-2 h-10 bg-indigo-600 hover:bg-indigo-700"
+                            onClick={handleNewChat}
+                            data-testid={AGENT_CHAT.HISTORY_BUTTON}
+                        >
+                            <Plus className="h-4 w-4 shrink-0" />
+                            <span className="min-w-0 truncate">New Chat</span>
+                        </Button>
+                    </div>
+                    <div className="relative w-full min-w-0 max-w-full">
+                        <Search className="absolute left-2 top-2.5 h-4 w-4 text-slate-500 dark:text-slate-400" />
+                        <Input
+                            placeholder="Search chats..."
+                            className="w-full min-w-0 max-w-full pl-8 bg-slate-900 border-slate-700 text-slate-200"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                        />
+                    </div>
+                </div>
+
+                <ScrollArea
                 className={cn(
                     "flex-1 w-full min-w-0 max-w-full overflow-hidden",
                     // Radix wraps children in an inline-styled `display: table`
@@ -334,6 +404,7 @@ const ChatHistorySidebar: React.FC<ChatHistorySidebarProps> = ({ selectedSession
                     )}
                 </div>
             </ScrollArea>
+            </div>
         </div>
     );
 };

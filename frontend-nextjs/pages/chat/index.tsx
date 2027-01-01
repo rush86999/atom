@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useSyncExternalStore } from "react";
+import React, { useState, useRef, useCallback, useEffect, useSyncExternalStore } from "react";
 import { useRouter } from 'next/router';
 import { Button } from "../../components/ui/button";
 import { Menu, PanelRightOpen, X } from "lucide-react";
@@ -8,6 +8,7 @@ import AgentWorkspace from "../../components/chat/AgentWorkspace";
 
 const SESSION_STORAGE_KEY = "atom_chat_session_id";
 const AUTO_HIDE_STORAGE_KEY = "atom_workspace_autohide";
+const CHAT_LIST_OPEN_STORAGE_KEY = "atom_chat_list_open";
 /** How long a settled run stays open before auto-hiding. */
 const AUTO_HIDE_DELAY_MS = 8000;
 
@@ -19,14 +20,45 @@ const subscribeToStorageKey = (key: string, onStoreChange: () => void): (() => v
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
 };
+// Storage can be unavailable (SSR, private mode, blocked cookies). Reads fall
+// back to the callers' defaults and writes become no-ops so in-memory UI state
+// keeps working instead of throwing.
+const safeGetStorageItem = (key: string): string | null => {
+    if (typeof window === "undefined") return null;
+    try {
+        return window.localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+};
+const safeSetStorageItem = (key: string, value: string): void => {
+    if (typeof window === "undefined") return;
+    try {
+        window.localStorage.setItem(key, value);
+    } catch {
+        // ignore — callers already updated their in-memory state
+    }
+};
+const safeRemoveStorageItem = (key: string): void => {
+    if (typeof window === "undefined") return;
+    try {
+        window.localStorage.removeItem(key);
+    } catch {
+        // ignore
+    }
+};
 const getSavedSession = () => {
     if (typeof window === "undefined") return null;
-    const saved = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    const saved = safeGetStorageItem(SESSION_STORAGE_KEY);
     return saved && saved !== "new" ? saved : null;
 };
 const getSavedAutoHide = () => {
     if (typeof window === "undefined") return true;
-    return window.localStorage.getItem(AUTO_HIDE_STORAGE_KEY) !== "off";
+    return safeGetStorageItem(AUTO_HIDE_STORAGE_KEY) !== "off";
+};
+const getSavedChatListOpen = () => {
+    if (typeof window === "undefined") return true;
+    return safeGetStorageItem(CHAT_LIST_OPEN_STORAGE_KEY) !== "false";
 };
 const getServerNull = (): null => null;
 const getServerTrue = () => true;
@@ -60,6 +92,34 @@ const ChatPage = () => {
     // Mobile drawer state.
     const [showSidebar, setShowSidebar] = useState(false);
     const [showWorkspace, setShowWorkspace] = useState(false);
+
+    // ── Desktop chat history list collapse ───────────────────────────────
+    // Expanded by default and persisted. The sidebar stays mounted (hidden)
+    // while collapsed so its fetched list and search query survive toggling;
+    // only the pane width changes, so ChatInterface and its draft are never
+    // remounted.
+    const subscribeToChatList = useCallback(
+        (onStoreChange: () => void) => subscribeToStorageKey(CHAT_LIST_OPEN_STORAGE_KEY, onStoreChange),
+        []
+    );
+    const restoredChatListOpen = useSyncExternalStore(
+        subscribeToChatList,
+        getSavedChatListOpen,
+        getServerTrue
+    );
+    const [chatListOpenOverride, setChatListOpenOverride] = useState<boolean | undefined>(undefined);
+    const chatListOpen = chatListOpenOverride ?? restoredChatListOpen;
+
+    const handleToggleChatList = useCallback(() => {
+        setChatListOpenOverride((previous) => !(previous ?? restoredChatListOpen));
+    }, [restoredChatListOpen]);
+
+    // Persist only user-driven changes (never the restored default), and
+    // survive storage being unavailable.
+    useEffect(() => {
+        if (chatListOpenOverride === undefined) return;
+        safeSetStorageItem(CHAT_LIST_OPEN_STORAGE_KEY, chatListOpenOverride ? "true" : "false");
+    }, [chatListOpenOverride]);
 
     // ── Workspace auto-show / auto-hide ──────────────────────────────────
     // The desktop pane stays mounted; `workspaceOpen` only toggles between
@@ -140,14 +200,14 @@ const ChatPage = () => {
 
     const handleAutoHideToggle = useCallback((enabled: boolean) => {
         setAutoHideOverride(enabled);
-        window.localStorage.setItem(AUTO_HIDE_STORAGE_KEY, enabled ? "on" : "off");
+        safeSetStorageItem(AUTO_HIDE_STORAGE_KEY, enabled ? "on" : "off");
         if (!enabled) cancelSettleTimer();
     }, [cancelSettleTimer]);
 
     const handleSessionCreated = useCallback((sessionId: string, meta?: { refreshHistory?: boolean }) => {
         setSessionOverride(sessionId);
         if (sessionId && sessionId !== "new" && sessionId !== "unknown") {
-            window.localStorage.setItem("atom_chat_session_id", sessionId);
+            safeSetStorageItem("atom_chat_session_id", sessionId);
             // A durable reply (including on an existing/auto-created empty
             // session) or a new real session changes the sidebar's title/count.
             // Stream-only adoption explicitly opts out (`refreshHistory:false`).
@@ -160,7 +220,7 @@ const ChatPage = () => {
     const handleSelectSession = (id: string) => {
         setSessionOverride(id);
         if (id && id !== "new") {
-            window.localStorage.setItem("atom_chat_session_id", id);
+            safeSetStorageItem("atom_chat_session_id", id);
         }
     };
 
@@ -177,7 +237,7 @@ const ChatPage = () => {
             retry: false,
         });
         if (selectedSessionId === sessionId) {
-            window.localStorage.removeItem("atom_chat_session_id");
+            safeRemoveStorageItem("atom_chat_session_id");
             setSessionOverride("new");
         }
         setHistoryRefreshKey((k) => k + 1);
@@ -203,13 +263,21 @@ const ChatPage = () => {
             </div>
 
             <div className="flex flex-1 min-h-0 overflow-hidden">
-                {/* Left Pane: Chat History (desktop; mobile uses an overlay drawer) */}
-                <div className="hidden md:block w-[15%] min-w-[180px] max-w-[280px] bg-muted/30 border-r border-border">
+                {/* Left Pane: Chat History (desktop; mobile uses an overlay drawer).
+                    Stays mounted when collapsed as a slim 44px rail so the list
+                    and search state survive and ChatInterface never remounts. */}
+                <div
+                    className={`hidden md:block shrink-0 overflow-hidden bg-muted/30 border-r border-border ${chatListOpen ? "w-[15%] min-w-[180px] max-w-[280px]" : "w-11"}`}
+                    data-testid="chat-history-pane"
+                    data-collapsed={!chatListOpen}
+                >
                     <ChatHistorySidebar
                         selectedSessionId={selectedSessionId}
                         onSelectSession={handleSelectSession}
                         onDeleteSession={handleDeleteSession}
                         refreshKey={historyRefreshKey}
+                        collapsed={!chatListOpen}
+                        onToggleCollapsed={handleToggleChatList}
                     />
                 </div>
 

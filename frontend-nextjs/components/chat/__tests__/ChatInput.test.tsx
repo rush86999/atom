@@ -9,7 +9,7 @@
 
 import React from 'react';
 import { renderToString } from 'react-dom/server';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { ChatInput } from '../ChatInput';
 import { AGENT_CHAT } from '@/src/lib/testIds';
 
@@ -634,7 +634,7 @@ describe('mobile composer layout and accessibility', () => {
   test('gives the composer a full row and a toolbar below in narrow containers, one row when wide', () => {
     const { container } = render(<ChatInput {...props()} />);
     const styles = container.querySelector('style')?.textContent ?? '';
-    const narrowStart = styles.indexOf('@container chat-composer (max-width: 639px)');
+    const narrowStart = styles.indexOf('@container chat-composer (max-width: 800px)');
 
     expect(container.querySelector('.chat-composer')).toBeInTheDocument();
     expect(styles).toContain('container-type: inline-size');
@@ -643,13 +643,14 @@ describe('mobile composer layout and accessibility', () => {
     const wideStyles = styles.slice(0, narrowStart);
     const narrowStyles = styles.slice(narrowStart);
 
-    // Wide layout keeps the legacy single row: image, file, voice, input, send.
-    expect(wideStyles).toMatch(/\.chat-composer-row\s*\{[^}]*grid-template-columns:\s*auto auto auto minmax\(0,\s*1fr\) auto;/);
-    expect(wideStyles).toMatch(/\.chat-composer-input\s*\{[^}]*grid-column:\s*4;[^}]*grid-row:\s*1;/);
+    // Wide layout keeps all six tracks live: image, file, voice, expand, input, send.
+    expect(wideStyles).toMatch(/\.chat-composer-row\s*\{[^}]*grid-template-columns:\s*auto auto auto auto minmax\(0,\s*1fr\) auto;/);
+    expect(wideStyles).toMatch(/\.chat-composer-input\s*\{[^}]*grid-column:\s*5;[^}]*grid-row:\s*1;/);
     expect(wideStyles).toMatch(/\.chat-composer-image\s*\{\s*grid-column:\s*1;\s*grid-row:\s*1;\s*\}/);
     expect(wideStyles).toMatch(/\.chat-composer-file\s*\{\s*grid-column:\s*2;\s*grid-row:\s*1;\s*\}/);
     expect(wideStyles).toMatch(/\.chat-composer-voice\s*\{\s*grid-column:\s*3;\s*grid-row:\s*1;\s*\}/);
-    expect(wideStyles).toMatch(/\.chat-composer-send\s*\{\s*grid-column:\s*5;\s*grid-row:\s*1;\s*\}/);
+    expect(wideStyles).toMatch(/\.chat-composer-expand\s*\{\s*grid-column:\s*4;\s*grid-row:\s*1;\s*\}/);
+    expect(wideStyles).toMatch(/\.chat-composer-send\s*\{\s*grid-column:\s*6;\s*grid-row:\s*1;\s*\}/);
 
     // Narrow layout gives the textarea its own full-width first row and puts
     // the icon toolbar on a second row beneath it, keeping the send button in
@@ -764,5 +765,203 @@ describe('mobile composer layout and accessibility', () => {
     await waitFor(() => expect(uploadFile).toHaveBeenCalledWith(file));
     await waitFor(() => expect(setActiveAttachments).toHaveBeenCalledWith(expect.any(Function)));
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'File Uploaded' }));
+  });
+});
+
+// ── expandable composer ─────────────────────────────────────────────────────
+
+describe('expandable composer', () => {
+  const props = (overrides: Record<string, unknown> = {}) => ({
+    input: 'Draft text',
+    setInput: jest.fn(),
+    pendingImages: [],
+    setPendingImages: jest.fn(),
+    isProcessing: false,
+    isUploading: false,
+    activeAttachments: [],
+    setActiveAttachments: jest.fn(),
+    handleSend: jest.fn().mockResolvedValue(true),
+    handleStop: jest.fn(),
+    setIsVoiceModeOpen: jest.fn(),
+    uploadFile: jest.fn(),
+    toast: jest.fn(),
+    messagesCount: 0,
+    ...overrides,
+  });
+
+  test('toggles expanded state with a labelled 44px control without sending or dropping attachments', () => {
+    const handleSend = jest.fn().mockResolvedValue(true);
+    const { container } = render(
+      <ChatInput
+        {...props({ handleSend })}
+        activeAttachments={[{ id: '1', title: 'spec.pdf' }]}
+        pendingImages={['data:image/png;base64,AAA']}
+      />
+    );
+
+    const expand = screen.getByRole('button', { name: 'Expand message input' });
+    const compactIcon = expand.innerHTML;
+    expect(expand).toHaveAttribute('title', 'Expand message input');
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    expect(expand).toHaveClass(
+      'chat-composer-expand',
+      'chat-composer-action',
+      'h-11',
+      'w-11',
+      'min-h-[44px]',
+      'min-w-[44px]'
+    );
+
+    fireEvent.click(expand);
+
+    expect(handleSend).not.toHaveBeenCalled();
+    const collapse = screen.getByRole('button', { name: 'Collapse message input' });
+    expect(collapse).toHaveAttribute('title', 'Collapse message input');
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    expect(collapse.innerHTML).not.toBe(compactIcon);
+    expect(container.querySelector('.chat-composer-row')).toHaveClass('chat-composer-row-expanded');
+    const textarea = screen.getByPlaceholderText('Type a message...');
+    expect(textarea).toHaveClass('chat-composer-input-expanded', 'chat-composer-input');
+    expect(textarea).not.toHaveClass('max-h-[160px]');
+    expect(textarea.style.height).toBe('');
+    expect(screen.getByText('spec.pdf')).toBeInTheDocument();
+    expect(screen.getByAltText('attachment 1')).toBeInTheDocument();
+
+    fireEvent.click(collapse);
+
+    expect(handleSend).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Expand message input' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    expect(container.querySelector('.chat-composer-row')).not.toHaveClass('chat-composer-row-expanded');
+    expect(textarea).not.toHaveClass('chat-composer-input-expanded');
+    expect(textarea).toHaveClass('max-h-[160px]');
+    expect(screen.getByText('spec.pdf')).toBeInTheDocument();
+    expect(screen.getByAltText('attachment 1')).toBeInTheDocument();
+  });
+
+  test('Escape collapses the expanded composer and preserves focus, draft and caret', () => {
+    const handleSend = jest.fn().mockResolvedValue(true);
+    render(<ChatInput {...props({ input: 'Draft for later', handleSend })} />);
+
+    const textarea = screen.getByPlaceholderText('Type a message...') as HTMLTextAreaElement;
+    textarea.focus();
+    textarea.setSelectionRange(3, 7);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand message input' }));
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(3);
+    expect(textarea.selectionEnd).toBe(7);
+
+    fireEvent.keyDown(textarea, { key: 'Escape', code: 'Escape' });
+
+    expect(screen.getByRole('button', { name: 'Expand message input' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    expect(screen.getByRole('button', { name: 'Expand message input' }).title).toBe(
+      'Expand message input'
+    );
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.selectionStart).toBe(3);
+    expect(textarea.selectionEnd).toBe(7);
+    expect(textarea).toHaveValue('Draft for later');
+    expect(handleSend).not.toHaveBeenCalled();
+  });
+
+  test('keeps Enter to send and Shift+Enter for a newline while expanded', () => {
+    const handleSend = jest.fn().mockResolvedValue(true);
+    render(<ChatInput {...props({ input: 'Line one', handleSend })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand message input' }));
+    const textarea = screen.getByPlaceholderText('Type a message...');
+
+    fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter', shiftKey: true });
+    expect(handleSend).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter' });
+    expect(handleSend).toHaveBeenCalledWith(undefined, []);
+  });
+
+  test('uses the full pane width and fits the expanded field and toolbar without overflow', () => {
+    const { container } = render(<ChatInput {...props()} />);
+    const styles = container.querySelector('style')?.textContent ?? '';
+    const wrapper = container.querySelector('.chat-composer > div');
+
+    expect(wrapper).toHaveClass('w-full', 'min-w-0');
+    expect(container.innerHTML).not.toContain('max-w-3xl');
+    expect(styles).toMatch(/\.chat-composer-expand\s*\{\s*grid-column:\s*4;\s*grid-row:\s*1;\s*\}/);
+    expect(styles).toContain('grid-template-columns: repeat(4, 44px) minmax(0, 1fr) 44px;');
+    expect(styles).toMatch(
+      /\.chat-composer-row-expanded \.chat-composer-input\s*\{\s*grid-column:\s*1 \/ -1;\s*grid-row:\s*1;\s*\}/
+    );
+    expect(styles).toMatch(
+      /\.chat-composer-row-expanded \.chat-composer-expand\s*\{\s*grid-column:\s*4;\s*grid-row:\s*2;\s*\}/
+    );
+    expect(styles).toMatch(
+      /\.chat-composer-row-expanded \.chat-composer-send\s*\{\s*grid-column:\s*6;\s*grid-row:\s*2;\s*\}/
+    );
+    expect(styles).toMatch(
+      /\.chat-composer-input-expanded\s*\{[^}]*height:\s*min\(40dvh,\s*400px\);[^}]*max-height:\s*min\(40dvh,\s*400px\);[^}]*overflow-y:\s*auto;[^}]*\}/
+    );
+    expect(styles).toContain('height: min(40vh, 400px);');
+  });
+
+  test('re-measures compact auto-height when available width changes', () => {
+    const originalResizeObserver = (global as any).ResizeObserver;
+    const observe = jest.fn();
+    const disconnect = jest.fn();
+    let resizeCallback: ResizeObserverCallback = () => {};
+    class MockResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallback = callback;
+      }
+      observe = observe;
+      unobserve = jest.fn();
+      disconnect = disconnect;
+    }
+    (global as any).ResizeObserver = MockResizeObserver;
+
+    try {
+      const { unmount, rerender } = render(<ChatInput {...props({ input: 'A draft that wraps' })} />);
+      const textarea = screen.getByPlaceholderText('Type a message...') as HTMLTextAreaElement;
+      expect(observe).toHaveBeenCalledTimes(1);
+      expect(observe).toHaveBeenCalledWith(textarea);
+
+      let width = 720;
+      let scrollHeight = 48;
+      Object.defineProperty(textarea, 'clientWidth', { configurable: true, get: () => width });
+      Object.defineProperty(textarea, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+
+      act(() => {
+        resizeCallback(
+          [{ target: textarea, contentRect: { width } } as unknown as ResizeObserverEntry],
+          {} as ResizeObserver
+        );
+      });
+      expect(textarea.style.height).toBe('48px');
+
+      // Typing re-measures height without recreating the observer.
+      rerender(<ChatInput {...props({ input: 'A longer draft that still wraps' })} />);
+      expect(observe).toHaveBeenCalledTimes(1);
+      expect(textarea.style.height).toBe('48px');
+
+      // Toggling the sidebar narrows the pane, so the same draft needs more rows.
+      width = 360;
+      scrollHeight = 96;
+      act(() => {
+        resizeCallback(
+          [{ target: textarea, contentRect: { width } } as unknown as ResizeObserverEntry],
+          {} as ResizeObserver
+        );
+      });
+      expect(textarea.style.height).toBe('96px');
+
+      unmount();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      (global as any).ResizeObserver = originalResizeObserver;
+    }
   });
 });

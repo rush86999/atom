@@ -544,3 +544,142 @@ describe('ChatHistorySidebar', () => {
     expect(mockOnSelectSession).toHaveBeenCalledWith('s-1');
   });
 });
+
+describe('ChatHistorySidebar desktop collapse', () => {
+  const session = {
+    session_id: 's-1',
+    title: 'Searchable chat',
+    history: [{ message: 'hello' }],
+    last_updated: dateStr,
+  };
+
+  const CollapsibleHarness = ({ initialCollapsed = false }: { initialCollapsed?: boolean }) => {
+    const [collapsed, setCollapsed] = React.useState(initialCollapsed);
+    return (
+      <ChatHistorySidebar
+        selectedSessionId={null}
+        onSelectSession={jest.fn()}
+        collapsed={collapsed}
+        onToggleCollapsed={() => setCollapsed((value) => !value)}
+      />
+    );
+  };
+
+  test('uses one persistent toggle with aria state, icons, and a mounted hidden content region', async () => {
+    mockSessions([session]);
+    const { container } = renderWithProviders(<CollapsibleHarness />);
+
+    await screen.findByText('Searchable chat');
+    const toggle = screen.getByRole('button', { name: 'Collapse chat list' });
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle).toHaveAttribute('title', 'Collapse chat list');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveClass('shrink-0');
+    expect(container.querySelector('.lucide-panel-left-close')).not.toBeNull();
+    expect(container.querySelector('.lucide-panel-left-open')).toBeNull();
+
+    const contentId = toggle.getAttribute('aria-controls');
+    expect(contentId).toBeTruthy();
+    const content = document.getElementById(contentId as string) as HTMLElement;
+    expect(content).not.toBeNull();
+    expect(content).toBeVisible();
+    expect(content).toContainElement(screen.getByPlaceholderText('Search chats...'));
+    expect(content).toContainElement(screen.getByText('Searchable chat'));
+
+    const search = screen.getByPlaceholderText('Search chats...');
+    fireEvent.change(search, { target: { value: 'search' } });
+    expect(search).toHaveValue('search');
+
+    toggle.focus();
+    fireEvent.click(toggle);
+
+    // Same toggle node, relabelled, still focused.
+    expect(screen.getByRole('button', { name: 'Expand chat list' })).toBe(toggle);
+    expect(toggle).toHaveAttribute('aria-label', 'Expand chat list');
+    expect(toggle).toHaveAttribute('title', 'Expand chat list');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', contentId);
+    expect(toggle).toHaveFocus();
+    expect(container.querySelector('.lucide-panel-left-open')).not.toBeNull();
+    expect(container.querySelector('.lucide-panel-left-close')).toBeNull();
+
+    // Content stays mounted but hidden; list search/value are retained.
+    expect(document.getElementById(contentId as string)).toBe(content);
+    expect(content).not.toBeVisible();
+    expect(content).toHaveAttribute('hidden');
+    expect(screen.queryByRole('button', { name: /new chat/i })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search chats...')).toBe(search);
+    expect(search).toHaveValue('search');
+
+    // Expanding restores the list with the same search still applied.
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-label', 'Collapse chat list');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveFocus();
+    expect(content).toBeVisible();
+    expect(content).not.toHaveAttribute('hidden');
+    expect(screen.getByPlaceholderText('Search chats...')).toBe(search);
+    expect(screen.getByPlaceholderText('Search chats...')).toHaveValue('search');
+    expect(screen.getByText('Searchable chat')).toBeInTheDocument();
+  });
+
+  test('starts collapsed as a 44px rail when asked and expands via the toggle', async () => {
+    mockSessions([session]);
+    const onToggle = jest.fn();
+    const { container } = renderWithProviders(
+      <ChatHistorySidebar
+        selectedSessionId={null}
+        onSelectSession={jest.fn()}
+        collapsed
+        onToggleCollapsed={onToggle}
+      />
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Expand chat list' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('title', 'Expand chat list');
+    expect(container.querySelector('.lucide-panel-left-open')).not.toBeNull();
+    // Collapsed rail defers to the page's theme-aware surface (dark/light).
+    expect(container.querySelector('.bg-transparent')).not.toBeNull();
+    expect(toggle.className).toContain('dark:text-slate-300');
+
+    const contentId = toggle.getAttribute('aria-controls') as string;
+    const content = document.getElementById(contentId) as HTMLElement;
+    expect(content).not.toBeVisible();
+    expect(screen.getByPlaceholderText('Search chats...')).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  test('reserves header room for the toggle so New Chat fits at the 180px minimum width', () => {
+    mockSessions([]);
+    renderWithProviders(
+      <ChatHistorySidebar
+        selectedSessionId={null}
+        onSelectSession={jest.fn()}
+        onToggleCollapsed={jest.fn()}
+      />
+    );
+
+    const newChat = screen.getByRole('button', { name: /new chat/i });
+    expect(newChat).toHaveClass('min-w-0', 'w-full');
+    expect(newChat.parentElement).toHaveClass('min-w-0', 'pr-12');
+    const label = screen.getByText('New Chat');
+    expect(label).toHaveClass('min-w-0', 'truncate');
+
+    const toggle = screen.getByRole('button', { name: 'Collapse chat list' });
+    expect(toggle).toHaveClass('absolute', 'shrink-0', 'h-10', 'w-10');
+  });
+
+  test('omits the desktop toggle when no collapse handler is provided (mobile drawer)', () => {
+    mockSessions([]);
+    renderWithProviders(
+      <ChatHistorySidebar selectedSessionId={null} onSelectSession={jest.fn()} />
+    );
+
+    expect(screen.queryByRole('button', { name: /chat list/i })).not.toBeInTheDocument();
+    const newChat = screen.getByRole('button', { name: /new chat/i });
+    expect(newChat.parentElement).not.toHaveClass('pr-12');
+  });
+});
