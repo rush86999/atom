@@ -86,6 +86,10 @@ function _agentLabel(agent?: TeachingAgentBrief | null): string {
   return agent?.name?.trim() || agent?.id?.trim() || 'this agent';
 }
 
+function _trimmed(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 function _globalScopeLabel(agentLabel?: string | null): string {
   return agentLabel
     ? `Global · applies to all of ${agentLabel}'s work`
@@ -93,15 +97,61 @@ function _globalScopeLabel(agentLabel?: string | null): string {
 }
 
 function _goalScopeLabel(notice: TeachingNoticeData): string {
-  return notice.goal_title ? `this goal: ${notice.goal_title}` : 'this goal only';
+  const title = _trimmed(notice.goal_title);
+  return title ? `this goal: ${title}` : 'this goal only';
+}
+
+type GoalReference =
+  | { kind: 'global' }
+  | { kind: 'goal'; goalId: string; goalTitle: string; inferred: boolean }
+  | { kind: 'invalid'; goalTitle: string; inferred: boolean };
+
+/** Fail closed: only a completely clean legacy/global notice reads as global;
+ * any goal signal that is inferred-but-missing, contradictory, unnamed, or has
+ * a blank id is invalid (blocked), never silently widened to global. */
+function _classifyGoalReference(notice: TeachingNoticeData): GoalReference {
+  const scope = notice.scope as string | null | undefined;
+  const idFieldPresent = notice.goal_id !== undefined && notice.goal_id !== null;
+  const titleFieldPresent = notice.goal_title !== undefined && notice.goal_title !== null;
+  const goalId = _trimmed(notice.goal_id);
+  const goalTitle = _trimmed(notice.goal_title);
+  const inferred = notice.goal_inferred === true;
+  const hasGoalSignal = scope === 'goal' || idFieldPresent || titleFieldPresent || inferred;
+  if (!hasGoalSignal) {
+    return scope === undefined || scope === null || scope === 'global'
+      ? { kind: 'global' }
+      : { kind: 'invalid', goalTitle, inferred };
+  }
+  const scopeAllowsGoal = scope === 'goal'
+    || ((scope === undefined || scope === null) && inferred);
+  if (scopeAllowsGoal && goalId && goalTitle) {
+    return { kind: 'goal', goalId, goalTitle, inferred };
+  }
+  return { kind: 'invalid', goalTitle, inferred };
 }
 
 function _isGoalScoped(notice: TeachingNoticeData): boolean {
-  return notice.scope === 'goal' || Boolean(notice.goal_inferred);
+  return _classifyGoalReference(notice).kind !== 'global';
+}
+
+type TeachResult = Awaited<ReturnType<typeof teachAgent>>;
+
+function _echoesExactScope(
+  result: TeachResult | null | undefined,
+  expected: { scope: 'global' } | { scope: 'goal'; goalId: string },
+): boolean {
+  if (!result || typeof result !== 'object') return false;
+  if (result.scope !== expected.scope) return false;
+  if (expected.scope === 'goal') {
+    return typeof result.goal_id === 'string' && result.goal_id === expected.goalId;
+  }
+  return result.goal_id === null;
 }
 
 const GOAL_SCOPE_BLOCKED_MESSAGE =
   'This lesson is scoped to this goal — saving it here would make it global, so saving is blocked.';
+const GOAL_REFERENCE_BLOCKED_MESSAGE =
+  'This goal reference is incomplete — saving is blocked so the lesson cannot become global.';
 const MAX_LESSON_CHARS = 2000;
 const SAVE_UNCONFIRMED_MESSAGE =
   "The save could not be confirmed — check Training before trying again. Your draft is still here.";
@@ -163,15 +213,21 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
   // A lesson scoped to a goal can always be WIDENED to all of the agent's
   // work (the backend allows that direction; it only blocks narrowing).
   const [widening, setWidening] = useState(false);
+  // Goal-scoped saves need an explicit human confirmation of goal + recipient.
+  const [goalConfirmed, setGoalConfirmed] = useState(false);
 
   const widenToAllWork = async () => {
-    const agentId = current.agent?.id;
+    const agentId = _trimmed(current.agent?.id);
     if (!agentId) return;
     setWidening(true);
     setUndoError(null);
     try {
       const res = await teachAgent(agentId, current.lesson);
       if (res && (res.status === 'ok' || res.status === 'duplicate')) {
+        if (!_echoesExactScope(res, { scope: 'global' })) {
+          setUndoError(SAVE_UNCONFIRMED_MESSAGE);
+          return;
+        }
         setCurrent({
           ...current,
           scope: 'global',
@@ -211,26 +267,44 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
 
   const save = async (agentId: string, rawLesson: string = current.lesson) => {
     const lessonToSave = rawLesson.trim();
-    if (!agentId || !lessonToSave || busyId !== null || submittingRef.current) return;
-    if (_isGoalScoped(current)) return;
+    const targetAgentId = _trimmed(agentId);
+    if (!targetAgentId || !lessonToSave || busyId !== null || submittingRef.current) return;
     if (lessonToSave.length > MAX_LESSON_CHARS) return;
+    const goalRef = _classifyGoalReference(current);
+    if (goalRef.kind === 'invalid') return;
+    if (goalRef.kind === 'goal') {
+      // Goal saves only from a suggestion whose named recipient is explicit
+      // and whose scope the human confirmed.
+      if (current.status !== 'suggested') return;
+      if (_trimmed(current.agent?.id) !== targetAgentId) return;
+      if (!goalConfirmed) return;
+    }
 
     submittingRef.current = true;
-    setBusyId(agentId);
+    setBusyId(targetAgentId);
     setUndoError(null);
     setSaveError(null);
     try {
-      let result: Awaited<ReturnType<typeof teachAgent>>;
+      let result: TeachResult;
       try {
-        result = await teachAgent(
-          agentId,
-          lessonToSave,
-          undefined,
-          current.canvas_id || undefined,
-        );
+        result = goalRef.kind === 'goal'
+          ? await teachAgent(
+              targetAgentId,
+              lessonToSave,
+              undefined,
+              current.canvas_id || undefined,
+              { scope: 'goal', goalId: goalRef.goalId },
+            )
+          : await teachAgent(
+              targetAgentId,
+              lessonToSave,
+              undefined,
+              current.canvas_id || undefined,
+            );
       } catch {
         // A transport failure is ambiguous: the lesson may already be saved.
-        // Keep editing state, draft, recipient and canvas; never retry on its own.
+        // Keep editing state, draft, recipient, scope and canvas; never retry
+        // on its own.
         setSaveError(SAVE_UNCONFIRMED_MESSAGE);
         return;
       }
@@ -240,22 +314,35 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
         setSaveError(SAVE_REJECTED_MESSAGE);
         return;
       }
+      const expected = goalRef.kind === 'goal'
+        ? { scope: 'goal' as const, goalId: goalRef.goalId }
+        : { scope: 'global' as const };
+      if (!_echoesExactScope(result, expected)) {
+        // Success is claimed but the backend did not echo the exact scope and
+        // goal id we asked for: never claim saved, point at Training.
+        setSaveError(SAVE_UNCONFIRMED_MESSAGE);
+        return;
+      }
       const pickedAgent =
-        current.agent?.id === agentId
+        current.agent?.id === targetAgentId
           ? current.agent
-          : (current.agents || []).find((agent) => agent.id === agentId)
+          : (current.agents || []).find((agent) => agent.id === targetAgentId)
             || current.agent
             || null;
-      const savedAgent: TeachingAgentBrief = { ...(pickedAgent || {}), id: agentId };
+      const savedAgent: TeachingAgentBrief = { ...(pickedAgent || {}), id: targetAgentId };
       const savedLearner = _agentLabel(savedAgent);
-      const scopePhrase = current.scope === 'goal'
-        ? `${_goalScopeLabel(current)}${current.goal_inferred ? ' (inferred)' : ''}`
+      const scopePhrase = goalRef.kind === 'goal'
+        ? `${_goalScopeLabel(current)}${goalRef.inferred ? ' (inferred)' : ''}`
         : `all of ${savedLearner}'s work`;
       const saved: TeachingNoticeData = {
         ...current,
         status: 'saved',
         lesson: lessonToSave,
         agent: savedAgent,
+        scope: goalRef.kind === 'goal' ? 'goal' : 'global',
+        goal_id: goalRef.kind === 'goal' ? goalRef.goalId : null,
+        goal_title: goalRef.kind === 'goal' ? goalRef.goalTitle : null,
+        goal_inferred: goalRef.kind === 'goal' ? goalRef.inferred : false,
         mode: (result?.mode as string) || current.mode || null,
         teaching_point_id:
           (result?.teaching_point_id as string) || current.teaching_point_id || null,
@@ -291,6 +378,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
 
   if (current.status === 'saved') {
     const savedLearner = _agentLabel(current.agent);
+    const savedGoalScoped = _isGoalScoped(current);
     return (
       <div
         className={`mt-2 max-w-full break-words rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-50 ${className || ''}`}
@@ -316,7 +404,7 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             <div className="mt-1 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
               {current.lesson}
             </div>
-            {current.scope === 'goal' ? (
+            {savedGoalScoped ? (
               <div className="mt-1.5 flex flex-wrap items-center gap-2" data-testid="teaching-scope">
                 <span className={EMERALD_BADGE}>
                   {_goalScopeLabel(current)}
@@ -392,22 +480,28 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
   }
 
   if (current.status === 'suggested') {
-    const hasAgent = Boolean(current.agent?.id);
+    const hasAgent = Boolean(_trimmed(current.agent?.id));
     const learner = _agentLabel(current.agent);
     const busy = busyId !== null;
-    const goalScoped = _isGoalScoped(current);
+    const goalRef = _classifyGoalReference(current);
+    const goalScoped = goalRef.kind !== 'global';
+    const invalidGoal = goalRef.kind === 'invalid';
+    const validGoal = goalRef.kind === 'goal';
+    const goalReady = goalRef.kind === 'global' || (validGoal && goalConfirmed);
     const currentLessonLength = _lessonLength(current.lesson);
     const draftLength = _lessonLength(draft);
     const canSaveCurrent = hasAgent
       && currentLessonLength > 0
       && currentLessonLength <= MAX_LESSON_CHARS
       && !busy
-      && !goalScoped;
+      && !invalidGoal
+      && goalReady;
     const canSaveDraft = hasAgent
       && draftLength > 0
       && draftLength <= MAX_LESSON_CHARS
       && !busy
-      && !goalScoped;
+      && !invalidGoal
+      && goalReady;
 
     const startEdit = () => {
       setDraft(current.lesson);
@@ -461,14 +555,31 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
             </span>
           )}
         </div>
-        {goalScoped && (
+        {invalidGoal && (
           <div
             className="mt-1.5 whitespace-pre-wrap break-words text-sm text-sky-900 dark:text-sky-100 [overflow-wrap:anywhere]"
             role="status"
             data-testid="teaching-goal-save-blocked"
           >
-            {GOAL_SCOPE_BLOCKED_MESSAGE}
+            {GOAL_REFERENCE_BLOCKED_MESSAGE}
           </div>
+        )}
+        {goalRef.kind === 'goal' && hasAgent && (
+          <label className="mt-1.5 flex items-center gap-2 text-sm text-sky-950 dark:text-sky-50">
+            <input
+              type="checkbox"
+              checked={goalConfirmed}
+              disabled={busy}
+              onChange={(event) => {
+                setGoalConfirmed(event.target.checked);
+                setSaveError(null);
+              }}
+              data-testid="teaching-goal-confirm"
+            />
+            <span>
+              Only for {learner} on “{goalRef.goalTitle}”
+            </span>
+          </label>
         )}
         {saveError && (
           <div

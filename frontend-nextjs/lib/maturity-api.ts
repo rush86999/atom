@@ -399,6 +399,21 @@ export async function getCanvasTrainingContext(
   return res.json();
 }
 
+export interface TeachAgentOptions {
+  asPlaybook?: boolean;
+  playbookCanvasType?: string;
+  appliesTo?: string[];
+  formatSpec?: Record<string, unknown>;
+  conditions?: Record<string, unknown>;
+  context?: Record<string, unknown>;
+  /** Explicit lesson scope. 'goal' requires a non-blank goalId. */
+  scope?: 'global' | 'goal';
+  /** Goal the lesson is limited to when scope is 'goal'. */
+  goalId?: string;
+  /** Wire-name alias accepted for callers that mirror the backend field. */
+  goal_id?: string;
+}
+
 /** Deliver a mentor lesson to a STUDENT agent (the learning channel).
  * canvasId (the canvas the panel is teaching from) is snapshotted into the
  * lesson so retrieval later knows what the lesson was about. */
@@ -407,15 +422,30 @@ export async function teachAgent(
   lesson: string,
   topic?: string,
   canvasId?: string,
-  opts?: {
-    asPlaybook?: boolean;
-    playbookCanvasType?: string;
-    appliesTo?: string[];
-    formatSpec?: Record<string, unknown>;
-    conditions?: Record<string, unknown>;
-    context?: Record<string, unknown>;
-  }
+  opts?: TeachAgentOptions
 ): Promise<{ status: string; playbook_id?: string | null; [key: string]: unknown }> {
+  const scope = opts?.scope;
+  const hasCamelGoalId = opts?.goalId !== undefined && opts?.goalId !== null;
+  const hasSnakeGoalId = opts?.goal_id !== undefined && opts?.goal_id !== null;
+  if (
+    hasCamelGoalId && hasSnakeGoalId
+    && opts?.goalId !== opts?.goal_id
+  ) {
+    throw new Error('Conflicting goal ids');
+  }
+  const rawGoalId = hasCamelGoalId ? opts?.goalId : opts?.goal_id;
+  const goalId = typeof rawGoalId === 'string' ? rawGoalId.trim() : '';
+  const hasGoalIdArg = hasCamelGoalId || hasSnakeGoalId;
+  if (scope !== undefined && scope !== 'global' && scope !== 'goal') {
+    throw new Error('Invalid teaching scope');
+  }
+  if (scope === 'goal') {
+    if (!goalId) throw new Error('Goal scope requires a goal id');
+  } else if (hasGoalIdArg) {
+    // A goal id without explicit goal scope is contradictory: never let it
+    // fall through as a legacy global lesson.
+    throw new Error("A goal id requires scope 'goal'");
+  }
   const res = await fetchJson(`/api/agents/${agentId}/teach`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -423,6 +453,10 @@ export async function teachAgent(
       lesson,
       topic,
       canvas_id: canvasId,
+      // Explicit scope and goal id are TOP-LEVEL TeachRequest fields. Legacy
+      // global calls omit both so their payload is unchanged.
+      ...(opts?.scope ? { scope: opts.scope } : {}),
+      ...(scope === 'goal' ? { goal_id: goalId } : {}),
       // Playbook Journey P2: opt-in structured capture — the lesson ALSO
       // becomes a playbook draft in the Training tab's review queue.
       ...(opts?.asPlaybook ? { as_playbook: true } : {}),

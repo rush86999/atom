@@ -19,6 +19,14 @@ jest.mock('@/lib/maturity-api', () => ({
   deleteTeachingPoint: jest.fn(),
 }));
 
+// Actual-fetch payload tests below load the real maturity-api module; keep its
+// network boundary under our control without touching the component mock.
+const mockApiFetch = jest.fn();
+jest.mock('@/lib/api-client', () => ({
+  __esModule: true,
+  apiClient: { fetch: (...args: unknown[]) => mockApiFetch(...args) },
+}));
+
 // Role drives UI visibility only (the backend gates removal at TEAM_LEAD+);
 // mutable so a test can flip the viewer between supervisor and member.
 let mockIsSupervisor = false;
@@ -39,6 +47,12 @@ import { TeachingNotice, TeachingNoticeData } from '../TeachingNotice';
 
 const mockTeach = teachAgent as jest.Mock;
 const mockDelete = deleteTeachingPoint as jest.Mock;
+const actualTeachAgent = (
+  jest.requireActual('@/lib/maturity-api') as typeof import('@/lib/maturity-api')
+).teachAgent;
+
+const okGlobal = { status: 'ok', scope: 'global', goal_id: null };
+const okGoal = (goalId: string) => ({ status: 'ok', scope: 'goal', goal_id: goalId });
 
 const notice = (overrides: Partial<TeachingNoticeData> = {}): TeachingNoticeData => ({
   status: 'suggested',
@@ -50,9 +64,10 @@ const notice = (overrides: Partial<TeachingNoticeData> = {}): TeachingNoticeData
 
 beforeEach(() => {
   mockTeach.mockReset();
-  mockTeach.mockResolvedValue({ status: 'ok' });
+  mockTeach.mockResolvedValue(okGlobal);
   mockDelete.mockReset();
   mockDelete.mockResolvedValue(undefined);
+  mockApiFetch.mockReset();
   mockIsSupervisor = false;
 });
 
@@ -193,7 +208,7 @@ describe('TeachingNotice undo (supervisor-only)', () => {
     // The confirm-first card must gain Undo after the click that creates the
     // lesson — that requires /teach to return teaching_point_id.
     mockIsSupervisor = true;
-    mockTeach.mockResolvedValue({ status: 'ok', teaching_point_id: 'tp-new' });
+    mockTeach.mockResolvedValue({ ...okGlobal, teaching_point_id: 'tp-new' });
     render(<TeachingNotice notice={notice()} />);
 
     fireEvent.click(screen.getByTestId('teaching-save'));
@@ -269,12 +284,12 @@ describe('TeachingNotice goal scope', () => {
 });
 
 /**
- * A suggested / needs_agent notice is not saved yet, and the inline save has
- * no goal scope to send — so saving a goal-scoped one would silently widen it
- * to global. Block that save (explicit or inferred scope) with an explanation
- * and no network call; global notices keep their normal editable save.
+ * Goal-scoped suggestions now save genuinely limited to that one goal, but
+ * only after an explicit confirmation naming both goal and recipient. Every
+ * malformed/inferred/contradictory/blank goal reference fails closed — never
+ * global — and the backend must echo the exact scope + goal_id.
  */
-describe('TeachingNotice goal-scoped save guard', () => {
+describe('TeachingNotice goal-scoped suggestion save', () => {
   const goalSuggested = (overrides: Partial<TeachingNoticeData> = {}) => notice({
     scope: 'goal',
     goal_id: 'g1',
@@ -282,34 +297,218 @@ describe('TeachingNotice goal-scoped save guard', () => {
     ...overrides,
   });
 
-  it('blocks saving a goal-scoped suggestion and explains why without calling teachAgent', () => {
-    render(<TeachingNotice notice={goalSuggested()} />);
+  it('requires explicit confirmation naming the goal and recipient, then saves with goal scope opts', async () => {
+    const onTaught = jest.fn();
+    mockTeach.mockResolvedValueOnce(okGoal('g1'));
+    render(<TeachingNotice notice={goalSuggested({ canvas_id: 'cv-goal' })} onTaught={onTaught} />);
 
+    expect(screen.getByTestId('teaching-recipient')).toHaveTextContent('For Learner');
     expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
-    expect(screen.getByTestId('teaching-goal-save-blocked')).toHaveTextContent(/goal/i);
-    expect(screen.getByTestId('teaching-goal-save-blocked')).toHaveTextContent(/global/i);
+    expect(screen.queryByTestId('teaching-goal-save-blocked')).not.toBeInTheDocument();
+
+    const confirm = screen.getByTestId('teaching-goal-confirm') as HTMLInputElement;
+    expect(confirm).not.toBeChecked();
+    expect(confirm.closest('label')).toHaveTextContent('Learner');
+    expect(confirm.closest('label')).toHaveTextContent('Acme quote');
+
     const save = screen.getByTestId('teaching-save');
     expect(save).toBeDisabled();
     fireEvent.click(save);
     expect(mockTeach).not.toHaveBeenCalled();
+
+    fireEvent.click(confirm);
+    expect(confirm).toBeChecked();
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledWith(
+      'a1',
+      'Always CC the lead on quotes',
+      undefined,
+      'cv-goal',
+      { scope: 'goal', goalId: 'g1' },
+    ));
+    const saved = await screen.findByTestId('teaching-saved');
+    expect(saved).toHaveTextContent('Learner');
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+    expect(screen.getByTestId('teaching-scope')).not.toHaveTextContent('inferred');
+    expect(onTaught).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'saved',
+      scope: 'goal',
+      goal_id: 'g1',
+      goal_title: 'Acme quote',
+      goal_inferred: false,
+    }));
+  });
+
+  it('preserves inferred label, goal scope, draft and confirmation through editing and a retry', async () => {
+    const onTaught = jest.fn();
+    mockTeach
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce(okGoal('g1'));
+    render(<TeachingNotice
+      notice={goalSuggested({ goal_inferred: true, canvas_id: 'cv-inferred' })}
+      onTaught={onTaught}
+    />);
+
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('inferred');
+
+    const confirm = screen.getByTestId('teaching-goal-confirm') as HTMLInputElement;
+    fireEvent.click(confirm);
+    fireEvent.click(screen.getByTestId('teaching-edit'));
+    fireEvent.change(screen.getByLabelText('Lesson'), {
+      target: { value: 'Edited inferred-goal lesson' },
+    });
+
+    // Editing changes only the wording, never the scope or inferred label.
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('inferred');
+    expect(confirm).toBeChecked();
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    const error = await screen.findByTestId('teaching-notice');
+    expect(error).toHaveTextContent(/check Training before trying again/i);
+    expect(screen.queryByTestId('teaching-saved')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-edit-input')).toHaveValue('Edited inferred-goal lesson');
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('inferred');
+    expect(screen.getByTestId('teaching-goal-confirm')).toBeChecked();
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      1,
+      'a1',
+      'Edited inferred-goal lesson',
+      undefined,
+      'cv-inferred',
+      { scope: 'goal', goalId: 'g1' },
+    );
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledTimes(2));
+    expect(mockTeach).toHaveBeenNthCalledWith(
+      2,
+      'a1',
+      'Edited inferred-goal lesson',
+      undefined,
+      'cv-inferred',
+      { scope: 'goal', goalId: 'g1' },
+    );
+    expect(await screen.findByTestId('teaching-saved')).toHaveTextContent('Edited inferred-goal lesson');
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('inferred');
+    expect(onTaught).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'saved',
+      lesson: 'Edited inferred-goal lesson',
+      scope: 'goal',
+      goal_id: 'g1',
+      goal_title: 'Acme quote',
+      goal_inferred: true,
+    }));
+  });
+
+  it('treats an inferred goal reference with id and title but no scope as goal-scoped, never global', async () => {
+    mockTeach.mockResolvedValueOnce(okGoal('g1'));
+    render(<TeachingNotice notice={notice({
+      scope: undefined,
+      goal_id: 'g1',
+      goal_title: 'Acme quote',
+      goal_inferred: true,
+    })} />);
+
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('inferred');
+    fireEvent.click(screen.getByTestId('teaching-goal-confirm'));
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    await waitFor(() => expect(mockTeach).toHaveBeenCalledWith(
+      'a1',
+      'Always CC the lead on quotes',
+      undefined,
+      undefined,
+      { scope: 'goal', goalId: 'g1' },
+    ));
+    expect(await screen.findByTestId('teaching-saved')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('inferred');
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['missing echo', { status: 'ok' }],
+    ['wrong goal id', { status: 'ok', scope: 'goal', goal_id: 'g2' }],
+    ['missing goal id', { status: 'ok', scope: 'goal' }],
+    ['contradictory global echo', okGlobal],
+  ])('never shows saved on an unexpected goal-save result: %s', async (_label, response) => {
+    const onTaught = jest.fn();
+    mockTeach.mockResolvedValueOnce(response);
+    render(<TeachingNotice notice={goalSuggested()} onTaught={onTaught} />);
+
+    fireEvent.click(screen.getByTestId('teaching-goal-confirm'));
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    const error = await screen.findByTestId('teaching-notice');
+    expect(error).toHaveTextContent(/check Training/i);
+    expect(screen.queryByTestId('teaching-saved')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-suggestion')).toBeInTheDocument();
+    expect(screen.getByTestId('teaching-goal-confirm')).toBeChecked();
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+    expect(onTaught).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['missing echo', { status: 'ok' }],
+    ['missing scope on global echo', { status: 'ok', goal_id: null }],
+    ['missing goal id on global echo', { status: 'ok', scope: 'global' }],
+    ['goal echo on a global save', { status: 'ok', scope: 'goal', goal_id: 'g1' }],
+    ['non-null goal id on global echo', { status: 'ok', scope: 'global', goal_id: 'g1' }],
+  ])('never shows saved on an unexpected global-save result: %s', async (_label, response) => {
+    mockTeach.mockResolvedValueOnce(response);
+    render(<TeachingNotice notice={notice()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    const error = await screen.findByTestId('teaching-notice');
+    expect(error).toHaveTextContent(/check Training/i);
+    expect(screen.queryByTestId('teaching-saved')).not.toBeInTheDocument();
     expect(screen.getByTestId('teaching-suggestion')).toBeInTheDocument();
   });
 
-  it('blocks inferred goal-scoped suggestions even after editing the lesson text', () => {
-    render(<TeachingNotice notice={goalSuggested({ goal_inferred: true })} />);
+  it.each<[string, Partial<TeachingNoticeData>]>([
+    ['missing goal id', { scope: 'goal', goal_title: 'Acme quote' }],
+    ['blank goal id', { scope: 'goal', goal_id: '   ', goal_title: 'Acme quote' }],
+    ['missing goal title', { scope: 'goal', goal_id: 'g1' }],
+    ['blank goal title', { scope: 'goal', goal_id: 'g1', goal_title: '  ' }],
+    ['contradictory global scope with goal id', { scope: 'global', goal_id: 'g1', goal_title: 'Acme quote' }],
+    ['goal id without explicit goal scope', { scope: undefined, goal_id: 'g1', goal_title: 'Acme quote' }],
+    ['inferred goal without goal id', { scope: 'goal', goal_inferred: true, goal_title: 'Acme quote' }],
+    ['inferred goal on global scope', { scope: 'global', goal_inferred: true, goal_title: 'Acme quote' }],
+  ])('blocks invalid goal references instead of defaulting to global: %s', (_label, fields) => {
+    render(<TeachingNotice notice={notice(fields)} />);
 
-    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('inferred');
+    expect(screen.getByTestId('teaching-scope')).not.toHaveTextContent(/global/i);
+    expect(screen.getByTestId('teaching-goal-save-blocked')).toHaveTextContent(/goal/i);
+    expect(screen.getByTestId('teaching-goal-save-blocked')).toHaveTextContent(/global/i);
+    expect(screen.queryByTestId('teaching-goal-confirm')).not.toBeInTheDocument();
+    const save = screen.getByTestId('teaching-save');
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(mockTeach).not.toHaveBeenCalled();
+  });
+
+  it('keeps a malformed goal reference blocked after editing the lesson text', () => {
+    render(<TeachingNotice notice={goalSuggested({ goal_id: '  ', goal_inferred: true })} />);
+
     expect(screen.getByTestId('teaching-save')).toBeDisabled();
     fireEvent.click(screen.getByTestId('teaching-edit'));
     fireEvent.change(screen.getByLabelText('Lesson'), {
-      target: { value: 'Edited goal-scoped lesson' },
+      target: { value: 'Edited but still malformed goal' },
     });
     expect(screen.getByTestId('teaching-save')).toBeDisabled();
     fireEvent.click(screen.getByTestId('teaching-save'));
     expect(mockTeach).not.toHaveBeenCalled();
+    expect(screen.getByTestId('teaching-scope')).not.toHaveTextContent(/global/i);
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('inferred');
   });
 
-  it('blocks saving a goal-scoped needs_agent notice from every agent option', () => {
+  it('keeps a goal-scoped needs_agent notice blocked from every agent option', () => {
     render(<TeachingNotice notice={notice({
       status: 'needs_agent',
       agent: undefined,
@@ -339,6 +538,7 @@ describe('TeachingNotice goal-scoped save guard', () => {
     render(<TeachingNotice notice={notice({ scope: 'global' })} />);
 
     expect(screen.queryByTestId('teaching-goal-save-blocked')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-goal-confirm')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('teaching-edit'));
     fireEvent.change(screen.getByLabelText('Lesson'), {
       target: { value: 'Close the books on the fifth business day' },
@@ -369,6 +569,114 @@ describe('TeachingNotice goal-scoped save guard', () => {
       'a1', 'Always CC the lead on quotes',
     ));
     expect(screen.getByTestId('teaching-undo')).toBeInTheDocument();
+  });
+
+  it('does not treat an unconfirmed widen echo as global', async () => {
+    mockIsSupervisor = true;
+    mockTeach.mockResolvedValueOnce({ status: 'ok' });
+    render(<TeachingNotice notice={notice({
+      status: 'saved',
+      message: '✓ Learned — scoped to this goal.',
+      teaching_point_id: 'tp-1',
+      scope: 'goal',
+      goal_id: 'g1',
+      goal_title: 'Acme quote',
+    })} />);
+
+    fireEvent.click(screen.getByTestId('teaching-widen'));
+
+    await waitFor(() => expect(
+      screen.getByTestId('teaching-undo-error'),
+    ).toHaveTextContent(/check Training/i));
+    expect(screen.getByTestId('teaching-scope')).toHaveTextContent('Acme quote');
+  });
+});
+
+/**
+ * The real maturity-api teachAgent must put scope/goal_id at the TOP LEVEL of
+ * the fetch JSON payload and keep legacy global payloads unchanged.
+ */
+describe('teachAgent fetch payload', () => {
+  const jsonResponse = (body: unknown) => ({
+    ok: true,
+    status: 200,
+    json: async () => body,
+  }) as Response;
+
+  it('sends goal scope and goal_id at the top level and unwraps echoed data', async () => {
+    mockApiFetch.mockResolvedValueOnce(jsonResponse({
+      success: true,
+      data: { status: 'ok', scope: 'goal', goal_id: 'g1', teaching_point_id: 'tp-1' },
+    }));
+
+    const result = await actualTeachAgent(
+      'a1',
+      'Always CC the lead on quotes',
+      undefined,
+      'cv-1',
+      { scope: 'goal', goalId: ' g1 ' },
+    );
+
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockApiFetch.mock.calls[0] as [string, { method: string; body: string }];
+    expect(url).toBe('/api/agents/a1/teach');
+    expect(init.method).toBe('POST');
+    const payload = JSON.parse(init.body);
+    expect(payload).toMatchObject({
+      lesson: 'Always CC the lead on quotes',
+      canvas_id: 'cv-1',
+      scope: 'goal',
+      goal_id: 'g1',
+    });
+    expect(result).toMatchObject({ status: 'ok', scope: 'goal', goal_id: 'g1' });
+  });
+
+  it('accepts the goal_id wire-name opts alias and still sends it top level', async () => {
+    mockApiFetch.mockResolvedValueOnce(jsonResponse({
+      success: true,
+      data: { status: 'ok', scope: 'goal', goal_id: 'g1' },
+    }));
+
+    await actualTeachAgent('a1', 'Alias lesson', undefined, undefined, {
+      scope: 'goal',
+      goal_id: 'g1',
+    });
+
+    const [, init] = mockApiFetch.mock.calls[0] as [string, { body: string }];
+    const payload = JSON.parse(init.body);
+    expect(payload.scope).toBe('goal');
+    expect(payload.goal_id).toBe('g1');
+  });
+
+  it('leaves a legacy global call payload free of scope and goal_id', async () => {
+    mockApiFetch.mockResolvedValueOnce(jsonResponse({
+      success: true,
+      data: { status: 'ok', scope: 'global', goal_id: null },
+    }));
+
+    await actualTeachAgent('a1', 'Global lesson', undefined, 'cv-2');
+
+    const [, init] = mockApiFetch.mock.calls[0] as [string, { body: string }];
+    const payload = JSON.parse(init.body);
+    expect(payload).toMatchObject({ lesson: 'Global lesson', canvas_id: 'cv-2' });
+    expect(payload).not.toHaveProperty('scope');
+    expect(payload).not.toHaveProperty('goal_id');
+  });
+
+  it.each<[string, Parameters<typeof actualTeachAgent>[4]]>([
+    ['goal scope without goal id', { scope: 'goal' }],
+    ['goal scope with blank goal id', { scope: 'goal', goalId: '   ' }],
+    ['goal id without goal scope', { goalId: 'g1' }],
+    ['contradictory global scope with goal id', { scope: 'global', goalId: 'g1' }],
+  ])('refuses contradictory/incomplete goal opts before fetch: %s', async (_label, opts) => {
+    await expect(actualTeachAgent(
+      'a1',
+      'Lesson',
+      undefined,
+      undefined,
+      opts,
+    )).rejects.toThrow();
+    expect(mockApiFetch).not.toHaveBeenCalled();
   });
 });
 
@@ -469,8 +777,8 @@ describe('TeachingNotice editable lessons and scope clarity', () => {
   });
 
   it('disables save, cancel, dismiss and the textarea while saving a correction', async () => {
-    let resolveSave: (value: { status: string }) => void = () => {};
-    mockTeach.mockImplementation(() => new Promise<{ status: string }>((resolve) => {
+    let resolveSave: (value: typeof okGlobal) => void = () => {};
+    mockTeach.mockImplementation(() => new Promise<typeof okGlobal>((resolve) => {
       resolveSave = resolve;
     }));
     render(<TeachingNotice notice={notice()} />);
@@ -488,13 +796,13 @@ describe('TeachingNotice editable lessons and scope clarity', () => {
     expect(screen.getByTestId('teaching-dismiss')).toBeDisabled();
     expect(mockTeach).toHaveBeenCalledTimes(1);
 
-    resolveSave({ status: 'ok' });
+    resolveSave(okGlobal);
     expect(await screen.findByTestId('teaching-saved')).toHaveTextContent('Saved after the wait');
   });
 
   it('disables the suggested-card actions while the first save is in flight', async () => {
-    let resolveSave: (value: { status: string }) => void = () => {};
-    mockTeach.mockImplementation(() => new Promise<{ status: string }>((resolve) => {
+    let resolveSave: (value: typeof okGlobal) => void = () => {};
+    mockTeach.mockImplementation(() => new Promise<typeof okGlobal>((resolve) => {
       resolveSave = resolve;
     }));
     render(<TeachingNotice notice={notice()} />);
@@ -506,7 +814,7 @@ describe('TeachingNotice editable lessons and scope clarity', () => {
     expect(screen.getByTestId('teaching-dismiss')).toBeDisabled();
     expect(mockTeach).toHaveBeenCalledTimes(1);
 
-    resolveSave({ status: 'ok' });
+    resolveSave(okGlobal);
     expect(await screen.findByTestId('teaching-saved')).toBeInTheDocument();
   });
 });
@@ -610,7 +918,7 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
     const onTaught = jest.fn();
     mockTeach
       .mockRejectedValueOnce(new Error('network down'))
-      .mockResolvedValueOnce({ status: 'ok' });
+      .mockResolvedValueOnce(okGlobal);
     render(<TeachingNotice notice={notice({ canvas_id: 'cv-retry' })} onTaught={onTaught} />);
 
     fireEvent.click(screen.getByTestId('teaching-edit'));
@@ -648,10 +956,10 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
   });
 
   it('clears the error while retrying and keeps the draft locked during the retry', async () => {
-    let resolveRetry: (value: { status: string }) => void = () => {};
+    let resolveRetry: (value: typeof okGlobal) => void = () => {};
     mockTeach
       .mockRejectedValueOnce(new Error('network down'))
-      .mockImplementationOnce(() => new Promise<{ status: string }>((resolve) => {
+      .mockImplementationOnce(() => new Promise<typeof okGlobal>((resolve) => {
         resolveRetry = resolve;
       }));
     render(<TeachingNotice notice={notice({ canvas_id: 'cv-pending' })} />);
@@ -673,7 +981,7 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
     expect(screen.getByTestId('teaching-edit-cancel')).toBeDisabled();
     expect(screen.getByTestId('teaching-dismiss')).toBeDisabled();
 
-    resolveRetry({ status: 'ok' });
+    resolveRetry(okGlobal);
     expect(await screen.findByTestId('teaching-saved')).toHaveTextContent('Retry this correction');
   });
 
@@ -702,7 +1010,7 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
     const onTaught = jest.fn();
     mockTeach
       .mockResolvedValueOnce({ status: 'skipped' })
-      .mockResolvedValueOnce({ status: 'ok' });
+      .mockResolvedValueOnce(okGlobal);
     render(<TeachingNotice notice={notice({ canvas_id: 'cv-skipped' })} onTaught={onTaught} />);
 
     fireEvent.click(screen.getByTestId('teaching-edit'));
@@ -755,7 +1063,7 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
     const onTaught = jest.fn(() => {
       throw new Error('parent refresh failed');
     });
-    mockTeach.mockResolvedValueOnce({ status: 'ok' });
+    mockTeach.mockResolvedValueOnce(okGlobal);
     render(<TeachingNotice notice={notice()} onTaught={onTaught} />);
 
     fireEvent.click(screen.getByTestId('teaching-save'));
@@ -770,7 +1078,7 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
   it('preserves the suggestion, recipient and canvas after an unconfirmed one-click save', async () => {
     mockTeach
       .mockRejectedValueOnce(new Error('network down'))
-      .mockResolvedValueOnce({ status: 'ok' });
+      .mockResolvedValueOnce(okGlobal);
     render(<TeachingNotice notice={notice({ canvas_id: 'cv-click' })} />);
 
     fireEvent.click(screen.getByTestId('teaching-save'));
@@ -795,7 +1103,7 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
   it('keeps the agent picker and canvas available to retry after a rejected picker save', async () => {
     mockTeach
       .mockRejectedValueOnce(new Error('network down'))
-      .mockResolvedValueOnce({ status: 'ok' });
+      .mockResolvedValueOnce(okGlobal);
     render(<TeachingNotice notice={notice({
       status: 'needs_agent',
       agent: undefined,

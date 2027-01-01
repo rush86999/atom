@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from api.agent_onboarding_routes import router
 from core.agent_context_resolver import AgentContextResolver
 from core.models import AgentRegistry, AgentStatus
-from core.student_learning_service import StudentLearningService
+from core.student_learning_service import StudentLearningService, get_agent_lessons
 
 _current_test_user = None
 
@@ -180,6 +180,54 @@ class TestTeachEndpoint:
         assert entry["lesson"] == "something useful"
         # No confidence nudge on the standing-guidance path.
         assert intern.confidence_score == pytest.approx(0.1)
+        assert "all their work" in resp.json()["message"]
+
+    def test_goal_scoped_teaching_student_stays_goal_scoped(self, client, employee_user, db_session):
+        global _current_test_user
+        _current_test_user = employee_user
+        student = _make_student(db_session)
+
+        resp = client.post(f"/api/agents/{student.id}/teach", json={
+            "lesson": "For this deal only, verify the vendor tax id first",
+            "scope": "goal",
+            "goal_id": "g1",
+        })
+
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+        assert data["status"] == "ok"
+        assert data["scope"] == "goal"
+        assert data["goal_id"] == "g1"
+        assert "all their work" not in resp.json()["message"]
+        assert get_agent_lessons(db_session, student.id, goal_id="g1")
+        assert not get_agent_lessons(db_session, student.id, goal_id="g2")
+        assert not get_agent_lessons(db_session, student.id)
+
+    def test_goal_scoped_teaching_intern_standing_guidance_is_goal_scoped(
+        self, client, employee_user, db_session
+    ):
+        global _current_test_user
+        _current_test_user = employee_user
+        intern = _make_student(db_session, status="intern")
+
+        resp = client.post(f"/api/agents/{intern.id}/teach", json={
+            "lesson": "For this deal only, verify the vendor tax id first",
+            "scope": "goal",
+            "goal_id": "g1",
+        })
+
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+        assert data["status"] == "ok"
+        assert data["mode"] == "standing_guidance"
+        assert data["scope"] == "goal"
+        assert data["goal_id"] == "g1"
+        message = resp.json()["message"]
+        assert "g1" in message
+        assert "all their work" not in message
+        assert get_agent_lessons(db_session, intern.id, goal_id="g1")
+        assert not get_agent_lessons(db_session, intern.id, goal_id="g2")
+        assert not get_agent_lessons(db_session, intern.id)
 
     def test_agent_teacher_must_be_qualified_mentor(self, client, employee_user, db_session):
         """Role-specific mentorship: a Finance intern cannot teach a Finance
