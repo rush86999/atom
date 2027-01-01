@@ -44,6 +44,7 @@ attempts so the retry is not a weaker request than the first.
 from __future__ import annotations
 
 import asyncio
+import os
 import time as _time
 import logging
 from typing import Any, Dict, Mapping, Optional
@@ -429,6 +430,7 @@ async def pinned_structured_call(
     failure_capture: Optional[Dict[str, Any]] = None,
     strict_pin: Optional[bool] = None,
     qualification_authority: Optional[Any] = None,
+    employee_planning: bool = False,
 ) -> Any:
     """Structured call that honours a pin, then falls back to unpinned routing.
 
@@ -492,6 +494,15 @@ async def pinned_structured_call(
         It rides only the pinned attempt, is never forwarded to an unpinned
         retry, and makes the call exact-route-or-failure by construction: a
         reference describing one route cannot authorize a different one.
+
+        ``employee_planning=True`` opts an employee planning call into the
+        operator-required exact model contract. When
+        ``ATOM_EMPLOYEE_REQUIRE_MODEL=1``, ``ATOM_EMPLOYEE_PROVIDER_MODEL``
+        must contain ``provider:model`` matching the caller's pinned
+        ``provider_model``; the pin is forced strict. A missing, malformed,
+        conflicting or absent requirement fails through the strict no-pin
+        error path with zero dispatch. The default (``False``) keeps every
+        other caller unchanged.
     """
     # A call's diagnostics are its own: open a fresh record before any
     # provider work, so a previous or overlapping call can neither lend this
@@ -586,6 +597,49 @@ async def pinned_structured_call(
         clear_routing_error = None  # type: ignore[assignment]
     pin_kwargs = dict(call_kwargs or {})
     pinned = bool(pin_kwargs.get("provider_model"))
+    _employee_requirement_error: Optional[str] = None
+    if employee_planning and os.getenv("ATOM_EMPLOYEE_REQUIRE_MODEL") == "1":
+        _required_raw = (
+            os.getenv("ATOM_EMPLOYEE_PROVIDER_MODEL") or "").strip()
+        if not _required_raw:
+            _employee_requirement_error = (
+                "ATOM_EMPLOYEE_PROVIDER_MODEL is missing while the "
+                "employee model requirement is enabled")
+        elif ":" not in _required_raw:
+            _employee_requirement_error = (
+                "ATOM_EMPLOYEE_PROVIDER_MODEL is malformed; expected "
+                "provider:model")
+        else:
+            _required_provider, _required_model = _required_raw.split(":", 1)
+            _required_provider = _required_provider.strip()
+            _required_model = _required_model.strip()
+            if not _required_provider or not _required_model:
+                _employee_requirement_error = (
+                    "ATOM_EMPLOYEE_PROVIDER_MODEL is malformed; expected "
+                    "non-empty provider:model")
+            else:
+                _required_pin = (_required_provider, _required_model)
+                _caller_pin = pin_kwargs.get("provider_model")
+                if not _caller_pin:
+                    _employee_requirement_error = (
+                        "required employee model pin is absent")
+                elif (not isinstance(_caller_pin, (tuple, list))
+                      or len(_caller_pin) != 2
+                      or tuple(_caller_pin) != _required_pin):
+                    _employee_requirement_error = (
+                        "caller provider_model does not match the required "
+                        "employee model")
+                else:
+                    strict_pin = True
+    if _employee_requirement_error is not None:
+        # Route attribution consumes the caller pin with tuple(); an
+        # employee-requirement failure must not crash there on a malformed
+        # non-iterable/short pin before the no-dispatch failure is returned.
+        _caller_pin = pin_kwargs.get("provider_model")
+        if _caller_pin and not (
+                isinstance(_caller_pin, (tuple, list))
+                and len(_caller_pin) == 2):
+            pin_kwargs.pop("provider_model", None)
     if set_route_mode is not None:
         set_route_mode("pinned" if pinned else "unpinned")
     if pinned and set_requested_route is not None:
@@ -626,15 +680,26 @@ async def pinned_structured_call(
     # proven for the pinned route.
     if pinned and _authority_supplied:
         pin_kwargs["qualification_authority"] = qualification_authority
-    if (_strict_explicitly_requested or _authority_supplied) and not pinned:
+    if (_employee_requirement_error is not None
+            or ((_strict_explicitly_requested or _authority_supplied)
+                and not pinned)):
         # A strict qualification call whose pin never materialized (a caller
         # built no pin, or build_provider_model_pin refused it for policy/
-        # local-only/missing-client) has no exact route to preserve. Issuing
+        # local-only/missing-client) has no exact route to preserve. The
+        # employee required-model contract shares this same no-pin error path
+        # for a missing, malformed, conflicting or absent requirement. Issuing
         # it UNPINNED would silently weaken the contract, so fail explicitly
         # before any provider work. ``strict_pin=None`` is unaffected.
         _unrouted = RuntimeError(
-            "strict qualification pin requested without a dispatchable route")
-        _publish_failure(log_label, _unrouted, failure)
+            _employee_requirement_error
+            or "strict qualification pin requested without a dispatchable route")
+        if _employee_requirement_error is not None:
+            failure.update(
+                kind="no_suitable_configured_model",
+                detail=f"RuntimeError: {_employee_requirement_error[:160]}",
+                label=log_label)
+        else:
+            _publish_failure(log_label, _unrouted, failure)
         if set_route_mode is not None:
             set_route_mode("pinned")
         if set_routing_error is not None:

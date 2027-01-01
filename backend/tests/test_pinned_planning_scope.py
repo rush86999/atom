@@ -291,3 +291,263 @@ def test_explicit_env_pin_overrides_fresh_missing_catalogue(
         _pinnable_service(), "ATOM_TEST_EXPLICIT_PIN", "served-model",
         provider="opencode-go") == {
             "provider_model": ("opencode-go", "explicit-model")}
+
+
+# ---------------------------------------------------------------------------
+# Employee required exact model contract
+# ---------------------------------------------------------------------------
+
+class _StructuredFakeService:
+    def __init__(self, outcomes):
+        self.calls = []
+        self._outcomes = outcomes
+
+    async def generate_structured_response(self, **kwargs):
+        index = len(self.calls)
+        self.calls.append(dict(kwargs))
+        outcomes = self._outcomes
+        outcome = outcomes[index] if isinstance(outcomes, list) else outcomes
+        if callable(outcome):
+            outcome = outcome(kwargs)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+def _require_model_env(monkeypatch, provider_model):
+    monkeypatch.setenv("ATOM_EMPLOYEE_REQUIRE_MODEL", "1")
+    if provider_model is None:
+        monkeypatch.delenv("ATOM_EMPLOYEE_PROVIDER_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("ATOM_EMPLOYEE_PROVIDER_MODEL", provider_model)
+
+
+def _employee_call(service, *, call_kwargs=None, strict_pin=False,
+                   employee_planning=True, failure_capture=None,
+                   attempt_observer=None):
+    return asyncio.run(pp.pinned_structured_call(
+        service, prompt="p", response_model=dict,
+        system_instruction="s", log_label="employee test",
+        call_kwargs=call_kwargs, strict_pin=strict_pin,
+        employee_planning=employee_planning,
+        failure_capture=failure_capture,
+        attempt_observer=attempt_observer))
+
+
+def test_employee_required_model_exact_pin_forces_strict(monkeypatch):
+    _require_model_env(
+        monkeypatch, " openrouter : meta/llama:free ")
+    service = _StructuredFakeService([{"ok": True}])
+    failure = {}
+    events = []
+    result = _employee_call(
+        service,
+        call_kwargs={
+            "provider_model": ("openrouter", "meta/llama:free")},
+        strict_pin=False,
+        failure_capture=failure,
+        attempt_observer=lambda event, **fields: events.append(
+            (event, fields.get("route"))))
+    assert result == {"ok": True}
+    assert len(service.calls) == 1
+    assert service.calls[0]["provider_model"] == (
+        "openrouter", "meta/llama:free")
+    assert service.calls[0]["strict_pin"] is True
+    assert failure["kind"] is None
+    assert events == [("dispatch", "pinned"), ("parsed", "pinned")]
+
+
+def test_employee_required_model_failure_has_no_unpinned_retry(monkeypatch):
+    _require_model_env(monkeypatch, "opencode-go:required-model")
+    for outcome in (None, RuntimeError("pinned route failed")):
+        service = _StructuredFakeService([outcome, {"unpinned": True}])
+        failure = {}
+        result = _employee_call(
+            service,
+            call_kwargs={
+                "provider_model": ("opencode-go", "required-model")},
+            strict_pin=False,
+            failure_capture=failure)
+        assert result is None
+        assert len(service.calls) == 1
+        assert service.calls[0]["provider_model"] == (
+            "opencode-go", "required-model")
+        assert service.calls[0]["strict_pin"] is True
+        assert "exclude_provider_model" not in service.calls[0]
+        assert "kind" in failure
+
+
+def test_employee_required_model_conflicting_pin_is_configuration_error(
+        monkeypatch):
+    _require_model_env(monkeypatch, "opencode-go:required-model")
+    service = _StructuredFakeService([{"ok": True}])
+    failure = {}
+    events = []
+    result = _employee_call(
+        service,
+        call_kwargs={
+            "provider_model": ("opencode-go", "different-model")},
+        strict_pin=False,
+        failure_capture=failure,
+        attempt_observer=lambda event, **fields: events.append(
+            (event, fields.get("route"), fields.get("attempt"))))
+    assert result is None
+    assert service.calls == []
+    assert failure["kind"] == "no_suitable_configured_model"
+    assert "does not match" in failure["detail"]
+    assert "required-model" not in failure["detail"]
+    assert events == [("no_result", "pinned", 0)]
+
+
+def test_employee_required_model_malformed_env_is_configuration_error(
+        monkeypatch):
+    _require_model_env(monkeypatch, "opencode-go")
+    for raw in ("no-colon", "opencode-go:", ":required-model", " : "):
+        monkeypatch.setenv("ATOM_EMPLOYEE_PROVIDER_MODEL", raw)
+        service = _StructuredFakeService([{"ok": True}])
+        failure = {}
+        result = _employee_call(
+            service,
+            call_kwargs={
+                "provider_model": ("opencode-go", "required-model")},
+            failure_capture=failure)
+        assert result is None
+        assert service.calls == []
+        assert failure["kind"] == "no_suitable_configured_model"
+        assert "malformed" in failure["detail"]
+
+
+def _stub_route_attribution(monkeypatch):
+    import sys
+    import types
+
+    module = types.ModuleType("core.llm.model_provenance")
+    seen = {"mode": None, "requested_route": None, "routing_error": None}
+
+    def _attribution():
+        error = None
+        if seen["routing_error"] is not None:
+            code, detail = seen["routing_error"]
+            error = {"code": code, "detail": detail}
+        return {
+            "mode": seen["mode"],
+            "requested_route": seen["requested_route"],
+            "error": error,
+        }
+
+    module.clear_route_attribution = lambda: None
+    module.clear_routing_error = lambda: None
+    module.get_route_attribution = _attribution
+    module.set_requested_route = (
+        lambda provider, model: seen.__setitem__(
+            "requested_route", (provider, model)))
+    module.set_route_mode = (
+        lambda mode: seen.__setitem__("mode", mode))
+    module.set_routing_error = (
+        lambda code, detail: seen.__setitem__(
+            "routing_error", (code, detail)))
+    module.set_routing_profile = lambda *args, **kwargs: None
+    monkeypatch.setitem(sys.modules, "core.llm.model_provenance", module)
+    return seen
+
+
+def test_employee_required_model_config_errors_keep_pin_failed_and_safe_kind(
+        monkeypatch):
+    cases = [
+        ("opencode-go:required-model",
+         {"provider_model": 123},
+         "does not match", None),
+        ("opencode-go:required-model",
+         {"provider_model": ("opencode-go", "different-model")},
+         "does not match", ("opencode-go", "different-model")),
+        ("opencode-go",
+         {"provider_model": ("opencode-go", "required-model")},
+         "malformed", ("opencode-go", "required-model")),
+        (None,
+         {"provider_model": ("opencode-go", "required-model")},
+         "missing", ("opencode-go", "required-model")),
+        ("opencode-go:required-model",
+         None,
+         "absent", None),
+    ]
+    for raw, call_kwargs, phrase, requested in cases:
+        _require_model_env(monkeypatch, raw)
+        provenance = _stub_route_attribution(monkeypatch)
+        service = _StructuredFakeService([{"ok": True}])
+        failure = {}
+        result = _employee_call(
+            service, call_kwargs=call_kwargs, failure_capture=failure)
+        assert result is None
+        assert service.calls == []
+        assert failure["kind"] == "no_suitable_configured_model"
+        assert phrase in failure["detail"]
+        assert "required-model" not in failure["detail"]
+        assert "opencode-go" not in failure["detail"]
+        assert provenance["mode"] == "pinned"
+        assert provenance["requested_route"] == requested
+        assert provenance["routing_error"][0] == "pin_failed"
+        assert "required-model" not in provenance["routing_error"][1]
+
+
+def test_employee_required_model_missing_env_and_absent_pin_fail(
+        monkeypatch):
+    _require_model_env(monkeypatch, None)
+    service = _StructuredFakeService([{"ok": True}])
+    failure = {}
+    result = _employee_call(
+        service,
+        call_kwargs={"provider_model": ("opencode-go", "required-model")},
+        failure_capture=failure)
+    assert result is None
+    assert service.calls == []
+    assert failure["kind"] == "no_suitable_configured_model"
+    assert "missing" in failure["detail"]
+
+    _require_model_env(monkeypatch, "opencode-go:required-model")
+    service = _StructuredFakeService([{"ok": True}])
+    failure = {}
+    result = _employee_call(
+        service, call_kwargs=None, failure_capture=failure)
+    assert result is None
+    assert service.calls == []
+    assert failure["kind"] == "no_suitable_configured_model"
+    assert "absent" in failure["detail"]
+
+
+def test_employee_required_model_disabled_keeps_historical_fallback(
+        monkeypatch):
+    monkeypatch.setenv("ATOM_EMPLOYEE_REQUIRE_MODEL", "0")
+    monkeypatch.setenv("ATOM_EMPLOYEE_PROVIDER_MODEL",
+                       "opencode-go:required-model")
+    service = _StructuredFakeService([None, {"fallback": True}])
+    result = _employee_call(
+        service,
+        call_kwargs={
+            "provider_model": ("opencode-go", "other-model")})
+    assert result == {"fallback": True}
+    assert len(service.calls) == 2
+    assert service.calls[0]["provider_model"] == (
+        "opencode-go", "other-model")
+    assert "strict_pin" not in service.calls[0]
+    assert "provider_model" not in service.calls[1]
+    assert service.calls[1]["exclude_provider_model"] == (
+        "opencode-go", "other-model")
+
+
+def test_employee_required_model_does_not_affect_unrelated_call(monkeypatch):
+    _require_model_env(monkeypatch, "opencode-go:required-model")
+    service = _StructuredFakeService([None, {"fallback": True}])
+    result = _employee_call(
+        service,
+        call_kwargs={
+            "provider_model": ("opencode-go", "different-model")},
+        strict_pin=None,
+        employee_planning=False)
+    assert result == {"fallback": True}
+    assert len(service.calls) == 2
+    assert service.calls[0]["provider_model"] == (
+        "opencode-go", "different-model")
+    assert "strict_pin" not in service.calls[0]
+    assert "provider_model" not in service.calls[1]
+    assert service.calls[1]["exclude_provider_model"] == (
+        "opencode-go", "different-model")
