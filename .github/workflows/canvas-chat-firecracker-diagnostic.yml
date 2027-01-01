@@ -112,4 +112,13 @@ jobs:
             FIRECRACKER_KERNEL_IMAGE="$assets/vmlinux" \
             FIRECRACKER_ROOTFS_TEMPLATE="$assets/miniapp-base.ext4" \
             ATOM_REAL_FIRECRACKER_RESTART=1 "$(command -v python)" -m pytest \
-            -q -s tests/test_signed_chat_firecracker_restart.py
+            -q -s --tb=short --basetemp "$RUNNER_TEMP/canvas-guest-test" \
+            tests/test_signed_chat_firecracker_restart.py
+      - name: Summarize failed child processes
+        if: failure()
+        run: |
+          find "$RUNNER_TEMP/canvas-guest-test" -name 'generated_*.log' -type f -print0 |
+            while IFS= read -r -d '' log; do
+              printf '\n%s\n' "$(basename "$log")"
+              grep -E 'Traceback|Error:|killed|failed to|Server process|127\.0\.0\.1:.*HTTP/' "$log" | tail -40 || true
+            done
