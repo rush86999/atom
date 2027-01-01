@@ -117,15 +117,16 @@ describe('TeachingNotice', () => {
     expect(await screen.findByTestId('teaching-saved')).toBeInTheDocument();
   });
 
-  it('surfaces a save failure honestly instead of claiming success', async () => {
+  it('surfaces an unconfirmed save honestly instead of claiming success or no change', async () => {
     mockTeach.mockRejectedValue(new Error('boom'));
     render(<TeachingNotice notice={notice()} />);
 
     fireEvent.click(screen.getByTestId('teaching-save'));
 
-    await waitFor(() => expect(
-      screen.getByTestId('teaching-notice'),
-    ).toHaveTextContent("couldn't save"));
+    const error = await screen.findByTestId('teaching-notice');
+    expect(error).toHaveTextContent(/could not be confirmed/i);
+    expect(error).toHaveTextContent(/check Training before trying again/i);
+    expect(error).not.toHaveTextContent(/nothing was changed/i);
     expect(screen.queryByTestId('teaching-saved')).not.toBeInTheDocument();
   });
 
@@ -619,8 +620,9 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
     fireEvent.click(screen.getByTestId('teaching-save'));
 
     const error = await screen.findByTestId('teaching-notice');
-    expect(error).toHaveTextContent("couldn't save");
-    expect(error).toHaveTextContent(/try again/i);
+    expect(error).toHaveTextContent(/could not be confirmed/i);
+    expect(error).toHaveTextContent(/check Training before trying again/i);
+    expect(error).not.toHaveTextContent(/nothing was changed/i);
     expect(screen.getByTestId('teaching-suggestion')).toBeInTheDocument();
     expect(screen.getByTestId('teaching-edit-input')).toHaveValue(
       'Corrected lesson that must survive a failure',
@@ -696,7 +698,7 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
     expect(mockTeach).toHaveBeenCalledTimes(1);
   });
 
-  it('treats a skipped save as not saved and retries with the same edited draft and canvas', async () => {
+  it('treats a skipped save as definitely not saved and retries with the same edited draft and canvas', async () => {
     const onTaught = jest.fn();
     mockTeach
       .mockResolvedValueOnce({ status: 'skipped' })
@@ -711,6 +713,8 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
 
     const error = await screen.findByTestId('teaching-notice');
     expect(error).toHaveTextContent("couldn't save");
+    expect(error).toHaveTextContent(/nothing was changed/i);
+    expect(error).not.toHaveTextContent(/could not be confirmed/i);
     expect(screen.queryByTestId('teaching-saved')).not.toBeInTheDocument();
     expect(screen.getByTestId('teaching-edit-input')).toHaveValue(
       'Edited lesson whose save was skipped',
@@ -733,7 +737,37 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
     expect(onTaught).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves the suggestion, recipient and canvas after a failed one-click save', async () => {
+  it('reports an explicit rejection as not saved rather than unconfirmed', async () => {
+    mockTeach.mockResolvedValueOnce({ status: 'rejected' });
+    render(<TeachingNotice notice={notice()} />);
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    const error = await screen.findByTestId('teaching-notice');
+    expect(error).toHaveTextContent("couldn't save");
+    expect(error).toHaveTextContent(/nothing was changed/i);
+    expect(error).not.toHaveTextContent(/could not be confirmed/i);
+    expect(screen.queryByTestId('teaching-saved')).not.toBeInTheDocument();
+    expect(screen.getByTestId('teaching-suggestion')).toBeInTheDocument();
+  });
+
+  it('does not report a parent callback exception as a save failure after the lesson saved', async () => {
+    const onTaught = jest.fn(() => {
+      throw new Error('parent refresh failed');
+    });
+    mockTeach.mockResolvedValueOnce({ status: 'ok' });
+    render(<TeachingNotice notice={notice()} onTaught={onTaught} />);
+
+    fireEvent.click(screen.getByTestId('teaching-save'));
+
+    expect(await screen.findByTestId('teaching-saved')).toBeInTheDocument();
+    expect(onTaught).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('teaching-notice')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('teaching-save-error')).not.toBeInTheDocument();
+    expect(mockTeach).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the suggestion, recipient and canvas after an unconfirmed one-click save', async () => {
     mockTeach
       .mockRejectedValueOnce(new Error('network down'))
       .mockResolvedValueOnce({ status: 'ok' });
@@ -742,7 +776,9 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
     fireEvent.click(screen.getByTestId('teaching-save'));
 
     const error = await screen.findByTestId('teaching-notice');
-    expect(error).toHaveTextContent("couldn't save");
+    expect(error).toHaveTextContent(/could not be confirmed/i);
+    expect(error).toHaveTextContent(/check Training before trying again/i);
+    expect(error).not.toHaveTextContent(/nothing was changed/i);
     expect(screen.getByTestId('teaching-suggestion')).toHaveTextContent('Always CC the lead on quotes');
     expect(screen.getByTestId('teaching-recipient')).toHaveTextContent('Learner');
     expect(screen.getByTestId('teaching-save')).toHaveTextContent('Try again');
@@ -774,7 +810,9 @@ describe('TeachingNotice rejected and skipped saves are retryable', () => {
     fireEvent.click(screen.getByTestId('teaching-agent-option-a2'));
 
     const error = await screen.findByTestId('teaching-notice');
-    expect(error).toHaveTextContent("couldn't save");
+    expect(error).toHaveTextContent(/could not be confirmed/i);
+    expect(error).toHaveTextContent(/check Training before trying again/i);
+    expect(error).not.toHaveTextContent(/nothing was changed/i);
     expect(screen.getByTestId('teaching-needs-agent')).toBeInTheDocument();
     expect(screen.getByTestId('teaching-agent-option-a2')).toBeEnabled();
     expect(mockTeach).toHaveBeenNthCalledWith(

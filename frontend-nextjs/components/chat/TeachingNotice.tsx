@@ -103,7 +103,9 @@ function _isGoalScoped(notice: TeachingNoticeData): boolean {
 const GOAL_SCOPE_BLOCKED_MESSAGE =
   'This lesson is scoped to this goal — saving it here would make it global, so saving is blocked.';
 const MAX_LESSON_CHARS = 2000;
-const SAVE_FAILED_MESSAGE =
+const SAVE_UNCONFIRMED_MESSAGE =
+  "The save could not be confirmed — check Training before trying again. Your draft is still here.";
+const SAVE_REJECTED_MESSAGE =
   "I couldn't save that lesson — nothing was changed. Try again or cancel.";
 
 function _lessonLength(lesson: string): number {
@@ -218,16 +220,24 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
     setUndoError(null);
     setSaveError(null);
     try {
-      const result = await teachAgent(
-        agentId,
-        lessonToSave,
-        undefined,
-        current.canvas_id || undefined,
-      );
+      let result: Awaited<ReturnType<typeof teachAgent>>;
+      try {
+        result = await teachAgent(
+          agentId,
+          lessonToSave,
+          undefined,
+          current.canvas_id || undefined,
+        );
+      } catch {
+        // A transport failure is ambiguous: the lesson may already be saved.
+        // Keep editing state, draft, recipient and canvas; never retry on its own.
+        setSaveError(SAVE_UNCONFIRMED_MESSAGE);
+        return;
+      }
       if (result?.status !== 'ok') {
-        // Rejected, skipped, or otherwise not saved: keep the card, draft,
-        // recipient and canvas intact so the user can retry or cancel.
-        setSaveError(SAVE_FAILED_MESSAGE);
+        // Explicitly rejected or skipped: the lesson was not saved. Keep the
+        // card, draft, recipient and canvas intact so the user can retry or cancel.
+        setSaveError(SAVE_REJECTED_MESSAGE);
         return;
       }
       const pickedAgent =
@@ -255,11 +265,12 @@ export function TeachingNotice({ notice, onTaught, className }: TeachingNoticePr
       setDraft(lessonToSave);
       setCurrent(saved);
       setSaveError(null);
-      onTaught?.(saved);
-    } catch {
-      // Keep editing state, draft, recipient and canvas; expose a clear,
-      // retryable error without writing anything.
-      setSaveError(SAVE_FAILED_MESSAGE);
+      try {
+        onTaught?.(saved);
+      } catch {
+        // The lesson was saved. A parent callback failure must not be reported
+        // as a transport failure or invite a duplicate retry.
+      }
     } finally {
       submittingRef.current = false;
       setBusyId(null);
