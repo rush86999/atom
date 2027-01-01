@@ -1585,7 +1585,7 @@ _NO_TOOLS_DIRECTIVE = re.compile(
             use\s+(?:any\s+)?tools?(?:\s+or\s+""" + _NO_TOOLS_LOOKUP + r""")*
             |""" + _NO_TOOLS_LOOKUP + r"""\s+or\s+use\s+(?:any\s+)?tools?
         )
-        |no\s+tools?(?:\s+or\s+external\s+actions?)?
+        |no\s+tools?(?:\s+or\s+""" + _NO_TOOLS_LOOKUP + r""")?
     )\s*[.!;]?\Z"""
 )
 
