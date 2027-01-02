@@ -354,6 +354,13 @@ async def get_agent_execution_history(
 @router.get("/")
 async def list_agents(
     category: Optional[str] = None,
+    assignable_only: bool = Query(
+        False,
+        description=(
+            "Opt-in roster filter: intersect the reader scope with the exact "
+            "workspace and tenant required by assignment start."
+        ),
+    ),
     user: User = Depends(require_permission(Permission.AGENT_VIEW)),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -369,6 +376,17 @@ async def list_agents(
         actor = _authoritative_reader(db, current_user)
         scope = _reader_scope(actor)
         query = db.query(AgentRegistry).filter(_agent_reader_condition(scope))
+        if assignable_only:
+            # Assignment start admits an employee agent only when its
+            # workspace and tenant exactly equal the actor's effective values
+            # (NULL/empty fall back to "default"). Intersect that check with
+            # the existing reader scope; never widen either predicate.
+            workspace_id = actor.workspace_id or "default"
+            tenant_id = actor.tenant_id or "default"
+            query = query.filter(
+                AgentRegistry.workspace_id == workspace_id,
+                AgentRegistry.tenant_id == tenant_id,
+            )
         if category:
             query = query.filter(AgentRegistry.category == category)
         agents_db = query.with_entities(
