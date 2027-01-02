@@ -579,10 +579,12 @@ _TARGET_EVIDENCE_CAP = 128
 #: comma-grouped numbers are one token in the single ordered target scan,
 #: never price fragments or subgroup duplicates; 2027-01-02: v5 — a
 #: leading prose quantity/article is not folded into a mined name target,
-#: while explicit/quoted identifiers and multiword names stay intact).
+#: while explicit/quoted identifiers and multiword names stay intact;
+#: 2027-01-02: v6 — explicit cell-read turns do not mine A1 addresses or
+#: row references as item codes).
 #: Persisted target lists stamped with an older version are RE-DERIVED,
 #: not replayed.
-TARGET_EXTRACTION_VERSION = 5
+TARGET_EXTRACTION_VERSION = 6
 _CURRENCY_RE = re.compile(
     r"\b(?:CAD|USD|EUR|GBP|AUD|NZD|JPY|CHF|INR|MXN|BRL|ZAR)\b|"
     r"\[[$€£¥₹₩₽₺-][^\]]*\]",
@@ -685,6 +687,23 @@ def _strip_leading_quantity(text: str) -> str:
     return " ".join(words)
 
 
+# EXPLICIT CELL-READ INTENT (2027-01-02): an ask that names cells, a cell's
+# value, or a formula in a cell is reading addresses, not products. The cue
+# must locally govern the A1 token (shared helper in table_selection):
+# "Quote one H202" and "value of SKU AD16" keep their code.
+def _has_explicit_cell_read_intent(text: Any) -> bool:
+    from core.table_selection import has_explicit_cell_read
+
+    return has_explicit_cell_read(text)
+
+
+def _strip_explicit_cell_references(text: str) -> str:
+    """Blank governed A1 addresses and row refs for explicit cell reads."""
+    from core.table_selection import strip_explicit_cell_references
+
+    return strip_explicit_cell_references(text)
+
+
 def extract_targets(
     query: str = "", context_texts: Optional[Sequence[str]] = None,
     explicit: Optional[Sequence[str]] = None,
@@ -737,6 +756,8 @@ def extract_targets(
 
     for text in [query or "", *(context_texts or [])]:
         raw = _FILE_DESIGNATOR_SPAN_RE.sub(" ", str(text or ""))
+        if _has_explicit_cell_read_intent(text):
+            raw = _strip_explicit_cell_references(raw)
         # SINGLE ORDERED SCAN (2026-12-10): comma-grouped numbers are an
         # alternative in _TARGET_RE, so each is consumed once in input
         # order and checked by the same value-position guard. Enumeration
@@ -805,6 +826,8 @@ def extract_targets(
             # contribute 'Stock'.
             value_text = _FILENAME_RE.sub(" ", str(text or ""))
             value_text = _FILE_DESIGNATOR_SPAN_RE.sub(" ", value_text)
+            if _has_explicit_cell_read_intent(text):
+                value_text = _strip_explicit_cell_references(value_text)
             quoted_matches = list(quoted_target.finditer(value_text))
             quoted_spans = [
                 (match.start(1), match.end(1)) for match in quoted_matches
@@ -857,6 +880,8 @@ def extract_targets(
     for source_text in _source_for_caps:
         raw_src = _FILENAME_TOKEN_RE.sub(" ", str(source_text or ""))
         raw_src = _FILE_DESIGNATOR_SPAN_RE.sub(" ", raw_src)
+        if _has_explicit_cell_read_intent(source_text):
+            raw_src = _strip_explicit_cell_references(raw_src)
         quoted_spans = [
             (match.start(1), match.end(1))
             for match in quoted_target.finditer(raw_src)

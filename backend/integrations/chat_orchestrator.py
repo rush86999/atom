@@ -113,6 +113,81 @@ def _email_recipients(message: str) -> List[str]:
         match.group(0) for match in _EMAIL_ADDRESS_RE.finditer(
             str(message or ""))))
 
+
+_CELL_READ_SPREADSHEET_EXTENSIONS = ("xlsx", "xls", "xlsm", "csv", "tsv")
+
+
+def _cell_read_spreadsheet_name(value: Any) -> str:
+    text = str(value or "").strip()
+    if "." not in text:
+        return ""
+    extension = text.rsplit(".", 1)[-1].strip().lower()
+    if extension not in _CELL_READ_SPREADSHEET_EXTENSIONS:
+        return ""
+    return text
+
+
+def _cell_read_source_candidates(
+    attachments: Any, entries: Any,
+) -> Tuple[Optional[str], List[str]]:
+    """Resolve the source workbook for an unnamed, unpinned cell read.
+
+    Spreadsheet attachments (by ``file_name`` or ``title``) win over the
+    workspace catalog. Within the winning layer one distinct file name binds;
+    more than one is ambiguous; none falls through to the next layer and
+    finally to ``(None, [])``. Pure: no I/O, no input mutation.
+    """
+    attachment_names: List[str] = []
+    for attachment in attachments or []:
+        if not isinstance(attachment, dict):
+            continue
+        name = (
+            _cell_read_spreadsheet_name(attachment.get("file_name"))
+            or _cell_read_spreadsheet_name(attachment.get("title"))
+        )
+        if name and name not in attachment_names:
+            attachment_names.append(name)
+    if attachment_names:
+        names = sorted(set(attachment_names))
+        if len(names) == 1:
+            return names[0], []
+        return None, names
+
+    catalog_names = sorted({
+        str(entry.get("file_name") or "").strip()
+        for entry in (entries or [])
+        if isinstance(entry, dict)
+        and str(entry.get("file_name") or "").strip()
+    })
+    if len(catalog_names) == 1:
+        return catalog_names[0], []
+    if len(catalog_names) > 1:
+        return None, catalog_names
+    return None, []
+
+
+def _direct_cell_read_verbatim(result: Any) -> bool:
+    """True only for a validated direct selection carrying requested cells.
+
+    Ordinary selections keep the artifact-native render; an explicit cell
+    read whose receipt validated is delivered from the reader's text. Pure:
+    no I/O, no logging, no imports.
+    """
+    if not isinstance(result, dict):
+        return False
+    record = result.get("selection_record")
+    return bool(
+        result.get("table_selection")
+        and isinstance(record, dict)
+        and isinstance(record.get("requested_cells"), list)
+        and record.get("requested_cells")
+        and result.get("selection_valid")
+        and str(
+            result.get("rendered_answer") or result.get("block") or ""
+        ).strip()
+    )
+
+
 from core.teaching_clarification import (  # noqa: E402 — stdlib-only module
     extract_confirmation as extract_teaching_confirmation,
     infer_context_from_message as infer_teaching_context,
@@ -11818,6 +11893,136 @@ class ChatOrchestrator:
                 logger.warning(
                     "[pending-file-task] resume/recovery check failed: %r",
                     _pft_err)
+            # UNNAMED, UNPINNED EXPLICIT CELL READ (2027-01-02 corrective):
+            # "Read cells H202 and R202." in a fresh session names no workbook
+            # and carries no bound identity, so every existing lane required
+            # a filename and the turn never reached the reader. Resolve the
+            # source from spreadsheet attachments first, then the workspace
+            # catalog: exactly one binds the existing pending-task/direct-read
+            # flow; several ask which workbook; none leaves the turn unchanged.
+            try:
+                from core.agent_file_context import detect_file_mentions
+                from core.pending_file_task import (
+                    FILE_TASK_SESSION_KEY as _CELL_FILE_TASK_KEY,
+                    build_pending_task,
+                )
+                from core.sheet_dataset_service import (
+                    find_entries_sync,
+                    sheet_datasets_enabled,
+                )
+                from core.table_selection import has_explicit_cell_read
+
+                if (
+                    _pending_file_task is None
+                    and _edit_retry is None
+                    and sheet_datasets_enabled()
+                    and has_explicit_cell_read(message)
+                    and not detect_file_mentions(message)
+                    and not session.get("_resolved_file_identity")
+                ):
+                    _cell_ws = (context or {}).get("workspace_id")
+                    _cell_attachments = (context or {}).get("attachments")
+                    _cell_entries = find_entries_sync(
+                        "", user_id, _cell_ws, 500) or []
+                    _cell_bound, _cell_candidates = (
+                        _cell_read_source_candidates(
+                            _cell_attachments, _cell_entries))
+                    if _cell_bound and not _cell_candidates:
+                        _cell_attachment = next(
+                            (
+                                item
+                                for item in (_cell_attachments or [])
+                                if isinstance(item, dict)
+                                and _cell_bound in (
+                                    str(item.get("file_name") or "").strip(),
+                                    str(item.get("title") or "").strip(),
+                                )
+                            ),
+                            None,
+                        )
+                        _cell_entry = next(
+                            (
+                                entry for entry in _cell_entries
+                                if isinstance(entry, dict)
+                                and str(entry.get("file_name") or "").strip()
+                                == _cell_bound
+                            ),
+                            None,
+                        )
+                        _cell_file_id = (
+                            (_cell_attachment or {}).get("id")
+                            or (_cell_entry or {}).get("resource_id")
+                        )
+                        _cell_content_hash = (
+                            (_cell_entry or {}).get("content_hash")
+                        )
+                        _cell_task = build_pending_task(
+                            message, mention=_cell_bound)
+                        _cell_task["resolved_file"] = {
+                            "file_name": _cell_bound,
+                            "file_id": _cell_file_id,
+                            "content_hash": _cell_content_hash,
+                        }
+                        _cell_task["operation"] = "table_select"
+                        session[_CELL_FILE_TASK_KEY] = _cell_task
+                        _pending_file_task = _cell_task
+                        session["_resolved_file_identity"] = {
+                            "service": "datasets",
+                            "file_name": _cell_bound,
+                            "file_id": _cell_file_id,
+                            "resource_id": _cell_file_id,
+                            "content_hash": _cell_content_hash,
+                        }
+                    elif _cell_candidates:
+                        _cell_list = ", ".join(_cell_candidates)
+                        _cell_message = (
+                            "Which workbook should I read? I found more "
+                            "than one matching workbook: " + _cell_list
+                            + ". Nothing was read yet."
+                        )
+                        _cell_clarification = {
+                            "success": True,
+                            "message": _cell_message,
+                            "session_id": session_id,
+                            "execution_id": _execution_id,
+                            "intent": "search",
+                            "confidence": 0.9,
+                            "data": {
+                                "deterministic_delivery": True,
+                                "clarification": "ambiguous_source",
+                                "candidates": list(_cell_candidates),
+                            },
+                            "model": "deterministic",
+                            "provider": "structured",
+                            "requires_confirmation": False,
+                            "next_steps": [],
+                            "suggested_actions": [],
+                        }
+                        self._update_session(
+                            session, message, _cell_clarification,
+                            {"primary_intent": "search",
+                             "confidence": 0.9})
+                        await self._emit_agent_status(
+                            session_id, _trace_agent_id, _execution_id,
+                            "success")
+                        self._finish_chat_execution(
+                            _execution_id,
+                            "success",
+                            _cell_message,
+                            session=session,
+                            message=message,
+                            response=_cell_clarification,
+                            deadline=_deadline,
+                            pending_task=session.get(
+                                "_pending_file_task"),
+                            authorized_actions=[],
+                        )
+                        return _cell_clarification
+            except Exception as _cell_src_err:  # noqa: BLE001 — additive:
+                # a defect here must never crash or alter an ordinary turn
+                logger.warning(
+                    "[cell-read-source] unnamed cell-read hook skipped: %r",
+                    _cell_src_err)
             # CANVAS EDIT PRECEDENCE (2026-09-29, original workbook→email
             # incident): a turn that is edit-shaped against the ACTUALLY
             # OPEN canvas belongs to the canvas-edit lane even while a file
@@ -15643,6 +15848,8 @@ class ChatOrchestrator:
                             _direct_review_text))
                 except Exception:  # noqa: BLE001 — flag is additive
                     _direct_review_ask = False
+                # Bound on every path: the direct response below reads it.
+                _cell_read_delivered = False
                 if _direct_result.get("ok") and _direct_review_ask:
                     # A review ask needs the row as EVIDENCE, not as the
                     # answer. Persist the read and continue to narration;
@@ -15752,7 +15959,17 @@ class ChatOrchestrator:
                     _direct_structured = _direct_result.get("structured_result")
                     _direct_full_action = None
                     _direct_action_summary = None
-                    if isinstance(_direct_structured, dict):
+                    _cell_read_delivered = _direct_cell_read_verbatim(
+                        _direct_result)
+                    if _cell_read_delivered:
+                        # An explicit cell read that validated delivers the
+                        # reader's text verbatim (cached values, formula text,
+                        # workbook revision) — the ask lane's rule; ordinary
+                        # selections keep the artifact-native render below.
+                        _direct_content = str(
+                            _direct_result.get("rendered_answer")
+                            or _direct_result.get("block") or "")
+                    elif isinstance(_direct_structured, dict):
                         # ARTIFACT-NATIVE (one presentation path);
                         # text-only results use the compat cleaner below.
                         try:
@@ -16345,6 +16562,9 @@ class ChatOrchestrator:
                                 if _direct_result.get("named_document")
                                 else None),
                             "deterministic_delivery": True,
+                            "table_selection": (
+                                _direct_result.get("selection_record")
+                                if _cell_read_delivered else None),
                             "file_identity": _direct_identity,
                             "direct_source_proof": _direct_result.get(
                                 "direct_source_proof"),
