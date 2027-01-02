@@ -675,11 +675,13 @@ function QuoteLinesEditor({
   setLines,
   showUnitPrice,
   allowAdd = true,
+  firstItemIdRef,
 }: {
   lines: QuoteLineDraft[];
   setLines: React.Dispatch<React.SetStateAction<QuoteLineDraft[]>>;
   showUnitPrice: boolean;
   allowAdd?: boolean;
+  firstItemIdRef?: React.Ref<HTMLInputElement>;
 }) {
   return (
     <>
@@ -710,6 +712,7 @@ function QuoteLinesEditor({
           </div>
           <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
             <input
+              ref={index === 0 ? firstItemIdRef : undefined}
               value={line.item_id}
               onChange={(e) =>
                 setLines((current) =>
@@ -3252,6 +3255,12 @@ export function AssignmentPanel({
   const newAssignmentSourceRef = useRef<HTMLSelectElement>(null);
   const formulaSetupRef = useRef<HTMLDetailsElement>(null);
   const taskOptionsRef = useRef<HTMLDetailsElement>(null);
+  const catalogQuoteItemColumnRef = useRef<HTMLSelectElement>(null);
+  const sourceChecklistRef = useRef<HTMLDivElement>(null);
+  const reviewedServiceItemIdRef = useRef<HTMLInputElement>(null);
+  const pendingQuoteSetupFocusRef = useRef<
+    "price-list" | "service-rate" | null
+  >(null);
   const focusNewAssignmentSourceRef = useRef(false);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [measure, setMeasure] = useState("");
@@ -3336,6 +3345,7 @@ export function AssignmentPanel({
     useState(false);
   const [formulaOutputUnit, setFormulaOutputUnit] = useState("");
   const [pendingLaunch, setPendingLaunch] = useState<LaunchIntent | null>(null);
+  const [quoteSetupFocusRequest, setQuoteSetupFocusRequest] = useState(0);
   const [launchReady, setLaunchReady] = useState(false);
   const launchRequest = useRef(0);
   const launchFailed = useRef(false);
@@ -4100,6 +4110,70 @@ export function AssignmentPanel({
     && !publicResearchActive;
   const reviewedServiceRateActive =
     reviewedServiceRateEligible && reviewedServiceRateEnabled;
+  const chatDraftQuoteSetupEmployeeReady = startDraft.employeeDecides
+    && !startDraft.discover
+    && !employeeInventoryQuantityChosen;
+  const showChatDraftCatalogQuoteAction = initialChatDraft !== null
+    && chatDraftQuoteSetupEmployeeReady
+    && catalogQuoteChatDraftEligible;
+  const showChatDraftReviewedServiceRateAction = initialChatDraft !== null
+    && chatDraftQuoteSetupEmployeeReady
+    && !chatDraftHasDocuments
+    && reviewedServiceRateEligible;
+  const applyCatalogQuoteChoice = (checked: boolean): boolean => {
+    if (checked && !catalogQuoteChatDraftEligible) return false;
+    setCatalogQuoteEnabled(checked);
+    setTeachingTerms("");
+    if (checked) setReviewedServiceRateEnabled(false);
+    if (!checked) {
+      setStartDraft((d) =>
+        d.deliverableKind === "document_reply"
+          ? { ...d, deliverableKind: "document" }
+          : d);
+    }
+    return true;
+  };
+  const applyReviewedServiceRateChoice = (checked: boolean): boolean => {
+    if (checked && !reviewedServiceRateEligible) return false;
+    setReviewedServiceRateEnabled(checked);
+    setReviewedServiceCustomer("");
+    setTeachingTerms("");
+    if (checked) {
+      setCatalogQuoteEnabled(false);
+      setRequesterQuoteLines((current) => current.slice(0, 1));
+      setStartDraft((d) => ({
+        ...d,
+        deliverableKind: "document_reply",
+      }));
+    } else {
+      setStartDraft((d) =>
+        d.deliverableKind === "document_reply"
+          ? { ...d, deliverableKind: "document" }
+          : d);
+    }
+    return true;
+  };
+  const openTaskOptions = () => {
+    if (taskOptionsRef.current) taskOptionsRef.current.open = true;
+  };
+  const requestQuoteSetupFocus = (kind: "price-list" | "service-rate") => {
+    pendingQuoteSetupFocusRef.current = kind;
+    setQuoteSetupFocusRequest((current) => current + 1);
+  };
+  const openCatalogQuoteSetup = () => {
+    if (!showChatDraftCatalogQuoteAction) return;
+    if (!catalogQuoteActive && !applyCatalogQuoteChoice(true)) return;
+    openTaskOptions();
+    requestQuoteSetupFocus("price-list");
+  };
+  const openReviewedServiceRateSetup = () => {
+    if (!showChatDraftReviewedServiceRateAction) return;
+    if (!reviewedServiceRateActive && !applyReviewedServiceRateChoice(true)) {
+      return;
+    }
+    openTaskOptions();
+    requestQuoteSetupFocus("service-rate");
+  };
   const requestedOutput = !employeeInventoryQuantityChosen
     && (
       startDraft.deliverableKind === "document"
@@ -4251,6 +4325,42 @@ export function AssignmentPanel({
     input.focus();
     input.scrollIntoView?.({ block: "center" });
   }, [artifactContentError, busy]);
+
+  useEffect(() => {
+    const kind = pendingQuoteSetupFocusRef.current;
+    if (!kind) return;
+    let target: HTMLElement | null = null;
+    let waitForSourceOptions = false;
+    if (kind === "service-rate") {
+      target = reviewedServiceItemIdRef.current;
+    } else if (catalogQuoteHasOneSource) {
+      target = catalogQuoteItemColumnRef.current;
+    } else if (startDraft.employeeDecides && !startDraft.discover) {
+      const checklist = sourceChecklistRef.current;
+      if (!checklist) return;
+      const firstSourceOption = checklist.querySelector<HTMLInputElement>(
+        'input[type="checkbox"]:not(:disabled)',
+      );
+      target = firstSourceOption || checklist;
+      waitForSourceOptions = !firstSourceOption && sourcesLoading;
+    } else {
+      const select = newAssignmentSourceRef.current;
+      target = select && !select.disabled ? select : null;
+    }
+    if (!target) return;
+    if (!waitForSourceOptions) pendingQuoteSetupFocusRef.current = null;
+    target.focus();
+    target.scrollIntoView?.({ block: "nearest" });
+  }, [
+    quoteSetupFocusRequest,
+    catalogQuoteActive,
+    reviewedServiceRateActive,
+    catalogQuoteHasOneSource,
+    startDraft.employeeDecides,
+    startDraft.discover,
+    sourcesLoading,
+    sources.length,
+  ]);
 
   const guidedQuoteTermsActive = catalogQuoteActive || reviewedServiceRateActive;
   const guidedQuoteTermsMixed = guidedQuoteTermsActive && catalogQuoteTermsMixed;
@@ -5412,7 +5522,7 @@ export function AssignmentPanel({
   const openFormulaSetup = () => {
     const setup = formulaSetupRef.current;
     if (!setup) return;
-    if (taskOptionsRef.current) taskOptionsRef.current.open = true;
+    openTaskOptions();
     setup.open = true;
     setup.focus();
     setup.scrollIntoView?.({ block: "nearest" });
@@ -5535,6 +5645,36 @@ export function AssignmentPanel({
       ))}
     </select>
   );
+  const chatDraftQuoteSetupActions = showChatDraftCatalogQuoteAction
+    || showChatDraftReviewedServiceRateAction ? (
+    <div
+      className="flex flex-wrap gap-2"
+      role="group"
+      aria-label="Quote setup"
+      data-testid="assignment-chat-draft-quote-setup-actions"
+    >
+      {showChatDraftCatalogQuoteAction ? (
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center rounded border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+          onClick={openCatalogQuoteSetup}
+          data-testid="assignment-chat-draft-price-list-quote"
+        >
+          Set up price-list quote
+        </button>
+      ) : null}
+      {showChatDraftReviewedServiceRateAction ? (
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center rounded border border-slate-300 bg-white px-3 text-sm font-medium text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-600 dark:bg-slate-950 dark:text-slate-100"
+          onClick={openReviewedServiceRateSetup}
+          data-testid="assignment-chat-draft-service-rate-quote"
+        >
+          Set up approved service-rate quote
+        </button>
+      ) : null}
+    </div>
+  ) : null;
   const startActions = (
     <div className={initialChatDraft
       ? "flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center"
@@ -5699,6 +5839,7 @@ export function AssignmentPanel({
                 Employee
               </label>
               {employeeField}
+              {chatDraftQuoteSetupActions}
             </div>
             {chatDraftHasDocuments
               || chatDraftSelectedDocumentLabels.length > 0 ? (
@@ -6041,6 +6182,9 @@ export function AssignmentPanel({
               </p>
             ) : null}
             <div
+              ref={sourceChecklistRef}
+              tabIndex={-1}
+              role="group"
               className="max-h-28 space-y-1 overflow-auto rounded border bg-white p-1 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               data-testid="assignment-source-checklist"
               aria-label="Authorized data sources"
@@ -6932,19 +7076,7 @@ export function AssignmentPanel({
                 type="checkbox"
                 checked={catalogQuoteEnabled}
                 onChange={(e) => {
-                  const checked = e.target.checked;
-                  if (checked && !catalogQuoteChatDraftEligible) {
-                    return;
-                  }
-                  setCatalogQuoteEnabled(checked);
-                  setTeachingTerms("");
-                  if (checked) setReviewedServiceRateEnabled(false);
-                  if (!checked) {
-                    setStartDraft((d) =>
-                      d.deliverableKind === "document_reply"
-                        ? { ...d, deliverableKind: "document" }
-                        : d);
-                  }
+                  applyCatalogQuoteChoice(e.target.checked);
                 }}
                 aria-label="Catalog quote"
                 data-testid="assignment-employee-catalog-quote"
@@ -6970,24 +7102,7 @@ export function AssignmentPanel({
                     type="checkbox"
                     checked={reviewedServiceRateEnabled}
                     onChange={(e) => {
-                      const checked = e.target.checked;
-                      setReviewedServiceRateEnabled(checked);
-                      setReviewedServiceCustomer("");
-                      setTeachingTerms("");
-                      if (checked) {
-                        setCatalogQuoteEnabled(false);
-                        setRequesterQuoteLines((current) =>
-                          current.slice(0, 1));
-                        setStartDraft((d) => ({
-                          ...d,
-                          deliverableKind: "document_reply",
-                        }));
-                      } else {
-                        setStartDraft((d) =>
-                          d.deliverableKind === "document_reply"
-                            ? { ...d, deliverableKind: "document" }
-                            : d);
-                      }
+                      applyReviewedServiceRateChoice(e.target.checked);
                     }}
                     aria-label="Use reviewed service rate"
                     data-testid="assignment-reviewed-service-rate"
@@ -7028,6 +7143,7 @@ export function AssignmentPanel({
                 <label className="block">
                   <span>Item ID column</span>
                   <select
+                    ref={catalogQuoteItemColumnRef}
                     required
                     value={requesterQuoteItemColumn}
                     onChange={(e) =>
@@ -7073,6 +7189,7 @@ export function AssignmentPanel({
                   setLines={setRequesterQuoteLines}
                   showUnitPrice={false}
                   allowAdd={!reviewedServiceRateActive}
+                  firstItemIdRef={reviewedServiceItemIdRef}
                 />
                 <input
                   value={requesterQuoteCurrency}
