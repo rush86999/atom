@@ -17649,3 +17649,432 @@ test("chat draft catalog quote can be unchecked after refresh invalidates its so
   expect(screen.queryByTestId("assignment-catalog-quote-lines"))
     .not.toBeInTheDocument();
 });
+
+test("chat draft price-list shortcut opens Task options, activates the catalog quote and focuses its field", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([{
+    dataset_name: "matched-doc",
+    file_name: "price-list.xlsx",
+    sheet: "Prices",
+    kind: "workbook",
+    source: "upload",
+    external_id: "doc-1-sheet",
+    source_version: "v1",
+    document_id: "doc-1",
+    columns: ["Item", "Price"],
+  }]);
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Prepare the requested summary",
+      documentIds: ["doc-1"],
+    }}
+  />);
+
+  await screen.findByTestId("assignment-source-checkbox-price-list-xlsx");
+  const action = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  expect(action).toBeVisible();
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  expect(options.open).toBe(false);
+  expect(options).not.toContainElement(action);
+  expect(action.parentElement?.parentElement).toBe(
+    screen.getByTestId("assignment-agent-select").parentElement,
+  );
+  expect(screen.queryByRole("button", {
+    name: "Set up approved service-rate quote",
+  })).not.toBeInTheDocument();
+  const catalogQuote = screen.getByTestId(
+    "assignment-employee-catalog-quote",
+  ) as HTMLInputElement;
+  expect(catalogQuote).not.toBeChecked();
+
+  fireEvent.click(action);
+
+  expect(options.open).toBe(true);
+  expect(catalogQuote).toBeChecked();
+  const itemColumn = await screen.findByTestId(
+    "assignment-catalog-quote-item-column",
+  );
+  expect(screen.getByTestId("assignment-catalog-quote-lines")).toBeVisible();
+  await waitFor(() => expect(itemColumn).toHaveFocus());
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("chat draft price-list shortcut without source options focuses the source chooser heading", async () => {
+  (listAssignmentSources as jest.Mock).mockResolvedValue([]);
+  render(<AssignmentPanel chatDraft={{
+    objective: "Prepare the requested summary",
+    documentIds: [],
+  }} />);
+
+  const action = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  await screen.findByTestId("assignment-empty-source-notice");
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  const catalogQuote = screen.getByTestId(
+    "assignment-employee-catalog-quote",
+  ) as HTMLInputElement;
+  expect(options.open).toBe(false);
+
+  fireEvent.click(action);
+
+  expect(options.open).toBe(true);
+  expect(catalogQuote).toBeChecked();
+  await waitFor(() => expect(checklist).toHaveFocus());
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("chat draft price-list shortcut leaves focus on the objective when sources arrive late", async () => {
+  let resolveSources!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock).mockReturnValueOnce(
+    new Promise<any[]>((resolve) => { resolveSources = resolve; }),
+  );
+  render(<AssignmentPanel chatDraft={{
+    objective: "Keep focus on the objective",
+    documentIds: [],
+  }} />);
+
+  const action = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  const objective = screen.getByTestId("assignment-objective-input");
+  fireEvent.click(action);
+  expect(checklist).toHaveFocus();
+
+  objective.focus();
+  expect(objective).toHaveFocus();
+
+  await act(async () => {
+    resolveSources([{
+      dataset_name: "matched-doc",
+      file_name: "price-list.xlsx",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "upload",
+      external_id: "doc-1-sheet",
+      source_version: "v1",
+      columns: ["Item", "Price"],
+    }]);
+  });
+  await screen.findByTestId("assignment-source-checkbox-price-list-xlsx");
+  expect(objective).toHaveFocus();
+  expect(checklist).not.toHaveFocus();
+});
+
+test("chat draft price-list shortcut does not focus checklist options after Task options closes while loading", async () => {
+  let resolveSources!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock).mockReturnValueOnce(
+    new Promise<any[]>((resolve) => { resolveSources = resolve; }),
+  );
+  render(<AssignmentPanel chatDraft={{
+    objective: "Close Task options before sources arrive",
+    documentIds: [],
+  }} />);
+
+  const action = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  fireEvent.click(action);
+  expect(options.open).toBe(true);
+  expect(checklist).toHaveFocus();
+
+  options.open = false;
+  fireEvent(options, new Event("toggle"));
+  await act(async () => {
+    resolveSources([{
+      dataset_name: "matched-doc",
+      file_name: "price-list.xlsx",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "upload",
+      external_id: "doc-1-sheet",
+      source_version: "v1",
+      columns: ["Item", "Price"],
+    }]);
+  });
+  const sourceOption = await screen.findByTestId(
+    "assignment-source-checkbox-price-list-xlsx",
+  );
+  expect(sourceOption).not.toHaveFocus();
+  expect(options.open).toBe(false);
+});
+
+test("chat draft price-list shortcut focuses loaded source options when the checklist is still waiting", async () => {
+  let resolveSources!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock).mockReturnValueOnce(
+    new Promise<any[]>((resolve) => { resolveSources = resolve; }),
+  );
+  render(<AssignmentPanel chatDraft={{
+    objective: "Focus the source option after loading",
+    documentIds: [],
+  }} />);
+
+  const action = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  fireEvent.click(action);
+  expect(checklist).toHaveFocus();
+
+  await act(async () => {
+    resolveSources([{
+      dataset_name: "matched-doc",
+      file_name: "price-list.xlsx",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "upload",
+      external_id: "doc-1-sheet",
+      source_version: "v1",
+      columns: ["Item", "Price"],
+    }]);
+  });
+  const sourceOption = await screen.findByTestId(
+    "assignment-source-checkbox-price-list-xlsx",
+  );
+  await waitFor(() => expect(sourceOption).toHaveFocus());
+});
+
+test("chat draft service-rate shortcut opens the source-free setup and switches away from a price-list quote", async () => {
+  render(<AssignmentPanel chatDraft={{
+    objective: "Prepare the requested summary",
+    documentIds: [],
+  }} />);
+
+  const priceList = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  const serviceRate = await screen.findByRole("button", {
+    name: "Set up approved service-rate quote",
+  });
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  const catalogQuote = screen.getByTestId(
+    "assignment-employee-catalog-quote",
+  ) as HTMLInputElement;
+  const serviceQuote = screen.getByTestId(
+    "assignment-reviewed-service-rate",
+  ) as HTMLInputElement;
+  const sourceOption = await screen.findByTestId(
+    "assignment-source-checkbox-supplier-invoices",
+  );
+  expect(options.open).toBe(false);
+  expect(catalogQuote).not.toBeChecked();
+  expect(serviceQuote).not.toBeChecked();
+
+  fireEvent.click(priceList);
+  expect(options.open).toBe(true);
+  expect(catalogQuote).toBeChecked();
+  expect(serviceQuote).not.toBeChecked();
+  await waitFor(() => expect(sourceOption).toHaveFocus());
+
+  fireEvent.click(serviceRate);
+  expect(catalogQuote).not.toBeChecked();
+  expect(serviceQuote).toBeChecked();
+  expect(screen.getByTestId("assignment-deliverable-kind"))
+    .toHaveValue("document_reply");
+  expect(screen.queryByTestId("assignment-catalog-quote-item-column"))
+    .not.toBeInTheDocument();
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-quote-item-id-0"),
+  ).toHaveFocus());
+  expect(screen.getByTestId("assignment-reviewed-service-customer"))
+    .not.toHaveFocus();
+  expect(screen.queryByTestId("assignment-qualification-input"))
+    .not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("chat draft hides quote shortcuts when multiple attachments cannot use one source", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  (listAssignmentSources as jest.Mock).mockResolvedValue([
+    {
+      dataset_name: "alpha-doc",
+      file_name: "alpha.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "alpha-1",
+      source_version: "v1",
+      document_id: "doc-alpha",
+    },
+    {
+      dataset_name: "beta-doc",
+      file_name: "beta.xlsx",
+      sheet: "Sheet1",
+      kind: "workbook",
+      source: "upload",
+      external_id: "beta-1",
+      source_version: "v1",
+      document_id: "doc-beta",
+    },
+  ]);
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Use both attached documents",
+      documentIds: ["doc-alpha", "doc-beta"],
+    }}
+  />);
+
+  await waitFor(() => expect(
+    screen.getByTestId("assignment-chat-draft-document-count"),
+  ).toHaveTextContent("2 selected documents"));
+  expect(screen.queryByRole("button", {
+    name: "Set up price-list quote",
+  })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", {
+    name: "Set up approved service-rate quote",
+  })).not.toBeInTheDocument();
+  expect(screen.getByTestId("assignment-employee-catalog-quote"))
+    .toBeDisabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("chat draft hides quote shortcuts for unresolved attachments and restores the catalog shortcut after resolution", async () => {
+  (listAssignmentAgents as jest.Mock).mockResolvedValue([{
+    id: "agent-1",
+    name: "Service Desk",
+  }]);
+  const catalog = [{
+    dataset_name: "matched-doc",
+    file_name: "invoice.xlsx",
+    sheet: "Invoices",
+    kind: "workbook",
+    source: "upload",
+    external_id: "doc-1-sheet",
+    source_version: "v1",
+    document_id: "doc-1",
+    columns: ["Item", "Price"],
+  }];
+  (listAssignmentSources as jest.Mock)
+    .mockRejectedValueOnce(new Error("catalog offline"))
+    .mockResolvedValue(catalog);
+  render(<AssignmentPanel
+    agentId="agent-1"
+    chatDraft={{
+      objective: "Use the attached invoice",
+      documentIds: ["doc-1"],
+    }}
+  />);
+
+  const notice = await screen.findByTestId(
+    "assignment-chat-draft-document-error",
+  );
+  expect(notice).toHaveTextContent(/could not load the data catalog/i);
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  expect(screen.queryByRole("button", {
+    name: "Set up price-list quote",
+  })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", {
+    name: "Set up approved service-rate quote",
+  })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", {
+    name: "Retry loading documents",
+  }));
+
+  const action = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  expect(action).toBeVisible();
+  expect(screen.queryByRole("button", {
+    name: "Set up approved service-rate quote",
+  })).not.toBeInTheDocument();
+  fireEvent.click(action);
+  expect(screen.getByTestId("assignment-start-button")).toBeDisabled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("chat draft quote shortcuts do not infer a quote type from text and follow employee and source guards", async () => {
+  render(<AssignmentPanel chatDraft={{
+    objective: "Set up a price-list quote and an approved service-rate quote",
+    documentIds: [],
+  }} />);
+
+  const priceList = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  const serviceRate = await screen.findByRole("button", {
+    name: "Set up approved service-rate quote",
+  });
+  const catalogQuote = screen.getByTestId(
+    "assignment-employee-catalog-quote",
+  ) as HTMLInputElement;
+  const serviceQuote = screen.getByTestId(
+    "assignment-reviewed-service-rate",
+  ) as HTMLInputElement;
+  expect(catalogQuote).not.toBeChecked();
+  expect(serviceQuote).not.toBeChecked();
+  expect(screen.getByTestId("assignment-chat-draft-options"))
+    .toHaveProperty("open", false);
+  expect(screen.queryByTestId("assignment-catalog-quote-lines"))
+    .not.toBeInTheDocument();
+
+  const source = await screen.findByTestId(
+    "assignment-source-checkbox-supplier-invoices",
+  );
+  fireEvent.click(source);
+  await waitFor(() => expect(screen.queryByRole("button", {
+    name: "Set up approved service-rate quote",
+  })).not.toBeInTheDocument());
+  expect(priceList).toBeVisible();
+  expect(serviceRate).not.toBeInTheDocument();
+
+  fireEvent.click(source);
+  await screen.findByRole("button", {
+    name: "Set up approved service-rate quote",
+  });
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  await waitFor(() => expect(screen.queryByRole("button", {
+    name: "Set up price-list quote",
+  })).not.toBeInTheDocument());
+  expect(screen.queryByRole("button", {
+    name: "Set up approved service-rate quote",
+  })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByTestId("assignment-employee-decides-checkbox"));
+  expect(await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  })).toBeVisible();
+  expect(screen.getByRole("button", {
+    name: "Set up approved service-rate quote",
+  })).toBeVisible();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+test("standalone assignment keeps quote setup inside Task options without chat draft shortcuts", async () => {
+  render(<AssignmentPanel />);
+
+  await screen.findByTestId("assignment-start");
+  expect(screen.queryByTestId("assignment-chat-draft-quote-setup-actions"))
+    .not.toBeInTheDocument();
+  expect(screen.queryByRole("button", {
+    name: "Set up price-list quote",
+  })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", {
+    name: "Set up approved service-rate quote",
+  })).not.toBeInTheDocument();
+});
