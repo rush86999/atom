@@ -583,7 +583,7 @@ function cleanWorkflowName(raw: string): { name: string; explicitWorkflow: boole
  *   // => { workflowName: "Weekly Report", dayOfWeek: 0, hour: 9, minute: 0,
  *   //      timezone: "America/Toronto" }
  */
-export function scheduleRequest(request: string): ScheduleIntent | null {
+export function scheduleRequest(request: string, requireExplicitTimezone = false): ScheduleIntent | null {
   if (typeof request !== "string") return null;
 
   const raw = request.trim();
@@ -694,6 +694,7 @@ export function scheduleRequest(request: string): ScheduleIntent | null {
 
   const parsedZone = parseTimeZone(zoneText);
   if (parsedZone.invalid) return null;
+  if (requireExplicitTimezone && !parsedZone.timezone) return null;
 
   let rest: string;
   let timezone = parsedZone.timezone;
@@ -793,6 +794,34 @@ function isReviewOnlyScheduleRequest(request: string): boolean {
   if (REVIEW_ONLY_ACTION_GUARD_RE.test(text)) return false;
 
   return true;
+}
+
+const REVIEW_ONLY_ABBREV_PERIOD_RE = /\b(St|Mr|Mrs|Ms|Dr|Jr|Sr|Prof|Mt|Ft|Ave|Blvd|Rd|No|vs|etc)\.(?=\s+[A-Z0-9])/gi;
+const REVIEW_ONLY_SAFE_TAIL_RE = /^(?:show\b[^.!?]*\bpreview\b|(?:do not|don't|never)\b[^.!?]*\b(?:run|execute|create|activate|modify|contact|send|save|apply|submit)\b)/i;
+const REVIEW_ONLY_TAIL_DETAIL_RE = /\d|:|\b(?:am|pm|monday|tuesday|wednesday|thursday|friday|saturday|sunday|actually|instead|correction|correct|also|additionally|change|update|move|reschedule|time|timezone|utc|est|edt)\b/i;
+
+function reviewOnlySchedulePreview(request: string): Array<[string, string]> | null {
+  if (!isReviewOnlyScheduleRequest(request)) return null;
+  const marked = request.trim().replace(REVIEW_ONLY_ABBREV_PERIOD_RE, "$1\u0000");
+  const statements = (marked.match(/[^.!?]+[.!?]?/g) ?? [])
+    .map((statement) => statement.trim().replace(/\u0000/g, "."))
+    .filter(Boolean);
+  const candidates = statements.filter((statement) => /^Every\b/.test(statement));
+  if (candidates.length !== 1) return null;
+  const candidateIndex = statements.indexOf(candidates[0]);
+  if (statements.slice(candidateIndex + 1).some((statement) =>
+    !REVIEW_ONLY_SAFE_TAIL_RE.test(statement) || REVIEW_ONLY_TAIL_DETAIL_RE.test(statement),
+  )) return null;
+  const match = /^Every\s+([^,]+?),\s*schedule\s+(.+)$/.exec(candidates[0].replace(/[.!?]$/, ""));
+  if (!match) return null;
+  const parsed = scheduleRequest(`Schedule ${match[2].trim()} every ${match[1].trim()}`, true);
+  if (!parsed) return null;
+  return [
+    ["Workflow", parsed.workflowName],
+    ["Day", WORKDAY_LABELS[parsed.dayOfWeek] ?? String(parsed.dayOfWeek)],
+    ["Time", formatTime12(parsed.hour, parsed.minute)],
+    ["Timezone", parsed.timezone],
+  ];
 }
 
 /**
@@ -1788,6 +1817,34 @@ export function ScheduleReview({
 
   if (!intent) {
     if (!reviewRequested) return null;
+    const preview = reviewOnlySchedulePreview(request);
+    if (preview) {
+      const previewHeadingId = `${baseId}-preview-heading`;
+      return (
+        <section
+          className={CARD_CLASS}
+          aria-labelledby={previewHeadingId}
+          data-testid="schedule-review-preview"
+        >
+          <div className={BODY_CLASS}>
+            <h3 id={previewHeadingId} className={HEADING_CLASS}>
+              Review-only preview
+            </h3>
+            <p className={MUTED_CLASS}>Nothing was run, scheduled, or changed.</p>
+            <div className={PANEL_CLASS}>
+              {preview.map(([label, value]) => (
+                <p
+                  key={label}
+                  className="text-sm leading-5 text-neutral-700 dark:text-neutral-200"
+                >
+                  {label}: {value}
+                </p>
+              ))}
+            </div>
+          </div>
+        </section>
+      );
+    }
     const incompleteHeadingId = `${baseId}-incomplete-heading`;
     return (
       <section
