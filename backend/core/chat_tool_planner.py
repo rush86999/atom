@@ -6011,6 +6011,16 @@ def _graph_styled_fallback(emails: List[Dict[str, Any]]) -> Optional[Dict[str, s
     return None
 
 
+def _outlook_verified_web_link(email: Dict[str, Any]) -> str:
+    """A provider-returned Outlook ``webLink``, only when it is a clean
+    public URL under the existing URL pattern. Never synthesized and never
+    fetched: this is a display source for a matching row, not a permission
+    grant."""
+    if not isinstance(email, dict):
+        return ""
+    return _web_search_result_url(email.get("web_link"))
+
+
 # Outlook body hydration. Graph $search returns a fixed property subset:
 # the body field is OMITTED and bodyPreview holds only the first 255 chars
 # (Microsoft's documented pattern for the full body is a follow-up
@@ -12165,6 +12175,9 @@ async def execute_tool_plan(
     to name the actual subject resolved from the conversation or the open
     canvas — for EVERY agent on this path, regardless of how strong the
     planning model's own query was."""
+    _owned_meta = getattr(plan, "_result_meta", None) if plan is not None else None
+    if isinstance(_owned_meta, dict):
+        _owned_meta.pop("outlook_exact_subject", None)
     if not plan or not plan.use_tool or not plan.service:
         return None
     # PROVENANCE CAPTURE (owner directive 2026-10-07): recorded BEFORE
@@ -13219,20 +13232,91 @@ async def execute_tool_plan(
                 # Multi-term matches first, then newest — stable and cheap.
                 return (-entry["score"], entry["received"], )
 
+            exact_receipt: Optional[Dict[str, Any]] = None
             if exact_subject is None:
                 merged = await _collect()
                 ranked = sorted(merged.values(), key=_rank)
                 emails = [x["email"] for x in ranked[:8]]
             else:
-                emails = await outlook_service.search_emails_by_exact_subject(
-                    user_id, exact_subject,
-                )
-                if not emails:
-                    status = (
-                        "exact subject lookup unavailable" if emails is None
-                        else "no exact subject match"
+                try:
+                    exact_result = (
+                        await outlook_service.search_emails_by_exact_subject_result(
+                            user_id, exact_subject,
+                        )
                     )
-                    return _with_grounding(f"LIVE TOOL RESULTS ({tool_label}): {status}.")
+                except Exception:  # noqa: BLE001 — receipt stays honest
+                    logger.warning(
+                        "exact subject lookup failed (%r)", exact_subject
+                    )
+                    exact_result = None
+                if not isinstance(exact_result, dict):
+                    exact_result = {
+                        "status": "unavailable",
+                        "emails": [],
+                        "match_count": None,
+                        "complete": False,
+                        "reason": "provider_failure",
+                    }
+                raw_exact_emails = exact_result.get("emails")
+                emails = (
+                    [e for e in raw_exact_emails if isinstance(e, dict)]
+                    if isinstance(raw_exact_emails, list) else []
+                )
+                provider_status = str(
+                    exact_result.get("status") or "unavailable")
+                raw_match_count = exact_result.get("match_count")
+                provider_count_valid = (
+                    isinstance(raw_match_count, int)
+                    and not isinstance(raw_match_count, bool)
+                    and raw_match_count >= 0
+                )
+                provider_complete = (
+                    provider_status == "ok"
+                    and exact_result.get("complete") is True
+                    and exact_result.get("coverage") == "complete"
+                    and provider_count_valid
+                    and raw_match_count == len(emails)
+                )
+                shown_count = min(len(emails), 6)
+                omitted_count = len(emails) - shown_count
+                exact_complete = provider_complete and omitted_count == 0
+                exact_reason = None
+                if not exact_complete:
+                    exact_reason = str(exact_result.get("reason") or "")
+                    if not exact_reason:
+                        exact_reason = (
+                            "matching_rows_omitted"
+                            if provider_complete and omitted_count
+                            else "incomplete"
+                        )
+                exact_receipt = {
+                    "type": "outlook_exact_subject",
+                    "subject": exact_subject,
+                    "status": provider_status,
+                    "match_count": (
+                        raw_match_count if provider_count_valid
+                        else (len(emails) if provider_status == "ok" else None)
+                    ),
+                    "shown_count": shown_count,
+                    "omitted_count": omitted_count,
+                    "complete": exact_complete,
+                    "coverage": "complete" if exact_complete else "partial",
+                    "reason": exact_reason,
+                }
+                plan._result_meta["outlook_exact_subject"] = exact_receipt
+                if not emails:
+                    if provider_status != "ok":
+                        status = "exact subject lookup unavailable"
+                    elif exact_complete:
+                        status = "no exact subject match"
+                    else:
+                        status = (
+                            "exact subject search incomplete — "
+                            f"{exact_reason or 'incomplete provider page'}; "
+                            "absence is not established"
+                        )
+                    return _with_grounding(
+                        f"LIVE TOOL RESULTS ({tool_label}): {status}.")
 
             # FULL BODIES for the top hits: Graph $search omits the body
             # entirely (bodyPreview is only the first 255 chars), so quoted
@@ -13381,6 +13465,10 @@ async def execute_tool_plan(
                     f"- From: {frm} | {str(e.get('subject') or '(no subject)')[:120]} | "
                     f"received: {str(e.get('received_date_time'))[:19]}"
                 )
+                if exact_subject is not None:
+                    _web_link = _outlook_verified_web_link(e)
+                    if _web_link:
+                        head += f" | source: {_web_link}"
                 meta = full_bodies.get(eid) or {}
                 text = meta.get("text")
                 if text:
@@ -13535,14 +13623,22 @@ async def execute_tool_plan(
             if _read_now:
                 plan._result_meta["read_outcomes"] = _read_now
             listing += ingest_note
-            receipt = (
-                f"query='{query}'"
-                if exact_subject is None
-                else (
+            if exact_subject is None:
+                receipt = f"query='{query}'"
+            elif exact_receipt and exact_receipt.get("complete") is True:
+                receipt = (
                     f"exact subject equality, subject={exact_subject!r}, "
                     f"matches={len(emails)}"
                 )
-            )
+            else:
+                _exact_reason = (
+                    (exact_receipt or {}).get("reason") or "incomplete"
+                )
+                receipt = (
+                    f"exact subject equality, subject={exact_subject!r}, "
+                    f"matches={len(emails)}, incomplete ({_exact_reason}) — "
+                    "this is not all matches"
+                )
             if read_mode:
                 return _with_grounding(
                     f"LIVE TOOL RESULTS (outlook.read_emails, {receipt}) — "

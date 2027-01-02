@@ -19,7 +19,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("TESTING", "1")
 
 import asyncio
-from unittest.mock import patch
+from contextlib import contextmanager
+from urllib.parse import parse_qs, urlsplit
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
 
 import core.chat_tool_planner as planner
 from core.chat_tool_planner import (
@@ -467,3 +471,212 @@ def test_unknown_exact_subject_allows_requested_keyword_search():
         exact.assert_not_awaited()
         fetch_body.assert_not_awaited()
         assert "please provide the exact subject" not in (result or "").lower()
+
+
+def _exact_graph_row(eid, subject, preview="Synthetic body", web_link=None):
+    row = {
+        "id": eid,
+        "subject": subject,
+        "bodyPreview": preview,
+        "from": {"emailAddress": {"address": "sender@example.com"}},
+        "receivedDateTime": "2027-01-01T01:00:00Z",
+    }
+    if web_link is not None:
+        row["webLink"] = web_link
+    return row
+
+
+@contextmanager
+def _patch_exact_planner(graph_response, *, bodies=None):
+    """Patch the exact-subject planner leg at the Graph boundary."""
+    from integrations import outlook_service as osvc_mod
+
+    bodies = bodies or {}
+
+    async def fake_get(user_id, email_id, token=None):
+        if email_id in bodies:
+            return {"body": {"contentType": "text", "content": bodies[email_id]}}
+        return None
+
+    with (
+        patch.object(osvc_mod.outlook_service, "_make_graph_request",
+                     AsyncMock(return_value=graph_response)) as graph,
+        patch.object(osvc_mod.outlook_service, "get_email_by_id",
+                     AsyncMock(side_effect=fake_get)) as fetch_body,
+        patch.object(planner, "_ingested_mailbox_lines", AsyncMock(return_value=[])),
+        patch.object(planner, "_latest_styled_ingested", Mock(return_value=None)),
+    ):
+        yield graph, fetch_body
+
+
+_MATCHING_ROW = _exact_graph_row("id-1", "Fixture 27")
+
+
+@pytest.mark.parametrize(
+    "subject, response, expected_status, expected_reason, expected_ids",
+    [
+        (
+            "Fixture review: O'Brien 27",
+            {"value": [
+                _exact_graph_row("id-1", "Fixture review: O'Brien 27", "first",
+                                 web_link="https://outlook.office365.com/owa/?ItemID=1"),
+                _exact_graph_row("id-2", "Fixture review: O'Brien 27", "second"),
+                _exact_graph_row("id-1", "Fixture review: O'Brien 27", "dup"),
+                _exact_graph_row("id-3", "Different review", "not exact"),
+            ]},
+            "ok", None, ["id-1", "id-2"],
+        ),
+        ("Fixture review 27", {"value": []}, "ok", None, []),
+        ("Fixture 27", {"value": [_MATCHING_ROW], "@odata.nextLink":
+          "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=next"},
+         "ok", "continuation_present", ["id-1"]),
+        ("Fixture 27", {"value": [_MATCHING_ROW],
+          "@odata.nextLink": "not-a-valid-url"},
+         "ok", "continuation_present", ["id-1"]),
+        ("Fixture 27", {"value": [], "@odata.nextLink":
+          "https://evil.example/next"},
+         "ok", "continuation_present", []),
+        ("Fixture 27", None, "unavailable", "provider_failure", []),
+        ("Fixture 27", {"value": {"id": "id-1", "subject": "Fixture 27"}},
+         "unavailable", "malformed_page", []),
+        ("Fixture 27", "not-a-page", "unavailable", "malformed_page", []),
+        ("Fixture 27", {"value": [None, _MATCHING_ROW]},
+         "ok", "malformed_row", ["id-1"]),
+        ("Fixture 27", {"value": [_exact_graph_row("   ", "Fixture 27")]},
+         "ok", "malformed_match_row", []),
+    ],
+)
+def test_exact_subject_provider_receipt_and_list_abi(
+        subject, response, expected_status, expected_reason, expected_ids):
+    from integrations.outlook_service import outlook_service
+
+    graph = AsyncMock(return_value=response)
+    with patch.object(outlook_service, "_make_graph_request", graph):
+        meta = asyncio.run(outlook_service.search_emails_by_exact_subject_result(
+            "synthetic-user", subject))
+        legacy = asyncio.run(outlook_service.search_emails_by_exact_subject(
+            "synthetic-user", subject))
+
+    assert graph.await_count == 2  # one bounded page per call, no continuation
+    params = parse_qs(urlsplit(graph.await_args.args[1]).query)
+    escaped = subject.replace("'", "''")
+    assert params["$filter"] == [f"subject eq '{escaped}'"]
+    assert params["$top"] == ["8"]
+    assert "webLink" in params["$select"][0]
+    complete = expected_status == "ok" and expected_reason is None
+    assert meta["type"] == "outlook_exact_subject"
+    assert meta["subject"] == subject
+    assert meta["status"] == expected_status
+    assert meta["reason"] == expected_reason
+    assert meta["match_count"] == (len(expected_ids) if expected_status == "ok" else None)
+    assert meta["complete"] is complete
+    assert meta["coverage"] == ("complete" if complete else "partial")
+    assert [row["id"] for row in meta["emails"]] == expected_ids
+    if expected_status == "unavailable":
+        assert legacy is None
+    else:
+        assert isinstance(legacy, list)
+        assert [row["id"] for row in legacy] == expected_ids
+
+
+def test_exact_subject_planner_success_renders_provider_weblink_only():
+    subject = "Fixture review 27"
+    valid_link = ("https://outlook.office365.com/owa/?ItemID=abc123"
+                  "&exvsurl=1&viewmodel=ReadMessageItem")
+    graph_response = {"value": [
+        _exact_graph_row("matching-1", subject, "First synthetic evidence",
+                         web_link=valid_link),
+        _exact_graph_row("matching-2", subject, "Second synthetic evidence",
+                         web_link="javascript:alert(1)"),
+        _exact_graph_row("unrelated", "Different review", "Unrelated evidence"),
+    ]}
+    plan = ToolPlan(use_tool=True, service="outlook", intent="search",
+                    query=subject)
+    with _patch_exact_planner(
+        graph_response,
+        bodies={"matching-1": "First full body", "matching-2": "Second full body"},
+    ):
+        result = asyncio.run(execute_tool_plan(
+            plan, "synthetic-user",
+            context={"message": f'Use the email with exact subject “{subject}”.'},
+        ))
+    meta = plan._result_meta.get("outlook_exact_subject") or {}
+    assert meta.get("complete") is True
+    assert meta.get("match_count") == 2
+    assert f"exact subject equality, subject={subject!r}, matches=2" in result
+    assert f"source: {valid_link}" in result
+    assert "javascript:alert(1)" not in result
+    assert "Unrelated" not in result
+    assert result.count("source: ") == 1
+
+
+_SEVEN_ROWS = [
+    _exact_graph_row(f"id-{i}", "Fixture 27", f"preview {i}")
+    for i in range(1, 8)
+]
+_SEVEN_BODIES = {f"id-{i}": f"body {i}" for i in range(1, 8)}
+
+
+@pytest.mark.parametrize(
+    "response, expected_reason, expected_count",
+    [
+        ({"value": [
+            _exact_graph_row("id-1", "Fixture 27", "first"),
+            _exact_graph_row("id-2", "Fixture 27", "second"),
+        ], "@odata.nextLink":
+          "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=next"},
+         "continuation_present", 2),
+        ({"value": [], "@odata.nextLink": "not-a-valid-url"},
+         "continuation_present", 0),
+        ({"value": _SEVEN_ROWS}, "matching_rows_omitted", 7),
+        (None, "provider_failure", None),
+        ({"value": {"not": "a list"}}, "malformed_page", None),
+    ],
+)
+def test_exact_subject_planner_partial_and_failure_never_certify_all(
+        response, expected_reason, expected_count):
+    subject = "Fixture 27"
+    plan = ToolPlan(use_tool=True, service="outlook", intent="search",
+                    query=subject)
+    with _patch_exact_planner(response, bodies=_SEVEN_BODIES):
+        result = asyncio.run(execute_tool_plan(
+            plan, "synthetic-user",
+            context={"message": f'Exact subject "{subject}".'},
+        ))
+    meta = plan._result_meta.get("outlook_exact_subject") or {}
+    assert meta.get("complete") is False
+    assert meta.get("coverage") == "partial"
+    assert meta.get("reason") == expected_reason
+    assert meta.get("match_count") == expected_count
+    if expected_reason in ("provider_failure", "malformed_page"):
+        assert "exact subject lookup unavailable" in result
+    elif expected_reason == "matching_rows_omitted":
+        assert "matches=7" in result
+        assert "incomplete (matching_rows_omitted)" in result
+        assert "preview 7" not in result  # only the first six are shown
+        assert meta.get("shown_count") == 6
+        assert meta.get("omitted_count") == 1
+    elif expected_count == 0:
+        assert "no exact subject match" not in result
+        assert "incomplete" in result
+    else:
+        assert "matches=2" in result
+        assert "incomplete" in result
+
+
+def test_exact_subject_planner_well_formed_empty_last_page_is_valid_absence():
+    plan = ToolPlan(use_tool=True, service="outlook", intent="search",
+                    query="Fixture 27")
+    with _patch_exact_planner({"value": []}) as (graph, fetch_body):
+        result = asyncio.run(execute_tool_plan(
+            plan, "synthetic-user",
+            context={"message": 'Exact subject "Fixture 27".'},
+        ))
+    assert "no exact subject match" in result
+    meta = plan._result_meta.get("outlook_exact_subject") or {}
+    assert meta.get("complete") is True
+    assert meta.get("coverage") == "complete"
+    assert meta.get("match_count") == 0
+    assert meta.get("shown_count") == 0
+    graph.assert_awaited_once()
+    fetch_body.assert_not_awaited()  # no body hydration for a complete absence

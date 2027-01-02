@@ -3841,23 +3841,110 @@ class OutlookService(IntegrationService):
             return {"emails": [], "has_more": False, "next_page_token": None,
                     "pages_fetched": 0}
 
+    _EXACT_SUBJECT_SEARCH_TOP = 8
+    _EXACT_SUBJECT_SEARCH_SELECT = (
+        "id,subject,from,receivedDateTime,bodyPreview,webLink,conversationId"
+    )
+
+    @staticmethod
+    def _exact_subject_search_outcome(
+        status: str,
+        *,
+        subject: str,
+        emails: Optional[List[Dict[str, Any]]] = None,
+        match_count: Optional[int] = None,
+        complete: bool = False,
+        reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        resolved_complete = bool(
+            status == "ok" and complete and reason is None
+        )
+        return {
+            "type": "outlook_exact_subject",
+            "status": "ok" if status == "ok" else "unavailable",
+            "subject": subject,
+            "emails": list(emails or []),
+            "match_count": match_count,
+            "complete": resolved_complete,
+            "coverage": "complete" if resolved_complete else "partial",
+            "reason": reason,
+        }
+
+    async def search_emails_by_exact_subject_result(
+        self, user_id: str, subject: str,
+    ) -> Dict[str, Any]:
+        """One bounded exact-subject page plus its execution receipt.
+
+        Complete only for a well-formed ``value`` list with no
+        ``@odata.nextLink`` key, every row a dict, and every exact-subject
+        match carrying a nonblank string id. Provider failures and
+        malformed pages are ``unavailable`` with unknown ``match_count``.
+        """
+        escaped = str(subject or "").replace("'", "''")
+        params = urllib.parse.urlencode({
+            "$filter": f"subject eq '{escaped}'",
+            "$top": self._EXACT_SUBJECT_SEARCH_TOP,
+            "$select": self._EXACT_SUBJECT_SEARCH_SELECT,
+        })
+        try:
+            page = await self._make_graph_request(
+                user_id, f"/me/messages?{params}")
+        except Exception:
+            logger.error("Exact-subject lookup failed for %s", user_id)
+            page = None
+        if page is None:
+            return self._exact_subject_search_outcome(
+                "unavailable", subject=subject, reason="provider_failure")
+        if not isinstance(page, dict) or not isinstance(page.get("value"), list):
+            return self._exact_subject_search_outcome(
+                "unavailable", subject=subject, reason="malformed_page")
+
+        malformed_row = False
+        malformed_match_row = False
+        seen_ids = set()
+        matched_rows: List[Dict[str, Any]] = []
+        for row in page["value"]:
+            if not isinstance(row, dict):
+                malformed_row = True
+                continue
+            if row.get("subject") != subject:
+                continue
+            row_id = row.get("id")
+            if not isinstance(row_id, str) or not row_id.strip():
+                malformed_match_row = True
+                continue
+            if row_id in seen_ids:
+                continue
+            seen_ids.add(row_id)
+            matched_rows.append(row)
+
+        if "@odata.nextLink" in page:
+            reason = "continuation_present"
+        elif malformed_row:
+            reason = "malformed_row"
+        elif malformed_match_row:
+            reason = "malformed_match_row"
+        else:
+            reason = None
+        matches = self._graph_message_dicts({"value": matched_rows})
+        return self._exact_subject_search_outcome(
+            "ok",
+            subject=subject,
+            emails=matches,
+            match_count=len(matches),
+            complete=reason is None,
+            reason=reason,
+        )
+
     async def search_emails_by_exact_subject(
         self, user_id: str, subject: str,
     ) -> Optional[List[Dict[str, Any]]]:
-        """Read only metadata for a bounded exact-subject mailbox query."""
-        escaped = subject.replace("'", "''")
-        params = urllib.parse.urlencode({
-            "$filter": f"subject eq '{escaped}'",
-            "$top": 8,
-            "$select": "id,subject,from,receivedDateTime,bodyPreview,webLink,conversationId",
-        })
-        result = await self._make_graph_request(user_id, f"/me/messages?{params}")
-        if result is None:
+        """Legacy list ABI: exact matches, or None when unavailable."""
+        result = await self.search_emails_by_exact_subject_result(
+            user_id, subject)
+        if not isinstance(result, dict) or result.get("status") != "ok":
             return None
-        return [
-            email for email in self._graph_message_dicts(result)
-            if email.get("id") and email.get("subject") == subject
-        ][:8]
+        return list(result.get("emails") or [])
 
     async def search_emails(
         self, user_id: str, query: str, max_results: int = 50, token: Optional[str] = None,

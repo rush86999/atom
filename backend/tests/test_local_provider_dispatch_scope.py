@@ -1841,6 +1841,278 @@ class TestSearchOutcomeContract:
         assert _receipts_carry_verified_complete_search([]) is False
 
 
+class TestExactOutlookSubjectReceipt:
+    """Bounded exact-subject Outlook receipt contract end to end."""
+
+    SUBJECT = "Fixture exact subject 27"
+
+    @classmethod
+    def _row(cls, eid, subject=None, preview="Synthetic body"):
+        return {
+            "id": eid,
+            "subject": cls.SUBJECT if subject is None else subject,
+            "bodyPreview": preview,
+            "from": {"emailAddress": {"address": "sender@example.com"}},
+            "receivedDateTime": "2027-01-01T01:00:00Z",
+        }
+
+    @classmethod
+    def _run(cls, graph_response, *, bodies=None, plan=None, message=None,
+             graph=None):
+        from unittest.mock import AsyncMock, Mock, patch
+
+        import core.chat_tool_planner as planner_mod
+        from core.chat_tool_planner import ToolPlan, execute_tool_plan
+        from integrations.outlook_service import outlook_service
+
+        bodies = bodies or {}
+        plan = plan or ToolPlan(
+            use_tool=True, service="outlook", intent="search",
+            query=cls.SUBJECT)
+        graph = graph or AsyncMock(return_value=graph_response)
+
+        async def fake_get(user_id, email_id, token=None):
+            if email_id in bodies:
+                return {"body": {"contentType": "text",
+                                 "content": bodies[email_id]}}
+            return None
+
+        with (
+            patch.object(outlook_service, "_make_graph_request", graph),
+            patch.object(outlook_service, "search_emails",
+                         AsyncMock(return_value=[])),
+            patch.object(outlook_service, "get_email_by_id",
+                         AsyncMock(side_effect=fake_get)),
+            patch.object(planner_mod, "_ingested_mailbox_lines",
+                         AsyncMock(return_value=[])),
+            patch.object(planner_mod, "_latest_styled_ingested",
+                         Mock(return_value=None)),
+            patch.object(planner_mod, "_memory_search_block",
+                         AsyncMock(return_value=None)),
+        ):
+            block = asyncio.run(execute_tool_plan(
+                plan, "u-exact",
+                context={"message": message or f'Exact subject "{cls.SUBJECT}".'},
+            ))
+        return plan, block
+
+    @staticmethod
+    def _outlook_row(receipts):
+        return next(r for r in receipts if r.get("tool") == "outlook")
+
+    def test_exact_search_success_receipt_certifies_complete_scoped_search(
+            self, scoped_world):
+        """Both exact matches -> verified receipt, completed resolver, and
+        persisted objective_met=True through real finalization."""
+        import integrations.chat_orchestrator as co
+        from core.models import AgentExecution
+
+        plan, block = self._run(
+            {"value": [self._row("m1", preview="first"),
+                       self._row("m2", preview="second")]},
+            bodies={"m1": "body one", "m2": "body two"},
+        )
+        assert "matches=2" in block
+        receipts = co._planner_receipt_rows(plan, block)
+        row = self._outlook_row(receipts)
+        assert row["verified"] is True
+        ref = row["evidence_refs"][0]
+        assert ref["kind"] == "search_scope"
+        assert ref["query"] == self.SUBJECT
+        assert ref["match_count"] == 2
+        assert ref["coverage"] == "complete"
+        assert ref["bounded_absence"] is False
+        assert co._receipts_carry_verified_complete_search(receipts) is True
+
+        exec_id = "exec-exact-success"
+        session = {"id": "sess-exact", "history": [],
+                   f"_planner_tool_receipts_{exec_id}": receipts}
+        recorded = co._fallback_turn_outcome(
+            session, exec_id, {}, {}, workspace_id="default")
+        assert recorded["state"] == "completed", recorded
+        assert recorded["delivered"] is True
+        response = {"_recorded_outcome": recorded, "success": True,
+                    "message": "Found both matching messages."}
+        db = scoped_world["Session"]()
+        try:
+            db.add(AgentExecution(id=exec_id, status="success",
+                                  triggered_by="chat"))
+            db.commit()
+        finally:
+            db.close()
+        orch = co.ChatOrchestrator.__new__(co.ChatOrchestrator)
+        orch.tenant_id = "default"
+        orch._cancelled_sessions = set()
+        orch._budget_exceeded_runs = set()
+        from core.llm_service import LLMService
+
+        orch.llm_service = LLMService(tenant_id="default")
+        orch._finish_chat_execution(
+            exec_id, "completed", "summary", task_outcome=None,
+            session=session, message="Exact Outlook search.",
+            response=response, ai_response=None, deadline=None,
+            pending_task=None, user_id="u-exact", workspace_id="default",
+            allow_persisted_evidence=False)
+        db = scoped_world["Session"]()
+        try:
+            persisted = (db.query(AgentExecution)
+                         .filter(AgentExecution.id == exec_id).first())
+        finally:
+            db.close()
+        assert persisted is not None
+        meta = persisted.metadata_json if isinstance(
+            persisted.metadata_json, dict) else {}
+        oc = meta.get("task_outcome") or {}
+        assert oc.get("objective_met") is True, oc
+        outlook_rows = [
+            t for t in (oc.get("tool_outcomes") or [])
+            if isinstance(t, dict) and t.get("tool") == "outlook"]
+        assert outlook_rows and outlook_rows[0]["verified"] is True
+        refs = outlook_rows[0].get("evidence_refs") or []
+        assert refs and refs[0].get("query") == self.SUBJECT
+        assert refs[0].get("match_count") == 2
+        assert refs[0].get("coverage") == "complete"
+
+    def test_exact_search_well_formed_empty_last_page_is_complete_absence(
+            self, scoped_world):
+        import integrations.chat_orchestrator as co
+
+        plan, block = self._run({"value": []})
+        assert "no exact subject match" in block
+        receipts = co._planner_receipt_rows(plan, block)
+        row = self._outlook_row(receipts)
+        assert row["verified"] is True
+        assert row["outcome"].startswith("executed_empty")
+        ref = row["evidence_refs"][0]
+        assert ref["match_count"] == 0
+        assert ref["coverage"] == "complete"
+        assert ref["bounded_absence"] is True
+        assert co._receipts_carry_verified_complete_search(receipts) is True
+        exec_id = "exec-exact-empty"
+        outcome = co._fallback_turn_outcome(
+            {f"_planner_tool_receipts_{exec_id}": receipts},
+            exec_id, {}, {}, workspace_id="default")
+        assert outcome["state"] == "completed", outcome
+        assert outcome["delivered"] is True
+
+    def test_exact_search_non_complete_receipts_never_certify(
+            self, scoped_world):
+        import integrations.chat_orchestrator as co
+
+        seven = [self._row(f"m{i}", preview=f"preview {i}")
+                 for i in range(1, 8)]
+        cases = (
+            ({"value": [self._row("m1"), self._row("m2")],
+              "@odata.nextLink": "not-a-valid-url"},
+             "ok", "executed_partial", "continuation_present", 2),
+            ({"value": [], "@odata.nextLink":
+              "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=x"},
+             "ok", "executed_no_verifiable_evidence",
+             "continuation_present", 0),
+            ({"value": seven}, "ok", "executed_partial",
+             "matching_rows_omitted", 7),
+            ({"value": [None, self._row("m1")]}, "ok", "executed_partial",
+             "malformed_row", 1),
+            (None, "unavailable", "failed (outlook exact subject lookup:",
+             "provider_failure", None),
+            ({"value": {"id": "m1", "subject": self.SUBJECT}},
+             "unavailable", "failed (outlook exact subject lookup:",
+             "malformed_page", None),
+        )
+        for (response, expected_status, outcome_prefix, expected_reason,
+             expected_count) in cases:
+            plan, block = self._run(response)
+            meta = plan._result_meta.get("outlook_exact_subject") or {}
+            assert meta.get("status") == expected_status
+            assert meta.get("complete") is False
+            assert meta.get("coverage") == "partial"
+            assert meta.get("reason") == expected_reason
+            assert meta.get("match_count") == expected_count
+            if expected_status == "unavailable":
+                assert "exact subject lookup unavailable" in block
+            receipts = co._planner_receipt_rows(plan, block)
+            row = self._outlook_row(receipts)
+            assert row["outcome"].startswith(outcome_prefix)
+            if expected_status == "unavailable":
+                assert row["verified"] is False
+            elif (expected_reason == "continuation_present"
+                  and expected_count == 0):
+                assert row["verified"] is None
+            else:
+                assert row["verified"] is True
+            ref = row["evidence_refs"][0]
+            assert ref["coverage"] == "partial"
+            assert ref["match_count"] == expected_count
+            assert ref["bounded_absence"] is False
+            assert co._receipts_carry_verified_complete_search(receipts) is False
+            exec_id = f"exec-partial-{expected_reason}-{expected_count}"
+            outcome = co._fallback_turn_outcome(
+                {f"_planner_tool_receipts_{exec_id}": receipts},
+                exec_id, {}, {}, workspace_id="default")
+            assert outcome["state"] != "completed", (expected_reason, outcome)
+            assert outcome["delivered"] is False
+
+    def test_verified_general_outlook_receipt_without_scope_is_not_complete(
+            self):
+        import integrations.chat_orchestrator as co
+        from core.chat_tool_planner import ToolPlan
+
+        plan = ToolPlan(use_tool=True, service="outlook", intent="search",
+                        query="fixture")
+        plan._result_meta["searched_threads"] = [{
+            "address": "sender@example.com", "subject": "Fixture",
+            "origin_query": "fixture",
+        }]
+        plan._result_meta["source_observations"] = [{
+            "observation_id": "obs-1", "source": {"source_id": "m1"},
+        }]
+        plan._result_meta["read_outcomes"] = [{"id": "m1", "outcome": "full"}]
+        receipts = co._planner_receipt_rows(
+            plan, "LIVE TOOL RESULTS (outlook.search_emails, query='fixture') "
+                  "— use these to answer:\n- From: sender@example.com | Fixture")
+        row = self._outlook_row(receipts)
+        assert row["verified"] is True
+        assert row["outcome"].startswith("executed evidence_items=")
+        ref = row["evidence_refs"][0]
+        assert ref["kind"] == "search_scope"
+        assert "coverage" not in ref and "match_count" not in ref
+        assert co._receipts_carry_verified_complete_search(receipts) is False
+
+    def test_stale_receipts_are_execution_and_plan_scoped(self, scoped_world):
+        from unittest.mock import AsyncMock
+
+        import integrations.chat_orchestrator as co
+        from core.chat_tool_planner import ToolPlan
+
+        plan = ToolPlan(use_tool=True, service="outlook", intent="search",
+                        query=self.SUBJECT)
+        graph = AsyncMock(return_value={"value": [self._row("m1")]})
+        _, first = self._run(
+            {"value": [self._row("m1")]}, bodies={"m1": "body one"},
+            plan=plan, graph=graph)
+        assert "matches=1" in first
+        assert plan._result_meta["outlook_exact_subject"]["complete"] is True
+        receipts = co._planner_receipt_rows(plan, first)
+        assert co._receipts_carry_verified_complete_search(receipts) is True
+        stale_session = {"_planner_tool_receipts_exec-previous": receipts}
+        outcome = co._fallback_turn_outcome(
+            stale_session, "exec-current", {}, {}, workspace_id="default")
+        assert outcome["state"] == "unconfirmed", outcome
+        assert outcome["delivered"] is False
+        assert outcome["execution_ids"] == ["exec-current"]
+
+        _, second = self._run(
+            {"value": [self._row("m1")]}, plan=plan, graph=graph,
+            message='Exact subject "First" or exact subject "Second".')
+        assert "multiple" in second.lower()
+        assert "outlook_exact_subject" not in plan._result_meta
+        rerun_receipts = co._planner_receipt_rows(plan, second)
+        row = self._outlook_row(rerun_receipts)
+        assert row["evidence_refs"][0].get("coverage") != "complete"
+        assert co._receipts_carry_verified_complete_search(rerun_receipts) is False
+        assert graph.await_count == 1
+
+
 class TestSearchOutcomeFinalization:
     """The owner's 6-case table through ACTUAL finalization
     (`_finish_chat_execution` → builder → durable AgentExecution row),
