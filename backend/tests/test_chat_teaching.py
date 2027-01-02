@@ -145,6 +145,15 @@ class TestStandaloneTeachingCue:
     ):
         assert detect_standalone_teaching_cue(message) is None
 
+    @pytest.mark.parametrize("message", [
+        "From now on, route all quote questions to the lead",
+        "From now on, review all quote questions before sending",
+    ])
+    def test_opener_comma_introduces_the_rule_not_a_second_request(
+        self, message
+    ):
+        assert detect_standalone_teaching_cue(message) == message
+
 
 class TestTeachFromChat:
     def test_explicit_command_saves_a_permanent_lesson(self, db_session):
@@ -543,6 +552,28 @@ class TestDetectedCueOverChat:
         choice_ids = [a["id"] for a in notice["agents"]]
         assert eligible.id in choice_ids
         assert decoy.id not in choice_ids
+        db_session.refresh(eligible)
+        assert _log(eligible) == []
+
+    def test_opener_comma_directive_opens_review_instead_of_running_request(
+        self, chat_client, db_session
+    ):
+        client, cr = chat_client
+        eligible = _make_agent(db_session, name="Practice Assistant")
+        cr.chat_orchestrator.process_chat_message = AsyncMock(
+            side_effect=AssertionError(
+                "an opener-comma directive must not route through documents/model"
+            )
+        )
+        message = "From now on, route all quote questions to the lead"
+
+        resp = _post(client, message)
+
+        assert resp.status_code == 200, resp.text
+        notice = resp.json()["metadata"]["teaching"]
+        assert notice["status"] == "suggested"
+        assert notice["lesson"] == message
+        assert eligible.id in [a["id"] for a in notice["agents"]]
         db_session.refresh(eligible)
         assert _log(eligible) == []
 

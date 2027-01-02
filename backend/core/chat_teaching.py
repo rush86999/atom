@@ -285,6 +285,21 @@ _MIXED_REQUEST_JOIN_RE = re.compile(
 )
 
 
+def _guard_without_opener_comma(text: str) -> str:
+    """Drop the comma separating the teaching opener from its rule, if any.
+
+    "From now on, review the quote" and "Remember that, check the totals" use
+    that comma to introduce the rule itself — it is not a separator before a
+    second request. Later commas stay visible to the mixed-request guard.
+    """
+    opener = _TEACHING_CUE_RE.match(text)
+    if opener:
+        comma = opener.end()
+        if comma < len(text) and text[comma] == ",":
+            return text[:comma] + text[comma + 1:]
+    return text
+
+
 def detect_standalone_teaching_cue(message: Any) -> Optional[str]:
     """The lesson text only when the whole message is ONE unambiguous
     standing directive.
@@ -311,7 +326,7 @@ def detect_standalone_teaching_cue(message: Any) -> Optional[str]:
     head = stripped[:-1] if stripped[-1] in ".!?" else stripped
     if re.search(r"[.!?](?=\s|$)", head):
         return None
-    if _MIXED_REQUEST_JOIN_RE.search(stripped):
+    if _MIXED_REQUEST_JOIN_RE.search(_guard_without_opener_comma(stripped)):
         return None
     return lesson
 
