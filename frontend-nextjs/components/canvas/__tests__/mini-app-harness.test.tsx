@@ -25,6 +25,15 @@ jest.mock("@monaco-editor/react", () => ({
   ),
 }));
 
+jest.mock("next/link", () => ({
+  __esModule: true,
+  default: ({ href, children, ...rest }: any) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
 jest.mock("@/lib/api", () => ({
   apiClient: { get: jest.fn(), put: jest.fn(), post: jest.fn(), delete: jest.fn() },
 }));
@@ -45,6 +54,54 @@ const renderHarness = (props: any = {}) =>
   render(<MiniAppHarness canvasId="canvas-1" {...props} />);
 
 const expand = () => fireEvent.click(screen.getByText("Mini-App Harness"));
+
+const scaffoldToBlueprint = async () => {
+  apiClientMock.get.mockImplementation(async (url: string) => {
+    if (url === "/api/canvas/blueprint-456/logic") {
+      return {
+        data: {
+          success: true,
+          data: {
+            source: "state = {}",
+            baseline: {
+              canvas_id: "blueprint-456",
+              source_present: true,
+              source_sha256: "b".repeat(64),
+            },
+          },
+        },
+      };
+    }
+    return {
+      data: {
+        success: true,
+        data: { source: "", baseline: { source_present: false, source_sha256: null } },
+      },
+    };
+  });
+  rpcMock.call.mockImplementation(async (action: string) => {
+    if (action === "mini_app_scaffold") {
+      return {
+        success: true,
+        app_id: "app-1234abcd",
+        canvas_id: "blueprint-456",
+        logic_source: "state = {}",
+      };
+    }
+    if (action === "mini_app_list") return { success: true, apps: [] };
+    return { success: true };
+  });
+  renderHarness();
+  expand();
+  await waitFor(() => expect(screen.getByTestId("logic-editor")).toBeInTheDocument());
+  fireEvent.click(screen.getByText("Scaffold"));
+  await waitFor(() => expect(screen.getByTestId("logic-editor")).toHaveValue("state = {}"));
+  await waitFor(() =>
+    expect((screen.getByText("Save Logic").closest("button") as HTMLButtonElement).disabled).toBe(false)
+  );
+  const link = await screen.findByRole("link", { name: "Open source canvas" });
+  expect(link).toHaveAttribute("href", "/canvas/blueprint-456");
+};
 
 describe("MiniAppHarness", () => {
   beforeEach(() => {
@@ -108,6 +165,195 @@ describe("MiniAppHarness", () => {
       expect(screen.getByText(/Draft app "Expense Tracker" created/)).toBeInTheDocument();
       expect(screen.getByText("app-1234")).toBeInTheDocument(); // badge (first 8 chars)
     });
+  });
+
+  it("links to a separate source canvas after a successful scaffold without navigating away", async () => {
+    rpcMock.call.mockResolvedValue({
+      success: true,
+      app_id: "app-1234abcd",
+      canvas_id: "blueprint-456",
+      logic_source: "state = {}",
+    });
+    renderHarness();
+    expand();
+    fireEvent.change(screen.getByRole("textbox", { name: "App name" }), {
+      target: { value: "Expense Tracker" },
+    });
+    fireEvent.click(screen.getByText("Scaffold"));
+
+    const link = await screen.findByRole("link", { name: "Open source canvas" });
+    expect(link).toHaveAttribute("href", "/canvas/blueprint-456");
+    expect(link).toHaveClass("min-h-[44px]", "max-w-full", "break-words");
+    const message = screen.getByText('Draft app "Expense Tracker" created.');
+    const notice = message.parentElement as HTMLElement;
+    expect(notice).toHaveClass("text-sm");
+    expect(notice).not.toHaveTextContent(/blueprint-456|app-1234abcd/);
+    expect(notice).not.toHaveTextContent(/separate source canvas|not this canvas|this editor stays here/i);
+  });
+
+  it.each([
+    ["same as the host canvas", "canvas-1"],
+    ["blank", "   "],
+    ["missing", undefined],
+  ])("does not render a source-canvas link when the scaffold source is %s", async (_case, sourceCanvasId) => {
+    rpcMock.call.mockResolvedValue({
+      success: true,
+      app_id: "app-1234abcd",
+      ...(sourceCanvasId === undefined ? {} : { canvas_id: sourceCanvasId }),
+      logic_source: "state = {}",
+    });
+    renderHarness();
+    expand();
+    fireEvent.click(screen.getByText("Scaffold"));
+
+    await screen.findByText(/Draft app "Untitled Mini-App" created/);
+    expect(
+      screen.getByText(/created \(app-1234abcd\)\. Edit logic, then Dev-Run → Publish → Install\./)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open source canvas" })).not.toBeInTheDocument();
+  });
+
+  it("removes the source-canvas link when a later scaffold fails", async () => {
+    let attempt = 0;
+    rpcMock.call.mockImplementation(async (action: string) => {
+      if (action === "mini_app_scaffold") {
+        attempt += 1;
+        return attempt === 1
+          ? { success: true, app_id: "app-1", canvas_id: "blueprint-456", logic_source: "" }
+          : { success: false, error: "dependency scan failed" };
+      }
+      if (action === "mini_app_list") return { success: true, apps: [] };
+      return { success: true };
+    });
+    renderHarness();
+    expand();
+    fireEvent.click(screen.getByText("Scaffold"));
+    expect(await screen.findByRole("link", { name: "Open source canvas" })).toHaveAttribute(
+      "href",
+      "/canvas/blueprint-456"
+    );
+
+    fireEvent.click(screen.getByText("Scaffold"));
+    await screen.findByText("dependency scan failed");
+    expect(screen.queryByRole("link", { name: "Open source canvas" })).not.toBeInTheDocument();
+  });
+
+  it("drops the source-canvas link when the host canvas context changes", async () => {
+    rpcMock.call.mockImplementation(async (action: string) => {
+      if (action === "mini_app_scaffold") {
+        return { success: true, app_id: "app-1", canvas_id: "blueprint-456", logic_source: "" };
+      }
+      if (action === "mini_app_list") return { success: true, apps: [] };
+      return { success: true };
+    });
+    const { rerender } = renderHarness();
+    expand();
+    fireEvent.click(screen.getByText("Scaffold"));
+    expect(await screen.findByRole("link", { name: "Open source canvas" })).toBeInTheDocument();
+
+    rerender(<MiniAppHarness canvasId="canvas-2" />);
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: "Open source canvas" })).not.toBeInTheDocument()
+    );
+    expect(screen.queryByText(/Draft app "Untitled Mini-App" created/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the source-canvas link navigable when there are no unsaved edits", async () => {
+    await scaffoldToBlueprint();
+    expect(screen.queryByText(/save changes before opening the source canvas/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open source canvas" })).toHaveAttribute(
+      "href",
+      "/canvas/blueprint-456"
+    );
+  });
+
+  it("guards the source-canvas link while edits are unsaved or saving, then re-enables it after save", async () => {
+    let finishSave!: (value: unknown) => void;
+    const pendingSave = new Promise((resolve) => {
+      finishSave = resolve;
+    });
+    apiClientMock.put.mockReturnValue(pendingSave);
+    await scaffoldToBlueprint();
+
+    fireEvent.change(screen.getByTestId("logic-editor"), {
+      target: { value: "state = {'edited': True}" },
+    });
+
+    expect(screen.getByText("Save changes before opening the source canvas.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open source canvas" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open source canvas" })).toBeDisabled();
+    expect(apiClientMock.put).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Save Logic"));
+    await waitFor(() => expect(apiClientMock.put).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Open source canvas" })).toBeDisabled();
+    expect(screen.getByText(/save changes before opening the source canvas/i)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open source canvas" })).not.toBeInTheDocument();
+
+    await act(async () => {
+      finishSave({
+        data: {
+          success: true,
+          data: {
+            baseline: {
+              canvas_id: "blueprint-456",
+              source_present: true,
+              source_sha256: "c".repeat(64),
+            },
+          },
+        },
+      });
+    });
+
+    const restoredLink = await screen.findByRole("link", { name: "Open source canvas" });
+    expect(restoredLink).toHaveAttribute("href", "/canvas/blueprint-456");
+    expect(screen.getByTestId("logic-editor")).toHaveValue("state = {'edited': True}");
+    expect(screen.queryByText(/save changes before opening the source canvas/i)).not.toBeInTheDocument();
+    expect(apiClientMock.put).toHaveBeenCalledWith(
+      "/api/canvas/blueprint-456/logic",
+      expect.objectContaining({ source: "state = {'edited': True}" }),
+      { retry: false }
+    );
+  });
+
+  it("keeps the editor text and blocked source link on save conflict, then recovers on save", async () => {
+    apiClientMock.put
+      .mockRejectedValueOnce({ response: { status: 409 } })
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            baseline: {
+              canvas_id: "blueprint-456",
+              source_present: true,
+              source_sha256: "d".repeat(64),
+            },
+          },
+        },
+      });
+    await scaffoldToBlueprint();
+
+    fireEvent.change(screen.getByTestId("logic-editor"), {
+      target: { value: "state = {'conflict': True}" },
+    });
+    fireEvent.click(screen.getByText("Save Logic"));
+    await screen.findByText(/Logic changed after it was loaded/);
+
+    expect(screen.getByTestId("logic-editor")).toHaveValue("state = {'conflict': True}");
+    expect(screen.getByRole("button", { name: "Open source canvas" })).toBeDisabled();
+    expect(screen.getByText("Save changes before opening the source canvas.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open source canvas" })).not.toBeInTheDocument();
+
+    await waitFor(() =>
+      expect((screen.getByText("Save Logic").closest("button") as HTMLButtonElement).disabled).toBe(false)
+    );
+    fireEvent.click(screen.getByText("Save Logic"));
+
+    const recoveredLink = await screen.findByRole("link", { name: "Open source canvas" });
+    expect(recoveredLink).toHaveAttribute("href", "/canvas/blueprint-456");
+    expect(screen.getByTestId("logic-editor")).toHaveValue("state = {'conflict': True}");
+    expect(screen.queryByText(/save changes before opening the source canvas/i)).not.toBeInTheDocument();
+    expect(apiClientMock.put).toHaveBeenCalledTimes(2);
   });
 
   it("saves logic to the target canvas via PUT /api/canvas/{id}/logic", async () => {
