@@ -4874,4 +4874,124 @@ describe('WorkflowAutomation', () => {
       screen.queryByTestId('mock-workflow-draft-name')
     ).not.toBeInTheDocument();
   });
+
+  test('renders the real server createdAt date for listed workflows', async () => {
+    const expectedDate = new Date('2024-01-01T00:00:00Z').toLocaleDateString();
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json([
+            {
+              id: 'server-shape-wf',
+              name: 'Server Shape Workflow',
+              description: 'Serialized with camelCase dates',
+              version: '1.0',
+              nodes: [],
+              connections: [],
+              triggers: [],
+              enabled: false,
+              createdAt: '2024-01-01T00:00:00Z',
+              updatedAt: '2024-01-01T00:00:00Z',
+            },
+          ])
+        )
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+
+    await screen.findByText('Server Shape Workflow');
+    expect(screen.getByText(`Created: ${expectedDate}`)).toBeInTheDocument();
+    expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+  });
+
+  test('preserves supported snake_case workflow dates', async () => {
+    const expectedDate = new Date('2024-01-01T00:00:00Z').toLocaleDateString();
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json([
+            {
+              id: 'snake-case-wf',
+              name: 'Snake Case Workflow',
+              description: 'Legacy date shape',
+              version: '1.0',
+              nodes: [],
+              connections: [],
+              triggers: [],
+              enabled: true,
+              created_at: '2024-01-01T00:00:00Z',
+              updated_at: '2024-01-01T00:00:00Z',
+            },
+          ])
+        )
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+
+    await screen.findByText('Snake Case Workflow');
+    expect(screen.getByText(`Created: ${expectedDate}`)).toBeInTheDocument();
+    expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+  });
+
+  test('omits Created copy when workflow dates are malformed or missing', async () => {
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json([
+            {
+              id: 'malformed-date-wf',
+              name: 'Malformed Date Workflow',
+              description: 'Invalid camelCase date',
+              version: '1.0',
+              nodes: [],
+              connections: [],
+              triggers: [],
+              enabled: true,
+              createdAt: 'not-a-date',
+            },
+            {
+              id: 'malformed-snake-date-wf',
+              name: 'Malformed Snake Date Workflow',
+              description: 'Invalid snake_case date',
+              version: '1.0',
+              nodes: [],
+              connections: [],
+              triggers: [],
+              enabled: true,
+              created_at: 'also-not-a-date',
+            },
+            {
+              id: 'missing-date-wf',
+              name: 'Missing Date Workflow',
+              description: 'No date fields',
+              version: '1.0',
+              nodes: [],
+              connections: [],
+              triggers: [],
+              enabled: true,
+            },
+          ])
+        )
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+
+    await screen.findByText('Malformed Date Workflow');
+    expect(screen.getByText('Malformed Snake Date Workflow')).toBeInTheDocument();
+    expect(screen.getByText('Missing Date Workflow')).toBeInTheDocument();
+    expect(screen.queryByText(/Created:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+  });
 });

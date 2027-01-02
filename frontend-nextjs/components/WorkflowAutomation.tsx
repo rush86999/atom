@@ -126,8 +126,10 @@ interface WorkflowDefinition {
   created_from_template?: string;
   steps: WorkflowStep[];
   input_schema: any;
-  created_at: string;
+  created_at?: string;
   updated_at: string;
+  // The v1 workflow response serializes the creation date in camelCase.
+  createdAt?: string;
   steps_count?: number;
   nodes?: WorkflowNodeDefinition[];
   connections?: WorkflowNodeConnection[];
@@ -157,6 +159,40 @@ const isEventExecutionId = (executionId: string | undefined): boolean =>
 // though their execution id does not use the event (`evt_`) prefix.
 const isManualGraphReceipt = (receiptKind: string | undefined): boolean =>
   receiptKind === 'manual_graph';
+
+// The v1 list/detail responses serialize createdAt, while legacy fixtures and
+// rows may carry created_at. Prefer a valid server camelCase date, fall back to
+// a valid snake_case date, and return null when neither is usable so the UI can
+// omit the Created copy instead of showing "Invalid Date".
+const formatWorkflowCreatedDate = (workflow: {
+  created_at?: string;
+  createdAt?: string;
+}): string | null => {
+  const candidates = [workflow.createdAt, workflow.created_at];
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string' || !candidate.trim()) continue;
+    const date = new Date(candidate);
+    if (!Number.isNaN(date.getTime())) {
+      return date.toLocaleDateString();
+    }
+  }
+  return null;
+};
+
+const WorkflowCreatedDate: React.FC<{
+  workflow: Pick<WorkflowDefinition, 'createdAt' | 'created_at'>;
+}> = ({ workflow }) => {
+  const createdDate = formatWorkflowCreatedDate(workflow);
+  return (
+    <CardContent>
+      {createdDate && (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Created: {createdDate}
+        </p>
+      )}
+    </CardContent>
+  );
+};
 
 // Durable engine outputs persist each step as
 // {status, service, action, result, timestamp, execution_method}. Only a real
@@ -2426,12 +2462,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                       </div>
                     </div>
                   </CardHeader>
-                  <CardContent>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Created:{" "}
-                      {new Date(workflow.created_at).toLocaleDateString()}
-                    </p>
-                  </CardContent>
+                  <WorkflowCreatedDate workflow={workflow} />
                 </Card>
               ))}
               {workflows.length === 0 && (

@@ -1796,24 +1796,14 @@ export function ScheduleReview({
         data-testid="schedule-review-incomplete"
       >
         <div className={BODY_CLASS}>
-          <div className="flex min-w-0 items-start justify-between gap-2">
-            <h3 id={incompleteHeadingId} className={HEADING_CLASS}>
-              Review schedule needs details
-            </h3>
-            <span className="shrink-0 rounded-full border border-neutral-200 px-2 py-0.5 text-sm font-medium leading-5 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300">
-              Review only
-            </span>
-          </div>
+          <h3 id={incompleteHeadingId} className={HEADING_CLASS}>
+            Details needed
+          </h3>
           <p className={MUTED_CLASS}>Nothing was run, scheduled, or changed.</p>
           <div className={PANEL_CLASS}>
-            <p className="text-sm font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
-              Fields needed for review
+            <p className="text-sm leading-5 text-neutral-700 dark:text-neutral-200">
+              Name the workflow, day, and time to review.
             </p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm leading-5 text-neutral-700 dark:text-neutral-300">
-              <li>Workflow</li>
-              <li>Weekday</li>
-              <li>Time</li>
-            </ul>
           </div>
         </div>
       </section>

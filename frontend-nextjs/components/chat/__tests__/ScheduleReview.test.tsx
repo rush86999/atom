@@ -324,12 +324,18 @@ describe("ScheduleReview", () => {
     );
     const card = screen.getByTestId("schedule-review-incomplete");
     expect(container.firstChild).toBe(card);
-    expect(within(card).getByRole("heading", { name: /review schedule needs details/i })).toBeTruthy();
-    expect(within(card).getByText("Review only")).toBeTruthy();
-    expect(within(card).getByText(/Nothing was run, scheduled, or changed/i)).toBeTruthy();
-    expect(within(card).getByText(/Fields needed for review/i)).toBeTruthy();
+    const heading = within(card).getByRole("heading", { name: "Details needed" });
+    expect(heading.className).toContain("text-lg");
+    expect(heading.className).toContain("dark:text-neutral-50");
+    expect(within(card).queryByText("Review only")).toBeNull();
+    expect(within(card).getByText("Nothing was run, scheduled, or changed.")).toBeTruthy();
+    const instruction = within(card).getByText("Name the workflow, day, and time to review.");
+    expect(instruction.className).toContain("text-sm");
+    expect(instruction.className).toContain("text-neutral-700");
+    expect(instruction.className).toContain("dark:text-neutral-200");
+    expect(within(card).queryByText(/Fields needed for review/i)).toBeNull();
     for (const field of ["Workflow", "Weekday", "Time"]) {
-      expect(within(card).getByText(field)).toBeTruthy();
+      expect(within(card).queryByText(field)).toBeNull();
     }
     expect(within(card).queryByText("Time zone")).toBeNull();
     expect(within(card).queryByText(/Use the existing workflow, weekday, and time review/i)).toBeNull();
