@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { authFetch } from "@/lib/auth-headers";
 import { useRouter } from "next/router";
 import { getAuthToken } from "@/lib/identity";
+import { roleLevel, useUserRole } from "@/lib/user-role";
 
 /**
  * Admin — User Management (gap #3).
@@ -30,8 +31,19 @@ type RoleOption = { name: string; level: number };
 
 const API = process.env.NEXT_PUBLIC_API_URL || "";
 
+// Mirrors user:manage in the backend RBAC map. This is deliberately not a
+// roleLevel threshold: regular admin (level 6) outranks workspace_admin
+// (level 5) but is read-only for user management.
+const USER_MANAGE_ROLES = new Set(["workspace_admin", "owner", "super_admin"]);
+
+function roleCanManageUsers(role: string | null | undefined): boolean {
+  const normalized = role?.trim().toLowerCase();
+  return !!normalized && USER_MANAGE_ROLES.has(normalized);
+}
+
 export default function AdminUsersPage() {
   const router = useRouter();
+  const { role, userId, loading: roleLoading } = useUserRole({ allowCookieAuth: true });
   const [users, setUsers] = useState<EnterpriseUser[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +51,22 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ email: "", password: "", full_name: "", role: "" });
+
+  const hasFreshIdentity = !roleLoading && !!userId;
+  const canManageUsers = hasFreshIdentity && roleCanManageUsers(role);
+  const actorLevel = roleLevel(role);
+  const isRegularAdmin = role?.trim().toLowerCase() === "admin";
+  const grantableRoles = canManageUsers
+    ? roles.filter((r) => {
+      const level = roleLevel(r.name);
+      return level > 0 && level <= actorLevel;
+    })
+    : [];
+  const canToggleUser = (u: EnterpriseUser) => {
+    if (!canManageUsers) return false;
+    const targetLevel = roleLevel(u.role);
+    return targetLevel > 0 && targetLevel <= actorLevel;
+  };
 
   const authHeaders = useCallback(() => ({
     "Content-Type": "application/json",
@@ -72,7 +100,12 @@ export default function AdminUsersPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  useEffect(() => {
+    if (!canManageUsers) setCreating(false);
+  }, [canManageUsers]);
+
   const createUser = async () => {
+    if (!canManageUsers) return;
     setNotice(null);
     setError(null);
     if (!form.email || !form.password) {
@@ -105,6 +138,7 @@ export default function AdminUsersPage() {
   };
 
   const toggleActive = async (u: EnterpriseUser, makeActive: boolean) => {
+    if (!canToggleUser(u)) return;
     try {
       const res = await authFetch(`${API}/api/enterprise/users/${u.user_id}`, {
         method: "PATCH",
@@ -136,13 +170,15 @@ export default function AdminUsersPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setCreating((v) => !v)}
-              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            >
-              {creating ? "Cancel" : "+ Add employee"}
-            </button>
+            {canManageUsers && (
+              <button
+                type="button"
+                onClick={() => setCreating((v) => !v)}
+                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              >
+                {creating ? "Cancel" : "+ Add employee"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => router.push("/dashboard")}
@@ -163,8 +199,13 @@ export default function AdminUsersPage() {
             {notice}
           </div>
         )}
+        {isRegularAdmin && (
+          <div className="mb-4 rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+            Ask a workspace admin to add or change employee accounts.
+          </div>
+        )}
 
-        {creating && (
+        {creating && canManageUsers && (
           <div className="mb-6 grid gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 sm:p-5">
             <div className="grid gap-2">
               <label htmlFor="new-user-email" className="text-sm font-medium text-foreground">
@@ -217,7 +258,7 @@ export default function AdminUsersPage() {
                 onChange={(e) => setForm({ ...form, role: e.target.value })}
               >
                 <option value="">Role (member)</option>
-                {roles.map((r) => (
+                {grantableRoles.map((r) => (
                   <option key={r.name} value={r.name}>{r.name}</option>
                 ))}
               </select>
@@ -272,13 +313,15 @@ export default function AdminUsersPage() {
                           </span>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => toggleActive(u, !active)}
-                            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-muted px-3 text-sm font-medium text-foreground hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                          >
-                            {active ? "Disable" : "Enable"}
-                          </button>
+                          {canToggleUser(u) && (
+                            <button
+                              type="button"
+                              onClick={() => toggleActive(u, !active)}
+                              className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border bg-muted px-3 text-sm font-medium text-foreground hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                            >
+                              {active ? "Disable" : "Enable"}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
