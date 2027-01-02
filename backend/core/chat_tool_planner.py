@@ -13303,7 +13303,6 @@ async def execute_tool_plan(
                     "coverage": "complete" if exact_complete else "partial",
                     "reason": exact_reason,
                 }
-                plan._result_meta["outlook_exact_subject"] = exact_receipt
                 if not emails:
                     if provider_status != "ok":
                         status = "exact subject lookup unavailable"
@@ -13315,8 +13314,10 @@ async def execute_tool_plan(
                             f"{exact_reason or 'incomplete provider page'}; "
                             "absence is not established"
                         )
-                    return _with_grounding(
+                    block = _with_grounding(
                         f"LIVE TOOL RESULTS ({tool_label}): {status}.")
+                    plan._result_meta["outlook_exact_subject"] = exact_receipt
+                    return block
 
             # FULL BODIES for the top hits: Graph $search omits the body
             # entirely (bodyPreview is only the first 255 chars), so quoted
@@ -13640,11 +13641,14 @@ async def execute_tool_plan(
                     "this is not all matches"
                 )
             if read_mode:
-                return _with_grounding(
+                block = _with_grounding(
                     f"LIVE TOOL RESULTS (outlook.read_emails, {receipt}) — "
                     f"FULL message bodies (quoted/forwarded thread content "
                     f"included); use these to answer:\n{listing}"
                 )
+                if exact_receipt is not None:
+                    plan._result_meta["outlook_exact_subject"] = exact_receipt
+                return block
             # Styled-draft base: the newest ingested message for this
             # participant carries its original markup (metadata.html_body);
             # when the store has none, the top live hit's Graph HTML body
@@ -13656,11 +13660,14 @@ async def execute_tool_plan(
                     user_id, _candidate_addresses(user_id, query, context)
                 ) if exact_subject is None else None
             ) or _styled_base_section(_graph_styled_fallback(emails))
-            return _with_grounding(
+            block = _with_grounding(
                 f"LIVE TOOL RESULTS (outlook.search_emails, {receipt}) — "
                 f"use these to answer:\n{listing}"
                 f"{styled_section}"
             )
+            if exact_receipt is not None:
+                plan._result_meta["outlook_exact_subject"] = exact_receipt
+            return block
         except Exception as e:
             logger.warning(f"outlook tool execution failed: {e}")
             return None

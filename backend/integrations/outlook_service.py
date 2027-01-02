@@ -3876,9 +3876,10 @@ class OutlookService(IntegrationService):
         """One bounded exact-subject page plus its execution receipt.
 
         Complete only for a well-formed ``value`` list with no
-        ``@odata.nextLink`` key, every row a dict, and every exact-subject
-        match carrying a nonblank string id. Provider failures and
-        malformed pages are ``unavailable`` with unknown ``match_count``.
+        ``@odata.nextLink`` key, every row a dict with a string subject,
+        and every exact-subject match carrying a nonblank string id.
+        Provider failures and malformed pages are ``unavailable`` with
+        unknown ``match_count``.
         """
         escaped = str(subject or "").replace("'", "''")
         params = urllib.parse.urlencode({
@@ -3907,7 +3908,11 @@ class OutlookService(IntegrationService):
             if not isinstance(row, dict):
                 malformed_row = True
                 continue
-            if row.get("subject") != subject:
+            row_subject = row.get("subject")
+            if not isinstance(row_subject, str):
+                malformed_row = True
+                continue
+            if row_subject != subject:
                 continue
             row_id = row.get("id")
             if not isinstance(row_id, str) or not row_id.strip():

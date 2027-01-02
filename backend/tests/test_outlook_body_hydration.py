@@ -544,6 +544,24 @@ _MATCHING_ROW = _exact_graph_row("id-1", "Fixture 27")
          "ok", "malformed_row", ["id-1"]),
         ("Fixture 27", {"value": [_exact_graph_row("   ", "Fixture 27")]},
          "ok", "malformed_match_row", []),
+        ("Fixture 27", {"value": [{"id": "id-1", "bodyPreview": "missing subject"}]},
+         "ok", "malformed_row", []),
+        ("Fixture 27", {"value": [
+            _exact_graph_row("id-1", None),
+            _exact_graph_row("id-2", 27),
+            _exact_graph_row("id-3", ["Fixture 27"]),
+        ]}, "ok", "malformed_row", []),
+        ("Fixture 27", {"value": [
+            {"id": "id-missing"},
+            _exact_graph_row("id-1", "Fixture 27"),
+            _exact_graph_row("id-int", 27),
+            _exact_graph_row("id-2", "Fixture 27"),
+            _exact_graph_row("id-1", "Fixture 27"),
+            _exact_graph_row("id-case", "fixture 27"),
+            _exact_graph_row("id-empty", ""),
+        ]}, "ok", "malformed_row", ["id-1", "id-2"]),
+        ("Fixture 27", {"value": [_exact_graph_row("id-empty", "")]},
+         "ok", None, []),
     ],
 )
 def test_exact_subject_provider_receipt_and_list_abi(

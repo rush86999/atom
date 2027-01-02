@@ -2052,6 +2052,68 @@ class TestExactOutlookSubjectReceipt:
             assert outcome["state"] != "completed", (expected_reason, outcome)
             assert outcome["delivered"] is False
 
+    def test_exact_search_cancelled_during_body_hydration_publishes_no_receipt(
+            self, scoped_world):
+        """A caller timeout during body hydration must not publish the
+        exact-subject receipt: without the grounded result block, downstream
+        sees no complete evidence and must not claim delivery."""
+        from unittest.mock import AsyncMock, Mock, patch
+
+        import core.chat_tool_planner as planner_mod
+        import integrations.chat_orchestrator as co
+        from core.chat_tool_planner import ToolPlan, execute_tool_plan
+        from integrations.outlook_service import outlook_service
+
+        plan = ToolPlan(
+            use_tool=True, service="outlook", intent="search",
+            query=self.SUBJECT)
+        graph = AsyncMock(return_value={
+            "value": [self._row("m1"), self._row("m2")],
+        })
+
+        async def run_until_cancelled():
+            hydrated = asyncio.Event()
+
+            async def hanging_body(user_id, email_id, token=None):
+                hydrated.set()
+                await asyncio.Event().wait()
+
+            with (
+                patch.object(outlook_service, "_make_graph_request", graph),
+                patch.object(outlook_service, "search_emails",
+                             AsyncMock(return_value=[])),
+                patch.object(outlook_service, "get_email_by_id",
+                             AsyncMock(side_effect=hanging_body)),
+                patch.object(planner_mod, "_ingested_mailbox_lines",
+                             AsyncMock(return_value=[])),
+                patch.object(planner_mod, "_latest_styled_ingested",
+                             Mock(return_value=None)),
+                patch.object(planner_mod, "_memory_search_block",
+                             AsyncMock(return_value=None)),
+            ):
+                task = asyncio.create_task(execute_tool_plan(
+                    plan, "u-exact",
+                    context={"message": f'Exact subject "{self.SUBJECT}".'},
+                ))
+                await hydrated.wait()
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+
+        asyncio.run(run_until_cancelled())
+        assert "outlook_exact_subject" not in plan._result_meta
+        receipts = co._planner_receipt_rows(plan, None)
+        row = self._outlook_row(receipts)
+        assert row["verified"] is False
+        assert row["outcome"] == "not_executed"
+        assert co._receipts_carry_verified_complete_search(receipts) is False
+        exec_id = "exec-exact-cancelled-hydration"
+        outcome = co._fallback_turn_outcome(
+            {f"_planner_tool_receipts_{exec_id}": receipts},
+            exec_id, {}, {}, workspace_id="default")
+        assert outcome["state"] != "completed", outcome
+        assert outcome["delivered"] is False
+
     def test_verified_general_outlook_receipt_without_scope_is_not_complete(
             self):
         import integrations.chat_orchestrator as co
