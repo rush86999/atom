@@ -12,6 +12,11 @@ try:
 except ImportError:
     from core.auth import get_current_user, User
 
+try:
+    from backend.core.security_dependencies import require_own_user_id
+except ImportError:
+    from core.security_dependencies import require_own_user_id
+
 from .pdf_memory_integration import PDFMemoryIntegration
 
 logger = logging.getLogger(__name__)
@@ -19,6 +24,13 @@ logger = logging.getLogger(__name__)
 # All PDF memory endpoints read/write user-attributed documents — they must be
 # authenticated. Previously none had auth (any user_id was accepted from the
 # request body, an IDOR + filter-injection vector).
+#
+# Authentication alone was not enough (VCCVD-03040): every handler still took
+# `user_id` from the client and the service scopes solely on that value, so
+# any signed-in user could name another user's id and enumerate, read, store
+# into, retag or delete that user's documents. Each handler now binds the
+# client `user_id` to the authenticated caller through `require_own_user_id`
+# and passes the bound id — never the client's string — to the service.
 router = APIRouter(prefix="/pdf-memory", tags=["PDF Memory"], dependencies=[Depends(get_current_user)])
 
 # Global service instance
@@ -67,6 +79,7 @@ async def store_processed_pdf(
     source_uri: Optional[str] = None,
     tags: Optional[List[str]] = Query(None),
     metadata: Optional[Dict[str, Any]] = None,
+    current_user: User = Depends(get_current_user),
     service: PDFMemoryIntegration = Depends(get_pdf_memory_service),
 ):
     """
@@ -82,6 +95,8 @@ async def store_processed_pdf(
 
         if not processing_result:
             raise HTTPException(status_code=400, detail="processing_result is required")
+
+        user_id = require_own_user_id(user_id, current_user)
 
         # Store the processed PDF
         storage_result = await service.store_processed_pdf(
@@ -121,6 +136,7 @@ async def search_pdfs(
         None, description="Filter by PDF type: searchable, scanned, mixed"
     ),
     tags: Optional[List[str]] = Query(None),
+    current_user: User = Depends(get_current_user),
     service: PDFMemoryIntegration = Depends(get_pdf_memory_service),
 ):
     """
@@ -136,6 +152,8 @@ async def search_pdfs(
 
         if not query or len(query.strip()) == 0:
             raise HTTPException(status_code=400, detail="query is required")
+
+        user_id = require_own_user_id(user_id, current_user)
 
         # Build filters
         filters = {}
@@ -177,6 +195,7 @@ async def search_pdfs(
 async def get_document(
     user_id: str,
     doc_id: str,
+    current_user: User = Depends(get_current_user),
     service: PDFMemoryIntegration = Depends(get_pdf_memory_service),
 ):
     """
@@ -191,6 +210,8 @@ async def get_document(
 
         if not doc_id:
             raise HTTPException(status_code=400, detail="doc_id is required")
+
+        user_id = require_own_user_id(user_id, current_user)
 
         # Retrieve document
         document = await service.get_document(user_id=user_id, doc_id=doc_id)
@@ -216,6 +237,7 @@ async def get_document(
 async def delete_document(
     user_id: str,
     doc_id: str,
+    current_user: User = Depends(get_current_user),
     service: PDFMemoryIntegration = Depends(get_pdf_memory_service),
 ):
     """
@@ -230,6 +252,8 @@ async def delete_document(
 
         if not doc_id:
             raise HTTPException(status_code=400, detail="doc_id is required")
+
+        user_id = require_own_user_id(user_id, current_user)
 
         # Delete document
         delete_result = await service.delete_document(user_id=user_id, doc_id=doc_id)
@@ -257,7 +281,9 @@ async def delete_document(
 
 @router.get("/users/{user_id}/stats")
 async def get_user_document_stats(
-    user_id: str, service: PDFMemoryIntegration = Depends(get_pdf_memory_service)
+    user_id: str,
+    current_user: User = Depends(get_current_user),
+    service: PDFMemoryIntegration = Depends(get_pdf_memory_service),
 ):
     """
     Get statistics for a user's PDF documents.
@@ -268,6 +294,8 @@ async def get_user_document_stats(
         # Validate required fields
         if not user_id:
             raise HTTPException(status_code=400, detail="user_id is required")
+
+        user_id = require_own_user_id(user_id, current_user)
 
         # Get statistics
         stats = await service.get_user_document_stats(user_id=user_id)
@@ -292,6 +320,7 @@ async def list_user_documents(
     tags: Optional[str] = Query(None),  # Comma-separated tags
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
     service: PDFMemoryIntegration = Depends(get_pdf_memory_service),
 ):
     """
@@ -311,6 +340,8 @@ async def list_user_documents(
         # Validate required fields
         if not user_id:
             raise HTTPException(status_code=400, detail="user_id is required")
+
+        user_id = require_own_user_id(user_id, current_user)
 
         # Parse tags if provided
         tag_list = None
@@ -359,6 +390,7 @@ async def update_document_tags(
     doc_id: str,
     user_id: str,
     tags: List[str],
+    current_user: User = Depends(get_current_user),
     service: PDFMemoryIntegration = Depends(get_pdf_memory_service),
 ):
     """
@@ -383,6 +415,8 @@ async def update_document_tags(
 
         if not isinstance(tags, list):
             raise HTTPException(status_code=400, detail="tags must be a list")
+
+        user_id = require_own_user_id(user_id, current_user)
 
         # Call the service method
         result = await service.update_document_tags(
@@ -415,6 +449,7 @@ async def update_document_tags(
 async def get_document_tags(
     doc_id: str,
     user_id: str,
+    current_user: User = Depends(get_current_user),
     service: PDFMemoryIntegration = Depends(get_pdf_memory_service),
 ):
     """
@@ -430,6 +465,8 @@ async def get_document_tags(
 
         if not doc_id:
             raise HTTPException(status_code=400, detail="doc_id is required")
+
+        user_id = require_own_user_id(user_id, current_user)
 
         result = await service.get_document_tags(doc_id=doc_id, user_id=user_id)
 
@@ -459,6 +496,7 @@ async def delete_document_tags(
     doc_id: str,
     user_id: str,
     tags: List[str],
+    current_user: User = Depends(get_current_user),
     service: PDFMemoryIntegration = Depends(get_pdf_memory_service),
 ):
     """
@@ -480,6 +518,8 @@ async def delete_document_tags(
 
         if not isinstance(tags, list) or len(tags) == 0:
             raise HTTPException(status_code=400, detail="tags must be a non-empty list")
+
+        user_id = require_own_user_id(user_id, current_user)
 
         result = await service.delete_document_tags(
             doc_id=doc_id, user_id=user_id, tags_to_delete=tags
@@ -513,6 +553,7 @@ async def search_documents_by_tags(
     user_id: str,
     tags: str = Query(..., description="Comma-separated list of tags to search for"),
     match_all: bool = Query(False, description="If true, requires all tags to match"),
+    current_user: User = Depends(get_current_user),
     service: PDFMemoryIntegration = Depends(get_pdf_memory_service),
 ):
     """
@@ -526,6 +567,8 @@ async def search_documents_by_tags(
     try:
         if not user_id:
             raise HTTPException(status_code=400, detail="user_id is required")
+
+        user_id = require_own_user_id(user_id, current_user)
 
         # Parse tags from comma-separated string
         tag_list = [t.strip() for t in tags.split(",") if t.strip()]

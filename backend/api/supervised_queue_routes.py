@@ -13,6 +13,7 @@ from core.database import get_db
 from core.auth import get_current_user, User
 from core.models import QueueStatus, UserRole
 from core.security.rbac import user_meets_role
+from core.security_dependencies import require_own_user_id
 from core.supervised_queue_service import SupervisedQueueService
 from sqlalchemy.orm import Session
 
@@ -28,6 +29,18 @@ def _require_supervisor(db: Session, current_user: User) -> None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Insufficient permissions. Required role: team_lead or higher",
+        )
+
+
+def _require_queue_owner(entry, current_user: User) -> None:
+    """A queue entry is one user's own record (agent, trigger, status,
+    attempts, execution id, last error). Looking one up by id previously
+    skipped any ownership check, exposing exactly the fields
+    ``GET /users/{user_id}`` returns for any user (VCCVD-03040)."""
+    if str(getattr(entry, "user_id", "") or "") != str(current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not the owner of this queue entry",
         )
 
 
@@ -95,7 +108,13 @@ async def get_user_queue(
     Get all queue entries for a user.
 
     Optionally filter by status (pending, executing, completed, failed, cancelled).
+
+    The path ``user_id`` is bound to the signed-in caller. It used to be passed
+    straight through, so any user could list any other user's queue
+    (VCCVD-03040); the sibling ``/stats`` route already clamped its own.
     """
+    # Authorize before any DB work or input validation.
+    user_id = require_own_user_id(user_id, current_user)
     service = SupervisedQueueService(db)
 
     try:
@@ -183,6 +202,10 @@ async def cancel_queue_entry(
     Only pending entries can be cancelled.
     """
     _require_supervisor(db, current_user)
+    # The service checks ownership against this id. Binding it to the caller
+    # makes that check real; taking the query value as given let any
+    # team_lead cancel any other user's entry by naming them (VCCVD-03040).
+    user_id = require_own_user_id(user_id, current_user)
     service = SupervisedQueueService(db)
 
     try:
@@ -328,6 +351,8 @@ async def get_queue_entry(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Queue entry not found: {queue_id}"
         )
+
+    _require_queue_owner(entry, current_user)
 
     # Get agent name
     from core.models import AgentRegistry

@@ -5,6 +5,11 @@
 Auth: router-level get_current_user dependency — every route returns 401 for
 anonymous requests (verified per route). All validation/error/exception
 branches per route, plus get_pdf_memory_service lazy-init.
+
+The signed-in user is ``FAKE_USER`` (``user-1``) and every request names that
+same user: the routes bind a client ``user_id`` to the caller (VCCVD-03040),
+so naming anyone else is 403. The cross-user refusals themselves are covered
+in tests/test_integration_user_id_idor.py.
 """
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -65,12 +70,12 @@ class TestAuth:
             assert c.get("/pdf-memory/search").status_code == 401
             assert c.get("/pdf-memory/documents/d1").status_code == 401
             assert c.delete("/pdf-memory/documents/d1").status_code == 401
-            assert c.get("/pdf-memory/users/u1/stats").status_code == 401
-            assert c.get("/pdf-memory/users/u1/documents").status_code == 401
+            assert c.get("/pdf-memory/users/user-1/stats").status_code == 401
+            assert c.get("/pdf-memory/users/user-1/documents").status_code == 401
             assert c.post("/pdf-memory/documents/d1/tags").status_code == 401
             assert c.get("/pdf-memory/documents/d1/tags").status_code == 401
             assert c.delete("/pdf-memory/documents/d1/tags").status_code == 401
-            assert c.get("/pdf-memory/users/u1/documents/search").status_code == 401
+            assert c.get("/pdf-memory/users/user-1/documents/search").status_code == 401
             assert c.get("/pdf-memory/health").status_code == 401
 
 
@@ -184,29 +189,29 @@ class TestSearch:
         assert resp.json()["detail"] == "user_id is required"
 
     def test_search_empty_query(self, client):
-        resp = client.get("/pdf-memory/search", params={"user_id": "u", "query": "  "})
+        resp = client.get("/pdf-memory/search", params={"user_id": "user-1", "query": "  "})
         assert resp.status_code == 400
         assert resp.json()["detail"] == "query is required"
 
     def test_search_bad_pdf_type(self, client):
         resp = client.get("/pdf-memory/search",
-                          params={"user_id": "u", "query": "x", "pdf_type": "bad"})
+                          params={"user_id": "user-1", "query": "x", "pdf_type": "bad"})
         assert resp.status_code == 400
         assert "pdf_type must be one of" in resp.json()["detail"]
 
     def test_search_without_filters(self, client):
         client.service.search_pdfs.return_value = []
         resp = client.get("/pdf-memory/search",
-                          params={"user_id": "u", "query": "x"})
+                          params={"user_id": "user-1", "query": "x"})
         assert resp.status_code == 200
         client.service.search_pdfs.assert_awaited_once_with(
-            user_id="u", query="x", limit=10, similarity_threshold=0.7,
+            user_id="user-1", query="x", limit=10, similarity_threshold=0.7,
             filters={})
 
     def test_search_service_exception(self, client):
         client.service.search_pdfs.side_effect = RuntimeError("boom")
         resp = client.get("/pdf-memory/search",
-                          params={"user_id": "u", "query": "x"})
+                          params={"user_id": "user-1", "query": "x"})
         assert resp.status_code == 500
         assert resp.json()["detail"] == "Internal error"
 
@@ -218,13 +223,13 @@ class TestSearch:
 class TestGetDocument:
     def test_get_success(self, client):
         client.service.get_document.return_value = {"doc_id": "d1", "text": "hi"}
-        resp = client.get("/pdf-memory/documents/d1", params={"user_id": "u"})
+        resp = client.get("/pdf-memory/documents/d1", params={"user_id": "user-1"})
         assert resp.status_code == 200
         assert resp.json()["document"]["doc_id"] == "d1"
 
     def test_get_not_found(self, client):
         client.service.get_document.return_value = None
-        resp = client.get("/pdf-memory/documents/d1", params={"user_id": "u"})
+        resp = client.get("/pdf-memory/documents/d1", params={"user_id": "user-1"})
         assert resp.status_code == 404
         assert "not found" in resp.json()["detail"]
 
@@ -241,7 +246,7 @@ class TestGetDocument:
 
     def test_get_service_exception(self, client):
         client.service.get_document.side_effect = RuntimeError("boom")
-        resp = client.get("/pdf-memory/documents/d1", params={"user_id": "u"})
+        resp = client.get("/pdf-memory/documents/d1", params={"user_id": "user-1"})
         assert resp.status_code == 500
         assert resp.json()["detail"] == "Internal error"
 
@@ -250,7 +255,7 @@ class TestDeleteDocument:
     def test_delete_success(self, client):
         client.service.delete_document.return_value = {"success": True,
                                                        "deleted": True}
-        resp = client.delete("/pdf-memory/documents/d1", params={"user_id": "u"})
+        resp = client.delete("/pdf-memory/documents/d1", params={"user_id": "user-1"})
         assert resp.status_code == 200
         assert resp.json()["success"] is True
         assert "deleted successfully" in resp.json()["message"]
@@ -258,7 +263,7 @@ class TestDeleteDocument:
     def test_delete_failure(self, client):
         client.service.delete_document.return_value = {
             "success": False, "error": "delete failed"}
-        resp = client.delete("/pdf-memory/documents/d1", params={"user_id": "u"})
+        resp = client.delete("/pdf-memory/documents/d1", params={"user_id": "user-1"})
         assert resp.status_code == 500
         assert "delete failed" in resp.json()["detail"]
 
@@ -275,7 +280,7 @@ class TestDeleteDocument:
 
     def test_delete_service_exception(self, client):
         client.service.delete_document.side_effect = RuntimeError("boom")
-        resp = client.delete("/pdf-memory/documents/d1", params={"user_id": "u"})
+        resp = client.delete("/pdf-memory/documents/d1", params={"user_id": "user-1"})
         assert resp.status_code == 500
         assert resp.json()["detail"] == "Internal error"
 
@@ -287,7 +292,7 @@ class TestDeleteDocument:
 class TestStats:
     def test_stats_success(self, client):
         client.service.get_user_document_stats.return_value = {"total": 3}
-        resp = client.get("/pdf-memory/users/u1/stats")
+        resp = client.get("/pdf-memory/users/user-1/stats")
         assert resp.status_code == 200
         assert resp.json()["statistics"] == {"total": 3}
 
@@ -299,7 +304,7 @@ class TestStats:
 
     def test_stats_service_exception(self, client):
         client.service.get_user_document_stats.side_effect = RuntimeError("boom")
-        resp = client.get("/pdf-memory/users/u1/stats")
+        resp = client.get("/pdf-memory/users/user-1/stats")
         assert resp.status_code == 500
         assert resp.json()["detail"] == "Internal error"
 
@@ -310,7 +315,7 @@ class TestListDocuments:
             "success": True, "limit": 50, "offset": 0, "total": 1,
             "documents": [{"doc_id": "d1"}],
         }
-        resp = client.get("/pdf-memory/users/u1/documents")
+        resp = client.get("/pdf-memory/users/user-1/documents")
         assert resp.status_code == 200
         body = resp.json()
         assert body["pagination"] == {"limit": 50, "offset": 0, "total": 1}
@@ -321,14 +326,14 @@ class TestListDocuments:
             "success": True, "limit": 10, "offset": 5, "total": 0,
             "documents": [],
         }
-        resp = client.get("/pdf-memory/users/u1/documents",
+        resp = client.get("/pdf-memory/users/user-1/documents",
                           params={"limit": 10, "offset": 5, "pdf_type": "mixed",
                                   "tags": "tax,  invoice ",
                                   "date_from": "2026-01-01",
                                   "date_to": "2026-12-31"})
         assert resp.status_code == 200
         client.service.list_documents.assert_awaited_once_with(
-            user_id="u1", limit=10, offset=5, pdf_type="mixed",
+            user_id="user-1", limit=10, offset=5, pdf_type="mixed",
             tags=["tax", "invoice"], date_from="2026-01-01",
             date_to="2026-12-31")
 
@@ -341,18 +346,18 @@ class TestListDocuments:
     def test_list_service_failure(self, client):
         client.service.list_documents.return_value = {
             "success": False, "error": "list failed"}
-        resp = client.get("/pdf-memory/users/u1/documents")
+        resp = client.get("/pdf-memory/users/user-1/documents")
         assert resp.status_code == 500
         assert resp.json()["detail"] == "list failed"
 
     def test_list_service_exception(self, client):
         client.service.list_documents.side_effect = RuntimeError("boom")
-        resp = client.get("/pdf-memory/users/u1/documents")
+        resp = client.get("/pdf-memory/users/user-1/documents")
         assert resp.status_code == 500
         assert resp.json()["detail"] == "Internal error"
 
     def test_list_invalid_limit_rejected(self, client):
-        resp = client.get("/pdf-memory/users/u1/documents", params={"limit": 0})
+        resp = client.get("/pdf-memory/users/user-1/documents", params={"limit": 0})
         assert resp.status_code == 422
 
 
@@ -365,13 +370,13 @@ class TestUpdateDocumentTags:
         client.service.update_document_tags.return_value = {
             "success": True, "tags": ["a", "b"], "message": "ok"}
         resp = client.post("/pdf-memory/documents/d1/tags",
-                           params={"user_id": "u"}, json=["a", "b"])
+                           params={"user_id": "user-1"}, json=["a", "b"])
         assert resp.status_code == 200
         body = resp.json()
         assert body["tags"] == ["a", "b"]
         assert body["message"] == "ok"
         client.service.update_document_tags.assert_awaited_once_with(
-            user_id="u", doc_id="d1", tags=["a", "b"])
+            user_id="user-1", doc_id="d1", tags=["a", "b"])
 
     def test_update_empty_user_id(self, client):
         resp = client.post("/pdf-memory/documents/d1/tags",
@@ -397,7 +402,7 @@ class TestUpdateDocumentTags:
         client.service.update_document_tags.return_value = {
             "success": False, "error": "Document not found"}
         resp = client.post("/pdf-memory/documents/d1/tags",
-                           params={"user_id": "u"}, json=["a"])
+                           params={"user_id": "user-1"}, json=["a"])
         assert resp.status_code == 404
         assert "not found" in resp.json()["detail"]
 
@@ -405,14 +410,14 @@ class TestUpdateDocumentTags:
         client.service.update_document_tags.return_value = {
             "success": False, "error": "disk full"}
         resp = client.post("/pdf-memory/documents/d1/tags",
-                           params={"user_id": "u"}, json=["a"])
+                           params={"user_id": "user-1"}, json=["a"])
         assert resp.status_code == 500
         assert resp.json()["detail"] == "disk full"
 
     def test_update_service_exception(self, client):
         client.service.update_document_tags.side_effect = RuntimeError("boom")
         resp = client.post("/pdf-memory/documents/d1/tags",
-                           params={"user_id": "u"}, json=["a"])
+                           params={"user_id": "user-1"}, json=["a"])
         assert resp.status_code == 500
         assert resp.json()["detail"] == "Internal error"
 
@@ -421,7 +426,7 @@ class TestGetDocumentTags:
     def test_get_success(self, client):
         client.service.get_document_tags.return_value = {
             "success": True, "tags": ["a"], "count": 1}
-        resp = client.get("/pdf-memory/documents/d1/tags", params={"user_id": "u"})
+        resp = client.get("/pdf-memory/documents/d1/tags", params={"user_id": "user-1"})
         assert resp.status_code == 200
         assert resp.json()["tags"] == ["a"]
         assert resp.json()["count"] == 1
@@ -440,18 +445,18 @@ class TestGetDocumentTags:
     def test_get_not_found(self, client):
         client.service.get_document_tags.return_value = {
             "success": False, "error": "Document not found"}
-        resp = client.get("/pdf-memory/documents/d1/tags", params={"user_id": "u"})
+        resp = client.get("/pdf-memory/documents/d1/tags", params={"user_id": "user-1"})
         assert resp.status_code == 404
 
     def test_get_other_error(self, client):
         client.service.get_document_tags.return_value = {
             "success": False, "error": "nope"}
-        resp = client.get("/pdf-memory/documents/d1/tags", params={"user_id": "u"})
+        resp = client.get("/pdf-memory/documents/d1/tags", params={"user_id": "user-1"})
         assert resp.status_code == 500
 
     def test_get_service_exception(self, client):
         client.service.get_document_tags.side_effect = RuntimeError("boom")
-        resp = client.get("/pdf-memory/documents/d1/tags", params={"user_id": "u"})
+        resp = client.get("/pdf-memory/documents/d1/tags", params={"user_id": "user-1"})
         assert resp.status_code == 500
         assert resp.json()["detail"] == "Internal error"
 
@@ -462,14 +467,14 @@ class TestDeleteDocumentTags:
             "success": True, "deleted_tags": ["a"], "deleted_count": 1,
             "remaining_tags": ["b"], "message": "ok"}
         resp = client.request("DELETE", "/pdf-memory/documents/d1/tags",
-                                 params={"user_id": "u"}, json=["a"])
+                                 params={"user_id": "user-1"}, json=["a"])
         assert resp.status_code == 200
         body = resp.json()
         assert body["deleted_tags"] == ["a"]
         assert body["deleted_count"] == 1
         assert body["remaining_tags"] == ["b"]
         client.service.delete_document_tags.assert_awaited_once_with(
-            doc_id="d1", user_id="u", tags_to_delete=["a"])
+            doc_id="d1", user_id="user-1", tags_to_delete=["a"])
 
     def test_delete_empty_user_id(self, client):
         resp = client.request("DELETE", "/pdf-memory/documents/d1/tags",
@@ -478,7 +483,7 @@ class TestDeleteDocumentTags:
 
     def test_delete_empty_tags_list(self, client):
         resp = client.request("DELETE", "/pdf-memory/documents/d1/tags",
-                                 params={"user_id": "u"}, json=[])
+                                 params={"user_id": "user-1"}, json=[])
         assert resp.status_code == 400
         assert "non-empty" in resp.json()["detail"]
 
@@ -493,20 +498,20 @@ class TestDeleteDocumentTags:
         client.service.delete_document_tags.return_value = {
             "success": False, "error": "Document not found"}
         resp = client.request("DELETE", "/pdf-memory/documents/d1/tags",
-                                 params={"user_id": "u"}, json=["a"])
+                                 params={"user_id": "user-1"}, json=["a"])
         assert resp.status_code == 404
 
     def test_delete_other_error(self, client):
         client.service.delete_document_tags.return_value = {
             "success": False, "error": "nope"}
         resp = client.request("DELETE", "/pdf-memory/documents/d1/tags",
-                                 params={"user_id": "u"}, json=["a"])
+                                 params={"user_id": "user-1"}, json=["a"])
         assert resp.status_code == 500
 
     def test_delete_service_exception(self, client):
         client.service.delete_document_tags.side_effect = RuntimeError("boom")
         resp = client.request("DELETE", "/pdf-memory/documents/d1/tags",
-                                 params={"user_id": "u"}, json=["a"])
+                                 params={"user_id": "user-1"}, json=["a"])
         assert resp.status_code == 500
         assert resp.json()["detail"] == "Internal error"
 
@@ -519,7 +524,7 @@ class TestSearchDocumentsByTags:
     def test_search_success(self, client):
         client.service.search_by_tags.return_value = {
             "success": True, "count": 2, "documents": [{"doc_id": "d1"}]}
-        resp = client.get("/pdf-memory/users/u1/documents/search",
+        resp = client.get("/pdf-memory/users/user-1/documents/search",
                           params={"tags": "tax, invoice", "match_all": True})
         assert resp.status_code == 200
         body = resp.json()
@@ -527,7 +532,7 @@ class TestSearchDocumentsByTags:
         assert body["match_all"] is True
         assert body["count"] == 2
         client.service.search_by_tags.assert_awaited_once_with(
-            user_id="u1", tags=["tax", "invoice"], match_all=True)
+            user_id="user-1", tags=["tax", "invoice"], match_all=True)
 
     def test_search_empty_user_id(self, client):
         with pytest.raises(HTTPException) as exc:
@@ -537,26 +542,26 @@ class TestSearchDocumentsByTags:
         assert exc.value.detail == "user_id is required"
 
     def test_search_no_tags(self, client):
-        resp = client.get("/pdf-memory/users/u1/documents/search",
+        resp = client.get("/pdf-memory/users/user-1/documents/search",
                           params={"tags": " , "})
         assert resp.status_code == 400
         assert resp.json()["detail"] == "At least one tag is required"
 
     def test_search_missing_tags_param(self, client):
-        resp = client.get("/pdf-memory/users/u1/documents/search")
+        resp = client.get("/pdf-memory/users/user-1/documents/search")
         assert resp.status_code == 422
 
     def test_search_service_failure(self, client):
         client.service.search_by_tags.return_value = {
             "success": False, "error": "search failed"}
-        resp = client.get("/pdf-memory/users/u1/documents/search",
+        resp = client.get("/pdf-memory/users/user-1/documents/search",
                           params={"tags": "tax"})
         assert resp.status_code == 500
         assert resp.json()["detail"] == "search failed"
 
     def test_search_service_exception(self, client):
         client.service.search_by_tags.side_effect = RuntimeError("boom")
-        resp = client.get("/pdf-memory/users/u1/documents/search",
+        resp = client.get("/pdf-memory/users/user-1/documents/search",
                           params={"tags": "tax"})
         assert resp.status_code == 500
         assert resp.json()["detail"] == "Internal error"

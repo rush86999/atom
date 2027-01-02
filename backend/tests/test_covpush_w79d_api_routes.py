@@ -641,7 +641,9 @@ def _queue_entry(execution_result=None, last_error=None):
 
 @pytest.fixture()
 def sq_client():
-    return _client(sq_router, user=_user("me", "member", "active"), db=Mock())
+    # The routes bind a client `user_id` to the signed-in caller (VCCVD-03040),
+    # so the caller must be the user whose queue these tests read.
+    return _client(sq_router, user=_user("user_001", "member", "active"), db=Mock())
 
 
 class TestSupervisedQueueAuth:
@@ -715,7 +717,7 @@ class TestSupervisedQueueUserQueue:
         service.get_user_queue = AsyncMock(return_value=[])
         with patch("api.supervised_queue_routes.SupervisedQueueService",
                    return_value=service):
-            resp = sq_client.get("/api/supervised-queue/users/user_123")
+            resp = sq_client.get("/api/supervised-queue/users/user_001")
         assert resp.status_code == 200
         assert resp.json()["total_count"] == 0
 
@@ -826,16 +828,16 @@ class TestSupervisedQueueStats:
                    return_value=service):
             resp = sq_client.get("/api/supervised-queue/stats?user_id=someone-else")
         assert resp.status_code == 200
-        service.get_queue_stats.assert_awaited_once_with("me")
+        service.get_queue_stats.assert_awaited_once_with("user_001")
 
     def test_stats_own_user_id_passthrough(self, sq_client):
         service = Mock()
         service.get_queue_stats = AsyncMock(return_value=dict(self.STATS))
         with patch("api.supervised_queue_routes.SupervisedQueueService",
                    return_value=service):
-            resp = sq_client.get("/api/supervised-queue/stats?user_id=me")
+            resp = sq_client.get("/api/supervised-queue/stats?user_id=user_001")
         assert resp.status_code == 200
-        service.get_queue_stats.assert_awaited_once_with("me")
+        service.get_queue_stats.assert_awaited_once_with("user_001")
 
     def test_stats_service_error_500(self, sq_client):
         service = Mock()
@@ -884,7 +886,7 @@ class TestSupervisedQueueEntry:
         agent.name = "Agent One"
         db = Mock()
         db.query.side_effect = lambda model: _query_first(model, entry, agent)
-        client = _client(sq_router, user=_user(), db=db)
+        client = _client(sq_router, user=_user("user_001"), db=db)
         resp = client.get("/api/supervised-queue/queue_001")
         assert resp.status_code == 200
         body = resp.json()
@@ -896,7 +898,7 @@ class TestSupervisedQueueEntry:
         entry = _queue_entry()
         db = Mock()
         db.query.side_effect = lambda model: _query_first(model, entry, None)
-        client = _client(sq_router, user=_user(), db=db)
+        client = _client(sq_router, user=_user("user_001"), db=db)
         resp = client.get("/api/supervised-queue/queue_001")
         assert resp.status_code == 200
         assert resp.json()["agent_name"] is None

@@ -31,9 +31,12 @@ def client(db_session):
     """Create test client with router"""
     app = FastAPI()
     app.include_router(router)
-    # Auth: routes require a Bearer user — override to a test user.
+    # Auth: routes require a Bearer user — override to a test user. The routes
+    # bind a client `user_id` to that user (VCCVD-03040), so the caller is the
+    # owner the requests below name; cross-user refusals are covered in
+    # tests/test_integration_user_id_idor.py.
     from core.auth import get_current_user
-    app.dependency_overrides[get_current_user] = lambda: Mock(id="queue-test-user", role="member", status="active")
+    app.dependency_overrides[get_current_user] = lambda: Mock(id="user_001", role="member", status="active")
     # DB: wire the mocked session in — the per-test
     # `patch('api.supervised_queue_routes.get_db')` calls never take effect
     # because FastAPI resolves the dependency object captured at route
@@ -164,7 +167,7 @@ def test_get_user_queue_empty(client, db_session):
         MockService.return_value = mock_service
 
         # Test
-        response = client.get("/api/supervised-queue/users/user_123")
+        response = client.get("/api/supervised-queue/users/user_001")
 
         # Verify
         assert response.status_code == 200
