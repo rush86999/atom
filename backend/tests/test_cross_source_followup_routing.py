@@ -1364,3 +1364,75 @@ class TestNamedSheetFollowUpResolves:
         resolved = asyncio.run(chat_mod._resolve_anaphoric_file_mention(
             "show me the tennsmith sheet", session))
         assert resolved == ""
+
+
+# ---------------------------------------------------------------------------
+# 11. Incidental quantity is not row identity (2027-01-02 live quote ask):
+#     "for one DAKE-TEST-A machinery item" names the item DAKE-TEST-A; the
+#     count "one" belongs to the request prose, not the identifier. The
+#     prose-name lane used to keep the first lowercase word, yielding
+#     "one DAKE-TEST-A" and searching the workbook for a row that cannot
+#     exist (headers-only answer). Domain-independent: any quantity/article
+#     in front of a code or multiword name is request syntax, while
+#     caller-supplied/quoted identifiers and the source scope stay intact.
+# ---------------------------------------------------------------------------
+
+MACHINERY_QUOTE_MESSAGE = (
+    "Prepare a review-only CAD quote before tax for one DAKE-TEST-A "
+    "machinery item and a separate unsent reply. Use only the attached "
+    "workbook."
+)
+
+
+class TestIncidentalQuantityIsNotItemIdentity:
+    @pytest.mark.parametrize("query", [
+        "the attached workbook",
+        "the attached workbook DAKE-TEST-A",
+        "Consolidated Price List 2019.xlsx",
+        "Consolidated Price List 2019.xlsx DAKE-TEST-A",
+    ])
+    def test_quote_turn_names_the_code_without_the_count(self, query):
+        items = planner._resolve_active_items(
+            query,
+            {"message": MACHINERY_QUOTE_MESSAGE},
+            lambda texts, max_tokens=64: [],
+        )
+        assert items == ["DAKE-TEST-A"], (
+            "the count 'one' is request prose, not part of the row identity; "
+            "the workbook mention must not become an item either")
+
+    def test_domain_independent_multiword_name_survives(self):
+        from core.workbook_read_artifact import extract_targets
+
+        items = extract_targets(
+            "Prepare a lab order for one Acme Reagent Kit and a separate "
+            "note. Use only attached_lab_log.pdf.")
+        assert items == ["Acme Reagent Kit"]
+
+    def test_explicit_and_quoted_identifiers_are_not_rewritten(self):
+        from core.workbook_read_artifact import extract_targets
+
+        explicit = ["No. 381", "TK Multi Wheel Gang Slitter", "one-Part-7"]
+        assert extract_targets(
+            MACHINERY_QUOTE_MESSAGE, explicit=explicit) == explicit
+        assert extract_targets(
+            'Quote one "One Touch" unit for one DAKE-TEST-A') == [
+            "One Touch", "DAKE-TEST-A"], (
+            "quoted names and proper names beginning with 'One' stay intact")
+
+    def test_terse_quote_subject_resolves_in_any_domain(self):
+        items = planner._resolve_active_items(
+            "service.xlsx",
+            {"message": "Quote one ACME-LAB-A service visit from the "
+                        "attached workbook.", "history": []},
+            lambda texts, max_tokens=64: [],
+        )
+        assert items == ["ACME-LAB-A"]
+
+    def test_filename_only_query_with_noun_quote_still_resolves_code(self):
+        items = planner._resolve_active_items(
+            "service.xlsx",
+            {"message": MACHINERY_QUOTE_MESSAGE, "history": []},
+            lambda texts, max_tokens=64: [],
+        )
+        assert items == ["DAKE-TEST-A"]

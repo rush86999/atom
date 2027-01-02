@@ -7280,6 +7280,13 @@ def _named_file_targets(
                 if glued:
                     part = glued.group(1)
                 cleaned = part.strip(" .:;?!()[]'\"")
+                try:
+                    from core.workbook_read_artifact import (
+                        _strip_leading_quantity,
+                    )
+                    cleaned = _strip_leading_quantity(cleaned)
+                except Exception:
+                    pass
                 # Number-abbreviation honorific ("No. 381"): "no" is
                 # otherwise an ignored word, but a leading "No. "+digits
                 # unambiguously denotes a numbered item — keep the user's

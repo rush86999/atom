@@ -577,9 +577,12 @@ _TARGET_EVIDENCE_CAP = 128
 #: delivery durations excluded positionally; name targets merged
 #: identity-like; filename words never entities; 2026-12-10: v4 —
 #: comma-grouped numbers are one token in the single ordered target scan,
-#: never price fragments or subgroup duplicates). Persisted target lists
-#: stamped with an older version are RE-DERIVED, not replayed.
-TARGET_EXTRACTION_VERSION = 4
+#: never price fragments or subgroup duplicates; 2027-01-02: v5 — a
+#: leading prose quantity/article is not folded into a mined name target,
+#: while explicit/quoted identifiers and multiword names stay intact).
+#: Persisted target lists stamped with an older version are RE-DERIVED,
+#: not replayed.
+TARGET_EXTRACTION_VERSION = 5
 _CURRENCY_RE = re.compile(
     r"\b(?:CAD|USD|EUR|GBP|AUD|NZD|JPY|CHF|INR|MXN|BRL|ZAR)\b|"
     r"\[[$€£¥₹₩₽₺-][^\]]*\]",
@@ -648,6 +651,38 @@ def _is_value_position(
     if _DURATION_AFTER_RE.match(after):
         return True
     return False
+
+
+# Leading prose counts/articles are request syntax, not item identity
+# ("for one DAKE-TEST-A machinery item" names DAKE-TEST-A). Only lowercase
+# prose forms are stripped so a proper name beginning with "One ..." and an
+# explicit identifier supplied by the caller or quoted by the user survive.
+_INCIDENTAL_QUANTITY_WORDS = frozenset({
+    "a", "an", "zero", "one", "two", "three", "four", "five", "six",
+    "seven", "eight", "nine", "ten", "eleven", "twelve", "single",
+    "couple", "pair", "dozen", "several", "some", "any", "each",
+    "every", "another", "multiple", "few", "both",
+})
+
+
+def _strip_leading_quantity(text: str) -> str:
+    """Drop an incidental leading quantity/article from a mined phrase.
+
+    A phrase that is ONLY an identifier ("381", "one") is not erased: at
+    least one token must remain. Bare 1-2 digit counts are quantities;
+    3+ digit bare codes stay identifiers (the same rule as ``add`` below).
+    """
+    words = str(text or "").split()
+    while len(words) > 1:
+        head = words[0]
+        if (
+            head in _INCIDENTAL_QUANTITY_WORDS
+            or (head.isdigit() and len(head) < 3)
+        ):
+            words.pop(0)
+            continue
+        break
+    return " ".join(words)
 
 
 def extract_targets(
@@ -723,7 +758,8 @@ def extract_targets(
     _named: List[str] = []
     if True:
         named_target = re.compile(
-            r"\b(?:for|of|does|do|is|are)\s+"
+            r"(?:\b(?:for|of|does|do|is|are)\s+|"
+            r"(?:^|(?<=[.!?\n])\s*)(?:[Pp]lease\s+)?[Qq]uote\s+)"
             r"([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,3})"
         )
         quoted_target = re.compile(r"[\"']([^\"']{2,80})[\"']")
@@ -760,8 +796,16 @@ def extract_targets(
                 _named.append(match.group(1))
             for match in named_target.finditer(value_text):
                 words = match.group(1).split()
-                while words and words[0].lower() in ignored_words:
-                    words.pop(0)
+                while words:
+                    head = words[0]
+                    if (
+                        head.lower() in ignored_words
+                        or head in _INCIDENTAL_QUANTITY_WORDS
+                        or (head.isdigit() and len(head) < 3)
+                    ):
+                        words.pop(0)
+                        continue
+                    break
                 kept: List[str] = []
                 for word in words:
                     if word.lower() in ignored_words:
