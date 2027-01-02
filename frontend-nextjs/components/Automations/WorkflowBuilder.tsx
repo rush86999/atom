@@ -49,7 +49,7 @@ const edgeTypes = {
 interface WorkflowBuilderProps {
     onSave?: (
         data: { nodes: Node[]; edges: Edge[] },
-        options?: { reason?: string }
+        options?: { reason?: string; saveAsDraft?: boolean }
     ) => void | Promise<void>;
     initialData?: { nodes: Node[]; edges: Edge[] };
     workflowId?: string;
@@ -61,9 +61,13 @@ interface WorkflowBuilderProps {
      * Run/Performance/Logs view actions, but omit editing and Save controls.
      */
     canAuthor?: boolean;
+    /** Opt-in named disabled draft path for brand-new workflow creation only. */
+    allowDraftSave?: boolean;
+    draftName?: string;
+    onDraftNameChange?: (name: string) => void;
 }
 
-const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, initialData, workflowId, saving, onRun, canAuthor = true }) => {
+const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, initialData, workflowId, saving, onRun, canAuthor = true, allowDraftSave = false, draftName = '', onDraftNameChange }) => {
     // Use prop data if available, otherwise fallback to default initialNodes
     const [nodes, setNodes, onNodesChange] = useNodesState(initialData?.nodes || initialNodes);
     const [edges, setEdges, onEdgesChange] = useEdgesState(initialData?.edges || initialEdges);
@@ -541,8 +545,9 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
         });
     };
 
-    const onSave = async () => {
+    const submitSave = async (saveAsDraft = false) => {
         if (!canAuthor) return;
+        if (saveAsDraft && (!allowDraftSave || !draftName.trim())) return;
         // This local guard, plus the parent's in-flight guard, prevents a
         // double-click from issuing two writes for the same save.
         if (saveInFlightRef.current || saving) return;
@@ -553,7 +558,9 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
             if (onSaveProp) {
                 await onSaveProp(
                     { nodes, edges },
-                    { reason: saveReason.trim() }
+                    saveAsDraft
+                        ? { reason: saveReason.trim(), saveAsDraft: true }
+                        : { reason: saveReason.trim() }
                 );
             } else {
                 toast({
@@ -566,6 +573,9 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
             setIsSaving(false);
         }
     };
+
+    const onSave = () => submitSave(false);
+    const onSaveAsDraft = () => submitSave(true);
 
     const handleChatSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -919,6 +929,39 @@ const WorkflowBuilder: React.FC<WorkflowBuilderProps> = ({ onSave: onSaveProp, i
                     )}
                     {canAuthor && (
                         <>
+                            {allowDraftSave && (
+                                <>
+                                    <label htmlFor="workflow-draft-name" className="sr-only">
+                                        Workflow name
+                                    </label>
+                                    <input
+                                        id="workflow-draft-name"
+                                        data-testid="workflow-draft-name"
+                                        aria-label="Workflow name"
+                                        className="h-8 w-40 rounded-md border bg-white dark:bg-gray-900 px-2 text-xs outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-100 disabled:bg-gray-100 dark:disabled:bg-gray-800"
+                                        placeholder="Workflow name"
+                                        value={draftName}
+                                        onChange={(e) => onDraftNameChange?.(e.target.value)}
+                                        disabled={isSaving || saving}
+                                    />
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={onSaveAsDraft}
+                                        disabled={isSaving || saving || !draftName.trim()}
+                                        className="ml-2"
+                                        title="Save without scheduling or running."
+                                    >
+                                        {isSaving || saving ? (
+                                            <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                                        ) : (
+                                            <Save className="w-3 h-3 mr-1" />
+                                        )}
+                                        Save as draft
+                                    </Button>
+                                </>
+                            )}
                             <label htmlFor="workflow-save-reason" className="sr-only">
                                 Save reason
                             </label>

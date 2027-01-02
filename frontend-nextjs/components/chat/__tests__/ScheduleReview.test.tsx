@@ -1,6 +1,10 @@
 import React, { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ScheduleReview, scheduleRequest } from "../ScheduleReview";
+import {
+  ScheduleReview,
+  isScheduleReviewRequest,
+  scheduleRequest,
+} from "../ScheduleReview";
 import apiClient from "@/lib/api-client";
 
 jest.mock("@/lib/api-client", () => {
@@ -12,6 +16,8 @@ const mockGet = apiClient.get as unknown as jest.Mock;
 const mockPost = apiClient.post as unknown as jest.Mock;
 
 const REQUEST = "Schedule Weekly Report every Monday at 9 AM Toronto time.";
+const REVIEW_ONLY_REQUEST =
+  "Review this schedule without running anything. Every Monday at 9 am Eastern, prepare an in-app weekly summary for a fictional Cedar Lab supervisor. Keep the plan for review. No email, outside contacts, or activation.";
 
 const weeklyReport = {
   id: "wf/weekly report",
@@ -232,11 +238,121 @@ describe("scheduleRequest", () => {
   });
 });
 
+describe("review-only schedule requests", () => {
+  test("recognizes the explicit opening review-only instruction even without a named workflow", () => {
+    expect(scheduleRequest(REVIEW_ONLY_REQUEST)).toBeNull();
+    expect(isScheduleReviewRequest(REVIEW_ONLY_REQUEST)).toBe(true);
+
+    const accepted = [
+      "Review this schedule without running anything.",
+      "Please review this schedule only.",
+      "Review this schedule. Do not run anything.",
+      "Please review this schedule without executing or activating anything.",
+      "Review this schedule without making any changes.",
+      "Review this schedule and don't run or change anything.",
+      "Review the weekly schedule without running it, please.",
+      "Review this schedule for review only; no changes.",
+      "Review this schedule without actually running it.",
+      "Review this schedule with no changes.",
+    ];
+    for (const request of accepted) {
+      expect(isScheduleReviewRequest(request)).toBe(true);
+    }
+  });
+
+  test("keeps the named scheduling grammar as the control", () => {
+    expect(scheduleRequest(REQUEST)).toEqual({
+      workflowName: "Weekly Report",
+      dayOfWeek: 0,
+      hour: 9,
+      minute: 0,
+      timezone: "America/Toronto",
+    });
+    expect(isScheduleReviewRequest(REQUEST)).toBe(true);
+  });
+
+  test("rejects plain, broad, negated, quoted, hypothetical, cancelled, and mixed text", () => {
+    const rejected = [
+      "Review this schedule.",
+      "Review this schedule without emailing anyone.",
+      "Review this schedule without sending anything.",
+      "Can you review this schedule without running anything?",
+      "Hi, review this schedule without running anything.",
+      "Do not review this schedule without running anything.",
+      "Don't review this schedule without running anything.",
+      "Never review this schedule without running anything.",
+      "Please don't review this schedule without running anything.",
+      '"Review this schedule without running anything."',
+      "My manager said “review this schedule without running anything”.",
+      "'Review this schedule without running anything.'",
+      "If I wanted to review this schedule without running anything, would that work?",
+      "Hypothetically, review this schedule without running anything.",
+      "Maybe review this schedule without running anything.",
+      "Review this schedule without running anything? No, cancel that.",
+      "Review this schedule without running anything, never mind.",
+      "Review this schedule without running anything and send an email.",
+      "Review this schedule without running anything, then schedule Weekly Report every Monday at 9 AM Toronto time.",
+      "Review this schedule without running anything. Also run Weekly Report every Monday at 9 AM Toronto time.",
+      "Review this schedule without running anything. Actually, run it.",
+      "Review this schedule without running anything. Please send the summary to the team.",
+      "Review this schedule without running anything. Don't forget to run it.",
+      "Review this schedule without running anything. Remember to activate it.",
+      "Show me the schedule without running anything.",
+    ];
+    for (const request of rejected) {
+      expect(isScheduleReviewRequest(request)).toBe(false);
+    }
+  });
+});
+
 describe("ScheduleReview", () => {
   test("renders nothing and makes no API calls for non-matching chat text", () => {
     const { container } = render(
       <ScheduleReview request="Schedule a meeting every Monday at 9 AM Toronto time." />,
     );
+    expect(container.firstChild).toBeNull();
+    expect(mockGet).not.toHaveBeenCalled();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("renders a compact incomplete-review card with no workflow requests or writes", async () => {
+    const { container } = render(
+      <ScheduleReview
+        request={REVIEW_ONLY_REQUEST}
+        messageId="00000000-0000-4000-8000-000000000001"
+      />,
+    );
+    const card = screen.getByTestId("schedule-review-incomplete");
+    expect(container.firstChild).toBe(card);
+    const heading = within(card).getByRole("heading", { name: "Details needed" });
+    expect(heading.className).toContain("text-lg");
+    expect(heading.className).toContain("dark:text-neutral-50");
+    expect(within(card).queryByText("Review only")).toBeNull();
+    expect(within(card).getByText("Nothing was run, scheduled, or changed.")).toBeTruthy();
+    const instruction = within(card).getByText("Name the workflow, day, and time to review.");
+    expect(instruction.className).toContain("text-sm");
+    expect(instruction.className).toContain("text-neutral-700");
+    expect(instruction.className).toContain("dark:text-neutral-200");
+    expect(within(card).queryByText(/Fields needed for review/i)).toBeNull();
+    for (const field of ["Workflow", "Weekday", "Time"]) {
+      expect(within(card).queryByText(field)).toBeNull();
+    }
+    expect(within(card).queryByText("Time zone")).toBeNull();
+    expect(within(card).queryByText(/Use the existing workflow, weekday, and time review/i)).toBeNull();
+    expect(card.textContent).not.toMatch(/Cedar Lab|supervisor|weekly summary|outside contacts/i);
+    expect(within(card).queryByRole("button")).toBeNull();
+    expect(within(card).queryByRole("combobox")).toBeNull();
+    expect(within(card).queryByRole("textbox")).toBeNull();
+    expect(card.textContent).not.toMatch(/job id/i);
+    expect(card.textContent).not.toMatch(/Every Monday at 9:00 AM/);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockGet).not.toHaveBeenCalled();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  test("still renders nothing for a plain review phrase without an explicit non-execution instruction", () => {
+    const { container } = render(<ScheduleReview request="Review this schedule." />);
     expect(container.firstChild).toBeNull();
     expect(mockGet).not.toHaveBeenCalled();
     expect(mockPost).not.toHaveBeenCalled();

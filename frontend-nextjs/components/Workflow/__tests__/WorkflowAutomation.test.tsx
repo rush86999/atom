@@ -80,9 +80,16 @@ jest.mock('@/lib/user-role', () => ({
     mockUseUserRole(options),
 }));
 
+// Captures the first draft-enabled save handler so a test can invoke it after
+// the builder has switched to an existing-workflow edit.
+let mockStaleDraftOnSave: ((data: any, options?: any) => any) | null = null;
+
 // Mock WorkflowBuilder (heavy canvas component; only rendered in builder view)
 jest.mock('@/components/Automations/WorkflowBuilder', () => {
   return function MockWorkflowBuilder(props: any) {
+    if (props.allowDraftSave && !mockStaleDraftOnSave) {
+      mockStaleDraftOnSave = props.onSave;
+    }
     const sampleData = {
       nodes: [
         {
@@ -104,6 +111,27 @@ jest.mock('@/components/Automations/WorkflowBuilder', () => {
         <div data-testid="builder-initial-data">
           {JSON.stringify(props.initialData)}
         </div>
+        {props.allowDraftSave && (
+          <>
+            <label htmlFor="mock-workflow-draft-name">Workflow name</label>
+            <input
+              id="mock-workflow-draft-name"
+              data-testid="mock-workflow-draft-name"
+              placeholder="Workflow name"
+              value={props.draftName || ''}
+              onChange={(e) => props.onDraftNameChange?.(e.target.value)}
+            />
+            <button
+              disabled={props.saving || !String(props.draftName || '').trim()}
+              title="Save without scheduling or running."
+              onClick={() =>
+                props.onSave(dataToSave, { reason, saveAsDraft: true })
+              }
+            >
+              Save as draft
+            </button>
+          </>
+        )}
         <label htmlFor="mock-workflow-save-reason">Save reason</label>
         <input
           id="mock-workflow-save-reason"
@@ -264,6 +292,7 @@ const getIconButtons = () =>
 describe('WorkflowAutomation', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockStaleDraftOnSave = null;
     mockIsSupervisor = true;
     mockUseUserRole.mockImplementation(
       (_options?: { allowCookieAuth?: boolean }) => mockRoleResult()
@@ -4600,5 +4629,490 @@ describe('WorkflowAutomation', () => {
       triggerBindingConfig
     );
     expect(puts[1].body.nodes[0].config.event_subscription).toBeUndefined();
+  });
+
+  test('saves a named disabled draft from the Topic Routing starter without running it', async () => {
+    let savedPayload: any = null;
+    let savedDraft: any = null;
+    let putCalls = 0;
+    let executeCalls = 0;
+    let jobCalls = 0;
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) => {
+        const workflows: any[] = [
+          {
+            id: 'w1',
+            name: 'Onboarding Flow',
+            description: 'New hire onboarding',
+            steps: [],
+            input_schema: { type: 'object', properties: {}, required: [] },
+            created_at: '2024-01-01T00:00:00Z',
+            updated_at: '2024-01-01T00:00:00Z',
+            steps_count: 0,
+          },
+        ];
+        if (savedDraft) workflows.push(savedDraft);
+        return res(ctx.status(200), ctx.json(workflows));
+      }),
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        savedPayload = req.body;
+        savedDraft = {
+          id: 'named-draft-wf',
+          name: savedPayload.name,
+          description: savedPayload.description,
+          version: savedPayload.version,
+          nodes: savedPayload.nodes,
+          connections: savedPayload.connections,
+          triggers: savedPayload.triggers,
+          enabled: savedPayload.enabled,
+          created_at: '2024-01-01T00:00:00Z',
+          updated_at: '2024-01-01T00:00:00Z',
+          steps_count: savedPayload.nodes.length,
+        };
+        return res(
+          ctx.status(200),
+          ctx.json(savedDraft)
+        );
+      }),
+      rest.put('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        putCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected update' }));
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/execute', (req, res, ctx) => {
+        executeCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected execute' }));
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/run', (req, res, ctx) => {
+        executeCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected run' }));
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/schedule', (req, res, ctx) => {
+        jobCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected schedule' }));
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/deploy', (req, res, ctx) => {
+        jobCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected deploy' }));
+      }),
+      rest.post('/api/v1/jobs', (req, res, ctx) => {
+        jobCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected job' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: /topic routing starter/i }));
+    await screen.findByTestId('workflow-builder');
+
+    const nameInput = screen.getByLabelText('Workflow name');
+    fireEvent.change(nameInput, {
+      target: { value: 'Invoice topic triage review draft' },
+    });
+    fireEvent.change(screen.getByLabelText('Save reason'), {
+      target: { value: 'Review only' },
+    });
+    const saveDraft = screen.getByRole('button', { name: /save as draft/i });
+    await waitFor(() => expect(saveDraft).not.toBeDisabled());
+    expect(saveDraft).toHaveAttribute(
+      'title',
+      'Save without scheduling or running.'
+    );
+    fireEvent.click(saveDraft);
+
+    await waitFor(() => expect(savedPayload).not.toBeNull());
+    expect(savedPayload.name).toBe('Invoice topic triage review draft');
+    expect(savedPayload.enabled).toBe(false);
+    expect(savedPayload.triggers).toEqual([]);
+    expect(savedPayload.nodes.map((n: any) => n.config.action)).toEqual([
+      'classify_text',
+      'notify_caller',
+      'notify_caller',
+    ]);
+    expect(putCalls).toBe(0);
+    expect(executeCalls).toBe(0);
+    expect(jobCalls).toBe(0);
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Draft Saved',
+          description:
+            'Your named draft was saved disabled without a schedule.',
+        })
+      )
+    );
+
+    await screen.findByRole('button', { name: /classic view/i });
+    fireEvent.click(screen.getByRole('button', { name: /classic view/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+    await screen.findByText('Invoice topic triage review draft');
+    expect(screen.getByText('Disabled')).toBeInTheDocument();
+  });
+
+  // Regression: after a named disabled draft POST succeeds, the saved draft
+  // transitions into the same-ID revision-bound editor without remounting and
+  // without leaving the draft-create action able to POST a duplicate record.
+  test('transitions a saved named draft to same-ID editing and updates with PUT', async () => {
+    let postCalls = 0;
+    let savedDraft: any = null;
+    const puts: any[] = [];
+    let executeCalls = 0;
+    let jobCalls = 0;
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) => {
+        return res(
+          ctx.status(200),
+          ctx.json(savedDraft ? [savedDraft] : [])
+        );
+      }),
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        postCalls += 1;
+        const body = req.body as any;
+        savedDraft = {
+          id: 'named-draft-transition-wf',
+          name: body.name,
+          description: body.description,
+          version: body.version,
+          revision: 'draft-revision-1',
+          nodes: body.nodes,
+          connections: body.connections,
+          triggers: body.triggers,
+          enabled: body.enabled,
+          created_at: '2024-01-01T00:00:00Z',
+          updated_at: '2024-01-01T00:00:00Z',
+          steps_count: body.nodes?.length || 0,
+        };
+        return res(ctx.status(200), ctx.json(savedDraft));
+      }),
+      rest.put('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        puts.push({ id: req.params.workflow_id, body: req.body });
+        savedDraft = {
+          ...savedDraft,
+          ...(req.body as any),
+          id: req.params.workflow_id,
+          revision: 'draft-revision-2',
+        };
+        return res(ctx.status(200), ctx.json(savedDraft));
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/execute', (req, res, ctx) => {
+        executeCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected execute' }));
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/schedule', (req, res, ctx) => {
+        jobCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected schedule' }));
+      }),
+      rest.post('/api/v1/jobs', (req, res, ctx) => {
+        jobCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected job' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: /topic routing starter/i }));
+    await screen.findByTestId('workflow-builder');
+
+    fireEvent.change(screen.getByLabelText('Workflow name'), {
+      target: { value: 'Supplier renewal review draft' },
+    });
+    fireEvent.change(screen.getByLabelText('Save reason'), {
+      target: { value: 'Review only' },
+    });
+    const saveDraft = screen.getByRole('button', { name: /save as draft/i });
+    await waitFor(() => expect(saveDraft).not.toBeDisabled());
+    fireEvent.click(saveDraft);
+
+    await waitFor(() => expect(postCalls).toBe(1));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: /save as draft/i })
+      ).not.toBeInTheDocument()
+    );
+    // The builder was not remounted, so its local reason state is still there.
+    expect(screen.getByLabelText('Save reason')).toHaveValue('Review only');
+
+    const save = screen.getByRole('button', { name: 'Save' });
+    await waitFor(() => expect(save).not.toBeDisabled());
+    fireEvent.click(save);
+
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(postCalls).toBe(1);
+    expect(puts[0].id).toBe('named-draft-transition-wf');
+    expect(puts[0].body).toEqual(
+      expect.objectContaining({
+        revision: 'draft-revision-1',
+        reason: 'Review only',
+        name: 'Supplier renewal review draft',
+        enabled: false,
+        triggers: [],
+      })
+    );
+    expect(puts[0].body.id).toBeUndefined();
+    expect(
+      puts[0].body.nodes.map((n: any) => n.config.action)
+    ).toEqual(['classify_text', 'notify_caller', 'notify_caller']);
+    expect(puts[0].body.connections).toEqual([
+      {
+        id: 'edge-classify-matched',
+        source: 'classify',
+        target: 'notify-matched',
+        condition: '${classify.result.result.matched}',
+      },
+      {
+        id: 'edge-classify-unmatched',
+        source: 'classify',
+        target: 'notify-unmatched',
+        condition: 'not ${classify.result.result.matched}',
+      },
+    ]);
+    expect(executeCalls).toBe(0);
+    expect(jobCalls).toBe(0);
+  });
+
+  test('fails closed when a stale handler requests a draft save after opening an edit', async () => {
+    const detailWorkflow = {
+      id: 'existing-wf',
+      name: 'Existing Workflow',
+      description: 'Already saved',
+      version: '1.0',
+      revision: 2,
+      nodes: [
+        {
+          id: 'n1',
+          type: 'action',
+          title: 'Send Email',
+          description: '',
+          position: { x: 0, y: 0 },
+          config: { service: 'email', action: 'send', parameters: {} },
+          connections: [],
+        },
+      ],
+      connections: [],
+      triggers: ['schedule.daily'],
+      enabled: true,
+    };
+    let postCalls = 0;
+    let putCalls = 0;
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json([detailWorkflow]))
+      ),
+      rest.get('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json(detailWorkflow))
+      ),
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        postCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected create' }));
+      }),
+      rest.put('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        putCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected update' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: /topic routing starter/i }));
+    await screen.findByTestId('workflow-builder');
+    expect(mockStaleDraftOnSave).toEqual(expect.any(Function));
+
+    fireEvent.click(screen.getByRole('button', { name: /classic view/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+    await screen.findByText('Existing Workflow');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit workflow' }));
+    await screen.findByTestId('workflow-builder');
+
+    await act(async () => {
+      await mockStaleDraftOnSave?.(
+        {
+          nodes: [
+            {
+              id: 'n1',
+              type: 'action',
+              data: { label: 'Send Email', service: 'email', action: 'send' },
+            },
+          ],
+          edges: [],
+        },
+        { reason: 'stale draft', saveAsDraft: true }
+      );
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId('builder-save-error')).toHaveTextContent(
+        'Draft saving is only available for new workflows.'
+      )
+    );
+    expect(postCalls).toBe(0);
+    expect(putCalls).toBe(0);
+  });
+
+  test('hides named draft controls when editing an existing workflow', async () => {
+    const detailWorkflow = {
+      id: 'existing-wf',
+      name: 'Existing Workflow',
+      description: 'Already saved',
+      version: '1.0',
+      revision: 2,
+      nodes: [
+        {
+          id: 'n1',
+          type: 'action',
+          title: 'Send Email',
+          description: '',
+          position: { x: 0, y: 0 },
+          config: { service: 'email', action: 'send', parameters: {} },
+          connections: [],
+        },
+      ],
+      connections: [],
+      triggers: ['schedule.daily'],
+      enabled: true,
+    };
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json([detailWorkflow]))
+      ),
+      rest.get('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) =>
+        res(ctx.status(200), ctx.json(detailWorkflow))
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+    await screen.findByText('Existing Workflow');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit workflow' }));
+    await screen.findByTestId('workflow-builder');
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /save as draft/i })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Workflow name')).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId('mock-workflow-draft-name')
+    ).not.toBeInTheDocument();
+  });
+
+  test('renders the real server createdAt date for listed workflows', async () => {
+    const expectedDate = new Date('2024-01-01T00:00:00Z').toLocaleDateString();
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json([
+            {
+              id: 'server-shape-wf',
+              name: 'Server Shape Workflow',
+              description: 'Serialized with camelCase dates',
+              version: '1.0',
+              nodes: [],
+              connections: [],
+              triggers: [],
+              enabled: false,
+              createdAt: '2024-01-01T00:00:00Z',
+              updatedAt: '2024-01-01T00:00:00Z',
+            },
+          ])
+        )
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+
+    await screen.findByText('Server Shape Workflow');
+    expect(screen.getByText(`Created: ${expectedDate}`)).toBeInTheDocument();
+    expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+  });
+
+  test('preserves supported snake_case workflow dates', async () => {
+    const expectedDate = new Date('2024-01-01T00:00:00Z').toLocaleDateString();
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json([
+            {
+              id: 'snake-case-wf',
+              name: 'Snake Case Workflow',
+              description: 'Legacy date shape',
+              version: '1.0',
+              nodes: [],
+              connections: [],
+              triggers: [],
+              enabled: true,
+              created_at: '2024-01-01T00:00:00Z',
+              updated_at: '2024-01-01T00:00:00Z',
+            },
+          ])
+        )
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+
+    await screen.findByText('Snake Case Workflow');
+    expect(screen.getByText(`Created: ${expectedDate}`)).toBeInTheDocument();
+    expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
+  });
+
+  test('omits Created copy when workflow dates are malformed or missing', async () => {
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) =>
+        res(
+          ctx.status(200),
+          ctx.json([
+            {
+              id: 'malformed-date-wf',
+              name: 'Malformed Date Workflow',
+              description: 'Invalid camelCase date',
+              version: '1.0',
+              nodes: [],
+              connections: [],
+              triggers: [],
+              enabled: true,
+              createdAt: 'not-a-date',
+            },
+            {
+              id: 'malformed-snake-date-wf',
+              name: 'Malformed Snake Date Workflow',
+              description: 'Invalid snake_case date',
+              version: '1.0',
+              nodes: [],
+              connections: [],
+              triggers: [],
+              enabled: true,
+              created_at: 'also-not-a-date',
+            },
+            {
+              id: 'missing-date-wf',
+              name: 'Missing Date Workflow',
+              description: 'No date fields',
+              version: '1.0',
+              nodes: [],
+              connections: [],
+              triggers: [],
+              enabled: true,
+            },
+          ])
+        )
+      )
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: 'My Workflows' }));
+
+    await screen.findByText('Malformed Date Workflow');
+    expect(screen.getByText('Malformed Snake Date Workflow')).toBeInTheDocument();
+    expect(screen.getByText('Missing Date Workflow')).toBeInTheDocument();
+    expect(screen.queryByText(/Created:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
   });
 });

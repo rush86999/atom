@@ -126,8 +126,10 @@ interface WorkflowDefinition {
   created_from_template?: string;
   steps: WorkflowStep[];
   input_schema: any;
-  created_at: string;
+  created_at?: string;
   updated_at: string;
+  // The v1 workflow response serializes the creation date in camelCase.
+  createdAt?: string;
   steps_count?: number;
   nodes?: WorkflowNodeDefinition[];
   connections?: WorkflowNodeConnection[];
@@ -157,6 +159,40 @@ const isEventExecutionId = (executionId: string | undefined): boolean =>
 // though their execution id does not use the event (`evt_`) prefix.
 const isManualGraphReceipt = (receiptKind: string | undefined): boolean =>
   receiptKind === 'manual_graph';
+
+// The v1 list/detail responses serialize createdAt, while legacy fixtures and
+// rows may carry created_at. Prefer a valid server camelCase date, fall back to
+// a valid snake_case date, and return null when neither is usable so the UI can
+// omit the Created copy instead of showing "Invalid Date".
+const formatWorkflowCreatedDate = (workflow: {
+  created_at?: string;
+  createdAt?: string;
+}): string | null => {
+  const candidates = [workflow.createdAt, workflow.created_at];
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string' || !candidate.trim()) continue;
+    const date = new Date(candidate);
+    if (!Number.isNaN(date.getTime())) {
+      return date.toLocaleDateString();
+    }
+  }
+  return null;
+};
+
+const WorkflowCreatedDate: React.FC<{
+  workflow: Pick<WorkflowDefinition, 'createdAt' | 'created_at'>;
+}> = ({ workflow }) => {
+  const createdDate = formatWorkflowCreatedDate(workflow);
+  return (
+    <CardContent>
+      {createdDate && (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Created: {createdDate}
+        </p>
+      )}
+    </CardContent>
+  );
+};
 
 // Durable engine outputs persist each step as
 // {status, service, action, result, timestamp, execution_method}. Only a real
@@ -928,10 +964,24 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   const [savingWorkflow, setSavingWorkflow] = useState(false);
   const [builderSaveError, setBuilderSaveError] = useState<string | null>(null);
   const [builderSaveConflict, setBuilderSaveConflict] = useState(false);
+  const [draftWorkflowName, setDraftWorkflowName] = useState("");
   const [builderLoadKey, setBuilderLoadKey] = useState(0);
+  const [savedDraftRecovery, setSavedDraftRecovery] = useState<string | null>(
+    null
+  );
   const saveInFlightRef = useRef(false);
   const editSessionRef = useRef(0);
   const receiptEditInFlightRef = useRef(false);
+  const allowNamedDraftSaveRef = useRef(false);
+  const savedDraftRecoveryRef = useRef(false);
+  // A named draft adopts its new editing id without remounting the builder.
+  const adoptedDraftWorkflowIdRef = useRef<string | null>(null);
+
+  const clearSavedDraftRecovery = useCallback(() => {
+    savedDraftRecoveryRef.current = false;
+    setSavedDraftRecovery(null);
+    adoptedDraftWorkflowIdRef.current = null;
+  }, []);
 
   // [Lesson 3] Time-Travel State
   const [isForkModalOpen, setIsForkModalOpen] = useState(false);
@@ -954,11 +1004,13 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   const startFreshBuilderDraft = (initialData: any = null) => {
     if (!canAuthorWorkflows) return;
     editSessionRef.current += 1;
+    clearSavedDraftRecovery();
     setEditingWorkflowId(null);
     setEditingRevision(null);
     setChangeHistory([]);
     setBuilderSaveError(null);
     setBuilderSaveConflict(false);
+    setDraftWorkflowName("");
     setBuilderInitialData(initialData);
     setSelectedWorkflow(null);
     setViewMode('builder');
@@ -983,11 +1035,13 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       ];
 
       editSessionRef.current += 1;
+      clearSavedDraftRecovery();
       setEditingWorkflowId(null);
       setEditingRevision(null);
       setChangeHistory([]);
       setBuilderSaveError(null);
       setBuilderSaveConflict(false);
+      setDraftWorkflowName("");
       setBuilderInitialData({ nodes: generatedNodes, edges: generatedEdges });
       setViewMode("builder");
       toast({ title: "Workflow Generated", description: "AI created a draft workflow based on your prompt." });
@@ -1089,16 +1143,18 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
     if (!canAuthorWorkflows) return;
     if (triggerNew && triggerNew > 0) {
       editSessionRef.current += 1;
+      clearSavedDraftRecovery();
       setEditingWorkflowId(null);
       setEditingRevision(null);
       setChangeHistory([]);
       setBuilderSaveError(null);
       setBuilderSaveConflict(false);
+      setDraftWorkflowName("");
       setBuilderInitialData(null);
       setSelectedWorkflow(null);
       setViewMode('builder');
     }
-  }, [triggerNew, canAuthorWorkflows]);
+  }, [triggerNew, canAuthorWorkflows, clearSavedDraftRecovery]);
 
   useEffect(() => {
     if (!canAuthorWorkflows) return;
@@ -1106,11 +1162,13 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       try {
         const draftData = JSON.parse(draft as string);
         editSessionRef.current += 1;
+        clearSavedDraftRecovery();
         setEditingWorkflowId(null);
         setEditingRevision(null);
         setChangeHistory([]);
         setBuilderSaveError(null);
         setBuilderSaveConflict(false);
+        setDraftWorkflowName("");
         setBuilderInitialData(draftData);
         setViewMode("builder");
         toast({ title: "Draft Loaded", description: "Loaded workflow from chat." });
@@ -1120,7 +1178,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         console.error("Failed to parse draft", e);
       }
     }
-  }, [draft, toast, canAuthorWorkflows]);
+  }, [draft, toast, canAuthorWorkflows, clearSavedDraftRecovery]);
 
   useEffect(() => {
     const hasRunning = executions.some(e => e.status === 'running');
@@ -1141,9 +1199,15 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
 
   const handleBuilderSave = async (
     builderData: { nodes: any[]; edges: any[] },
-    saveOptions?: { reason?: string } | string
+    saveOptions?: { reason?: string; saveAsDraft?: boolean } | string
   ) => {
     if (!canAuthorWorkflows) return;
+    if (savedDraftRecoveryRef.current) {
+      setBuilderSaveError(
+        "Reopen the saved draft from My Workflows before saving again."
+      );
+      return;
+    }
     // A pending save must not be duplicated by a second click or a second
     // callback from the canvas.
     if (saveInFlightRef.current) return;
@@ -1158,6 +1222,10 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         ? saveOptions
         : saveOptions?.reason || ''
       ).trim() || 'Updated via Visual Builder';
+    const requestedDraftSave =
+      typeof saveOptions === 'object' &&
+      saveOptions !== null &&
+      saveOptions.saveAsDraft === true;
 
     try {
       setSavingWorkflow(true);
@@ -1185,17 +1253,39 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       // (without a separate draft). In that case preserve the persisted
       // workflow settings exactly; a fresh canvas keeps the safe defaults.
       const reusingSavedGraph = Boolean(selectedWorkflow) && !builderInitialData;
-      const savedTriggers =
-        reusingSavedGraph && Array.isArray(selectedWorkflow?.triggers)
+      // The named disabled draft path exists only for brand-new work. Existing
+      // same-ID edits and reused saved graphs keep their persisted settings.
+      // Read availability from the ref so even a stale handler cannot turn a
+      // draft request into a normal save after the builder state changed.
+      const savingAsDraft =
+        requestedDraftSave &&
+        allowNamedDraftSaveRef.current &&
+        !isSameIdEdit &&
+        !reusingSavedGraph;
+      if (requestedDraftSave && !savingAsDraft) {
+        setBuilderSaveError("Draft saving is only available for new workflows.");
+        return;
+      }
+      const namedDraft = draftWorkflowName.trim();
+      if (savingAsDraft && !namedDraft) {
+        setBuilderSaveError("Enter a name for this draft.");
+        return;
+      }
+      const savedTriggers = savingAsDraft
+        ? []
+        : reusingSavedGraph && Array.isArray(selectedWorkflow?.triggers)
           ? selectedWorkflow!.triggers
           : [];
-      const savedEnabled =
-        reusingSavedGraph && typeof selectedWorkflow?.enabled === 'boolean'
+      const savedEnabled = savingAsDraft
+        ? false
+        : reusingSavedGraph && typeof selectedWorkflow?.enabled === 'boolean'
           ? selectedWorkflow!.enabled
           : true;
       const savedName = isSameIdEdit
         ? selectedWorkflow?.name || generatedName
-        : generatedName;
+        : savingAsDraft
+          ? namedDraft
+          : generatedName;
       const savedDescription = isSameIdEdit
         ? selectedWorkflow?.description || ''
         : "Created via Visual Builder";
@@ -1270,37 +1360,69 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       }
 
       const savedId = isSameIdEdit ? data.id || requestId : data.id;
-      if (savedId) {
-        const nextRevision =
-          data.revision !== undefined ? data.revision : requestRevision;
+      const nextRevision =
+        data.revision !== undefined ? data.revision : requestRevision;
+      const hasUsableDraftId =
+        typeof savedId === 'string' && savedId.trim().length > 0;
+      const hasUsableDraftRevision =
+        (typeof nextRevision === 'string' &&
+          nextRevision.trim().length > 0) ||
+        (typeof nextRevision === 'number' && Number.isFinite(nextRevision));
+      const draftNeedsRecovery =
+        savingAsDraft && (!hasUsableDraftId || !hasUsableDraftRevision);
+
+      if (savedId || draftNeedsRecovery) {
         const responseCorrections = getPersistedWorkflowCorrections(data);
         const persistedCorrections =
           responseCorrections ?? selectedWorkflow?.corrections;
-        if (isSameIdEdit) {
-          setEditingWorkflowId(savedId);
-          setEditingRevision(nextRevision);
-        }
-        // The PUT response carries the authoritative persisted corrections.
-        // Only replace the visible history when the server actually returned
-        // them; a missing field must not erase real audit data.
-        if (responseCorrections !== undefined) {
-          setChangeHistory(responseCorrections);
+        if (!draftNeedsRecovery) {
+          if (isSameIdEdit || savingAsDraft) {
+            setEditingWorkflowId(savedId);
+            setEditingRevision(nextRevision);
+            if (savingAsDraft) {
+              setBuilderInitialData(null);
+              adoptedDraftWorkflowIdRef.current = savedId;
+            }
+          }
+          // The PUT response carries the authoritative persisted corrections.
+          // Only replace the visible history when the server actually returned
+          // them; a missing field must not erase real audit data.
+          if (responseCorrections !== undefined) {
+            setChangeHistory(responseCorrections);
+          }
         }
 
         toast({
-          title: isSameIdEdit ? "Workflow Updated" : "Workflow Saved",
+          title: isSameIdEdit
+            ? "Workflow Updated"
+            : savingAsDraft
+              ? "Draft Saved"
+              : "Workflow Saved",
           description: isSameIdEdit
             ? "Your workflow changes have been saved."
-            : "Your visual workflow has been saved to the database.",
+            : savingAsDraft
+              ? "Your named draft was saved disabled without a schedule."
+              : "Your visual workflow has been saved to the database.",
         });
 
-        if (isSameIdEdit) {
+        if (isSameIdEdit || savingAsDraft) {
+          if (savingAsDraft) allowNamedDraftSaveRef.current = false;
+          if (draftNeedsRecovery) {
+            // The create succeeded, but without a usable id/revision it cannot
+            // safely enter the revision-bound editor. Lock further saves so a
+            // retry cannot create a duplicate, and direct the user to reopen it
+            // through the existing My Workflows list/edit flow.
+            savedDraftRecoveryRef.current = true;
+            setSavedDraftRecovery(data.name || namedDraft);
+          }
           // Refresh the list without unmounting the builder. The local save is
           // already authoritative, so it does not need to wait for the list.
           void fetchWorkflows();
         } else {
           await fetchWorkflowData(); // Refresh list — now includes the new workflow
         }
+
+        if (draftNeedsRecovery) return;
 
         // Update current selected workflow so builder has the ID, revision and
         // graph/settings needed for a subsequent round-trip save.
@@ -1314,7 +1436,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
           name: data.name || savedName,
           description: data.description || savedDescription,
           version: data.version || savedVersion,
-          revision: isSameIdEdit ? nextRevision : data.revision,
+          revision: isSameIdEdit || savingAsDraft ? nextRevision : data.revision,
           steps: nodes.map((n: any) => ({
             id: n.id,
             name: n.title,
@@ -1397,6 +1519,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
 
     if (options?.apply !== false) {
       editSessionRef.current += 1;
+      clearSavedDraftRecovery();
       setBuilderInitialData(null);
       setSelectedWorkflow(loaded);
       setEditingWorkflowId(loaded.id);
@@ -1404,6 +1527,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       setChangeHistory(loadedCorrections);
       setBuilderSaveError(null);
       setBuilderSaveConflict(false);
+      setDraftWorkflowName("");
       setBuilderLoadKey((key) => key + 1);
       setViewMode("builder");
     }
@@ -1500,11 +1624,13 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
 
   const handleWorkflowSelect = (workflow: WorkflowDefinition) => {
     editSessionRef.current += 1;
+    clearSavedDraftRecovery();
     setEditingWorkflowId(null);
     setEditingRevision(null);
     setChangeHistory([]);
     setBuilderSaveError(null);
     setBuilderSaveConflict(false);
+    setDraftWorkflowName("");
     setSelectedWorkflow(workflow);
     setFormData({});
     setIsCreateModalOpen(true);
@@ -1978,6 +2104,20 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   // Even if builder state was entered through a draft URL, trigger prop, or a
   // stale role state, only supervisors may render the authoring canvas.
   const isBuilderView = canAuthorWorkflows && viewMode === "builder";
+  // Named disabled drafts are offered only for fresh new work (including
+  // starters/AI/URL drafts), never when editing, recovering a saved draft, or
+  // reusing a saved workflow.
+  const allowNamedDraftSave =
+    !editingWorkflowId &&
+    !savedDraftRecovery &&
+    !(selectedWorkflow && !builderInitialData);
+  allowNamedDraftSaveRef.current = allowNamedDraftSave;
+
+  const handleOpenSavedDraftFromList = () => {
+    setViewMode("classic");
+    setActiveTab("workflows");
+    void fetchWorkflows();
+  };
 
   if (loading) {
     return (
@@ -2111,6 +2251,24 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
 
       {isBuilderView ? (
         <div className="space-y-4">
+          {savedDraftRecovery && (
+            <Alert data-testid="draft-save-recovery">
+              <AlertTriangle className="h-4 w-4" />
+              <AlertTitle>Reopen the saved draft to continue</AlertTitle>
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                <span>
+                  {`"${savedDraftRecovery}" was saved, but the response did not include enough revision information to edit it safely. Reopen it from My Workflows before saving again.`}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleOpenSavedDraftFromList}
+                >
+                  Reopen saved workflow in My Workflows
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
           {builderSaveError && (
             <Alert variant="destructive" data-testid="builder-save-error">
               <AlertTriangle className="h-4 w-4" />
@@ -2133,7 +2291,12 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
             </Alert>
           )}
           <WorkflowBuilder
-            key={editingWorkflowId ? `${editingWorkflowId}:${builderLoadKey}` : undefined}
+            key={
+              editingWorkflowId &&
+              editingWorkflowId !== adoptedDraftWorkflowIdRef.current
+                ? `${editingWorkflowId}:${builderLoadKey}`
+                : undefined
+            }
             initialData={builderInitialData || (selectedWorkflow ? {
               // Node-based (graph) workflows persist `nodes`/`connections`; pass
               // them straight through so the original graph, positions, node
@@ -2166,6 +2329,9 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
             saving={savingWorkflow}
             onSave={handleBuilderSave}
             canAuthor={canAuthorWorkflows}
+            allowDraftSave={allowNamedDraftSave}
+            draftName={draftWorkflowName}
+            onDraftNameChange={setDraftWorkflowName}
           />
           {editingWorkflowId && (
             <details
@@ -2343,6 +2509,11 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                         <CardDescription className="break-words">{workflow.description}</CardDescription>
                       </div>
                       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+                        {workflow.enabled === false && (
+                          <Badge variant="outline" className="shrink-0">
+                            Disabled
+                          </Badge>
+                        )}
                         <Badge variant="outline" className="shrink-0">
                           {workflow.steps_count ||
                             workflow.steps?.length ||
@@ -2373,12 +2544,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                       </div>
                     </div>
                   </CardHeader>
-                  <CardContent>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Created:{" "}
-                      {new Date(workflow.created_at).toLocaleDateString()}
-                    </p>
-                  </CardContent>
+                  <WorkflowCreatedDate workflow={workflow} />
                 </Card>
               ))}
               {workflows.length === 0 && (
