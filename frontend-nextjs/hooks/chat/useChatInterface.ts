@@ -10,7 +10,7 @@ import { chatTurnTouchedCanvas, syncCanvasFromStore } from "@/lib/canvasSync";
 import { useTurnStream } from "@/hooks/chat/useTurnStream";
 import { explicitPartialOutcome } from "@/hooks/chat/partialOutcome";
 import { resolveSession } from "@/hooks/chat/turnBinding";
-import { scheduleRequest } from "@/components/chat/ScheduleReview";
+import { isScheduleReviewRequest } from "@/components/chat/ScheduleReview";
 
 type SessionCreatedMeta = {
     /** False when the session id is only being adopted/announced and there is
@@ -134,10 +134,11 @@ const optionalHistoryString = (value: unknown): string | undefined =>
     typeof value === "string" && value.trim() ? value : undefined;
 
 /** A persisted schedule-review marker is trusted only when it is a string
- * that the same explicit-request parser accepts. Message text alone is never
- * evidence of a review turn. */
+ * that the same shared explicit-request predicate accepts (a parseable named
+ * schedule or a conservative review-only instruction). Response prose alone
+ * is never evidence of a review turn. */
 const readScheduleReviewRequest = (value: unknown): string | undefined =>
-    typeof value === "string" && scheduleRequest(value) ? value : undefined;
+    typeof value === "string" && isScheduleReviewRequest(value) ? value : undefined;
 
 const SCHEDULE_REVIEW_MESSAGE_ID_RE =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -695,12 +696,14 @@ export const useChatInterface = ({ sessionId, initialAgentId, initialGoalRunId, 
         const plainTextOnly = !(images && images.length)
             && pendingImages.length === 0
             && activeAttachments.length === 0;
-        // Only the same explicit, unquoted plain-text request qualifies. The
-        // backend persists the non-executing review turn; the marker that
-        // renders the review card rides back in response metadata.
+        // Only the same explicit, unquoted plain-text request qualifies,
+        // whether it names a parseable workflow schedule or is a conservative
+        // review-only instruction without one. The backend persists the
+        // non-executing review turn; the marker that renders the review card
+        // rides back in response metadata.
         const scheduleReviewRequested = options?.allowScheduleReview !== false
             && plainTextOnly
-            && scheduleRequest(currentInput);
+            && isScheduleReviewRequest(currentInput);
 
         // Clear any prior provider-error banner before attempting another send.
         setProviderError(null);

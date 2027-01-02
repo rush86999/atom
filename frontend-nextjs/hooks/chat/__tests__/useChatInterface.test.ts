@@ -1625,3 +1625,308 @@ describe('useChatInterface partial outcomes', () => {
     }
   });
 });
+
+const REVIEW_ONLY_PROMPT =
+  'Review this schedule without running anything. Every Monday at 9 am Eastern, prepare an in-app weekly summary for a fictional Cedar Lab supervisor. Keep the plan for review. No email, outside contacts, or activation.';
+const NAMED_SCHEDULE_PROMPT =
+  'Schedule Weekly Report every Monday at 9 AM Toronto time.';
+const REVIEW_MESSAGE_ID = '00000000-0000-4000-8000-000000000001';
+
+describe('useChatInterface schedule review transport', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    wsListeners.clear();
+    mockWsState = {
+      isConnected: false,
+      lastMessage: null,
+      streamingContent: '',
+      subscribe: jest.fn(),
+    };
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('/api/chat/history/')) {
+        return Promise.resolve({ status: 200, data: { messages: [] } });
+      }
+      if (url.includes('/api/chat/sessions/')) {
+        return Promise.resolve({ status: 200, data: { title: 'Test Session' } });
+      }
+      return Promise.resolve({ status: 200, data: {} });
+    });
+    mockPost.mockImplementation((url: string) => {
+      if (url === '/api/chat/message') {
+        return Promise.resolve({
+          data: { success: true, message: 'Review ready.', session_id: 's-review' },
+        });
+      }
+      return Promise.resolve({ status: 200, data: { success: true } });
+    });
+  });
+
+  test('stamps schedule_review for the regression review-only prompt without any workflow request or write', async () => {
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+
+    await act(async () => {
+      result.current.setInput(REVIEW_ONLY_PROMPT);
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    const [url, body] = mockPost.mock.calls[0];
+    expect(url).toBe('/api/chat/message');
+    expect(body.message).toBe(REVIEW_ONLY_PROMPT);
+    expect(body.context.schedule_review).toBe(true);
+
+    const requestedUrls = [
+      ...mockGet.mock.calls.map((call) => call[0]),
+      ...mockPost.mock.calls.map((call) => call[0]),
+    ];
+    expect(
+      requestedUrls.some(
+        (requestUrl) => typeof requestUrl === 'string' && requestUrl.startsWith('/api/v1/workflows'),
+      ),
+    ).toBe(false);
+  });
+
+  test('consumes the durable review-only marker from response metadata', async () => {
+    mockPost.mockImplementation((url: string) => {
+      if (url === '/api/chat/message') {
+        return Promise.resolve({
+          data: {
+            success: true,
+            message: 'This request is for review only.',
+            session_id: 's-review-marker',
+            metadata: {
+              schedule_review_request: REVIEW_ONLY_PROMPT,
+              schedule_review_message_id: REVIEW_MESSAGE_ID,
+            },
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: { success: true } });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+
+    await act(async () => {
+      result.current.setInput(REVIEW_ONLY_PROMPT);
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+
+    const assistant = result.current.messages.find(
+      (message) => message.type === 'assistant' && message.content === 'This request is for review only.'
+    );
+    expect(assistant?.scheduleReviewRequest).toBe(REVIEW_ONLY_PROMPT);
+    expect(assistant?.scheduleReviewMessageId).toBe(REVIEW_MESSAGE_ID);
+  });
+
+  test('does not infer a review marker from response prose or an invalid marker', async () => {
+    mockPost.mockImplementation((url: string) => {
+      if (url === '/api/chat/message') {
+        return Promise.resolve({
+          data: {
+            success: true,
+            message: REVIEW_ONLY_PROMPT,
+            session_id: 's-prose-marker',
+            metadata: {
+              schedule_review_request: 'I will review this schedule without running anything.',
+            },
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: { success: true } });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+
+    await act(async () => {
+      result.current.setInput(REVIEW_ONLY_PROMPT);
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+
+    const assistant = result.current.messages.find(
+      (message) => message.type === 'assistant' && message.content === REVIEW_ONLY_PROMPT
+    );
+    expect(assistant).toBeDefined();
+    expect(assistant).not.toHaveProperty('scheduleReviewRequest');
+    expect(assistant).not.toHaveProperty('scheduleReviewMessageId');
+  });
+
+  test('hydrates a durable review-only marker from history and ignores prose-only rows', async () => {
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes('/api/chat/history/')) {
+        return Promise.resolve({
+          status: 200,
+          data: {
+            messages: [
+              {
+                id: 'turn-review',
+                message: REVIEW_ONLY_PROMPT,
+                timestamp: '2026-09-01T00:00:00Z',
+                response: {
+                  message: 'Saved review-only reply.',
+                  success: true,
+                  metadata: {
+                    schedule_review_request: REVIEW_ONLY_PROMPT,
+                    schedule_review_message_id: REVIEW_MESSAGE_ID,
+                  },
+                },
+              },
+              {
+                id: 'turn-prose',
+                message: 'Another question',
+                timestamp: '2026-09-01T00:01:00Z',
+                response: {
+                  message: REVIEW_ONLY_PROMPT,
+                  success: true,
+                },
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: {} });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: 'review-history', initialAgentId: null })
+    );
+
+    await waitFor(() => {
+      expect(result.current.messages.some((message) => message.content === 'Saved review-only reply.')).toBe(true);
+    });
+
+    const savedReview = result.current.messages.find(
+      (message) => message.content === 'Saved review-only reply.'
+    );
+    expect(savedReview?.scheduleReviewRequest).toBe(REVIEW_ONLY_PROMPT);
+    expect(savedReview?.scheduleReviewMessageId).toBe(REVIEW_MESSAGE_ID);
+
+    const proseOnly = result.current.messages.find(
+      (message) => message.type === 'assistant' && message.content === REVIEW_ONLY_PROMPT
+    );
+    expect(proseOnly).toBeDefined();
+    expect(proseOnly).not.toHaveProperty('scheduleReviewRequest');
+  });
+
+  test('keeps named-schedule stamping and marker consumption as the control', async () => {
+    mockPost.mockImplementation((url: string) => {
+      if (url === '/api/chat/message') {
+        return Promise.resolve({
+          data: {
+            success: true,
+            message: 'Named review ready.',
+            session_id: 's-named-review',
+            metadata: {
+              schedule_review_request: NAMED_SCHEDULE_PROMPT,
+            },
+          },
+        });
+      }
+      return Promise.resolve({ status: 200, data: { success: true } });
+    });
+
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+
+    await act(async () => {
+      result.current.setInput(NAMED_SCHEDULE_PROMPT);
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+
+    expect(mockPost).toHaveBeenCalledWith(
+      '/api/chat/message',
+      expect.objectContaining({
+        context: expect.objectContaining({ schedule_review: true }),
+      }),
+      expect.anything(),
+    );
+    const assistant = result.current.messages.find(
+      (message) => message.type === 'assistant' && message.content === 'Named review ready.'
+    );
+    expect(assistant?.scheduleReviewRequest).toBe(NAMED_SCHEDULE_PROMPT);
+  });
+
+  test.each([
+    ['ordinary chat', 'What is on my calendar today?'],
+    ['plain review phrase without a qualifier', 'Review this schedule.'],
+    ['quoted review-only text', '"Review this schedule without running anything."'],
+    ['negated review-only text', 'Do not review this schedule without running anything.'],
+    ['mixed review and email instruction', 'Review this schedule without running anything and send an email.'],
+    ['mixed review and scheduling instruction', 'Review this schedule without running anything, then schedule Weekly Report every Monday at 9 AM Toronto time.'],
+  ])('does not stamp schedule_review for %s', async (_label, prompt) => {
+    const { result } = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+
+    await act(async () => {
+      result.current.setInput(prompt);
+    });
+    await act(async () => {
+      await result.current.handleSend();
+    });
+
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    const [, body] = mockPost.mock.calls[0];
+    expect(body.context).not.toHaveProperty('schedule_review');
+  });
+
+  test('preserves the plain-text guard for images, pending images, and attachments', async () => {
+    const imageResult = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+    await act(async () => {
+      imageResult.result.current.setInput(REVIEW_ONLY_PROMPT);
+    });
+    await act(async () => {
+      await imageResult.result.current.handleSend(undefined, ['data:image/png;base64,AAAA']);
+    });
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost.mock.calls[0][1].context).not.toHaveProperty('schedule_review');
+    expect(mockPost.mock.calls[0][1].images).toEqual(['data:image/png;base64,AAAA']);
+    imageResult.unmount();
+
+    jest.clearAllMocks();
+    const pendingImageResult = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+    await act(async () => {
+      pendingImageResult.result.current.setPendingImages(['data:image/png;base64,BBBB']);
+      pendingImageResult.result.current.setInput(REVIEW_ONLY_PROMPT);
+    });
+    await act(async () => {
+      await pendingImageResult.result.current.handleSend();
+    });
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost.mock.calls[0][1].context).not.toHaveProperty('schedule_review');
+    pendingImageResult.unmount();
+
+    jest.clearAllMocks();
+    const attachmentResult = renderHook(() =>
+      useChatInterface({ sessionId: null, initialAgentId: null })
+    );
+    await act(async () => {
+      attachmentResult.result.current.setActiveAttachments([{ id: 'attachment-1', title: 'notes.pdf' }]);
+      attachmentResult.result.current.setInput(REVIEW_ONLY_PROMPT);
+    });
+    await act(async () => {
+      await attachmentResult.result.current.handleSend();
+    });
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost.mock.calls[0][1].context).not.toHaveProperty('schedule_review');
+    attachmentResult.unmount();
+  });
+});

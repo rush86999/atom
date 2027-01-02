@@ -928,10 +928,12 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   const [savingWorkflow, setSavingWorkflow] = useState(false);
   const [builderSaveError, setBuilderSaveError] = useState<string | null>(null);
   const [builderSaveConflict, setBuilderSaveConflict] = useState(false);
+  const [draftWorkflowName, setDraftWorkflowName] = useState("");
   const [builderLoadKey, setBuilderLoadKey] = useState(0);
   const saveInFlightRef = useRef(false);
   const editSessionRef = useRef(0);
   const receiptEditInFlightRef = useRef(false);
+  const allowNamedDraftSaveRef = useRef(false);
 
   // [Lesson 3] Time-Travel State
   const [isForkModalOpen, setIsForkModalOpen] = useState(false);
@@ -959,6 +961,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
     setChangeHistory([]);
     setBuilderSaveError(null);
     setBuilderSaveConflict(false);
+    setDraftWorkflowName("");
     setBuilderInitialData(initialData);
     setSelectedWorkflow(null);
     setViewMode('builder');
@@ -988,6 +991,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       setChangeHistory([]);
       setBuilderSaveError(null);
       setBuilderSaveConflict(false);
+      setDraftWorkflowName("");
       setBuilderInitialData({ nodes: generatedNodes, edges: generatedEdges });
       setViewMode("builder");
       toast({ title: "Workflow Generated", description: "AI created a draft workflow based on your prompt." });
@@ -1094,6 +1098,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       setChangeHistory([]);
       setBuilderSaveError(null);
       setBuilderSaveConflict(false);
+      setDraftWorkflowName("");
       setBuilderInitialData(null);
       setSelectedWorkflow(null);
       setViewMode('builder');
@@ -1111,6 +1116,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         setChangeHistory([]);
         setBuilderSaveError(null);
         setBuilderSaveConflict(false);
+        setDraftWorkflowName("");
         setBuilderInitialData(draftData);
         setViewMode("builder");
         toast({ title: "Draft Loaded", description: "Loaded workflow from chat." });
@@ -1141,7 +1147,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
 
   const handleBuilderSave = async (
     builderData: { nodes: any[]; edges: any[] },
-    saveOptions?: { reason?: string } | string
+    saveOptions?: { reason?: string; saveAsDraft?: boolean } | string
   ) => {
     if (!canAuthorWorkflows) return;
     // A pending save must not be duplicated by a second click or a second
@@ -1158,6 +1164,10 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         ? saveOptions
         : saveOptions?.reason || ''
       ).trim() || 'Updated via Visual Builder';
+    const requestedDraftSave =
+      typeof saveOptions === 'object' &&
+      saveOptions !== null &&
+      saveOptions.saveAsDraft === true;
 
     try {
       setSavingWorkflow(true);
@@ -1185,17 +1195,39 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       // (without a separate draft). In that case preserve the persisted
       // workflow settings exactly; a fresh canvas keeps the safe defaults.
       const reusingSavedGraph = Boolean(selectedWorkflow) && !builderInitialData;
-      const savedTriggers =
-        reusingSavedGraph && Array.isArray(selectedWorkflow?.triggers)
+      // The named disabled draft path exists only for brand-new work. Existing
+      // same-ID edits and reused saved graphs keep their persisted settings.
+      // Read availability from the ref so even a stale handler cannot turn a
+      // draft request into a normal save after the builder state changed.
+      const savingAsDraft =
+        requestedDraftSave &&
+        allowNamedDraftSaveRef.current &&
+        !isSameIdEdit &&
+        !reusingSavedGraph;
+      if (requestedDraftSave && !savingAsDraft) {
+        setBuilderSaveError("Draft saving is only available for new workflows.");
+        return;
+      }
+      const namedDraft = draftWorkflowName.trim();
+      if (savingAsDraft && !namedDraft) {
+        setBuilderSaveError("Enter a name for this draft.");
+        return;
+      }
+      const savedTriggers = savingAsDraft
+        ? []
+        : reusingSavedGraph && Array.isArray(selectedWorkflow?.triggers)
           ? selectedWorkflow!.triggers
           : [];
-      const savedEnabled =
-        reusingSavedGraph && typeof selectedWorkflow?.enabled === 'boolean'
+      const savedEnabled = savingAsDraft
+        ? false
+        : reusingSavedGraph && typeof selectedWorkflow?.enabled === 'boolean'
           ? selectedWorkflow!.enabled
           : true;
       const savedName = isSameIdEdit
         ? selectedWorkflow?.name || generatedName
-        : generatedName;
+        : savingAsDraft
+          ? namedDraft
+          : generatedName;
       const savedDescription = isSameIdEdit
         ? selectedWorkflow?.description || ''
         : "Created via Visual Builder";
@@ -1288,10 +1320,16 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
         }
 
         toast({
-          title: isSameIdEdit ? "Workflow Updated" : "Workflow Saved",
+          title: isSameIdEdit
+            ? "Workflow Updated"
+            : savingAsDraft
+              ? "Draft Saved"
+              : "Workflow Saved",
           description: isSameIdEdit
             ? "Your workflow changes have been saved."
-            : "Your visual workflow has been saved to the database.",
+            : savingAsDraft
+              ? "Your named draft was saved disabled without a schedule."
+              : "Your visual workflow has been saved to the database.",
         });
 
         if (isSameIdEdit) {
@@ -1404,6 +1442,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
       setChangeHistory(loadedCorrections);
       setBuilderSaveError(null);
       setBuilderSaveConflict(false);
+      setDraftWorkflowName("");
       setBuilderLoadKey((key) => key + 1);
       setViewMode("builder");
     }
@@ -1505,6 +1544,7 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
     setChangeHistory([]);
     setBuilderSaveError(null);
     setBuilderSaveConflict(false);
+    setDraftWorkflowName("");
     setSelectedWorkflow(workflow);
     setFormData({});
     setIsCreateModalOpen(true);
@@ -1978,6 +2018,11 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
   // Even if builder state was entered through a draft URL, trigger prop, or a
   // stale role state, only supervisors may render the authoring canvas.
   const isBuilderView = canAuthorWorkflows && viewMode === "builder";
+  // Named disabled drafts are offered only for fresh new work (including
+  // starters/AI/URL drafts), never when editing or reusing a saved workflow.
+  const allowNamedDraftSave =
+    !editingWorkflowId && !(selectedWorkflow && !builderInitialData);
+  allowNamedDraftSaveRef.current = allowNamedDraftSave;
 
   if (loading) {
     return (
@@ -2166,6 +2211,9 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
             saving={savingWorkflow}
             onSave={handleBuilderSave}
             canAuthor={canAuthorWorkflows}
+            allowDraftSave={allowNamedDraftSave}
+            draftName={draftWorkflowName}
+            onDraftNameChange={setDraftWorkflowName}
           />
           {editingWorkflowId && (
             <details
@@ -2343,6 +2391,11 @@ const WorkflowAutomation: React.FC<{ triggerNew?: number }> = ({ triggerNew }) =
                         <CardDescription className="break-words">{workflow.description}</CardDescription>
                       </div>
                       <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+                        {workflow.enabled === false && (
+                          <Badge variant="outline" className="shrink-0">
+                            Disabled
+                          </Badge>
+                        )}
                         <Badge variant="outline" className="shrink-0">
                           {workflow.steps_count ||
                             workflow.steps?.length ||

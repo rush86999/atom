@@ -730,6 +730,82 @@ export function scheduleRequest(request: string): ScheduleIntent | null {
   };
 }
 
+// An explicit imperative opening to review a schedule. Unlike scheduleRequest,
+// this does not parse values; it only anchors the narrow review-only grammar.
+const REVIEW_ONLY_OPENING_RE =
+  /^(?:(?:please|kindly)\s+)?review\s+(?:this|the|my|our)\s+(?:(?:weekly|monthly|current|existing|proposed|new)\s+){0,2}schedule\b/i;
+
+// Only non-execution qualifiers about running, execution, activation, or
+// changes belong here; this is not a general natural-language action parser.
+const REVIEW_ONLY_NONEXECUTION_RE = new RegExp(
+  [
+    String.raw`\bwithout\s+(?:(?:actually|ever)\s+)?(?:running|executing|activating|changing|making\s+(?:any\s+)?changes?)\b`,
+    String.raw`\bwithout\s+(?:any\s+)?(?:changes?|runs?|execution|activation)\b`,
+    String.raw`\b(?:do\s+not|don'?t|never|must\s+not|mustn'?t|should\s+not|shouldn'?t|will\s+not|won'?t|can\s+not|cannot|can'?t)\s+(?:actually\s+)?(?:run|execute|activate|change)\b`,
+    String.raw`\breview[-\s]+only\b`,
+    String.raw`\bfor\s+review\s+only\b`,
+    String.raw`\bonly\s+(?:for\s+)?review\b`,
+    String.raw`\b(?:review|schedule)\s+only\b`,
+    String.raw`\bno\s+(?:runs?|execution|activation|changes?)\b`,
+    String.raw`\bnot\s+to\s+(?:run|execute|activate|change)\b`,
+  ].join("|"),
+  "i",
+);
+
+// One small guard: a mixed instruction that asks for a direct action alongside
+// the review opening, or urges one in a follow-up sentence, is not review-only.
+const REVIEW_ONLY_ACTION_GUARD_RE = new RegExp(
+  [
+    String.raw`(?:^|[.!?;]\s*|\b(?:and|then|also|plus|but)\b,?\s+)(?:(?:please|kindly),?\s+)?(?:actually,?\s+)?(?:run|execute|activate|enable|start|trigger|stop|cancel|pause|resume|send|email|contact|call|post|deploy|publish|schedule|reschedule|create|delete|modify|update|write|apply|change|launch)\b`,
+    String.raw`\b(?:(?:do\s+not|don'?t)\s+(?:forget|hesitate)|remember|make\s+sure|be\s+sure)\s+to\s+(?:run|execute|activate|change|send|email|schedule|reschedule|create|delete|update|write|apply|launch)\b`,
+  ].join("|"),
+  "i",
+);
+
+function reviewOpeningWindow(text: string, openingLength: number): string {
+  // The qualifier may be in the opening sentence or in the next short
+  // sentence ("Review this schedule. Do not run anything."), nothing later.
+  let sentenceBreaks = 0;
+  for (let index = openingLength; index < text.length; index += 1) {
+    if (text[index] === "." || text[index] === "!" || text[index] === "?") {
+      sentenceBreaks += 1;
+      if (sentenceBreaks >= 2) return text.slice(0, index + 1);
+    }
+  }
+  return text;
+}
+
+function isReviewOnlyScheduleRequest(request: string): boolean {
+  if (typeof request !== "string") return false;
+
+  const raw = request.trim();
+  if (!raw || raw.length > MAX_REQUEST_LENGTH) return false;
+  if (hasUnsafeQuotes(raw)) return false;
+
+  const text = raw.replace(/’/g, "'").replace(/\s+/g, " ");
+  if (TRAILING_CANCEL_RE.test(text)) return false;
+
+  const opening = REVIEW_ONLY_OPENING_RE.exec(text);
+  if (!opening) return false;
+
+  const openingWindow = reviewOpeningWindow(text, opening[0].length);
+  if (!REVIEW_ONLY_NONEXECUTION_RE.test(openingWindow)) return false;
+  if (REVIEW_ONLY_ACTION_GUARD_RE.test(text)) return false;
+
+  return true;
+}
+
+/**
+ * The one shared predicate for a schedule-review request: either the existing
+ * named-schedule grammar parses it, or it is a conservative explicit
+ * review-only instruction. The chat hook uses this both to stamp the outgoing
+ * request and to validate the durable server marker; component rendering uses
+ * the same predicate for review-only text with no parseable named schedule.
+ */
+export function isScheduleReviewRequest(request: string): boolean {
+  return scheduleRequest(request) !== null || isReviewOnlyScheduleRequest(request);
+}
+
 /* -------------------------------------------------------------------------- */
 /* API and display helpers                                                    */
 /* -------------------------------------------------------------------------- */
@@ -1271,6 +1347,10 @@ export function ScheduleReview({
   scheduleReviewMessageId,
 }: ScheduleReviewProps): React.ReactElement | null {
   const intent = useMemo(() => scheduleRequest(request), [request]);
+  const reviewRequested = useMemo(
+    () => isScheduleReviewRequest(request),
+    [request],
+  );
   const intentKey = intent
     ? `${intent.workflowName}\u0000${intent.dayOfWeek}\u0000${intent.hour}\u0000${intent.minute}\u0000${intent.timezone}`
     : "";
@@ -1706,7 +1786,39 @@ export function ScheduleReview({
     reviewLinkUnavailableJobKey,
   ]);
 
-  if (!intent) return null;
+  if (!intent) {
+    if (!reviewRequested) return null;
+    const incompleteHeadingId = `${baseId}-incomplete-heading`;
+    return (
+      <section
+        className={CARD_CLASS}
+        aria-labelledby={incompleteHeadingId}
+        data-testid="schedule-review-incomplete"
+      >
+        <div className={BODY_CLASS}>
+          <div className="flex min-w-0 items-start justify-between gap-2">
+            <h3 id={incompleteHeadingId} className={HEADING_CLASS}>
+              Review schedule needs details
+            </h3>
+            <span className="shrink-0 rounded-full border border-neutral-200 px-2 py-0.5 text-sm font-medium leading-5 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300">
+              Review only
+            </span>
+          </div>
+          <p className={MUTED_CLASS}>Nothing was run, scheduled, or changed.</p>
+          <div className={PANEL_CLASS}>
+            <p className="text-sm font-semibold uppercase tracking-wide text-neutral-600 dark:text-neutral-300">
+              Fields needed for review
+            </p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm leading-5 text-neutral-700 dark:text-neutral-300">
+              <li>Workflow</li>
+              <li>Weekday</li>
+              <li>Time</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const headingId = `${baseId}-heading`;
   const originalRequestLabelId = `${baseId}-original-request`;
