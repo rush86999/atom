@@ -273,11 +273,13 @@ def detect_teaching_cue(message: Any) -> Optional[str]:
 # still ride along as a confirm-first suggestion).
 _MIXED_REQUEST_JOIN_RE = re.compile(
     r"(?:[;]\s*|(?:,\s*|\s+)(?:and|then|but)\s+|"
-    r"[-\u2013\u2014]\s+|,\s*please\s+|\s+please\s+)"
+    r"[-\u2013\u2014]\s+|,\s*(?:please\s+)?|\s+please\s+)"
     r"(?:also\s+)?(?:then\s+)?(?:please\s+)?"
     r"(?:can\s+you|could\s+you|would\s+you|will\s+you|"
     r"open|show|draft|create|send|find|look(?:\s+up)?|search|update|edit|"
     r"delete|remove|add|write|summari[sz]e|explain|tell|check|review|"
+    r"read|fetch|load|inspect|analy[sz]e|compare|answer|reply|respond|"
+    r"print|display|download|upload|export|"
     r"calculate|compute|generate|make|list|run|give|get)\b",
     re.IGNORECASE,
 )
@@ -293,7 +295,12 @@ def detect_standalone_teaching_cue(message: Any) -> Optional[str]:
     directive can safely open the confirm-first review deterministically —
     detection still never writes anything.
     """
-    text = " ".join(str(message or "").split())
+    raw = str(message or "")
+    # Separate nonblank lines are separate turns/tasks: inspect the raw text
+    # BEFORE flattening whitespace merges them into one apparent sentence.
+    if len([line for line in raw.splitlines() if line.strip()]) > 1:
+        return None
+    text = " ".join(raw.split())
     if not text:
         return None
     lesson = detect_teaching_cue(text)
@@ -314,22 +321,38 @@ def detect_standalone_teaching_cue(message: Any) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 def list_teachable_agents(
-    db: Session, workspace_id: str = "default", limit: int = _AGENT_CHOICE_LIMIT
+    db: Session,
+    workspace_id: str = "default",
+    limit: int = _AGENT_CHOICE_LIMIT,
+    reader_scope: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Active agents the user can pick from when no agent is attached.
 
     Uses the same workspace-scoped registry read as ``GET /api/agents``
     (``AgentGovernanceService.list_agents``) so the chat list can never
-    surface an agent the Agent Control Center would hide. Ordered most
-    recently updated first. Fault-isolated → [] (the reply then just asks
-    for an agent without options).
+    surface an agent the Agent Control Center would hide. When the chat route
+    supplies the authoritative ``reader_scope`` from
+    ``core.agent_access.agent_reader_scope``, the picker uses that same
+    shared/Personal-Edition reader predicate instead. Ordered most recently
+    updated first. Fault-isolated → [] (the reply then just asks for an agent
+    without options).
     """
     try:
-        from core.agent_governance_service import AgentGovernanceService
+        if reader_scope is not None:
+            from core.agent_access import agent_reader_condition
+            from core.models import AgentRegistry
 
-        agents = AgentGovernanceService(
-            db, workspace_id=workspace_id or "default"
-        ).list_agents()
+            agents = (
+                db.query(AgentRegistry)
+                .filter(agent_reader_condition(reader_scope))
+                .all()
+            )
+        else:
+            from core.agent_governance_service import AgentGovernanceService
+
+            agents = AgentGovernanceService(
+                db, workspace_id=workspace_id or "default"
+            ).list_agents()
     except Exception as e:  # noqa: BLE001 — never block the chat turn
         logger.debug(f"teachable-agent list skipped: {e}")
         return []
@@ -683,6 +706,7 @@ def suggest_lesson(
     lesson: str,
     canvas_id: Optional[str] = None,
     workspace_id: str = "default",
+    reader_scope: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """A *detected* teaching cue as a confirm-first suggestion.
 
@@ -690,7 +714,10 @@ def suggest_lesson(
     this builds the inline confirmation card. With no attached target the
     review opens with the workspace's AUTHORIZED eligible employees to pick
     from — never a default/unscoped registry row. If there are no eligible
-    employees there is no card. Never raises.
+    employees there is no card. ``reader_scope`` is the optional authoritative
+    scope from ``core.agent_access.agent_reader_scope(current_user)``;
+    omitting it preserves the legacy workspace-string caller behavior. Never
+    raises.
     """
     text = " ".join(str(lesson or "").split())
     if not text:
@@ -713,7 +740,9 @@ def suggest_lesson(
                 "off", "0", "false"):
             return None
         try:
-            choices = list_teachable_agents(db, workspace_id=workspace_id)
+            choices = list_teachable_agents(
+                db, workspace_id=workspace_id, reader_scope=reader_scope
+            )
         except Exception as e:  # noqa: BLE001 — never block the turn
             logger.debug(f"teaching recipient choices skipped: {e}")
             return None
@@ -731,12 +760,17 @@ def suggest_lesson(
             canvas_id=canvas_id,
         )
     try:
-        from core.models import AgentRegistry
+        if reader_scope is not None:
+            from core.agent_access import scoped_agent_for_scope
 
-        agent = db.query(AgentRegistry).filter(
-            AgentRegistry.id == str(agent_id),
-            AgentRegistry.workspace_id == workspace_id,
-        ).first()
+            agent = scoped_agent_for_scope(db, reader_scope, agent_id)
+        else:
+            from core.models import AgentRegistry
+
+            agent = db.query(AgentRegistry).filter(
+                AgentRegistry.id == str(agent_id),
+                AgentRegistry.workspace_id == workspace_id,
+            ).first()
     except Exception as e:  # noqa: BLE001
         logger.debug(f"lesson suggestion lookup skipped for {agent_id}: {e}")
         return None

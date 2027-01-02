@@ -3147,6 +3147,13 @@ async def send_chat_message(
             _teaching_workspace_id = (
                 getattr(current_user, "workspace_id", None) or "default"
             )
+            _teaching_reader_scope: Optional[Dict[str, Any]] = None
+            try:
+                from core.agent_access import agent_reader_scope
+
+                _teaching_reader_scope = agent_reader_scope(current_user)
+            except Exception as scope_err:  # noqa: BLE001 — legacy fallback
+                logger.debug(f"teaching reader scope skipped: {scope_err}")
 
             _teach_lesson: Optional[str] = None
             try:
@@ -3198,6 +3205,7 @@ async def send_chat_message(
                         lesson=_standalone_lesson,
                         canvas_id=_teaching_canvas_id,
                         workspace_id=_teaching_workspace_id,
+                        reader_scope=_teaching_reader_scope,
                     )
                     if (
                         _teaching_suggestion
@@ -3406,6 +3414,7 @@ async def send_chat_message(
                             lesson=_cue_lesson,
                             canvas_id=_teaching_canvas_id,
                             workspace_id=_teaching_workspace_id,
+                            reader_scope=_teaching_reader_scope,
                         )
                 except Exception as cue_err:  # noqa: BLE001
                     logger.debug(f"teaching-cue detection skipped: {cue_err}")

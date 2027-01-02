@@ -56,6 +56,41 @@ SESSION = {
 }
 
 
+@pytest.fixture
+def teachable_agent_list_db():
+    """A working registry list for the no-agent destination picker."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from core.models import AgentRegistry, Base
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine, expire_on_commit=False)()
+    db.add_all([
+        AgentRegistry(
+            id="chat-agent-1", name="Chat Assistant", category="General",
+            description="t", module_path="core.generic_agent",
+            class_name="GenericAgent", status="intern",
+            confidence_score=0.5, configuration={}, capabilities=[],
+            workspace_id="default", tenant_id="default",
+        ),
+        AgentRegistry(
+            id="foreign-agent", name="Foreign Assistant", category="General",
+            description="t", module_path="core.generic_agent",
+            class_name="GenericAgent", status="intern",
+            confidence_score=0.5, configuration={}, capabilities=[],
+            workspace_id="other-workspace", tenant_id="other-tenant",
+        ),
+    ])
+    db.commit()
+    try:
+        yield db
+    finally:
+        db.close()
+        engine.dispose()
+
+
 def _kinds(d):
     return [a["kind"] for a in d["requested_actions"]]
 
@@ -226,12 +261,13 @@ def test_decision_is_pure_and_shadow_shaped():
     assert d["provenance"]["signals"]
 
 
-def test_learning_without_agent_resolves_a_destination(monkeypatch):
+def test_learning_without_agent_resolves_a_destination(
+    monkeypatch, teachable_agent_list_db
+):
     """Activation behavior (2026-09-30 step 4): a learning request with
-    no attached agent was silently dropped — the contract surfaced it
-    as destination_candidates. The teaching channel now resolves the
-    workspace chat assistant as the destination; the kill switch
-    restores the drop."""
+    no attached agent was silently dropped — the contract surfaces it as a
+    confirm-first picker over the authorized eligible employees, never an
+    automatic selection. The kill switch restores the drop."""
     from core.chat_teaching import detect_mid_message_cue, suggest_lesson
 
     lesson = detect_mid_message_cue(
@@ -239,26 +275,23 @@ def test_learning_without_agent_resolves_a_destination(monkeypatch):
         "roper whitney searches")
     assert lesson
 
-    class _Q:
-        def __init__(self, *a, **k): pass
-        def filter(self, *a, **k): return self
-        def order_by(self, *a, **k): return self
-        def first(self):
-            class A:
-                id = "chat-agent-1"
-                name = "Chat Assistant"
-                status = "intern"
-                updated_at = 0
-            return A()
+    db = teachable_agent_list_db
+    sug = suggest_lesson(db, agent_id=None, lesson=lesson)
+    assert sug
+    assert sug["status"] == "suggested"
+    assert sug["agent"] is None, "no automatic destination selection"
+    assert [a["id"] for a in sug["agents"]] == ["chat-agent-1"]
 
-    class _DB:
-        def query(self, *a, **k): return _Q()
+    # Confirm-first: offering the eligible choice writes no lesson.
+    from core.models import AgentRegistry
 
-    sug = suggest_lesson(_DB(), agent_id=None, lesson=lesson)
-    assert sug and (sug.get("agent") or {}).get("id") == "chat-agent-1"
+    agent = db.query(AgentRegistry).filter(
+        AgentRegistry.id == "chat-agent-1").first()
+    assert ((agent.configuration or {}).get("learning") or {}).get("log") in (
+        None, [])
 
     monkeypatch.setenv("ATOM_TEACHING_DEFAULT_DESTINATION", "off")
-    assert suggest_lesson(_DB(), agent_id=None, lesson=lesson) is None
+    assert suggest_lesson(db, agent_id=None, lesson=lesson) is None
 
 
 def test_research_backstop_routes_ask_lane(monkeypatch):
