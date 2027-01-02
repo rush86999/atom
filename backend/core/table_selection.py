@@ -278,8 +278,12 @@ def resolve_selection(
         # output only when the user did not ask for it.
         pass
     if predicate is None and df is not None:
-        candidates = _cell_value_candidates(df, physical, message)
-        preferred = _preferred_candidates(candidates, message)
+        # Row-reference tokens are not predicate evidence: "row 202" must
+        # never infer Price=202/Weight=202. Bare A1-style cell tokens (H202,
+        # AX202) and explicit comparisons (Price = 202) are left untouched.
+        inference_message = _strip_row_references(message)
+        candidates = _cell_value_candidates(df, physical, inference_message)
+        preferred = _preferred_candidates(candidates, inference_message)
         # Drop candidates whose value is just a column name in the ask.
         named = {normalize(c) for c in chosen}
         preferred = [
@@ -333,17 +337,63 @@ _SINGLE_ROW_REF_RE = re.compile(
     r"row\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?(\d+)\b",
     re.IGNORECASE,
 )
+_ROW_EXCLUSION_RE = re.compile(
+    r"\b(?:except(?:\s+for)?|excluding|exclude(?:d)?|other\s+than|"
+    r"but\s+not|not\s+including|apart\s+from|besides)\b"
+    r"[^.;\n]{0,80}?\brows?\s+"
+    r"(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
+    r"|\brows?\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
+    r"[^.;\n]{0,40}?\b(?:excluded?|left\s+out|not\s+included)\b",
+    re.IGNORECASE,
+)
+_OPEN_ENDED_ROW_TAIL = (
+    r"\brows?\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
+    r"\s*(?:(?:to|through|thru|until)\s+(?:the\s+)?"
+    r"(?:end|last|bottom|final)(?:\s+row)?\b"
+    r"|onwards?\b|and\s+(?:after|following|beyond)\b)"
+)
+_OPEN_ENDED_ROW_RE = re.compile(
+    rf"(?:{_OPEN_ENDED_ROW_TAIL}"
+    r"|\b(?:after|before|above|below|past|beyond|up\s+to|until)\s+"
+    r"rows?\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
+    r"|\bfrom\s+rows?\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
+    r"(?!\s*(?:[-–—/]|to\b|through\b|thru\b|until\b|and\b|&)\s*"
+    r"(?:rows?\s+)?(?:#\s*)?\d+\b))",
+    re.IGNORECASE,
+)
+
+
+def _strip_row_references(message: str) -> str:
+    """Remove only explicit row-reference tokens such as ``row 202``.
+
+    Bare A1-style tokens (H202, AX202) and explicit comparison literals
+    (Price = 202) are not row references and stay in the inference text.
+    """
+    return _ROW_NUMBER_REF_RE.sub(" ", str(message or ""))
+
+
+def _unsupported_row_scope_reason(message: str) -> Optional[str]:
+    text = str(message or "")
+    if _ROW_EXCLUSION_RE.search(text):
+        return "unsupported_row_exclusion"
+    if _OPEN_ENDED_ROW_RE.search(text):
+        return "unsupported_open_ended_range"
+    return None
 
 
 def _explicit_single_sheet_row(message: str) -> Optional[int]:
     """Return the one explicit original sheet row named by the ask, if any.
 
-    Only a literal singular "row N" wording selects a single execution row.
+    Only literal singular "row N" wording selects a single execution row.
     Bare A1-looking tokens (AX202, H202) are values/cells, not row selectors;
     plural row references, ranges and coordinated row expressions keep their
-    prior broad-selection behavior.
+    prior broad-selection behavior. A repeated reference to the same row is
+    still that one row. Unsupported exclusions/open-ended ranges are handled
+    as clarifications before this helper is used.
     """
     text = str(message or "")
+    if _unsupported_row_scope_reason(text) is not None:
+        return None
     matches = list(_ROW_NUMBER_REF_RE.finditer(text))
     if not matches:
         return None
@@ -356,7 +406,7 @@ def _explicit_single_sheet_row(message: str) -> Optional[int]:
         tail = text[match.end():]
         if re.match(
             r"\s*(?:[-–—/]|:|,|\bto\b|\bthrough\b|\bthru\b|\band\b|\bor\b|&)"
-            r"\s*(?:rows?\s+)?(?:#\s*)?\d+\b",
+            r"\s*(?:#\s*)?\d+\b",
             tail,
             re.IGNORECASE,
         ):
@@ -660,17 +710,25 @@ def select_named_dataset(
     df = pd.read_parquet(entry["parquet_path"])
     source_row_count = len(df)
     columns = [str(c) for c in df.columns if str(c) != SHEET_ROW_COL]
+    unsupported = _unsupported_row_scope_reason(query)
+    if unsupported:
+        return {
+            "status": "clarification_required",
+            "reason": unsupported,
+            "clarification": [],
+            "block": (
+                "SELECTION NEEDS A CLARIFICATION\n"
+                f"Reason: {unsupported}"
+            ),
+        }
     explicit_row = _explicit_single_sheet_row(query)
     execution_df = df
     if explicit_row is not None and SHEET_ROW_COL in df.columns:
         execution_df = df[df[SHEET_ROW_COL] == explicit_row]
-    # An explicit row already scopes the frame; do not infer a value
-    # predicate from cell contents (e.g. "row 202" matching Price=202).
-    # Explicit comparisons such as "Price = 202" still resolve above.
-    resolved = resolve_selection(
-        columns, query,
-        df=execution_df if explicit_row is None else None,
-    )
+    # Resolve genuine value predicates against the original bound frame
+    # (row-reference tokens are stripped only for value inference), then
+    # apply the explicit original-row scope to execution.
+    resolved = resolve_selection(columns, query, df=df)
     if not resolved.get("ok"):
         candidates = resolved.get("candidates") or []
         lines = ["SELECTION NEEDS A CLARIFICATION",

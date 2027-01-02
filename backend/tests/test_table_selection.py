@@ -639,3 +639,73 @@ def test_row_ranges_and_multiple_row_expressions_stay_broad(tmp_path):
         assert result["status"] == "complete", ask
         assert result["selected_count"] == 5, ask
         assert [r["row"] for r in result["rows"]] == [2, 3, 4, 5, 6], ask
+
+
+def test_row_exclusion_requires_clarification_not_excluded_row(tmp_path):
+    entry = _entry(tmp_path, _wide_rows(5), "Exclude", "exclude.xlsx")
+    result = select_named_dataset(
+        [entry], "List Product and Amount for all rows except row 3")
+    assert result["status"] == "clarification_required"
+    assert result["reason"] == "unsupported_row_exclusion"
+    assert "CLARIFICATION" in result["block"]
+    assert result.get("rows") is None
+    assert "P-3" not in result["block"]
+
+
+def test_open_ended_row_range_requires_clarification_not_single_row(tmp_path):
+    entry = _entry(tmp_path, _wide_rows(5), "OpenEnd", "openend.xlsx")
+    result = select_named_dataset(
+        [entry], "List Product and Amount from row 3 to the end")
+    assert result["status"] == "clarification_required"
+    assert result["reason"] == "unsupported_open_ended_range"
+    assert "CLARIFICATION" in result["block"]
+    assert result.get("rows") is None
+
+
+def test_explicit_row_resolves_value_condition_against_original_frame(tmp_path):
+    entry = _entry(tmp_path, pd.DataFrame([
+        {"Product": "P-201", "Amount": 2010, "Stage": "Open",
+         "__sheet_row": 201},
+        {"Product": "P-202", "Amount": 2020, "Stage": "Closed",
+         "__sheet_row": 202},
+        {"Product": "P-203", "Amount": 2030, "Stage": "Open",
+         "__sheet_row": 203},
+    ]), "Status", "status.xlsx")
+
+    closed = select_named_dataset(
+        [entry], "List Product and Amount for Open rows in row 202")
+    assert closed["status"] == "no_rows"
+    assert closed["result"]["selected_count"] == 0
+    assert closed["result"]["rows"] == []
+    assert closed["result"]["predicate"] == {
+        "column": "Stage", "operator": "=", "value": "Open"}
+    assert closed["source"]["file_name"] == "status.xlsx"
+
+    opened = select_named_dataset(
+        [entry], "List Product and Amount for Open rows in row 201")
+    assert opened["status"] == "complete"
+    assert opened["predicate"] == {
+        "column": "Stage", "operator": "=", "value": "Open"}
+    assert [r["row"] for r in opened["rows"]] == [201]
+
+
+def test_same_row_twice_in_combined_query_and_wording_stays_single_row(
+    tmp_path,
+):
+    entry = _entry(tmp_path, pd.DataFrame([
+        {"Product": "P-202", "Amount": 2020, "Price": 202, "Weight": 202,
+         "__sheet_row": 202},
+        {"Product": "P-203", "Amount": 2030, "Price": 303, "Weight": 303,
+         "__sheet_row": 203},
+    ]), "Twice", "twice.xlsx")
+    ask = (
+        "List Product and Amount in twice.xlsx Twice row 202 H202 R202; "
+        "user wording: List Product and Amount for row 202"
+    )
+    result = select_named_dataset([entry], ask)
+    assert result["status"] == "complete"
+    assert result["predicate"] is None
+    assert result["selected_count"] == 1
+    assert [r["row"] for r in result["rows"]] == [202]
+    assert result["rows"][0]["cells"] == {
+        "Product": "P-202", "Amount": 2020}
