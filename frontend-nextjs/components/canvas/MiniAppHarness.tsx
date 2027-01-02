@@ -16,6 +16,7 @@
  * and a direct PUT for save (logic is canvas-scoped).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import Editor from "@monaco-editor/react";
 import AcceptanceCaseEditor, { type Principal } from "./AcceptanceCaseEditor";
 import LogicRevisionHistory from "./LogicRevisionHistory";
@@ -135,6 +136,23 @@ interface LogicBaselineLoad {
 interface RestoreRecovery {
   canvasId: string;
   message: string;
+}
+
+interface HarnessNotice {
+  message: string;
+  /** Host canvas whose successful scaffold produced this notice. */
+  scaffoldHostCanvasId?: string;
+}
+
+/**
+ * A source-canvas link is only meaningful when the scaffold result identifies
+ * a usable canvas that is separate from the canvas hosting this editor.
+ */
+function navigableSourceCanvasId(sourceCanvasId: unknown, hostCanvasId: string): string | null {
+  if (typeof sourceCanvasId !== "string") return null;
+  const source = sourceCanvasId.trim();
+  if (!source || source === hostCanvasId.trim()) return null;
+  return source;
 }
 
 /**
@@ -321,7 +339,7 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
   const [installing, setInstalling] = useState(false);
   const [result, setResult] = useState<DevRunResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<HarnessNotice | null>(null);
 
   // Authoring target — set after scaffold (the app's blueprint source canvas).
   const [appId, setAppId] = useState<string | null>(null);
@@ -368,6 +386,12 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
   // Set as soon as the user has an explicit authoring target (scaffold/install
   // result). A late mini_app_list readback must not steal that target.
   const explicitTarget = useRef(false);
+
+  // A notice belongs to the canvas context that produced it. Switching host
+  // canvases must not leave an old scaffold link behind.
+  useEffect(() => {
+    setNotice(null);
+  }, [canvasId]);
 
   const targetCanvasId = blueprintCanvasId ?? canvasId;
   // Latest target for async continuations (a save that finishes after the
@@ -681,9 +705,9 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
         return newVersion;
       }
       if (refreshed) {
-        setNotice(`Restored revision ${newVersion}. Editor refreshed from the blueprint.`);
+        setNotice({ message: `Restored revision ${newVersion}. Editor refreshed from the blueprint.` });
       } else {
-        setNotice(`Restore returned revision ${newVersion}; editor recovery is available below.`);
+        setNotice({ message: `Restore returned revision ${newVersion}; editor recovery is available below.` });
       }
       return newVersion;
     } catch (e) {
@@ -813,6 +837,10 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
     !saving &&
     !running &&
     !historyBusy;
+  const scaffoldSourceCanvasId =
+    notice?.scaffoldHostCanvasId === canvasId
+      ? navigableSourceCanvasId(blueprintCanvasId, canvasId)
+      : null;
 
   async function handleScaffold() {
     setScaffolding(true);
@@ -838,11 +866,16 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
       setAppId(res.app_id ?? null);
       setBlueprintCanvasId(res.canvas_id ?? null);
       if (res.logic_source) setSource(res.logic_source);
-      setNotice(
+      const sourceCanvasId = navigableSourceCanvasId(res.canvas_id, canvasId);
+      const draftCreatedMessage =
         `Draft app "${appName.trim() || "Untitled Mini-App"}"` +
-          `${normalizedType && normalizedType !== "mini_app" ? ` (on ${normalizedType})` : ""} created (${res.app_id}). ` +
-          `Source canvas: ${res.canvas_id}. Edit logic, then Dev-Run → Publish → Install.`
-      );
+        `${normalizedType && normalizedType !== "mini_app" ? ` (on ${normalizedType})` : ""} created`;
+      setNotice({
+        message: sourceCanvasId
+          ? `${draftCreatedMessage}.`
+          : `${draftCreatedMessage} (${res.app_id}). Edit logic, then Dev-Run → Publish → Install.`,
+        scaffoldHostCanvasId: sourceCanvasId ? canvasId : undefined,
+      });
     } catch (e) {
       const err = e as { message?: string };
       setError(handlerFailureMessage(e) ?? (err?.message || "Failed to scaffold mini-app"));
@@ -909,7 +942,7 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
     setError(null);
     try {
       await saveDraft(targetCanvasId);
-      setNotice("Logic saved (checkpointed to the audit trail).");
+      setNotice({ message: "Logic saved (checkpointed to the audit trail)." });
     } catch (e) {
       setError(saveFailureMessage(e));
     } finally {
@@ -981,7 +1014,7 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
         setError(res.error ?? "Publish failed (deps scan + rootfs must pass).");
         return;
       }
-      setNotice(`Published v${(res as any).version ?? ""}. Snapshot is credential-stripped; installs are immutable.`);
+      setNotice({ message: `Published v${(res as any).version ?? ""}. Snapshot is credential-stripped; installs are immutable.` });
     } catch (e) {
       const err = e as { message?: string };
       setError(handlerFailureMessage(e) ?? (err?.message || "Publish failed"));
@@ -1010,7 +1043,7 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
       }
       setInstalledCanvasId(res.canvas_id ?? null);
       setInstanceState(null);
-      setNotice(`Installed → instance canvas ${res.canvas_id}. Runs will broadcast state here.`);
+      setNotice({ message: `Installed → instance canvas ${res.canvas_id}. Runs will broadcast state here.` });
     } catch (e) {
       const err = e as { message?: string };
       setError(handlerFailureMessage(e) ?? (err?.message || "Install failed"));
@@ -1163,8 +1196,16 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
 
           {/* Notice / error strips */}
           {notice && (
-            <div className="px-2 py-1 text-xs text-indigo-700 bg-indigo-50 dark:bg-indigo-900/30 dark:text-indigo-300 rounded">
-              {notice}
+            <div className="min-w-0 max-w-full px-2 py-1 text-sm leading-relaxed text-indigo-700 bg-indigo-50 dark:bg-indigo-900/30 dark:text-indigo-300 rounded">
+              <div className="break-words text-sm">{notice.message}</div>
+              {scaffoldSourceCanvasId && (
+                <Link
+                  href={`/canvas/${encodeURIComponent(scaffoldSourceCanvasId)}`}
+                  className="mt-1 inline-flex min-h-[44px] min-w-0 max-w-full items-center whitespace-normal break-words rounded px-1 py-2 text-left font-semibold text-indigo-800 underline decoration-2 underline-offset-2 hover:text-indigo-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-100 dark:hover:text-white dark:focus-visible:ring-indigo-300"
+                >
+                  Open source canvas
+                </Link>
+              )}
             </div>
           )}
           {error && (
