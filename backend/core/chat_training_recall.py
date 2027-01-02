@@ -824,6 +824,134 @@ _NEUTRAL_CONTEXT_WORDS = (
 )
 
 
+def _unit_canonical_tokens(unit: Any) -> set[str]:
+    tokens = set(_normalized_words(unit).split())
+    return {_UNIT_ALIASES.get(token, token) for token in tokens}
+
+
+# Explicit strict upper bounds that agree with a rule's "strictly below"
+# maximum.  Inclusive, lower or range limits are intentionally not parsed here
+# and remain unmatched, so they fail closed.
+_STRICT_UPPER_BOUND_RE = re.compile(
+    r"(?<![a-z0-9])(?:strictly[\s-]+)?"
+    r"(?:under|below|beneath|less[\s-]+than|fewer[\s-]+than|"
+    r"lower[\s-]+than|smaller[\s-]+than)\s+"
+    r"(?<![a-z0-9.+-])(\d+(?:\.\d+)?)"
+    r"[\s-]*([a-z][a-z0-9]*)",
+    re.IGNORECASE,
+)
+_INVALID_BOUND = object()
+
+# Negated or excluded comparators such as "not under 500 lb" or "no less than
+# 500 lb" express inclusive/lower limits, not an affirmative strict cutoff.
+# Check a short clause-local window before the phrase is stripped so leftover
+# negation words cannot disappear as filler.  Read-only instructions in the
+# surrounding message are removed from that window first.
+_BOUND_NEGATION_WORDS = frozenset({
+    "not", "never", "no", "none", "nothing", "neither", "nor", "without",
+    "cannot", "cant", "dont", "doesnt", "didnt", "isnt", "arent", "wasnt",
+    "werent", "wont", "wouldnt", "shouldnt", "couldnt", "hasnt", "havent",
+    "hadnt", "mustnt", "neednt", "except", "excepting", "exception",
+    "exceptions", "excluding", "exclude", "excluded", "barring", "besides",
+})
+_BOUND_NEGATION_AUXILIARIES = frozenset({
+    "don", "doesn", "didn", "isn", "aren", "wasn", "weren", "won",
+    "wouldn", "shouldn", "couldn", "hasn", "haven", "hadn", "mustn",
+    "needn", "shan", "ain", "can",
+})
+_BOUND_EXCLUSION_PAIRS = frozenset({
+    ("other", "than"), ("rather", "than"), ("instead", "of"),
+    ("apart", "from"), ("aside", "from"), ("exclusive", "of"),
+    ("free", "from"), ("but", "not"),
+})
+_BOUND_CLAUSE_BREAK_RE = re.compile(r"[.!?;,:]")
+_BOUND_CONTEXT_WORDS = 5
+
+
+def _bound_context_negated_or_excluded(
+    text: str, *, leading: bool,
+) -> bool:
+    tokens = _normalized_words(text).split()
+    window = tokens[:_BOUND_CONTEXT_WORDS] if leading else tokens[
+        -_BOUND_CONTEXT_WORDS:]
+    for index, token in enumerate(window):
+        if token in _BOUND_NEGATION_WORDS:
+            return True
+        if (
+            token == "t" and index > 0
+            and window[index - 1] in _BOUND_NEGATION_AUXILIARIES
+        ):
+            return True
+        if (
+            index + 1 < len(window)
+            and (token, window[index + 1]) in _BOUND_EXCLUSION_PAIRS
+        ):
+            return True
+    return False
+
+
+def _bound_phrase_is_negated_or_excluded(
+    qualifier_text: str, match: re.Match[str],
+) -> bool:
+    prefix = qualifier_text[:match.start()]
+    prefix_break = None
+    for found in _BOUND_CLAUSE_BREAK_RE.finditer(prefix):
+        prefix_break = found
+    if prefix_break is not None:
+        prefix = prefix[prefix_break.end():]
+    suffix = qualifier_text[match.end():]
+    suffix_break = _BOUND_CLAUSE_BREAK_RE.search(suffix)
+    if suffix_break is not None:
+        suffix = suffix[:suffix_break.start()]
+    prefix = _READ_ONLY_MODE_RE.sub(" ", prefix)
+    suffix = _READ_ONLY_MODE_RE.sub(" ", suffix)
+    return (
+        _bound_context_negated_or_excluded(prefix, leading=False)
+        or _bound_context_negated_or_excluded(suffix, leading=True)
+    )
+
+
+def _requested_bound(
+    qualifier_text: str, base_text: str,
+) -> tuple[str, object]:
+    matches: list[tuple[re.Match[str], str]] = []
+    for match in _STRICT_UPPER_BOUND_RE.finditer(qualifier_text):
+        phrase = _normalized_words(match.group(0))
+        if phrase and _contains_phrase(base_text, phrase):
+            matches.append((match, phrase))
+    if not matches:
+        return base_text, None
+    if len(matches) != 1:
+        return base_text, _INVALID_BOUND
+    match, phrase = matches[0]
+    if _bound_phrase_is_negated_or_excluded(qualifier_text, match):
+        return base_text, _INVALID_BOUND
+    try:
+        number = Decimal(match.group(1))
+    except InvalidOperation:
+        return base_text, _INVALID_BOUND
+    if not number.is_finite() or number <= 0:
+        return base_text, _INVALID_BOUND
+    unit = _normalized_words(match.group(2))
+    if not unit or " " in unit:
+        return base_text, _INVALID_BOUND
+    canonical_unit = _UNIT_ALIASES.get(unit, unit)
+    return _remove_phrase(base_text, phrase), (number, canonical_unit)
+
+
+def _bound_matches(candidate: Mapping[str, Any], bound: Any) -> bool:
+    if not isinstance(bound, tuple) or len(bound) != 2:
+        return False
+    number, canonical_unit = bound
+    try:
+        maximum = Decimal(candidate["maximum"])
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+    if not maximum.is_finite() or maximum != number:
+        return False
+    return canonical_unit in _unit_canonical_tokens(candidate["unit"])
+
+
 def _unit_mismatch(candidate: Mapping[str, Any], normalized_text: str) -> bool:
     tokens = normalized_text.split()
     unit_tokens = set(_normalized_words(candidate["unit"]).split())
@@ -891,12 +1019,16 @@ def _candidate_matches(
     base_text: str,
     known_tasks: set[str],
     role_hints: set[str],
+    requested_bound: Any = None,
 ) -> bool:
     if candidate["sheet_norm"] not in matched_sheets:
         return False
     if candidate["category_norm"] not in matched_categories:
         return False
     if role_hints and candidate["role"] not in role_hints:
+        return False
+    if requested_bound is not None and not _bound_matches(
+            candidate, requested_bound):
         return False
     if (
         "estimate" in set(base_text.split())
@@ -1158,6 +1290,9 @@ def recall_training(
         base_text, known_categories)
     if not matched_categories:
         return None if generic_request else _clarify_subject(explicit_agent)
+    base_text, requested_bound = _requested_bound(qualifier_text, base_text)
+    if requested_bound is _INVALID_BOUND:
+        return None if generic_request else _unavailable(explicit_agent)
     role_hints = _role_hints(base_text)
     matched = [
         candidate for candidate in source_candidates
@@ -1168,6 +1303,7 @@ def recall_training(
             base_text=base_text,
             known_tasks=known_tasks,
             role_hints=role_hints,
+            requested_bound=requested_bound,
         )
     ]
     if not matched:
