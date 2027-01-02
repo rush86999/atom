@@ -796,11 +796,23 @@ function isReviewOnlyScheduleRequest(request: string): boolean {
   return true;
 }
 
+const REVIEW_ONLY_ABBREV_PERIOD_RE = /\b(St|Mr|Mrs|Ms|Dr|Jr|Sr|Prof|Mt|Ft|Ave|Blvd|Rd|No|vs|etc)\.(?=\s+[A-Z0-9])/gi;
+const REVIEW_ONLY_SAFE_TAIL_RE = /^(?:show\b[^.!?]*\bpreview\b|(?:do not|don't|never)\b[^.!?]*\b(?:run|execute|create|activate|modify|contact|send|save|apply|submit)\b)/i;
+const REVIEW_ONLY_TAIL_DETAIL_RE = /\d|:|\b(?:am|pm|monday|tuesday|wednesday|thursday|friday|saturday|sunday|actually|instead|correction|correct|also|additionally|change|update|move|reschedule|time|timezone|utc|est|edt)\b/i;
+
 function reviewOnlySchedulePreview(request: string): Array<[string, string]> | null {
   if (!isReviewOnlyScheduleRequest(request)) return null;
-  const candidates = (request.trim().match(/[^.!?]+[.!?]?/g) ?? []).filter((statement) => /^Every\b/.test(statement.trim()));
+  const marked = request.trim().replace(REVIEW_ONLY_ABBREV_PERIOD_RE, "$1\u0000");
+  const statements = (marked.match(/[^.!?]+[.!?]?/g) ?? [])
+    .map((statement) => statement.trim().replace(/\u0000/g, "."))
+    .filter(Boolean);
+  const candidates = statements.filter((statement) => /^Every\b/.test(statement));
   if (candidates.length !== 1) return null;
-  const match = /^Every\s+([^,]+?),\s*schedule\s+([^.!?]+?)[.!?]*$/.exec(candidates[0].trim());
+  const candidateIndex = statements.indexOf(candidates[0]);
+  if (statements.slice(candidateIndex + 1).some((statement) =>
+    !REVIEW_ONLY_SAFE_TAIL_RE.test(statement) || REVIEW_ONLY_TAIL_DETAIL_RE.test(statement),
+  )) return null;
+  const match = /^Every\s+([^,]+?),\s*schedule\s+(.+)$/.exec(candidates[0].replace(/[.!?]$/, ""));
   if (!match) return null;
   const parsed = scheduleRequest(`Schedule ${match[2].trim()} every ${match[1].trim()}`, true);
   if (!parsed) return null;
