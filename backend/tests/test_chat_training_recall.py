@@ -1252,6 +1252,7 @@ def test_recall_untrusted_source_record_name_is_not_used(
     "less than 500 lb",
     "strictly under 500 lb",
     "under 500 pounds",
+    "under 500 lb per approved training",
 ])
 def test_recall_accepts_explicit_bound_matching_approved_maximum(
         route_env, tmp_path, monkeypatch, bound):
@@ -1281,6 +1282,7 @@ def test_recall_accepts_explicit_bound_matching_approved_maximum(
     "under 600 lb",
     "under 499 lb",
     "under 500 kg",
+    "under 500 lb per hour",
     "under 500",
     "under 500 lb and under 600 lb",
     "at most 500 lb",
@@ -1478,3 +1480,54 @@ def test_recall_bound_requires_complete_compatible_unit():
     _remaining, rejected = recall_module._requested_bound(
         compound, recall_module._normalized_words(compound))
     assert rejected is recall_module._INVALID_BOUND
+
+    per_measurement = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes under 500 lb per hour?"
+    )
+    _remaining, rejected = recall_module._requested_bound(
+        per_measurement, recall_module._normalized_words(per_measurement))
+    assert rejected is recall_module._INVALID_BOUND
+
+    per_approval = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes under 500 lb per approved training?"
+    )
+    _remaining, accepted = recall_module._requested_bound(
+        per_approval, recall_module._normalized_words(per_approval))
+    assert accepted == (recall_module.Decimal("500"), "lb")
+
+
+def test_recall_worksheet_name_with_negation_word_does_not_block_bound(
+        route_env, tmp_path, monkeypatch):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    _new_run_id, _new_record, lesson_id = _second_approved_review(
+        route_env, tmp_path, monkeypatch, agent_id,
+        filename="no-vat-rates.xlsx", sheet_title="No VAT Rates")
+    lead = route_env["users"]["lead"]
+    db = route_env["db"]
+    message = (
+        "What freight estimate rule has my mentor approved on the No VAT "
+        "Rates worksheet for machinery quotes under 500 lb?"
+    )
+    assert is_training_recall_request(message) is True
+    result = recall_training(
+        db, user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_RECALLED
+    assert result["metadata"]["agent_id"] == agent_id
+    assert result["metadata"]["lesson_id"] == lesson_id
+    assert "No VAT Rates" in result["message"]
+    assert "strictly below 500 lb" in result["message"]
+
+    negated = (
+        "What freight estimate rule has my mentor approved on the No VAT "
+        "Rates worksheet for machinery quotes not under 500 lb?"
+    )
+    rejected = recall_training(
+        db, user=lead, agent_id=agent_id, message=negated)
+    assert rejected is not None
+    assert rejected["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert rejected["metadata"]["lesson_id"] is None
+    assert "No VAT Rates" not in rejected["message"]

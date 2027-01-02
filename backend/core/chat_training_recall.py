@@ -226,6 +226,28 @@ def _remove_phrase(normalized_text: str, phrase: str) -> str:
     return " ".join(re.sub(expression, " ", normalized_text).split())
 
 
+def _mask_normalized_phrases(text: str, phrases: set[str]) -> str:
+    if not text or not phrases:
+        return text
+    masked = text
+    for phrase in sorted(phrases, key=len, reverse=True):
+        tokens = phrase.split()
+        if not tokens:
+            continue
+        expression = (
+            r"(?<![a-z0-9])"
+            + r"[^a-z0-9]+".join(re.escape(token) for token in tokens)
+            + r"(?![a-z0-9])"
+        )
+        masked = re.sub(
+            expression,
+            lambda match: " " * len(match.group(0)),
+            masked,
+            flags=re.IGNORECASE,
+        )
+    return masked
+
+
 def _literal_filename_pattern(filename: str) -> str:
     return rf"(?<![\w.-]){re.escape(filename)}(?![\w-]|\.\w)"
 
@@ -903,7 +925,11 @@ def _bound_unit_is_compound(qualifier_text: str, end: int) -> bool:
         return False
     following = following_match.group(1).casefold()
     if following == "per":
-        return True
+        after_per = _normalized_words(
+            tail[following_match.end():]).split()
+        if not after_per:
+            return False
+        return after_per[0] not in _TASK_FILLER_WORDS
     canonical = _UNIT_ALIASES.get(following, following)
     return (
         following in _KNOWN_UNITS or canonical in _KNOWN_CANONICAL_UNITS
@@ -1312,7 +1338,8 @@ def recall_training(
         base_text, known_categories)
     if not matched_categories:
         return None if generic_request else _clarify_subject(explicit_agent)
-    base_text, requested_bound = _requested_bound(qualifier_text, base_text)
+    bound_text = _mask_normalized_phrases(qualifier_text, matched_sheets)
+    base_text, requested_bound = _requested_bound(bound_text, base_text)
     if requested_bound is _INVALID_BOUND:
         return None if generic_request else _unavailable(explicit_agent)
     role_hints = _role_hints(base_text)
