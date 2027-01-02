@@ -192,6 +192,22 @@ def _run_separator_after(run: str, token_end: int) -> bool:
     )
 
 
+# Filename grammar mirroring workbook_read_artifact.extract_targets so a
+# filename can never leak into the dedicated digit-less scanner.
+_FILENAME_RE = re.compile(
+    r"\b(?:[A-Z0-9][A-Za-z0-9_()'\-]*"
+    r"(?:\s+[A-Z0-9][A-Za-z0-9_()'\-]*){0,6})"
+    r"\.(?:xlsx|xls|xlsm|csv|tsv|pdf|docx?|pptx?|txt|md|json)\b"
+)
+
+# Ordinary hyphenated English prose that can appear title-cased at the start
+# of a sentence; never business vocabulary.
+_DIGITLESS_PROSE = frozenset({
+    "well-known", "follow-up", "up-to-date", "so-called",
+    "state-of-the-art", "e-mail",
+})
+
+
 def extract_items_from_text(text: str) -> List[str]:
     """Model/item codes in a text, via the workbook extractor.
 
@@ -282,16 +298,72 @@ def extract_items_from_text(text: str) -> List[str]:
                 return True
         return False
 
+    # DIGITLESS IDENTITY CODES (Q2-S1): hyphenated codes whose segments are
+    # each capitalized/all-caps ('DAKE-TEST-A', 'Acme-Reagent-Kit',
+    # 'ABC-DEF') are identifiers even without a digit. Lowercase hyphenated
+    # prose ('follow-up', 'e-mail', 'up-to-date', 'well-known') fails the
+    # per-segment capitalization test and stays out. Single-letter-only
+    # segments ('A-B') are geometry/axis labels, not codes, while a code
+    # such as 'DAKE-TEST-A' keeps its one-letter tail.
+    def _digitless_code(token: str) -> bool:
+        if not token or not token.isascii() or re.search(r"\d", token):
+            return False
+        parts = token.split("-")
+        if token.lower() in _DIGITLESS_PROSE:
+            return False
+        return (
+            len(parts) >= 2
+            and all(part and part[:1].isupper() for part in parts)
+            and not all(len(part) == 1 for part in parts)
+        )
+
+    # Blank extension-ful filenames before the digit-less scan; preserve
+    # string length so match offsets stay comparable with raw_items.
+    scanner_text = _FILENAME_RE.sub(
+        lambda match: " " * len(match.group(0)), cleaned)
+
+    digitless_matches = [
+        (match.start(), match.group(0))
+        for match in re.finditer(
+            r"(?<![A-Za-z0-9_-])[A-Za-z]+(?:-[A-Za-z]+)+(?![A-Za-z0-9_-])",
+            scanner_text)
+        if _digitless_code(match.group(0))
+    ]
+
+    def _text_position(item: str, fallback: int) -> int:
+        pos = cleaned.find(item)
+        if pos < 0:
+            pos = cleaned.lower().find(item.lower())
+        return pos if pos >= 0 else len(cleaned) + fallback
+
+    # Emit digit-bearing and digit-less candidates together in text order.
+    ordered = [
+        (_text_position(str(item).strip(), index), index, str(item).strip())
+        for index, item in enumerate(raw_items)
+    ]
+    offset = len(ordered)
+    ordered.extend(
+        (pos, offset + index, item)
+        for index, (pos, item) in enumerate(digitless_matches)
+    )
+    ordered.sort(key=lambda entry: (entry[0], entry[1]))
+
     out: List[str] = []
     seen = set()
-    for item in raw_items:
+    for _pos, _order, item in ordered:
         token = str(item).strip()
         if len(token) > 18 or (
                 " " in token and not re.search(r"\d", token)):
             continue
         m = re.search(r"\d+", token)
         if not m:
-            continue  # item codes carry a digit
+            if not _digitless_code(token):
+                continue
+            key = token.lower()
+            if key and key not in seen:
+                seen.add(key)
+                out.append(token)
+            continue
         core = m.group(0)
         prefixed = _prefixed(token)
         mixed_alnum = bool(re.search(r"[A-Za-z]", token))
