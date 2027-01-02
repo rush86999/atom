@@ -1066,19 +1066,6 @@ def select_named_dataset(
                 f"Reason: {row_scope_error}"
             ),
         }
-    _scope_from_cells = False
-    if requested_cells and not row_scope and SHEET_ROW_COL in df.columns:
-        cell_rows = sorted({
-            int(match.group(1))
-            for token in requested_cells
-            for match in (
-                re.fullmatch(r"[A-Za-z]{1,3}(\d{1,7})", str(token or "")),
-            )
-            if match
-        })
-        if cell_rows:
-            row_scope = [(row, row) for row in cell_rows]
-            _scope_from_cells = True
     execution_df = df
     if row_scope and SHEET_ROW_COL in df.columns:
         execution_df = _apply_sheet_row_scope(df, row_scope)
@@ -1099,21 +1086,6 @@ def select_named_dataset(
             "clarification": candidates,
             "block": "\n".join(lines),
         }
-    result = select_rows(
-        execution_df, resolved["columns"], resolved["predicate"],
-        max_rows=max_rows, source_row_count=source_row_count)
-    if result.get("status") == "no_rows" and _scope_from_cells:
-        result = {
-            "status": "complete",
-            "operation": "table_select",
-            "columns": list(resolved["columns"]),
-            "predicate": resolved["predicate"],
-            "rows": [],
-            "selected_count": 0,
-            "source_row_count": source_row_count,
-            "not_selected_count": source_row_count,
-            "sql": None,
-        }
     source = {
         "file_name": entry.get("file_name") or file_name,
         "sheet": entry.get("entity_name"),
@@ -1124,6 +1096,35 @@ def select_named_dataset(
         "source_modified_at": entry.get("source_modified_at"),
         "source": entry.get("source"),
     }
+    # The user named cells, not rows: resolve them against the bound copy
+    # (cached value, recorded formula text, one revision) and select nothing,
+    # so the sheet is never scanned and the row cap cannot trip. An explicit
+    # "row N" expression or a predicate keeps the row selection below and
+    # appends the cells.
+    if requested_cells and not row_scope and resolved["predicate"] is None:
+        evidence = _render_requested_cells(
+            df, columns, entry.get("parquet_path"), requested_cells, source)
+        return {
+            "status": "complete",
+            "operation": "table_select",
+            "columns": list(resolved["columns"]),
+            "predicate": None,
+            "rows": [],
+            "selected_count": 0,
+            "source_row_count": source_row_count,
+            "not_selected_count": source_row_count,
+            "sql": None,
+            "source": source,
+            "requested_cells": list(requested_cells),
+            "answer": evidence,
+            "block": (
+                "LIVE TOOL RESULTS (datasets.select — deterministic):\n"
+                + evidence
+            ),
+        }
+    result = select_rows(
+        execution_df, resolved["columns"], resolved["predicate"],
+        max_rows=max_rows, source_row_count=source_row_count)
     if result.get("status") in {"error", "no_rows"}:
         block = (
             "LIVE TOOL RESULTS (datasets.select — deterministic):\n"
