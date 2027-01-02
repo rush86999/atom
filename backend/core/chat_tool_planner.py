@@ -7211,13 +7211,26 @@ def _named_file_targets(
             return False
         return True
 
+    try:
+        from core.table_selection import has_explicit_cell_read
+
+        _cell_read_turn = any(
+            has_explicit_cell_read(text)
+            for text in (
+                str(query or ""),
+                _current_message_text(context) or "",
+            )
+            if text
+        )
+    except Exception:  # noqa: BLE001 — classifier is additive
+        _cell_read_turn = False
     explicit = (context or {}).get("requested_targets")
     if isinstance(explicit, str):
         explicit = [explicit]
     values: List[str] = []
     if isinstance(explicit, (list, tuple, set)):
         values.extend(str(value).strip() for value in explicit if str(value).strip())
-    if not values:
+    if not values and not _cell_read_turn:
         try:
             from core.workbook_read_artifact import extract_targets
 
@@ -7354,7 +7367,7 @@ def _named_file_targets(
             return out
 
         values = _filter_target_values(values)
-    if not values:
+    if not values and not _cell_read_turn:
         try:
             texts = [str(query or "")]
             current = _current_message_text(context)
@@ -8462,6 +8475,13 @@ async def _datasets_named_file_block(
         return None
     msg_text = _current_message_text(context) or ""
     lookup_text = " ".join(value for value in (query, msg_text) if value)
+    _explicit_cell_read_turn = False
+    try:
+        from core.table_selection import has_explicit_cell_read
+
+        _explicit_cell_read_turn = has_explicit_cell_read(lookup_text)
+    except Exception:  # noqa: BLE001 — classifier is additive
+        _explicit_cell_read_turn = False
     mentions = detect_file_mentions(lookup_text)
     if not mentions:
         # ANAPHORIC RESOLUTION (2026-09-29 row-338 incident): "find this
@@ -8475,8 +8495,88 @@ async def _datasets_named_file_block(
                      or "").strip()
         if pinned:
             mentions = [pinned]
-    if not mentions:
+    if not mentions and not _explicit_cell_read_turn:
         return None
+    if not mentions:
+        # Explicit cell read with no named file: resolve against the bound
+        # workspace catalog. The row reader selects a unique sheet or asks
+        # for clarification when several candidates could satisfy the read.
+        _cell_entries = await asyncio.to_thread(
+            find_entries_sync, "", user_id,
+            (context or {}).get("workspace_id"), 500)
+        from core.table_selection import select_named_dataset
+        try:
+            sel = await asyncio.to_thread(
+                select_named_dataset, _cell_entries or [], lookup_text)
+        except Exception as _sel_err:  # noqa: BLE001 — named, never silent
+            logger.warning("cell-read selection failed: %r", _sel_err)
+            sel = {
+                "status": "error",
+                "reason": "selection_failed",
+                "block": (
+                    "LIVE TOOL RESULTS (datasets.select — deterministic): "
+                    "the cell-read lane failed; no cells were read."
+                ),
+            }
+        if plan is not None:
+            _cell_meta = getattr(plan, "_result_meta", None)
+            if not isinstance(_cell_meta, dict):
+                _cell_meta = {}
+                plan._result_meta = _cell_meta
+            _cell_source = sel.get("source") or {
+                "file_name": None,
+                "sheet": sel.get("sheet"),
+                "content_hash": None,
+            }
+            _cell_record = {
+                "operation": "table_select",
+                "status": sel.get("status"),
+                "columns": sel.get("columns") or [],
+                "predicate": sel.get("predicate"),
+                "rows": sel.get("rows") or [],
+                "selected_count": sel.get("selected_count", 0),
+                "not_selected_count": sel.get("not_selected_count"),
+                "source": _cell_source,
+                "sql": sel.get("sql"),
+                **(
+                    {"requested_cells": list(sel.get("requested_cells"))}
+                    if sel.get("requested_cells") else {}
+                ),
+            }
+            _cell_complete = sel.get("status") == "complete"
+            _cell_meta["table_selection"] = _cell_record
+            _cell_meta["storage_read"] = {
+                "service": "datasets",
+                "file_id": None,
+                "resource_id": None,
+                "file_name": _cell_source.get("file_name"),
+                "source": _cell_source.get("source"),
+                "content_hash": _cell_source.get("content_hash"),
+                "content_hash_algorithm": "sha1",
+                "ingested_at": _cell_source.get("ingested_at"),
+                "source_modified_at": _cell_source.get("source_modified_at"),
+                "identity_verified": bool(
+                    _cell_source.get("file_name")
+                    and _cell_source.get("content_hash")),
+                "completed": bool(_cell_complete),
+                "coverage_complete": bool(_cell_complete),
+                "coverage_limits": {},
+                "rendered_answer": sel.get("answer") or "",
+                "table_selection": _cell_record,
+                "datasets_search": {
+                    "executed": sel.get("status") not in
+                    {"error", "clarification_required"},
+                    "match_count": sel.get("selected_count", 0),
+                    "coverage_complete": bool(_cell_complete),
+                    "selection": True,
+                },
+                "note": (
+                    "deterministic table selection"
+                    if _cell_complete
+                    else "selection did not complete"
+                ),
+            }
+        return _with_grounding(str(sel.get("block") or ""))
     # FILE TYPE / CAPABILITY PRECEDENCE (2026-10-25): the dataset catalog
     # is a workbook reader. An explicit document extension is not a
     # workbook, even when the words look tabular ("price list.txt").
@@ -8850,7 +8950,9 @@ async def _datasets_named_file_block(
     # for rows matching this condition" is a selection, not an item lookup.
     # The operation is resolved before item extraction and rendered from the
     # validated frame; no quantity/price/currency roles are required.
-    _selection_operation = _turn_operation == "table_select"
+    _selection_operation = (
+        _turn_operation == "table_select" or _explicit_cell_read_turn
+    )
     if not _selection_operation:
         try:
             from core.table_selection import (
@@ -8904,6 +9006,10 @@ async def _datasets_named_file_block(
                 "not_selected_count": sel.get("not_selected_count"),
                 "source": _sel_source,
                 "sql": sel.get("sql"),
+                **(
+                    {"requested_cells": list(sel.get("requested_cells"))}
+                    if sel.get("requested_cells") else {}
+                ),
             }
             _sel_complete = sel.get("status") == "complete"
             _sel_meta["table_selection"] = _sel_record

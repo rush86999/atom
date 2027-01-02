@@ -391,6 +391,122 @@ def _strip_row_references(message: str) -> str:
     return _ROW_EXPRESSION_RE.sub(" ", str(message or ""))
 
 
+# EXPLICIT CELL-READ RELATION (2027-01-02): an A1 token is a coordinate only
+# when a LOCAL cue governs it ("cells H202, M202", "cell B4", "value of R202",
+# "formula in R202"). A whole-text switch is too coarse: "value of SKU AD16"
+# still names a product (SKU intervenes), and "Quote H202 and show the cell it
+# is in" keeps H202 because no A1 follows the cue.
+_A1_CELL_PATTERN = r"[A-Za-z]{1,3}\d{1,7}"
+_A1_CELL_FULL_RE = re.compile(rf"^{_A1_CELL_PATTERN}$")
+_A1_CELL_TOKEN_RE = re.compile(
+    rf"({_A1_CELL_PATTERN})(?![A-Za-z0-9])")
+_CELL_READ_CUE_RE = re.compile(
+    r"\b(cells?|value\s+of|formula\s+in)\b", re.IGNORECASE)
+_CELL_READ_LEAD_RE = re.compile(
+    r"\s+(?:the\s+)?(?:cell\s+)?", re.IGNORECASE)
+_CELL_READ_PRONOUN_RE = re.compile(
+    r"\b(?:it|that|this)\b", re.IGNORECASE)
+_CELL_READ_SENTENCE_BOUNDARY_RE = re.compile(
+    r"[.!?](?=\s|$)|\n+")
+_A1_CELL_BACKREF_RE = re.compile(
+    rf"(?<![A-Za-z0-9])({_A1_CELL_PATTERN})(?![A-Za-z0-9])")
+_CELL_READ_LIST_CONNECTOR_RE = re.compile(
+    r"(?:\s*,\s*(?:(?:and|or)\s+|&\s*)?|\s*&\s*|"
+    r"\s+(?:and|or)\s+|\s*:\s*)",
+    re.IGNORECASE,
+)
+
+
+def _explicit_cell_read_spans(
+    text: Any,
+) -> List[Tuple[int, int, str]]:
+    """A1 tokens governed by an explicit cell-read cue in this text."""
+    source = str(text or "")
+    found: List[Tuple[int, int, str]] = []
+    for cue in _CELL_READ_CUE_RE.finditer(source):
+        cue_word = re.sub(r"\s+", " ", cue.group(1).lower())
+        lead = _CELL_READ_LEAD_RE.match(source, cue.end())
+        if not lead:
+            continue
+        pos = lead.end()
+        first = _A1_CELL_TOKEN_RE.match(source, pos)
+        if first:
+            found.append((first.start(1), first.end(1), first.group(1)))
+            pos = first.end()
+        elif (cue_word in {"value of", "formula in"}
+                and _CELL_READ_PRONOUN_RE.match(source, pos)):
+            # PRONOUN BACK-REFERENCE: "value of it/that/this" and
+            # "formula in it/that/this" govern the nearest preceding A1 token
+            # in the SAME sentence. The bare cell(s) cue stays strictly
+            # forward-looking ("show the cell it is in" keeps H202).
+            sentence_start = 0
+            for boundary in _CELL_READ_SENTENCE_BOUNDARY_RE.finditer(
+                    source, 0, cue.start()):
+                sentence_start = boundary.end()
+            preceding = list(_A1_CELL_BACKREF_RE.finditer(
+                source, sentence_start, cue.start()))
+            if not preceding:
+                continue
+            prev = preceding[-1]
+            found.append((prev.start(1), prev.end(1), prev.group(1)))
+            pos = prev.end()
+        else:
+            continue
+        if cue_word not in {"cell", "cells"}:
+            continue
+        # A cells/cell cue governs a coordinated list or A1:B2 range.
+        while True:
+            connector = _CELL_READ_LIST_CONNECTOR_RE.match(source, pos)
+            if not connector:
+                break
+            nxt = _A1_CELL_TOKEN_RE.match(source, connector.end())
+            if not nxt:
+                break
+            found.append((nxt.start(1), nxt.end(1), nxt.group(1)))
+            pos = nxt.end()
+    unique: Dict[Tuple[int, int], str] = {}
+    for start, end, token in found:
+        unique[(start, end)] = token
+    ordered = sorted(unique.items(), key=lambda item: item[0][0])
+    return [(start, end, token) for (start, end), token in ordered]
+
+
+def explicit_cell_read_tokens(text: Any) -> List[str]:
+    """The A1 coordinates read as cells by an explicit cue, in ask order."""
+    out: List[str] = []
+    seen: set[str] = set()
+    for _, _, token in _explicit_cell_read_spans(text):
+        label = token.upper()
+        if label not in seen:
+            seen.add(label)
+            out.append(label)
+    return out
+
+
+def has_explicit_cell_read(text: Any) -> bool:
+    """Whether this text explicitly reads at least one A1 token as a cell."""
+    return bool(_explicit_cell_read_spans(text))
+
+
+def strip_explicit_cell_references(text: Any) -> str:
+    """Blank governed A1 addresses and row refs; leave every other code."""
+    raw = str(text or "")
+    if not _explicit_cell_read_spans(raw):
+        return raw
+    stripped = _strip_row_references(raw)
+    spans = _explicit_cell_read_spans(stripped)
+    if not spans:
+        return stripped
+    parts: List[str] = []
+    last = 0
+    for start, end, _ in spans:
+        parts.append(stripped[last:start])
+        parts.append(" ")
+        last = end
+    parts.append(stripped[last:])
+    return "".join(parts)
+
+
 def _unsupported_row_scope_reason(message: str) -> Optional[str]:
     text = str(message or "")
     if _ROW_EXCLUSION_RE.search(text):
@@ -829,6 +945,90 @@ def _choose_entry(
     return scored[0][1], None
 
 
+def _column_letter_index(letters: str) -> int:
+    index = 0
+    for char in str(letters or "").upper():
+        index = index * 26 + (ord(char) - ord("A") + 1)
+    return index - 1
+
+
+def _load_formula_sidecar(parquet_path: Any) -> Dict[str, str]:
+    """Formula TEXT recorded beside the materialized copy, keyed by A1 cell."""
+    import json
+    from pathlib import Path
+
+    if not parquet_path:
+        return {}
+    try:
+        raw = Path(str(parquet_path) + ".formulas.json").read_text(
+            encoding="utf-8")
+        data = json.loads(raw)
+    except Exception:  # noqa: BLE001 — a missing sidecar means no formula text
+        return {}
+    formulas = data.get("formulas") if isinstance(data, dict) else None
+    if not isinstance(formulas, dict):
+        return {}
+    out: Dict[str, str] = {}
+    for key, value in formulas.items():
+        text = str(value or "").strip()
+        if text:
+            out[str(key or "").strip().upper()] = text
+    return out
+
+
+def _render_requested_cells(
+    df: Any, columns: Sequence[str], parquet_path: Any,
+    tokens: Sequence[str], source: Dict[str, Any],
+) -> str:
+    """Render requested A1 cells from the bound copy (values + formula text)."""
+    import pandas as pd
+
+    if not tokens:
+        return ""
+    formulas = _load_formula_sidecar(parquet_path)
+    records: Dict[int, Dict[str, Any]] = {}
+    if SHEET_ROW_COL in df.columns:
+        for record in df.to_dict(orient="records"):
+            try:
+                records[int(record.get(SHEET_ROW_COL))] = record
+            except (TypeError, ValueError):
+                continue
+    lines = [
+        f"Requested cells in `{source.get('sheet') or ''}` of "
+        f"`{source.get('file_name') or ''}` "
+        f"(content_hash `{source.get('content_hash') or '?'}`):"
+    ]
+    for token in tokens:
+        match = re.fullmatch(r"([A-Za-z]{1,3})(\d{1,7})", str(token or ""))
+        if not match:
+            continue
+        label = str(token).upper()
+        column_index = _column_letter_index(match.group(1))
+        row_number = int(match.group(2))
+        column = (
+            columns[column_index]
+            if 0 <= column_index < len(columns) else None
+        )
+        record = records.get(row_number)
+        if record is None or column is None:
+            value_text = "(not in bound copy)"
+        else:
+            value = record.get(column)
+            try:
+                if value is not None and bool(pd.isna(value)):
+                    value = None
+            except Exception:  # noqa: BLE001 — scalar check is best effort
+                pass
+            value_text = _display(value) if value is not None else "(blank)"
+        formula = formulas.get(label)
+        if formula:
+            suffix = f" (formula: {formula})"
+        else:
+            suffix = " (no formula recorded)"
+        lines.append(f"- {label} = {value_text}{suffix}")
+    return "\n".join(lines)
+
+
 def select_named_dataset(
     entries: Sequence[Dict[str, Any]], query: str,
     *, file_name: Optional[str] = None, max_rows: int = MAX_SELECT_ROWS,
@@ -843,6 +1043,7 @@ def select_named_dataset(
     df = pd.read_parquet(entry["parquet_path"])
     source_row_count = len(df)
     columns = [str(c) for c in df.columns if str(c) != SHEET_ROW_COL]
+    requested_cells = explicit_cell_read_tokens(query)
     unsupported = _unsupported_row_scope_reason(query)
     if unsupported:
         return {
@@ -885,9 +1086,6 @@ def select_named_dataset(
             "clarification": candidates,
             "block": "\n".join(lines),
         }
-    result = select_rows(
-        execution_df, resolved["columns"], resolved["predicate"],
-        max_rows=max_rows, source_row_count=source_row_count)
     source = {
         "file_name": entry.get("file_name") or file_name,
         "sheet": entry.get("entity_name"),
@@ -898,6 +1096,35 @@ def select_named_dataset(
         "source_modified_at": entry.get("source_modified_at"),
         "source": entry.get("source"),
     }
+    # The user named cells, not rows: resolve them against the bound copy
+    # (cached value, recorded formula text, one revision) and select nothing,
+    # so the sheet is never scanned and the row cap cannot trip. An explicit
+    # "row N" expression or a predicate keeps the row selection below and
+    # appends the cells.
+    if requested_cells and not row_scope and resolved["predicate"] is None:
+        evidence = _render_requested_cells(
+            df, columns, entry.get("parquet_path"), requested_cells, source)
+        return {
+            "status": "complete",
+            "operation": "table_select",
+            "columns": list(resolved["columns"]),
+            "predicate": None,
+            "rows": [],
+            "selected_count": 0,
+            "source_row_count": source_row_count,
+            "not_selected_count": source_row_count,
+            "sql": None,
+            "source": source,
+            "requested_cells": list(requested_cells),
+            "answer": evidence,
+            "block": (
+                "LIVE TOOL RESULTS (datasets.select — deterministic):\n"
+                + evidence
+            ),
+        }
+    result = select_rows(
+        execution_df, resolved["columns"], resolved["predicate"],
+        max_rows=max_rows, source_row_count=source_row_count)
     if result.get("status") in {"error", "no_rows"}:
         block = (
             "LIVE TOOL RESULTS (datasets.select — deterministic):\n"
@@ -909,6 +1136,14 @@ def select_named_dataset(
     result["source"] = source
     result["block"] = render_selection_block(result, source)
     result["answer"] = render_selection(result, source)
+    if requested_cells:
+        evidence = _render_requested_cells(
+            df, columns, entry.get("parquet_path"),
+            requested_cells, source)
+        result["requested_cells"] = list(requested_cells)
+        if evidence:
+            result["block"] = result["block"] + "\n\n" + evidence
+            result["answer"] = result["answer"] + "\n\n" + evidence
     return result
 
 
