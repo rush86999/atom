@@ -278,8 +278,12 @@ def resolve_selection(
         # output only when the user did not ask for it.
         pass
     if predicate is None and df is not None:
-        candidates = _cell_value_candidates(df, physical, message)
-        preferred = _preferred_candidates(candidates, message)
+        # Row-reference tokens are not predicate evidence: "row 202" must
+        # never infer Price=202/Weight=202. Bare A1-style cell tokens (H202,
+        # AX202) and explicit comparisons (Price = 202) are left untouched.
+        inference_message = _strip_row_references(message)
+        candidates = _cell_value_candidates(df, physical, inference_message)
+        preferred = _preferred_candidates(candidates, inference_message)
         # Drop candidates whose value is just a column name in the ask.
         named = {normalize(c) for c in chosen}
         preferred = [
@@ -324,6 +328,228 @@ def resolve_selection(
             "reason": "", "candidates": []}
 
 
+_ROW_REF_NUMBER_TOKEN = r"(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+"
+_ROW_REF_NUMBER = rf"{_ROW_REF_NUMBER_TOKEN}(?!\d)"
+_ROW_RANGE_CONNECTOR_PATTERN = (
+    r"(?:[-–—/:]|\bto\b|\bthrough\b|\bthru\b|\buntil\b)"
+)
+_ROW_LIST_CONNECTOR_PATTERN = (
+    r"(?:,\s*(?:(?:and|or)\s+|&\s*)?|\band\b|\bor\b|&)"
+)
+_ROW_CONNECTOR = (
+    rf"(?:{_ROW_RANGE_CONNECTOR_PATTERN}|{_ROW_LIST_CONNECTOR_PATTERN})"
+)
+_ROW_CONTINUATION_PATTERN = (
+    rf"\s*{_ROW_CONNECTOR}\s*(?:rows?\s+)?{_ROW_REF_NUMBER}"
+)
+_ROW_NUMBER_REF_RE = re.compile(
+    rf"(?<![A-Za-z0-9])rows?\s+{_ROW_REF_NUMBER}",
+    re.IGNORECASE,
+)
+_ROW_EXPRESSION_RE = re.compile(
+    rf"(?<![A-Za-z0-9])rows?\s+{_ROW_REF_NUMBER}"
+    rf"(?:{_ROW_CONTINUATION_PATTERN})*",
+    re.IGNORECASE,
+)
+_SINGLE_ROW_REF_RE = re.compile(
+    r"row\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?(\d+)\b",
+    re.IGNORECASE,
+)
+_ROW_EXCLUSION_RE = re.compile(
+    r"\b(?:except(?:\s+for)?|excluding|exclude(?:d)?|other\s+than|"
+    r"but\s+not|not\s+including|apart\s+from|besides)\b"
+    r"[^.;\n]{0,80}?\brows?\s+"
+    r"(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
+    r"|\brows?\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
+    r"[^.;\n]{0,40}?\b(?:excluded?|left\s+out|not\s+included)\b",
+    re.IGNORECASE,
+)
+_OPEN_ENDED_ROW_TAIL = (
+    r"\brows?\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
+    r"\s*(?:(?:to|through|thru|until)\s+(?:the\s+)?"
+    r"(?:end|last|bottom|final)(?:\s+row)?\b"
+    r"|onwards?\b|and\s+(?:after|following|beyond)\b)"
+)
+_OPEN_ENDED_ROW_RE = re.compile(
+    rf"(?:{_OPEN_ENDED_ROW_TAIL}"
+    r"|\b(?:after|before|above|below|past|beyond|up\s+to|until)\s+"
+    r"rows?\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
+    r"|\bfrom\s+rows?\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
+    rf"(?!{_ROW_CONTINUATION_PATTERN}))",
+    re.IGNORECASE,
+)
+
+
+def _strip_row_references(message: str) -> str:
+    """Remove explicit row-reference expressions for value inference.
+
+    Whole row expressions, including range/list endpoints (``rows 20 to 30``,
+    ``row 3, 4``), are removed so their numbers cannot become value filters.
+    Bare A1-style tokens (H202, AX202), explicit comparisons (Price = 202) and
+    separate value conditions stay in the inference text.
+    """
+    return _ROW_EXPRESSION_RE.sub(" ", str(message or ""))
+
+
+def _unsupported_row_scope_reason(message: str) -> Optional[str]:
+    text = str(message or "")
+    if _ROW_EXCLUSION_RE.search(text):
+        return "unsupported_row_exclusion"
+    if _OPEN_ENDED_ROW_RE.search(text):
+        return "unsupported_open_ended_range"
+    return None
+
+
+_ROW_RANGE_CONNECTORS = {"-", "–", "—", ":", "to", "through", "thru", "until"}
+_ROW_LIST_CONNECTORS = {",", "and", "or", "&"}
+_ROW_OXFORD_LIST_CONNECTOR_RE = re.compile(
+    r"^,\s*(?:(?:and|or)\b|&)?$", re.IGNORECASE,
+)
+_ROW_EXPRESSION_WORD_RE = re.compile(r"rows?\s+", re.IGNORECASE)
+_ROW_EXPRESSION_NUMBER_RE = re.compile(
+    rf"(?P<number>{_ROW_REF_NUMBER})", re.IGNORECASE,
+)
+_ROW_EXPRESSION_CONNECTOR_RE = re.compile(
+    _ROW_CONNECTOR, re.IGNORECASE,
+)
+_ROW_EXPRESSION_CONTINUATION_RE = re.compile(
+    _ROW_CONTINUATION_PATTERN, re.IGNORECASE,
+)
+_ROW_NUMERIC_CONTINUATION_RE = re.compile(
+    rf"\s*{_ROW_CONNECTOR}\s*(?:rows?\s+)?{_ROW_REF_NUMBER_TOKEN}",
+    re.IGNORECASE,
+)
+_ROW_TRUNCATED_NUMBER_RE = re.compile(r"^(?:[A-Za-z0-9_]|\.\d)")
+
+
+def _row_connector_kind(connector: str) -> Optional[str]:
+    token = str(connector or "").strip().lower()
+    if token in _ROW_RANGE_CONNECTORS:
+        return "range"
+    if token in _ROW_LIST_CONNECTORS:
+        return "list"
+    if _ROW_OXFORD_LIST_CONNECTOR_RE.fullmatch(token):
+        return "list"
+    return None
+
+
+def _parse_row_scope_expression(
+    expression: str,
+) -> Optional[List[Tuple[int, int]]]:
+    """Parse one row reference expression into inclusive row intervals.
+
+    Pure lists are exact row identities; two endpoints joined by a range
+    connector are an inclusive range. Mixing range and list connectors, or
+    chaining more than one range endpoint, is ambiguous and rejected.
+    """
+    body = re.sub(
+        r"^\s*rows?\s+", "", str(expression or ""), count=1, flags=re.IGNORECASE,
+    )
+    numbers: List[int] = []
+    connectors: List[str] = []
+    pos = 0
+    expect_number = True
+    while True:
+        while pos < len(body) and body[pos].isspace():
+            pos += 1
+        if pos >= len(body):
+            break
+        if expect_number:
+            word = _ROW_EXPRESSION_WORD_RE.match(body, pos)
+            if word:
+                pos = word.end()
+            match = _ROW_EXPRESSION_NUMBER_RE.match(body, pos)
+            if not match:
+                return None
+            digits = re.search(r"\d+", match.group("number")).group(0)
+            numbers.append(int(digits))
+            pos = match.end()
+            expect_number = False
+        else:
+            match = _ROW_EXPRESSION_CONNECTOR_RE.match(body, pos)
+            if not match:
+                return None
+            kind = _row_connector_kind(match.group(0))
+            if kind is None:
+                return None
+            connectors.append(kind)
+            pos = match.end()
+            expect_number = True
+    if not numbers or expect_number or len(connectors) != len(numbers) - 1:
+        return None
+    if len(numbers) == 1:
+        return [(numbers[0], numbers[0])]
+    if len(numbers) == 2 and connectors[0] == "range":
+        start, end = numbers
+        if start > end:
+            return None
+        return [(start, end)]
+    if all(connector == "list" for connector in connectors):
+        return [(number, number) for number in numbers]
+    return None
+
+
+def _explicit_sheet_row_scope(
+    message: str,
+) -> Tuple[Optional[List[Tuple[int, int]]], Optional[str]]:
+    """Return explicit original sheet-row intervals named by the ask, if any.
+
+    Literal row references, inclusive ranges and exact lists bind execution to
+    the authoritative ``__sheet_row`` column. Bare A1-looking tokens (AX202,
+    H202) are values/cells, not row selectors. Unsupported exclusions and
+    open-ended ranges are handled as clarifications before this helper is used.
+    """
+    text = str(message or "")
+    if _unsupported_row_scope_reason(text) is not None:
+        return None, None
+    matches = list(_ROW_EXPRESSION_RE.finditer(text))
+    if not matches:
+        return None, None
+    scope: List[Tuple[int, int]] = []
+    for match in matches:
+        parsed = _parse_row_scope_expression(match.group(0))
+        if parsed is None:
+            return None, "ambiguous_row_scope"
+        tail = text[match.end():]
+        if (
+            _ROW_EXPRESSION_CONTINUATION_RE.match(tail)
+            or _ROW_NUMERIC_CONTINUATION_RE.match(tail)
+            or _ROW_TRUNCATED_NUMBER_RE.match(tail)
+        ):
+            return None, "ambiguous_row_scope"
+        scope.extend(parsed)
+    return scope, None
+
+
+def _apply_sheet_row_scope(df: Any, scope: Sequence[Tuple[int, int]]) -> Any:
+    column = df[SHEET_ROW_COL]
+    mask = None
+    for start, end in scope:
+        part = column == start if start == end else column.between(
+            start, end, inclusive="both")
+        mask = part if mask is None else (mask | part)
+    return df[mask] if mask is not None else df
+
+
+def _explicit_single_sheet_row(message: str) -> Optional[int]:
+    """Return the one explicit original sheet row named by the ask, if any.
+
+    A repeated reference to the same row is still that one row. Ranges and
+    multiple distinct rows are handled by ``_explicit_sheet_row_scope``.
+    """
+    scope, error = _explicit_sheet_row_scope(message)
+    if error is not None or not scope:
+        return None
+    rows = set()
+    for start, end in scope:
+        if end != start:
+            return None
+        rows.add(start)
+    if len(rows) != 1:
+        return None
+    return next(iter(rows))
+
+
 def _quote_ident(name: str) -> str:
     return '"' + str(name).replace('"', '""') + '"'
 
@@ -352,10 +578,12 @@ def _select_sql(
 def select_rows(
     df: Any, columns: Sequence[str], predicate: Optional[Dict[str, Any]],
     *, max_rows: int = MAX_SELECT_ROWS,
+    source_row_count: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Execute a read-only selection and read values from the bound frame."""
     import duckdb
 
+    total_source_rows = len(df) if source_row_count is None else source_row_count
     unknown = [c for c in columns if c not in df.columns]
     if unknown:
         return {"status": "error", "reason": "unknown_columns",
@@ -429,8 +657,8 @@ def select_rows(
         "predicate": predicate,
         "rows": rows,
         "selected_count": len(rows),
-        "source_row_count": len(df),
-        "not_selected_count": max(len(df) - len(rows), 0),
+        "source_row_count": total_source_rows,
+        "not_selected_count": max(total_source_rows - len(rows), 0),
         "sql": sql,
     }
 
@@ -613,7 +841,36 @@ def select_named_dataset(
     import pandas as pd
 
     df = pd.read_parquet(entry["parquet_path"])
+    source_row_count = len(df)
     columns = [str(c) for c in df.columns if str(c) != SHEET_ROW_COL]
+    unsupported = _unsupported_row_scope_reason(query)
+    if unsupported:
+        return {
+            "status": "clarification_required",
+            "reason": unsupported,
+            "clarification": [],
+            "block": (
+                "SELECTION NEEDS A CLARIFICATION\n"
+                f"Reason: {unsupported}"
+            ),
+        }
+    row_scope, row_scope_error = _explicit_sheet_row_scope(query)
+    if row_scope_error:
+        return {
+            "status": "clarification_required",
+            "reason": row_scope_error,
+            "clarification": [],
+            "block": (
+                "SELECTION NEEDS A CLARIFICATION\n"
+                f"Reason: {row_scope_error}"
+            ),
+        }
+    execution_df = df
+    if row_scope and SHEET_ROW_COL in df.columns:
+        execution_df = _apply_sheet_row_scope(df, row_scope)
+    # Resolve genuine value predicates against the original bound frame
+    # (row-reference tokens are stripped only for value inference), then
+    # apply the explicit original-row scope to execution.
     resolved = resolve_selection(columns, query, df=df)
     if not resolved.get("ok"):
         candidates = resolved.get("candidates") or []
@@ -629,13 +886,14 @@ def select_named_dataset(
             "block": "\n".join(lines),
         }
     result = select_rows(
-        df, resolved["columns"], resolved["predicate"], max_rows=max_rows)
+        execution_df, resolved["columns"], resolved["predicate"],
+        max_rows=max_rows, source_row_count=source_row_count)
     source = {
         "file_name": entry.get("file_name") or file_name,
         "sheet": entry.get("entity_name"),
         "content_hash": entry.get("content_hash"),
         "resource_id": entry.get("content_hash"),
-        "source_row_count": len(df),
+        "source_row_count": source_row_count,
         "ingested_at": entry.get("ingested_at"),
         "source_modified_at": entry.get("source_modified_at"),
         "source": entry.get("source"),
