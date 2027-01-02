@@ -376,7 +376,9 @@ export async function listAssignmentSources(
 }
 
 export async function listAssignmentAgents(): Promise<AssignmentAgent[]> {
-  const { data } = await apiClient.get("/api/agents/");
+  const { data } = await apiClient.get("/api/agents/", {
+    params: { assignable_only: true },
+  });
   const rows = Array.isArray(data) ? data : data?.data || [];
   return rows.map((row: Record<string, unknown>) => ({
     id: String(row.id || ""),

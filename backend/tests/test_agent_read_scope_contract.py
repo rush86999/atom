@@ -373,3 +373,45 @@ def test_unavailable_history_store_is_not_a_successful_empty_list(world):
     assert payload.get("success") is False
     assert payload["error"]["code"] == "AGENT_HISTORY_UNAVAILABLE"
     assert "Traceback" not in response.text
+
+
+def test_assignable_roster_filter_keeps_system_agents_visible_by_default(world):
+    with world.Session() as db:
+        db.add_all([
+            AgentRegistry(
+                id="system-atom", name="Atom", description="system",
+                category="operations", module_path="agents.atom",
+                class_name="Atom", status="student", capabilities=[],
+                tenant_id=None, workspace_id=None, configuration={},
+                enabled=True),
+            AgentRegistry(
+                id="system-demo", name="Demo Assistant", description="system",
+                category="operations", module_path="agents.demo",
+                class_name="DemoAssistant", status="student", capabilities=[],
+                tenant_id="default", workspace_id="default", configuration={},
+                enabled=True),
+        ])
+        db.commit()
+
+    member = world.client(world.actors["member-1"])
+    default_listing = member.get("/api/agents/")
+    assert default_listing.status_code == 200, default_listing.text
+    default_ids = {row["id"] for row in default_listing.json()["data"]}
+    assert {"a1", "a-shared", "system-atom", "system-demo"} <= default_ids
+    assert "a2" not in default_ids
+    assert "a3" not in default_ids
+
+    filtered = member.get("/api/agents/", params={"assignable_only": "true"})
+    assert filtered.status_code == 200, filtered.text
+    assert {row["id"] for row in filtered.json()["data"]} == {"a1"}
+
+    peer_filtered = world.client(world.actors["member-2"]).get(
+        "/api/agents/", params={"assignable_only": "true"})
+    assert peer_filtered.status_code == 200, peer_filtered.text
+    assert {row["id"] for row in peer_filtered.json()["data"]} == {"a2"}
+
+    personal_filtered = world.client(world.actors["personal-1"]).get(
+        "/api/agents/", params={"assignable_only": "true"})
+    assert personal_filtered.status_code == 200, personal_filtered.text
+    personal_ids = {row["id"] for row in personal_filtered.json()["data"]}
+    assert personal_ids == {"a-shared", "system-demo"}
