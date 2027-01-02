@@ -709,3 +709,538 @@ def test_recall_refuses_distinct_task_category_or_unit_with_source_and_polite_wo
     assert "C2" not in result["message"]
     assert "0.6" not in result["message"]
     assert "CAD" not in result["message"]
+
+
+def _second_approved_review(
+        route_env, tmp_path, monkeypatch, agent_id, *, filename,
+        sheet_title="Shipping Rates"):
+    from openpyxl import Workbook
+
+    from core.assignment_planner import _source_step
+    from core.assignment_resources import resolve_assignment_source
+    from tests.test_assignment_routes import _run, new_assignment
+
+    async def ignore_learning(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(
+        "core.goals.goal_run_learning.record_run_outcome", ignore_learning)
+    db = route_env["db"]
+    lead = route_env["users"]["lead"]
+    folder = tmp_path / filename.replace(".", "_")
+    folder.mkdir(exist_ok=True)
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = sheet_title
+    sheet.append(["Item", "Weight", "Freight"])
+    sheet.append(["M1", 275, "=$F$4*B2"])
+    sheet.append(["M2", 150, "=$F$4*B3"])
+    sheet["F4"] = 0.75
+    path = folder / filename
+    workbook.save(path)
+    workbook.close()
+    source = resolve_assignment_source(
+        db, lead, {"kind": "workbook", "path": str(path)},
+        allow_internal=True)
+    source.update(
+        sheet=sheet.title, formula_column="Freight",
+        filters=[{"column": "Item", "value": "M1"}])
+    step = _source_step(source, 1)
+    objective = "Review the workbook freight formula for the machinery quote"
+    plan = new_assignment(
+        objective=objective, employee_id=lead.id,
+        workspace_id=lead.workspace_id, tenant_id=lead.tenant_id,
+        provenance={
+            "agent_id": agent_id, "requester_id": lead.id,
+            "started_from": "employee_objective",
+        },
+        steps=[step],
+    )
+    executor = route_env["executor"]
+    created = executor.create_assignment(
+        "formula-review-two", objective, assignment=plan)
+    run_id = created["run_id"]
+    _run(executor.execute(run_id))
+    record = route_env["lifecycle"].get_task(run_id)
+    result = record["assignment"]["steps"][0]["result"]
+    assert result["formula_proof"]["computation"]
+    approved, _request = _approve_estimate(route_env, run_id, record)
+    return run_id, record, approved["lesson_id"]
+
+
+def _install_source_record(
+        route_env, run_id, lesson_id, agent_id, *, filename,
+        tenant_id=None, workspace_id=None, resource_id=None,
+        source_version=None):
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from core.models import GoalRun
+
+    lesson = next(
+        entry for entry in _reviewed_formula_lessons(route_env, agent_id)
+        if entry.get("id") == lesson_id)
+    guidance = lesson["provenance"]["guidance"]
+    rid = (resource_id if resource_id is not None
+           else guidance["resource_id"])
+    version = (source_version if source_version is not None
+               else guidance["revision"])
+    db = route_env["db"]
+    run = db.query(GoalRun).filter(GoalRun.id == run_id).one()
+    parameters = deepcopy(run.parameters)
+    assignment = parameters["task_lifecycle"]["assignment"]
+    sources = assignment.get("sources")
+    if not isinstance(sources, list):
+        sources = []
+        assignment["sources"] = sources
+    source_record = next((
+        entry for entry in sources
+        if isinstance(entry, dict)
+        and isinstance(entry.get("binding"), dict)
+        and entry["binding"].get("resource_id") == rid
+        and entry["binding"].get("source_version") == version
+    ), None)
+    if source_record is None:
+        source_record = {}
+        sources.append(source_record)
+    binding = source_record.get("binding")
+    if not isinstance(binding, dict):
+        binding = {}
+        source_record["binding"] = binding
+    binding.update({
+        "resource_id": rid,
+        "source_version": version,
+        "sheet": guidance["sheet"],
+        "original_file_name": filename,
+    })
+    if tenant_id is not None:
+        source_record["tenant_id"] = tenant_id
+    if workspace_id is not None:
+        source_record["workspace_id"] = workspace_id
+    run.parameters = parameters
+    flag_modified(run, "parameters")
+    db.commit()
+
+
+def _two_workbook_reviews(route_env, tmp_path, monkeypatch):
+    run_a, _record_a, agent_id, lesson_a = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    run_b, _record_b, lesson_b = _second_approved_review(
+        route_env, tmp_path, monkeypatch, agent_id,
+        filename="shipping-rates-b.xlsx")
+    _install_source_record(
+        route_env, run_a, lesson_a, agent_id,
+        filename="shipping-rates-a.xlsx")
+    _install_source_record(
+        route_env, run_b, lesson_b, agent_id,
+        filename="shipping-rates-b.xlsx")
+    return {
+        "agent_id": agent_id,
+        "a": (lesson_a, "shipping-rates-a.xlsx"),
+        "b": (lesson_b, "shipping-rates-b.xlsx"),
+    }
+
+
+def _source_question(filename=None):
+    base = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes"
+    )
+    if filename:
+        base += f" in {filename}"
+    return base + "?"
+
+
+def test_recall_two_workbook_rules_require_and_resolve_exact_source_filename(
+        route_env, tmp_path, monkeypatch):
+    setup = _two_workbook_reviews(route_env, tmp_path, monkeypatch)
+    agent_id = setup["agent_id"]
+    lead = route_env["users"]["lead"]
+    snapshot = _lesson_snapshot(route_env, agent_id)
+
+    ambiguous = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question())
+    assert ambiguous is not None
+    assert ambiguous["metadata"]["status"] == STATUS_AMBIGUOUS
+    assert ambiguous["metadata"]["lesson_id"] is None
+    assert "source" in ambiguous["message"].lower()
+    assert "workbook" in ambiguous["message"].lower()
+    assert "filename" in ambiguous["message"].lower()
+    assert "shipping-rates-a" not in ambiguous["message"]
+    assert "shipping-rates-b" not in ambiguous["message"]
+
+    for lesson_id, filename in (setup["a"], setup["b"]):
+        other = (setup["b"][1] if filename == setup["a"][1]
+                 else setup["a"][1])
+        result = recall_training(
+            route_env["db"], user=lead, agent_id=agent_id,
+            message=_source_question(filename))
+        assert result is not None
+        assert result["metadata"]["status"] == STATUS_RECALLED
+        assert result["metadata"]["agent_id"] == agent_id
+        assert result["metadata"]["lesson_id"] == lesson_id
+        assert result["metadata"]["revision"] == "1"
+        assert filename in result["message"]
+        assert f"Source workbook {filename}." in result["message"]
+        assert other not in result["message"]
+        assert "Shipping Rates" in result["message"]
+        assert "machinery" in result["message"]
+        assert "not a live workbook check" in result["message"].lower()
+        assert "C2" not in ambiguous["message"]
+
+    unknown = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question("shipping-rates-c.xlsx"))
+    assert unknown is not None
+    assert unknown["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert unknown["metadata"]["lesson_id"] is None
+    assert unknown["metadata"]["revision"] is None
+    assert "shipping-rates-a" not in unknown["message"]
+    assert "shipping-rates-b" not in unknown["message"]
+    assert "C2" not in unknown["message"]
+    assert "0.6" not in unknown["message"]
+    assert "0.75" not in unknown["message"]
+    assert "CAD" not in unknown["message"]
+    assert "no changes were made" in unknown["message"].lower()
+    assert _lesson_snapshot(route_env, agent_id) == snapshot
+    assert route_env["calls"]["send"] == 0
+
+
+def test_recall_single_workbook_keeps_existing_behavior_for_unknown_filename(
+        route_env, tmp_path, monkeypatch):
+    run_id, _record, agent_id, lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    _install_source_record(
+        route_env, run_id, lesson_id, agent_id,
+        filename="shipping-rates-a.xlsx")
+    lead = route_env["users"]["lead"]
+
+    plain = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question())
+    assert plain is not None
+    assert plain["metadata"]["status"] == STATUS_RECALLED
+    assert plain["metadata"]["lesson_id"] == lesson_id
+    assert "Source workbook shipping-rates-a.xlsx." in plain["message"]
+
+    exact = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question("shipping-rates-a.xlsx"))
+    assert exact is not None
+    assert exact["metadata"]["status"] == STATUS_RECALLED
+    assert exact["metadata"]["lesson_id"] == lesson_id
+    assert "Source workbook shipping-rates-a.xlsx." in exact["message"]
+
+    for unknown in ("shipping-rates-c.xlsx", "other-workbook.xlsx"):
+        result = recall_training(
+            route_env["db"], user=lead, agent_id=agent_id,
+            message=_source_question(unknown))
+        assert result is not None
+        assert result["metadata"]["status"] == STATUS_UNAVAILABLE
+        assert result["metadata"]["lesson_id"] is None
+        assert result["metadata"]["revision"] is None
+        assert unknown not in result["message"]
+        assert "shipping-rates-a.xlsx" not in result["message"]
+        assert "C2" not in result["message"]
+        assert "0.6" not in result["message"]
+        assert "CAD" not in result["message"]
+        assert "no changes were made" in result["message"].lower()
+
+
+def test_recall_distinguishes_near_name_filename_punctuation(
+        route_env, tmp_path, monkeypatch):
+    run_a, _record_a, agent_id, lesson_a = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    _install_source_record(
+        route_env, run_a, lesson_a, agent_id,
+        filename="annual-report.xlsx")
+    lead = route_env["users"]["lead"]
+
+    exact = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question("annual-report.xlsx"))
+    assert exact is not None
+    assert exact["metadata"]["status"] == STATUS_RECALLED
+    assert exact["metadata"]["lesson_id"] == lesson_a
+    assert "Source workbook annual-report.xlsx." in exact["message"]
+
+    case_only = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question("ANNUAL-REPORT.XLSX"))
+    assert case_only is not None
+    assert case_only["metadata"]["status"] == STATUS_RECALLED
+    assert case_only["metadata"]["lesson_id"] == lesson_a
+
+    for near in ("annual_report.xlsx", "annual.report.xlsx"):
+        result = recall_training(
+            route_env["db"], user=lead, agent_id=agent_id,
+            message=_source_question(near))
+        assert result is not None
+        assert result["metadata"]["status"] == STATUS_UNAVAILABLE
+        assert result["metadata"]["lesson_id"] is None
+        assert near not in result["message"]
+        assert "annual-report.xlsx" not in result["message"]
+        assert "C2" not in result["message"]
+        assert "CAD" not in result["message"]
+
+    run_b, _record_b, lesson_b = _second_approved_review(
+        route_env, tmp_path, monkeypatch, agent_id,
+        filename="annual_report.xlsx")
+    _install_source_record(
+        route_env, run_b, lesson_b, agent_id,
+        filename="annual_report.xlsx")
+    snapshot = _lesson_snapshot(route_env, agent_id)
+    for lesson_id, filename in (
+        (lesson_a, "annual-report.xlsx"),
+        (lesson_b, "annual_report.xlsx"),
+    ):
+        result = recall_training(
+            route_env["db"], user=lead, agent_id=agent_id,
+            message=_source_question(filename))
+        assert result is not None
+        assert result["metadata"]["status"] == STATUS_RECALLED
+        assert result["metadata"]["lesson_id"] == lesson_id
+        assert f"Source workbook {filename}." in result["message"]
+
+    unknown = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question("annual.report.xlsx"))
+    assert unknown is not None
+    assert unknown["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert unknown["metadata"]["lesson_id"] is None
+    assert "annual-report.xlsx" not in unknown["message"]
+    assert "annual_report.xlsx" not in unknown["message"]
+    assert _lesson_snapshot(route_env, agent_id) == snapshot
+    assert route_env["calls"]["send"] == 0
+
+
+def test_recall_matched_filename_does_not_leak_into_worksheet_matching(
+        route_env, tmp_path, monkeypatch):
+    run_a, _record_a, agent_id, lesson_a = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    run_b, _record_b, lesson_b = _second_approved_review(
+        route_env, tmp_path, monkeypatch, agent_id,
+        filename="shipping-rates-b.xlsx", sheet_title="Rates")
+    _install_source_record(
+        route_env, run_a, lesson_a, agent_id,
+        filename="Shipping Rates.xlsx")
+    _install_source_record(
+        route_env, run_b, lesson_b, agent_id,
+        filename="Shipping Rates.xlsx")
+    lead = route_env["users"]["lead"]
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=(
+            "What freight estimate rule has my mentor approved for "
+            "Rates machinery quotes in Shipping Rates.xlsx?"
+        ))
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_RECALLED
+    assert result["metadata"]["lesson_id"] == lesson_b
+    assert "Source workbook Shipping Rates.xlsx." in result["message"]
+    assert "on Rates," in result["message"]
+    assert "on Shipping Rates," not in result["message"]
+
+
+def _suffix_overlap_reviews(route_env, tmp_path, monkeypatch):
+    run_a, _record_a, agent_id, lesson_a = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    run_b, _record_b, lesson_b = _second_approved_review(
+        route_env, tmp_path, monkeypatch, agent_id,
+        filename="shipping-rates-b.xlsx")
+    _install_source_record(
+        route_env, run_a, lesson_a, agent_id, filename="rates.xlsx")
+    _install_source_record(
+        route_env, run_b, lesson_b, agent_id,
+        filename="shipping rates.xlsx")
+    return agent_id, lesson_a, lesson_b
+
+
+def test_recall_contained_short_filename_is_not_an_extra_request(
+        route_env, tmp_path, monkeypatch):
+    agent_id, lesson_a, lesson_b = _suffix_overlap_reviews(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+
+    for filename in ("shipping rates.xlsx", "SHIPPING RATES.XLSX"):
+        result = recall_training(
+            route_env["db"], user=lead, agent_id=agent_id,
+            message=_source_question(filename))
+        assert result is not None
+        assert result["metadata"]["status"] == STATUS_RECALLED
+        assert result["metadata"]["lesson_id"] == lesson_b
+        assert "Source workbook shipping rates.xlsx." in result["message"]
+
+    short = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question("rates.xlsx"))
+    assert short is not None
+    assert short["metadata"]["status"] == STATUS_RECALLED
+    assert short["metadata"]["lesson_id"] == lesson_a
+    assert "Source workbook rates.xlsx." in short["message"]
+
+
+@pytest.mark.parametrize("filenames", [
+    "rates.xlsx and shipping rates.xlsx",
+    "shipping rates.xlsx and rates.xlsx",
+])
+def test_recall_separate_short_filename_occurrence_remains_ambiguous(
+        route_env, tmp_path, monkeypatch, filenames):
+    agent_id, _lesson_a, _lesson_b = _suffix_overlap_reviews(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question(filenames))
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_AMBIGUOUS
+    assert result["metadata"]["lesson_id"] is None
+    assert "specify" in result["message"].lower()
+    assert "no changes were made" in result["message"].lower()
+
+
+def test_recall_prior_ambiguity_then_exact_filename_without_stale_or_writes(
+        route_env, tmp_path, monkeypatch):
+    setup = _two_workbook_reviews(route_env, tmp_path, monkeypatch)
+    agent_id = setup["agent_id"]
+    lead = route_env["users"]["lead"]
+    snapshot = _lesson_snapshot(route_env, agent_id)
+
+    first_ambiguous = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question())
+    assert first_ambiguous["metadata"]["status"] == STATUS_AMBIGUOUS
+    lesson_a, name_a = setup["a"]
+    lesson_b, name_b = setup["b"]
+    first = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question(name_a))
+    assert first["metadata"]["status"] == STATUS_RECALLED
+    assert first["metadata"]["lesson_id"] == lesson_a
+    assert name_a in first["message"]
+    assert name_b not in first["message"]
+
+    second_ambiguous = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question())
+    assert second_ambiguous["metadata"]["status"] == STATUS_AMBIGUOUS
+    assert second_ambiguous["metadata"]["lesson_id"] is None
+    second = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question(name_b))
+    assert second["metadata"]["status"] == STATUS_RECALLED
+    assert second["metadata"]["lesson_id"] == lesson_b
+    assert name_b in second["message"]
+    assert name_a not in second["message"]
+
+    unknown = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question("other-workbook.xlsx"))
+    assert unknown["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert unknown["metadata"]["lesson_id"] is None
+    assert "C2" not in unknown["message"]
+    assert "CAD" not in unknown["message"]
+    again = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question(name_a))
+    assert again["metadata"]["status"] == STATUS_RECALLED
+    assert again["metadata"]["lesson_id"] == lesson_a
+    assert _lesson_snapshot(route_env, agent_id) == snapshot
+    assert route_env["calls"]["send"] == 0
+
+
+def test_recall_source_filename_ignores_lesson_metadata_and_other_scope(
+        route_env, tmp_path, monkeypatch):
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from core.models import AgentRegistry
+
+    run_id, _record, agent_id, lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    _install_source_record(
+        route_env, run_id, lesson_id, agent_id,
+        filename="trusted-rates.xlsx")
+    lead = route_env["users"]["lead"]
+    db = route_env["db"]
+    agent = db.query(AgentRegistry).filter(AgentRegistry.id == agent_id).one()
+    config = deepcopy(agent.configuration)
+    target = next(
+        entry for entry in config["learning"]["log"]
+        if entry.get("id") == lesson_id)
+    target["source_name"] = "forged-rates.xlsx"
+    target["provenance"]["guidance"]["file_name"] = "forged-rates.xlsx"
+    agent.configuration = config
+    flag_modified(agent, "configuration")
+    db.commit()
+
+    forged = recall_training(
+        db, user=lead, agent_id=agent_id,
+        message=_source_question("forged-rates.xlsx"))
+    assert forged is not None
+    assert forged["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert forged["metadata"]["lesson_id"] is None
+    assert "forged-rates.xlsx" not in forged["message"]
+    assert "trusted-rates.xlsx" not in forged["message"]
+    assert "C2" not in forged["message"]
+    assert "CAD" not in forged["message"]
+
+    trusted = recall_training(
+        db, user=lead, agent_id=agent_id,
+        message=_source_question("trusted-rates.xlsx"))
+    assert trusted is not None
+    assert trusted["metadata"]["status"] == STATUS_RECALLED
+    assert trusted["metadata"]["lesson_id"] == lesson_id
+    assert "Source workbook trusted-rates.xlsx." in trusted["message"]
+    assert "forged-rates.xlsx" not in trusted["message"]
+
+    outsider = SimpleNamespace(
+        id="other-user", email="other@example.com",
+        tenant_id="other-tenant", workspace_id="other-workspace")
+    isolated = recall_training(
+        db, user=outsider, agent_id=agent_id,
+        message=_source_question("trusted-rates.xlsx"))
+    assert isolated is not None
+    assert isolated["metadata"]["status"] != STATUS_RECALLED
+    assert isolated["metadata"]["lesson_id"] is None
+    assert "trusted-rates.xlsx" not in isolated["message"]
+    assert "C2" not in isolated["message"]
+    assert "CAD" not in isolated["message"]
+
+
+@pytest.mark.parametrize("tamper", [
+    "tenant_id", "workspace_id", "resource_id", "source_version",
+])
+def test_recall_untrusted_source_record_name_is_not_used(
+        route_env, tmp_path, monkeypatch, tamper):
+    run_id, _record, agent_id, lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    overrides = {
+        "tenant_id": {"tenant_id": "other-tenant"},
+        "workspace_id": {"workspace_id": "other-workspace"},
+        "resource_id": {"resource_id": "other-resource"},
+        "source_version": {"source_version": "other-version"},
+    }[tamper]
+    _install_source_record(
+        route_env, run_id, lesson_id, agent_id,
+        filename="untrusted-rates.xlsx", **overrides)
+    lead = route_env["users"]["lead"]
+
+    exact = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question("untrusted-rates.xlsx"))
+    assert exact is not None
+    assert exact["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert exact["metadata"]["lesson_id"] is None
+    assert "untrusted-rates.xlsx" not in exact["message"]
+    assert "C2" not in exact["message"]
+    assert "CAD" not in exact["message"]
+
+    plain = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question())
+    assert plain is not None
+    assert plain["metadata"]["status"] == STATUS_RECALLED
+    assert plain["metadata"]["lesson_id"] == lesson_id
+    assert "untrusted-rates.xlsx" not in plain["message"]

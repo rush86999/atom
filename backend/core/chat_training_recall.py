@@ -37,6 +37,7 @@ _MAX_RECEIPT_CHARS = 1200
 _MAX_ID_CHARS = 128
 _MAX_REVISION_CHARS = 32
 _MAX_WORKBOOK_REVISION_CHARS = 128
+_MAX_SOURCE_CHARS = 128
 
 _ROLES = (ROLE_FREIGHT_AMOUNT, ROLE_REPLENISHMENT_QUANTITY)
 
@@ -221,6 +222,48 @@ def _remove_phrase(normalized_text: str, phrase: str) -> str:
         return normalized_text
     expression = rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])"
     return " ".join(re.sub(expression, " ", normalized_text).split())
+
+
+def _literal_filename_pattern(filename: str) -> str:
+    return rf"(?<![\w.-]){re.escape(filename)}(?![\w-]|\.\w)"
+
+
+def _literal_filename_spans(
+    message: str, filename: str,
+) -> list[tuple[int, int]]:
+    if not message or not filename:
+        return []
+    return [
+        match.span()
+        for match in re.finditer(
+            _literal_filename_pattern(filename), message, re.IGNORECASE)
+    ]
+
+
+def _matched_literal_filenames(
+    message: str, filenames: set[str],
+) -> set[str]:
+    occurrences: list[tuple[int, int, str]] = []
+    for filename in filenames:
+        for start, end in _literal_filename_spans(message, filename):
+            occurrences.append((start, end, filename))
+    matched: set[str] = set()
+    for start, end, filename in occurrences:
+        contained = any(
+            other_start <= start and end <= other_end
+            and (other_start < start or end < other_end)
+            for other_start, other_end, _ in occurrences
+        )
+        if not contained:
+            matched.add(filename)
+    return matched
+
+
+def _remove_literal_filename(message: str, filename: str) -> str:
+    if not message or not filename:
+        return message
+    return re.sub(
+        _literal_filename_pattern(filename), " ", message, flags=re.IGNORECASE)
 
 
 def _maximal_phrase_matches(normalized_text: str, phrases: set[str]) -> set[str]:
@@ -536,12 +579,15 @@ def _candidate_from_lesson(
         guidance.get("revision"), limit=_MAX_WORKBOOK_REVISION_CHARS)
     if lesson_id is None or revision is None or workbook_revision is None:
         return None
+    source_name = _safe_text(
+        lesson.get("_recall_source_name"), _MAX_SOURCE_CHARS)
 
     return {
         "agent_id": agent_id,
         "lesson_id": lesson_id,
         "revision": revision,
         "workbook_revision": workbook_revision,
+        "source_name": source_name,
         "role": role,
         "freight_status": freight_status,
         "task": task,
@@ -612,7 +658,8 @@ def _agent_candidates(
         }
         try:
             verified = reviewed_formula_terms._source_checked_lessons(
-                db, assignment, group_lessons, role=role)
+                db, assignment, group_lessons, role=role,
+                with_source_names=True)
         except Exception:  # noqa: BLE001 — failed verification fails closed
             continue
         for lesson in verified:
@@ -887,9 +934,13 @@ def _render_receipt(candidate: Mapping[str, Any]) -> str:
         if candidate["currency"] is not None
         else f"output unit {candidate['output_unit']}"
     )
+    source_name = _safe_text(
+        candidate.get("source_name"), _MAX_SOURCE_CHARS)
+    source_label = f"Source workbook {source_name}. " if source_name else ""
     return (
         "Approved training rule; not a live workbook check. "
         f"{_plain_role(candidate)}. "
+        f"{source_label}"
         f"Scope: {candidate['task']} ({candidate['category']}) on "
         f"{candidate['sheet']}, unit {candidate['unit']}, {unit_detail}; "
         f"applies only when column {candidate['measurement_column']} is "
@@ -978,8 +1029,9 @@ def _clarify_truncated(
 def _ambiguous(agent_id: Any = None) -> dict[str, Any]:
     return _result(
         "More than one approved training rule or employee matches, so I "
-        "can't choose safely. Please specify the agent or a narrower sheet "
-        "and category. No changes were made.",
+        "can't choose safely. Please specify the agent, the exact source "
+        "workbook filename, or a narrower sheet and category. "
+        "No changes were made.",
         status=STATUS_AMBIGUOUS,
         agent_id=agent_id,
     )
@@ -1069,18 +1121,37 @@ def recall_training(
     if not candidates:
         return None if generic_request else _unavailable(explicit_agent)
 
-    known_sheets = {c["sheet_norm"] for c in candidates if c["sheet_norm"]}
+    known_sources = {
+        c["source_name"] for c in candidates if c["source_name"]
+    }
+    matched_sources = _matched_literal_filenames(message, known_sources)
+    if len(matched_sources) > 1:
+        return _ambiguous(explicit_agent)
+    source_candidates = candidates
+    if matched_sources:
+        source_candidates = [
+            candidate for candidate in candidates
+            if candidate["source_name"] in matched_sources
+        ]
+    qualifier_text = message
+    for name in sorted(matched_sources, key=len, reverse=True):
+        qualifier_text = _remove_literal_filename(qualifier_text, name)
+    qualifier_normalized = _normalized_words(qualifier_text)
+    known_sheets = {
+        c["sheet_norm"] for c in source_candidates if c["sheet_norm"]
+    }
     known_categories = {
-        c["category_norm"] for c in candidates if c["category_norm"]
+        c["category_norm"] for c in source_candidates if c["category_norm"]
     }
     known_tasks = {
         _normalized_words(str(c["task"]).replace("_", " ").replace("-", " "))
-        for c in candidates
+        for c in source_candidates
     }
-    matched_sheets = _maximal_phrase_matches(normalized_text, known_sheets)
+    matched_sheets = _maximal_phrase_matches(
+        qualifier_normalized, known_sheets)
     if not matched_sheets:
         return None if generic_request else _clarify_subject(explicit_agent)
-    base_text = normalized_text
+    base_text = qualifier_normalized
     for phrase in sorted(matched_sheets, key=len, reverse=True):
         base_text = _remove_phrase(base_text, phrase)
     matched_categories = _maximal_phrase_matches(
@@ -1089,7 +1160,7 @@ def recall_training(
         return None if generic_request else _clarify_subject(explicit_agent)
     role_hints = _role_hints(base_text)
     matched = [
-        candidate for candidate in candidates
+        candidate for candidate in source_candidates
         if _candidate_matches(
             candidate,
             matched_sheets=matched_sheets,

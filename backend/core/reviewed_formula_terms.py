@@ -217,19 +217,64 @@ def _source_step(
     return None
 
 
-def _valid_source_evidence(
+_MAX_SOURCE_NAME_CHARS = 128
+
+
+def _source_name_text(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > _MAX_SOURCE_NAME_CHARS:
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        return None
+    return text
+
+
+def _verified_source_name(
+    source_assignment: Mapping[str, Any],
+    assignment: Mapping[str, Any],
+    evidence: Mapping[str, Any],
+) -> str | None:
+    """Read original_file_name from the matching original source binding."""
+    sources = source_assignment.get("sources")
+    if not isinstance(sources, (list, tuple)):
+        return None
+    names: set[str] = set()
+    for source in sources:
+        if not isinstance(source, Mapping):
+            continue
+        binding = source.get("binding")
+        if not isinstance(binding, Mapping):
+            continue
+        if (binding.get("resource_id") != evidence["resource_id"]
+                or binding.get("source_version") != evidence["version"]):
+            continue
+        if any(
+            key in holder and holder.get(key) != assignment.get(key)
+            for holder in (source, binding)
+            for key in ("tenant_id", "workspace_id")
+        ):
+            continue
+        text = _source_name_text(binding.get("original_file_name"))
+        if text is not None:
+            names.add(text)
+    return next(iter(names)) if len(names) == 1 else None
+
+
+def _source_evidence_result(
     run: Any, assignment: Mapping[str, Any], approval: Mapping[str, Any],
-) -> bool:
+) -> tuple[bool, str | None]:
     """Validate the original approval run, step, and matching proof evidence."""
     if run is None:
-        return False
+        return False, None
     workspace_id = assignment.get("workspace_id")
     tenant_id = assignment.get("tenant_id")
     if not workspace_id or not tenant_id:
-        return False
+        return False, None
     if (_run_field(run, "workspace_id") != workspace_id
             or _run_field(run, "tenant_id") != tenant_id):
-        return False
+        return False, None
     source_run_id = approval.get("source_run_id")
     source_step_id = approval.get("source_step_id")
     resource_id = approval.get("resource_id")
@@ -238,33 +283,33 @@ def _valid_source_evidence(
     if (not isinstance(source_run_id, str) or not source_run_id.strip()
             or not source_step_id or not resource_id or not version
             or not isinstance(guidance, Mapping)):
-        return False
+        return False, None
     if _run_field(run, "id") != source_run_id:
-        return False
+        return False, None
     parameters = _run_field(run, "parameters")
     lifecycle = (parameters.get("task_lifecycle")
                  if isinstance(parameters, Mapping) else None)
     source_assignment = (lifecycle.get("assignment")
                          if isinstance(lifecycle, Mapping) else None)
     if not isinstance(source_assignment, Mapping):
-        return False
+        return False, None
     current_provenance = assignment.get("provenance") or {}
     source_provenance = source_assignment.get("provenance") or {}
     if not isinstance(current_provenance, Mapping) or not isinstance(
             source_provenance, Mapping):
-        return False
+        return False, None
     agent_id = current_provenance.get("agent_id")
     if (not agent_id or approval.get("agent_id") != agent_id
             or source_provenance.get("agent_id") != agent_id):
-        return False
+        return False, None
     evidence = _verified_step_evidence(
         _source_step(source_assignment, source_step_id))
     if evidence is None:
-        return False
+        return False, None
     binding = evidence["binding"]
     if (binding.get("resource_id") != resource_id
             or binding.get("source_version") != version):
-        return False
+        return False, None
     proof = evidence["proof"]
     formula = proof.get("formula")
     proof_cell = proof.get("cell")
@@ -277,13 +322,30 @@ def _valid_source_evidence(
             or guidance.get("revision") != version
             or guidance.get("resource_id") != resource_id
             or guidance.get("formula") != formula):
-        return False
+        return False, None
     proof_sheet, proof_ref = proof_cell.rsplit("!", 1)
     if (_sheet_reference(proof_sheet) != _sheet_reference(sheet)
             or _cell_reference(proof_ref) != _cell_reference(cell)):
-        return False
-    return formula_category_conflict(
-        evidence["rows"], guidance.get("category")) is None
+        return False, None
+    if formula_category_conflict(
+            evidence["rows"], guidance.get("category")) is not None:
+        return False, None
+    return True, _verified_source_name(
+        source_assignment, assignment, evidence)
+
+
+def _source_evidence(
+    run: Any, assignment: Mapping[str, Any], approval: Mapping[str, Any],
+) -> bool:
+    """Validate the original approval run, step, and matching proof evidence."""
+    return _source_evidence_result(run, assignment, approval)[0]
+
+
+def _valid_source_evidence(
+    run: Any, assignment: Mapping[str, Any], approval: Mapping[str, Any],
+) -> bool:
+    """Validate the original approval run, step, and matching proof evidence."""
+    return _source_evidence(run, assignment, approval)
 
 
 def _lesson_approval_candidate(
@@ -299,6 +361,7 @@ def _lesson_approval_candidate(
 
 def _source_checked_lessons(
     db: Any, assignment: dict, lessons: Any, *, role: str,
+    with_source_names: bool = False,
 ) -> list[dict[str, Any]]:
     """Keep only reviewed lessons whose original source evidence still agrees."""
     scope, scope_identity = _scope_identity(assignment)
@@ -331,11 +394,19 @@ def _source_checked_lessons(
             run_id = _run_field(run, "id")
             if run_id is not None:
                 runs[run_id] = run
-    return [
-        lesson for lesson, approval in candidates
-        if _valid_source_evidence(
+    verified: list[dict[str, Any]] = []
+    for lesson, approval in candidates:
+        valid, source_name = _source_evidence_result(
             runs.get(approval.get("source_run_id")), assignment, approval)
-    ]
+        if not valid:
+            continue
+        if with_source_names and source_name is not None:
+            decorated = dict(lesson)
+            decorated["_recall_source_name"] = source_name
+            verified.append(decorated)
+        else:
+            verified.append(lesson)
+    return verified
 
 
 def reviewed_freight_fact(assignment: dict, lessons: list[dict]) -> dict | None:
