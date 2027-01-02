@@ -228,12 +228,35 @@ def _literal_filename_pattern(filename: str) -> str:
     return rf"(?<![\w.-]){re.escape(filename)}(?![\w-]|\.\w)"
 
 
-def _contains_literal_filename(message: str, filename: str) -> bool:
+def _literal_filename_spans(
+    message: str, filename: str,
+) -> list[tuple[int, int]]:
     if not message or not filename:
-        return False
-    return re.search(
-        _literal_filename_pattern(filename), message, re.IGNORECASE
-    ) is not None
+        return []
+    return [
+        match.span()
+        for match in re.finditer(
+            _literal_filename_pattern(filename), message, re.IGNORECASE)
+    ]
+
+
+def _matched_literal_filenames(
+    message: str, filenames: set[str],
+) -> set[str]:
+    occurrences: list[tuple[int, int, str]] = []
+    for filename in filenames:
+        for start, end in _literal_filename_spans(message, filename):
+            occurrences.append((start, end, filename))
+    matched: set[str] = set()
+    for start, end, filename in occurrences:
+        contained = any(
+            other_start <= start and end <= other_end
+            and (other_start < start or end < other_end)
+            for other_start, other_end, _ in occurrences
+        )
+        if not contained:
+            matched.add(filename)
+    return matched
 
 
 def _remove_literal_filename(message: str, filename: str) -> str:
@@ -1101,10 +1124,7 @@ def recall_training(
     known_sources = {
         c["source_name"] for c in candidates if c["source_name"]
     }
-    matched_sources = {
-        name for name in known_sources
-        if _contains_literal_filename(message, name)
-    }
+    matched_sources = _matched_literal_filenames(message, known_sources)
     if len(matched_sources) > 1:
         return _ambiguous(explicit_agent)
     source_candidates = candidates
@@ -1113,6 +1133,10 @@ def recall_training(
             candidate for candidate in candidates
             if candidate["source_name"] in matched_sources
         ]
+    qualifier_text = message
+    for name in sorted(matched_sources, key=len, reverse=True):
+        qualifier_text = _remove_literal_filename(qualifier_text, name)
+    qualifier_normalized = _normalized_words(qualifier_text)
     known_sheets = {
         c["sheet_norm"] for c in source_candidates if c["sheet_norm"]
     }
@@ -1123,13 +1147,11 @@ def recall_training(
         _normalized_words(str(c["task"]).replace("_", " ").replace("-", " "))
         for c in source_candidates
     }
-    matched_sheets = _maximal_phrase_matches(normalized_text, known_sheets)
+    matched_sheets = _maximal_phrase_matches(
+        qualifier_normalized, known_sheets)
     if not matched_sheets:
         return None if generic_request else _clarify_subject(explicit_agent)
-    qualifier_text = message
-    for name in sorted(matched_sources, key=len, reverse=True):
-        qualifier_text = _remove_literal_filename(qualifier_text, name)
-    base_text = _normalized_words(qualifier_text)
+    base_text = qualifier_normalized
     for phrase in sorted(matched_sheets, key=len, reverse=True):
         base_text = _remove_phrase(base_text, phrase)
     matched_categories = _maximal_phrase_matches(

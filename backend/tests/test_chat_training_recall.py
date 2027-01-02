@@ -712,7 +712,8 @@ def test_recall_refuses_distinct_task_category_or_unit_with_source_and_polite_wo
 
 
 def _second_approved_review(
-        route_env, tmp_path, monkeypatch, agent_id, *, filename):
+        route_env, tmp_path, monkeypatch, agent_id, *, filename,
+        sheet_title="Shipping Rates"):
     from openpyxl import Workbook
 
     from core.assignment_planner import _source_step
@@ -730,7 +731,7 @@ def _second_approved_review(
     folder.mkdir(exist_ok=True)
     workbook = Workbook()
     sheet = workbook.active
-    sheet.title = "Shipping Rates"
+    sheet.title = sheet_title
     sheet.append(["Item", "Weight", "Freight"])
     sheet.append(["M1", 275, "=$F$4*B2"])
     sheet.append(["M2", 150, "=$F$4*B3"])
@@ -1011,6 +1012,93 @@ def test_recall_distinguishes_near_name_filename_punctuation(
     assert "annual_report.xlsx" not in unknown["message"]
     assert _lesson_snapshot(route_env, agent_id) == snapshot
     assert route_env["calls"]["send"] == 0
+
+
+def test_recall_matched_filename_does_not_leak_into_worksheet_matching(
+        route_env, tmp_path, monkeypatch):
+    run_a, _record_a, agent_id, lesson_a = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    run_b, _record_b, lesson_b = _second_approved_review(
+        route_env, tmp_path, monkeypatch, agent_id,
+        filename="shipping-rates-b.xlsx", sheet_title="Rates")
+    _install_source_record(
+        route_env, run_a, lesson_a, agent_id,
+        filename="Shipping Rates.xlsx")
+    _install_source_record(
+        route_env, run_b, lesson_b, agent_id,
+        filename="Shipping Rates.xlsx")
+    lead = route_env["users"]["lead"]
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=(
+            "What freight estimate rule has my mentor approved for "
+            "Rates machinery quotes in Shipping Rates.xlsx?"
+        ))
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_RECALLED
+    assert result["metadata"]["lesson_id"] == lesson_b
+    assert "Source workbook Shipping Rates.xlsx." in result["message"]
+    assert "on Rates," in result["message"]
+    assert "on Shipping Rates," not in result["message"]
+
+
+def _suffix_overlap_reviews(route_env, tmp_path, monkeypatch):
+    run_a, _record_a, agent_id, lesson_a = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    run_b, _record_b, lesson_b = _second_approved_review(
+        route_env, tmp_path, monkeypatch, agent_id,
+        filename="shipping-rates-b.xlsx")
+    _install_source_record(
+        route_env, run_a, lesson_a, agent_id, filename="rates.xlsx")
+    _install_source_record(
+        route_env, run_b, lesson_b, agent_id,
+        filename="shipping rates.xlsx")
+    return agent_id, lesson_a, lesson_b
+
+
+def test_recall_contained_short_filename_is_not_an_extra_request(
+        route_env, tmp_path, monkeypatch):
+    agent_id, lesson_a, lesson_b = _suffix_overlap_reviews(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+
+    for filename in ("shipping rates.xlsx", "SHIPPING RATES.XLSX"):
+        result = recall_training(
+            route_env["db"], user=lead, agent_id=agent_id,
+            message=_source_question(filename))
+        assert result is not None
+        assert result["metadata"]["status"] == STATUS_RECALLED
+        assert result["metadata"]["lesson_id"] == lesson_b
+        assert "Source workbook shipping rates.xlsx." in result["message"]
+
+    short = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question("rates.xlsx"))
+    assert short is not None
+    assert short["metadata"]["status"] == STATUS_RECALLED
+    assert short["metadata"]["lesson_id"] == lesson_a
+    assert "Source workbook rates.xlsx." in short["message"]
+
+
+@pytest.mark.parametrize("filenames", [
+    "rates.xlsx and shipping rates.xlsx",
+    "shipping rates.xlsx and rates.xlsx",
+])
+def test_recall_separate_short_filename_occurrence_remains_ambiguous(
+        route_env, tmp_path, monkeypatch, filenames):
+    agent_id, _lesson_a, _lesson_b = _suffix_overlap_reviews(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id,
+        message=_source_question(filenames))
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_AMBIGUOUS
+    assert result["metadata"]["lesson_id"] is None
+    assert "specify" in result["message"].lower()
+    assert "no changes were made" in result["message"].lower()
 
 
 def test_recall_prior_ambiguity_then_exact_filename_without_stale_or_writes(
