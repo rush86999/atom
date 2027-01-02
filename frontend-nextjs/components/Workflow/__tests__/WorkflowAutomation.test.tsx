@@ -4749,6 +4749,127 @@ describe('WorkflowAutomation', () => {
     expect(screen.getByText('Disabled')).toBeInTheDocument();
   });
 
+  // Regression: after a named disabled draft POST succeeds, the saved draft
+  // transitions into the same-ID revision-bound editor without remounting and
+  // without leaving the draft-create action able to POST a duplicate record.
+  test('transitions a saved named draft to same-ID editing and updates with PUT', async () => {
+    let postCalls = 0;
+    let savedDraft: any = null;
+    const puts: any[] = [];
+    let executeCalls = 0;
+    let jobCalls = 0;
+    server.use(
+      rest.get('/api/v1/workflows/workflows', (req, res, ctx) => {
+        return res(
+          ctx.status(200),
+          ctx.json(savedDraft ? [savedDraft] : [])
+        );
+      }),
+      rest.post('/api/v1/workflows/workflows', (req, res, ctx) => {
+        postCalls += 1;
+        const body = req.body as any;
+        savedDraft = {
+          id: 'named-draft-transition-wf',
+          name: body.name,
+          description: body.description,
+          version: body.version,
+          revision: 'draft-revision-1',
+          nodes: body.nodes,
+          connections: body.connections,
+          triggers: body.triggers,
+          enabled: body.enabled,
+          created_at: '2024-01-01T00:00:00Z',
+          updated_at: '2024-01-01T00:00:00Z',
+          steps_count: body.nodes?.length || 0,
+        };
+        return res(ctx.status(200), ctx.json(savedDraft));
+      }),
+      rest.put('/api/v1/workflows/workflows/:workflow_id', (req, res, ctx) => {
+        puts.push({ id: req.params.workflow_id, body: req.body });
+        savedDraft = {
+          ...savedDraft,
+          ...(req.body as any),
+          id: req.params.workflow_id,
+          revision: 'draft-revision-2',
+        };
+        return res(ctx.status(200), ctx.json(savedDraft));
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/execute', (req, res, ctx) => {
+        executeCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected execute' }));
+      }),
+      rest.post('/api/v1/workflows/workflows/:workflow_id/schedule', (req, res, ctx) => {
+        jobCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected schedule' }));
+      }),
+      rest.post('/api/v1/jobs', (req, res, ctx) => {
+        jobCalls += 1;
+        return res(ctx.status(500), ctx.json({ detail: 'unexpected job' }));
+      })
+    );
+
+    render(<WorkflowAutomation />);
+    await screen.findByText('Email Digest');
+    fireEvent.click(screen.getByRole('button', { name: /topic routing starter/i }));
+    await screen.findByTestId('workflow-builder');
+
+    fireEvent.change(screen.getByLabelText('Workflow name'), {
+      target: { value: 'Supplier renewal review draft' },
+    });
+    fireEvent.change(screen.getByLabelText('Save reason'), {
+      target: { value: 'Review only' },
+    });
+    const saveDraft = screen.getByRole('button', { name: /save as draft/i });
+    await waitFor(() => expect(saveDraft).not.toBeDisabled());
+    fireEvent.click(saveDraft);
+
+    await waitFor(() => expect(postCalls).toBe(1));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: /save as draft/i })
+      ).not.toBeInTheDocument()
+    );
+    // The builder was not remounted, so its local reason state is still there.
+    expect(screen.getByLabelText('Save reason')).toHaveValue('Review only');
+
+    const save = screen.getByRole('button', { name: 'Save' });
+    await waitFor(() => expect(save).not.toBeDisabled());
+    fireEvent.click(save);
+
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(postCalls).toBe(1);
+    expect(puts[0].id).toBe('named-draft-transition-wf');
+    expect(puts[0].body).toEqual(
+      expect.objectContaining({
+        revision: 'draft-revision-1',
+        reason: 'Review only',
+        name: 'Supplier renewal review draft',
+        enabled: false,
+        triggers: [],
+      })
+    );
+    expect(puts[0].body.id).toBeUndefined();
+    expect(
+      puts[0].body.nodes.map((n: any) => n.config.action)
+    ).toEqual(['classify_text', 'notify_caller', 'notify_caller']);
+    expect(puts[0].body.connections).toEqual([
+      {
+        id: 'edge-classify-matched',
+        source: 'classify',
+        target: 'notify-matched',
+        condition: '${classify.result.result.matched}',
+      },
+      {
+        id: 'edge-classify-unmatched',
+        source: 'classify',
+        target: 'notify-unmatched',
+        condition: 'not ${classify.result.result.matched}',
+      },
+    ]);
+    expect(executeCalls).toBe(0);
+    expect(jobCalls).toBe(0);
+  });
+
   test('fails closed when a stale handler requests a draft save after opening an edit', async () => {
     const detailWorkflow = {
       id: 'existing-wf',
