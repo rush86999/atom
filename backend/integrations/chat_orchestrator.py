@@ -4439,6 +4439,41 @@ def _findings_from_receipt(receipt: Any) -> List[Dict[str, Any]]:
     return findings[:12]
 
 
+def _nonnegative_int(value: Any) -> bool:
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and value >= 0
+    )
+
+
+def _exact_outlook_receipt_complete(plan: Any, receipt: Any) -> bool:
+    """Whether an exact-subject Outlook receipt certifies COMPLETE coverage."""
+    if getattr(plan, "service", None) != "outlook":
+        return False
+    if getattr(plan, "intent", None) != "search":
+        return False
+    if not isinstance(receipt, dict):
+        return False
+    if (
+        receipt.get("type") != "outlook_exact_subject"
+        or receipt.get("status") != "ok"
+        or receipt.get("complete") is not True
+        or receipt.get("coverage") != "complete"
+    ):
+        return False
+    shown = receipt.get("shown_count")
+    count = receipt.get("match_count")
+    omitted = receipt.get("omitted_count")
+    return (
+        _nonnegative_int(shown)
+        and _nonnegative_int(count)
+        and shown == count
+        and _nonnegative_int(omitted)
+        and omitted == 0
+    )
+
+
 def _search_execution_receipt(
         plan: Any, block: Optional[str]) -> Dict[str, Any]:
     """Separate DISPATCH and RETRIEVAL facts for a search-shaped execution
@@ -4522,6 +4557,22 @@ def _search_execution_receipt(
         _docs = {}
     if _docs.get("executed") and int(_docs.get("match_count") or 0) > 0:
         structured["documents_read"] = _docs
+    # Exact-subject Outlook page receipt: consumed only for this plan and
+    # complete only through the shared predicate.
+    _exact = meta.get("outlook_exact_subject") or {}
+    if (not isinstance(_exact, dict)
+            or getattr(plan, "service", None) != "outlook"
+            or getattr(plan, "intent", None) != "search"):
+        _exact = {}
+    _exact_count = _exact.get("match_count") if _exact else None
+    _exact_complete = _exact_outlook_receipt_complete(plan, _exact)
+    _exact_evidence = bool(
+        _exact
+        and str(_exact.get("status") or "ok") == "ok"
+        and _nonnegative_int(_exact_count)
+        and _exact_count > 0
+    )
+    _exact_incomplete = bool(_exact) and not _exact_complete
     if isinstance(inventory, dict) and inventory:
         # the inventory receipt IS the structured record for the stock
         # obligation
@@ -4531,7 +4582,7 @@ def _search_execution_receipt(
     prose_only = isinstance(meta.get("datasets_prose_only"), dict)
     returned_text = bool(block is not None and str(block).strip())
     dispatched = returned_text or bool(threads) or bool(structured) \
-        or bool(ds)
+        or bool(ds) or bool(_exact)
     ds_hits = int(ds.get("hits") or 0) if isinstance(ds, dict) else 0
     # AN ACCESS/EXECUTION ERROR IS NOT RETRIEVAL (snapshot trace
     # 2026-10-12): the error marker must be ON the settled record, but
@@ -4549,7 +4600,8 @@ def _search_execution_receipt(
     # structured retrieval receipt, and the consultation credit below
     # follows the same flag.
     row_evidence = bool(threads or observations or reads
-                        or _evidence_structured or ds_hits or inventory)
+                        or _evidence_structured or ds_hits or inventory
+                        or _exact_evidence)
     retrieved = row_evidence and not prose_only
     # BOUNDED ABSENCE (reviewer, round 35/36): a search that provably
     # EXECUTED over its store with a receipt and zero usable hits is a
@@ -4563,14 +4615,16 @@ def _search_execution_receipt(
         or bool(reads) or bool(_evidence_structured) or (
             isinstance(ds, dict) and bool(ds.get("files_searched"))) \
         or ("value_trace" in meta) \
-        or bool(_docs.get("executed"))
+        or bool(_docs.get("executed")) \
+        or _exact_complete or _exact_evidence
     # ABSENCE SCOPE (verifier check 2): a zero-result receipt supports
     # absence only within its recorded scope — a DEGRADED or TRUNCATED
     # documents read is inconclusive, never a bounded absence.
     _docs_incomplete = bool(_docs) and bool(
         _docs.get("degraded") or _docs.get("truncated"))
     bounded_absence = bool(executed_search and not retrieved
-                           and not vt_covered and not _docs_incomplete)
+                           and not vt_covered and not _docs_incomplete
+                           and not _exact_incomplete)
     _sr_targets = []
     _sr = structured.get("structured_result")
     if isinstance(_sr, dict):
@@ -4607,6 +4661,8 @@ def _search_execution_receipt(
         receipt_record["web_page"] = _web_page
     if _web_search:
         receipt_record["web_search"] = _web_search
+    if _exact:
+        receipt_record["outlook_exact_subject"] = _exact
     return {
         "dispatched": dispatched,
         "retrieved": retrieved,
@@ -4715,6 +4771,15 @@ def _planner_receipt_rows(plan: Any,
             + len(rc.get("coverage_items") or []))
         _exec_error = (receipt.get("zoho_inventory_error")
                        or meta.get("zoho_error") or "")
+        _exact = rc.get("outlook_exact_subject") or {}
+        if (not isinstance(_exact, dict) or service != "outlook"
+                or getattr(plan, "intent", None) != "search"):
+            _exact = {}
+        _exact_count = _exact.get("match_count") if _exact else None
+        _exact_complete = _exact_outlook_receipt_complete(plan, _exact)
+        _exact_reason = str(_exact.get("reason") or "")
+        _exact_failed = bool(
+            _exact and str(_exact.get("status") or "") == "unavailable")
         if not invoked:
             verified: Any = False
             outcome = "not_executed"
@@ -4723,6 +4788,26 @@ def _planner_receipt_rows(plan: Any,
             # "unverified": the error names the blocker on the row.
             verified = False
             outcome = f"failed ({str(_exec_error)[:120]})"
+        elif _exact_failed:
+            # Provider failure or malformed page: no receipt to verify.
+            verified = False
+            outcome = (
+                "failed (outlook exact subject lookup: "
+                f"{(_exact_reason or 'unavailable')[:100]})"
+            )
+        elif _exact and not _exact_complete:
+            # Partial exact page: retrieved rows remain partial evidence,
+            # never a complete-match certification.
+            suffix = f" ({_exact_reason[:100]})" if _exact_reason else ""
+            if receipt["retrieved"]:
+                verified = True
+                outcome = (
+                    f"executed_partial evidence_items={evidence_items} "
+                    f"coverage=partial{suffix}")
+            else:
+                verified = None
+                outcome = (
+                    f"executed_no_verifiable_evidence coverage=partial{suffix}")
         elif receipt["retrieved"]:
             verified = True
             outcome = f"executed evidence_items={evidence_items}"
@@ -4736,6 +4821,35 @@ def _planner_receipt_rows(plan: Any,
             # (the harness reads None as "executed, not verified").
             verified = None
             outcome = "executed_no_verifiable_evidence"
+        _scope_ref: Dict[str, Any] = {
+            "kind": "search_scope",
+            "service": service,
+            "searched_threads": int(rc.get("searched_threads") or 0),
+            "source_observations": int(
+                rc.get("source_observations") or 0),
+            "read_outcomes": int(rc.get("read_outcomes") or 0),
+            "datasets_hits": int(
+                (rc.get("datasets_search") or {}).get("hits") or 0),
+            "coverage_items": len(rc.get("coverage_items") or []),
+            # THIS row's verdict: a bounded absence requires an
+            # actual dispatch — an empty-shaped (undispatched) meta
+            # never claims one. Provider snippets are NOT a complete
+            # scoped search: never stamp coverage complete/match_count
+            # from returned web_search entries alone.
+            "bounded_absence": bool(
+                invoked and receipt["bounded_absence"]),
+        }
+        if _exact:
+            _scope_ref.update({
+                "query": str(_exact.get("subject") or "")[:200],
+                "match_count": (
+                    _exact_count if _nonnegative_int(_exact_count) else None),
+                "coverage": "complete" if _exact_complete else "partial",
+                "truncated": bool(
+                    _exact.get("omitted_count") or not _exact_complete),
+            })
+            if _exact_reason:
+                _scope_ref["reason"] = _exact_reason[:120]
         rows.append({
             "tool": service,
             "verified": verified,
@@ -4743,24 +4857,7 @@ def _planner_receipt_rows(plan: Any,
             "required": True,
             # Attributable scope references: which structured keys the
             # execution produced and how much each carries.
-            "evidence_refs": [{
-                "kind": "search_scope",
-                "service": service,
-                "searched_threads": int(rc.get("searched_threads") or 0),
-                "source_observations": int(
-                    rc.get("source_observations") or 0),
-                "read_outcomes": int(rc.get("read_outcomes") or 0),
-                "datasets_hits": int(
-                    (rc.get("datasets_search") or {}).get("hits") or 0),
-                "coverage_items": len(rc.get("coverage_items") or []),
-                # THIS row's verdict: a bounded absence requires an
-                # actual dispatch — an empty-shaped (undispatched) meta
-                # never claims one. Provider snippets are NOT a complete
-                # scoped search: never stamp coverage complete/match_count
-                # from returned web_search entries alone.
-                "bounded_absence": bool(
-                    invoked and receipt["bounded_absence"]),
-            }],
+            "evidence_refs": [_scope_ref],
         })
         _web_page = rc.get("web_page") or {}
         if (service == "web_fetch"
