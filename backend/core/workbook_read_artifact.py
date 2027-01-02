@@ -756,11 +756,20 @@ def extract_targets(
     # (model code), a hyphen (U-22), or a capitalized word (brand/product
     # name); lowercase prose fragments are never identifiers.
     _named: List[str] = []
+    _quoted: List[str] = []
     if True:
-        named_target = re.compile(
-            r"(?:\b(?:for|of|does|do|is|are)\s+|"
-            r"(?:^|(?<=[.!?\n])\s*)(?:[Pp]lease\s+)?[Qq]uote\s+)"
-            r"([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,3})"
+        # Clause patterns are scanned independently: the imperative Quote
+        # capture must not consume an existing for/of clause and hide the
+        # item it names ("Quote a price for PEXTO" -> PEXTO).
+        named_patterns = (
+            re.compile(
+                r"\b(?:for|of|does|do|is|are)\s+"
+                r"([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,3})"
+            ),
+            re.compile(
+                r"(?:^|(?<=[.!?\n])\s*)(?:[Pp]lease\s+)?[Qq]uote\s+"
+                r"([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,3})"
+            ),
         )
         quoted_target = re.compile(r"[\"']([^\"']{2,80})[\"']")
         ignored_words = {
@@ -793,8 +802,14 @@ def extract_targets(
             value_text = _FILENAME_RE.sub(" ", str(text or ""))
             value_text = _FILE_DESIGNATOR_SPAN_RE.sub(" ", value_text)
             for match in quoted_target.finditer(value_text):
-                _named.append(match.group(1))
-            for match in named_target.finditer(value_text):
+                quoted = match.group(1)
+                _quoted.append(quoted)
+                _named.append(quoted)
+            for match in sorted(
+                (match for pattern in named_patterns
+                 for match in pattern.finditer(value_text)),
+                key=lambda match: match.start(),
+            ):
                 words = match.group(1).split()
                 while words:
                     head = words[0]
@@ -838,11 +853,19 @@ def extract_targets(
             if words[0] in _CAP_STOP:
                 continue
             _named.append(phrase)
+    _quoted_canons = {_canonical(q) for q in _quoted}
     for name in _named:
         text = str(name or "").strip()
         canonical = _canonical(text)
         if not text or len(canonical) < 2 or canonical in seen:
             continue
+        if canonical not in _quoted_canons and any(
+            re.search(
+                r"(?<![A-Za-z0-9])" + re.escape(text.lower())
+                + r"(?![A-Za-z0-9])", q.lower())
+            for q in _quoted
+        ):
+            continue  # a sub-phrase alias of an exact quoted entry
         if not (
             any(ch.isdigit() for ch in text)
             or "-" in text

@@ -1436,3 +1436,29 @@ class TestIncidentalQuantityIsNotItemIdentity:
             lambda texts, max_tokens=64: [],
         )
         assert items == ["DAKE-TEST-A"]
+
+    def test_quoted_quantity_is_exact_and_adds_no_stripped_alias(self):
+        from core.workbook_read_artifact import extract_targets
+
+        query = 'prices for "24 LED Panel"'
+        assert extract_targets(query) == ["24 LED Panel"]
+        items = planner._resolve_active_items(
+            query,
+            {"message": query, "history": []},
+            lambda texts, max_tokens=64: [],
+        )
+        assert items == ["24 LED Panel"], (
+            "a quoted item with a leading number stays exact; the "
+            "quantity-stripped alias must not be added")
+
+    def test_quote_imperative_does_not_consume_existing_for_clause(self):
+        from core.workbook_read_artifact import extract_targets
+
+        for query in ("Quote a price for PEXTO",
+                      "Quote a price of PEXTO"):
+            assert extract_targets(query) == ["PEXTO"], query
+        assert planner._resolve_active_items(
+            "service.xlsx",
+            {"message": "Quote a price for PEXTO", "history": []},
+            lambda texts, max_tokens=64: [],
+        ) == ["PEXTO"]
