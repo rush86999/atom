@@ -267,6 +267,48 @@ def detect_teaching_cue(message: Any) -> Optional[str]:
     return lesson
 
 
+# A single-sentence rule that carries a SECOND request ("… and send the
+# invoice", "…; please open the document") is a mixed turn, not a standalone
+# standing directive. It keeps the normal request/doc/model path (the cue may
+# still ride along as a confirm-first suggestion).
+_MIXED_REQUEST_JOIN_RE = re.compile(
+    r"(?:[;]\s*|(?:,\s*|\s+)(?:and|then|but)\s+|"
+    r"[-\u2013\u2014]\s+|,\s*please\s+|\s+please\s+)"
+    r"(?:also\s+)?(?:then\s+)?(?:please\s+)?"
+    r"(?:can\s+you|could\s+you|would\s+you|will\s+you|"
+    r"open|show|draft|create|send|find|look(?:\s+up)?|search|update|edit|"
+    r"delete|remove|add|write|summari[sz]e|explain|tell|check|review|"
+    r"calculate|compute|generate|make|list|run|give|get)\b",
+    re.IGNORECASE,
+)
+
+
+def detect_standalone_teaching_cue(message: Any) -> Optional[str]:
+    """The lesson text only when the whole message is ONE unambiguous
+    standing directive.
+
+    Stricter than :func:`detect_teaching_cue`: multi-sentence messages and
+    messages that join a second request to the rule are mixed turns and
+    return None so the ordinary lookup/model path is preserved. A standalone
+    directive can safely open the confirm-first review deterministically —
+    detection still never writes anything.
+    """
+    text = " ".join(str(message or "").split())
+    if not text:
+        return None
+    lesson = detect_teaching_cue(text)
+    if not lesson:
+        return None
+    stripped = text.rstrip()
+    # No sentence boundary before the end: the message is one sentence.
+    head = stripped[:-1] if stripped[-1] in ".!?" else stripped
+    if re.search(r"[.!?](?=\s|$)", head):
+        return None
+    if _MIXED_REQUEST_JOIN_RE.search(stripped):
+        return None
+    return lesson
+
+
 # ---------------------------------------------------------------------------
 # Target agent
 # ---------------------------------------------------------------------------
@@ -645,10 +687,10 @@ def suggest_lesson(
     """A *detected* teaching cue as a confirm-first suggestion.
 
     Detected cues are never saved on their own (see the module docstring):
-    this builds the inline confirmation card. Returns None when there is no
-    agent to teach — with no target there is nothing to confirm, and the
-    suggestion would just be noise on an ordinary conversational turn.
-    Never raises.
+    this builds the inline confirmation card. With no attached target the
+    review opens with the workspace's AUTHORIZED eligible employees to pick
+    from — never a default/unscoped registry row. If there are no eligible
+    employees there is no card. Never raises.
     """
     text = " ".join(str(lesson or "").split())
     if not text:
@@ -659,35 +701,41 @@ def suggest_lesson(
         AgentRegistry = None  # type: ignore
 
     if not agent_id:
-        # DESTINATION RESOLUTION (2026-09-30 turn-decision activation):
-        # a learning request with no attached agent was silently DROPPED
-        # (the contract's destination_candidates surfaced exactly this).
-        # Resolve a destination instead of dropping: the workspace's
-        # chat assistant is where conversational lessons belong. Kill
-        # switch: ATOM_TEACHING_DEFAULT_DESTINATION=off restores the
-        # drop. Gate is cheap (one registry read, already the next
-        # step) and fault-isolated.
+        # DESTINATION RESOLUTION (turn-decision activation): a detected cue
+        # with no attached agent opens the same confirm-first review and
+        # lets the human choose the recipient from agents they are already
+        # authorized to see. Never auto-pick a default/name-matched row.
+        # Kill switch: ATOM_TEACHING_DEFAULT_DESTINATION=off restores the
+        # original drop for deployments that want unbound cues ignored.
         import os as _os
 
         if _os.getenv("ATOM_TEACHING_DEFAULT_DESTINATION", "on").lower() in (
                 "off", "0", "false"):
             return None
         try:
-            _chat = db.query(AgentRegistry).filter(
-                AgentRegistry.type == "personal",
-                AgentRegistry.name == "Chat Assistant",
-            ).order_by(AgentRegistry.updated_at.desc()).first()
-            if _chat is None:
-                return None
-            agent_id = str(_chat.id)
+            choices = list_teachable_agents(db, workspace_id=workspace_id)
         except Exception as e:  # noqa: BLE001 — never block the turn
-            logger.debug(f"teaching destination resolve skipped: {e}")
+            logger.debug(f"teaching recipient choices skipped: {e}")
             return None
+        if not choices:
+            return None
+        return _notice(
+            "suggested",
+            lesson=text,
+            message=(
+                "Save this as a permanent lesson? Choose an authorized "
+                "employee below."
+            ),
+            agent=None,
+            agents=choices,
+            canvas_id=canvas_id,
+        )
     try:
         from core.models import AgentRegistry
 
         agent = db.query(AgentRegistry).filter(
-            AgentRegistry.id == str(agent_id)
+            AgentRegistry.id == str(agent_id),
+            AgentRegistry.workspace_id == workspace_id,
         ).first()
     except Exception as e:  # noqa: BLE001
         logger.debug(f"lesson suggestion lookup skipped for {agent_id}: {e}")

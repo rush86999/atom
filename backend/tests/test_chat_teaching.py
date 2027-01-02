@@ -31,14 +31,22 @@ from core.chat_teaching import (
 from core.models import AgentRegistry
 
 
-def _make_agent(db_session, *, status="student", name="Learner", confidence=0.1):
+def _make_agent(
+    db_session,
+    *,
+    status="student",
+    name="Learner",
+    confidence=0.1,
+    workspace_id="default",
+    tenant_id="default",
+):
     agent = AgentRegistry(
         id=f"teach-{uuid.uuid4().hex[:8]}",
         name=name, category="Finance", description="t",
         module_path="core.generic_agent", class_name="GenericAgent",
         status=status, confidence_score=confidence, configuration={},
         capabilities=["send_email"],
-        workspace_id="default", tenant_id="default",
+        workspace_id=workspace_id, tenant_id=tenant_id,
     )
     db_session.add(agent)
     db_session.commit()
@@ -251,6 +259,37 @@ class TestLessonSuggestion:
         # With no target there is nothing to confirm — the card would be noise.
         assert suggest_lesson(db_session, agent_id=None, lesson="Always CC") is None
 
+    def test_unbound_suggestion_offers_authorized_employees_not_default_row(
+        self, db_session
+    ):
+        """Unbound cues open the confirm-first review with real choices from
+        the caller's workspace — never a name-matched default registry row."""
+        eligible = _make_agent(db_session, name="Practice Assistant")
+        decoy = _make_agent(
+            db_session, name="Chat Assistant",
+            workspace_id="other-workspace", tenant_id="other-tenant",
+        )
+        decoy.type = "personal"
+        db_session.commit()
+
+        notice = suggest_lesson(
+            db_session,
+            agent_id=None,
+            lesson=(
+                "fictional Cedar Lab training check CL-DRAFT-206 uses two "
+                "reviewer notes on the practice document."
+            ),
+            workspace_id="default",
+        )
+
+        assert notice["status"] == "suggested"
+        assert notice["agent"] is None
+        choice_ids = [a["id"] for a in notice["agents"]]
+        assert eligible.id in choice_ids
+        assert decoy.id not in choice_ids
+        db_session.refresh(eligible)
+        assert _log(eligible) == []  # confirm-first: offering never writes
+
 
 # ---------------------------------------------------------------------------
 # Route level: POST /api/chat/message
@@ -388,6 +427,84 @@ class TestDetectedCueOverChat:
 
         assert resp.status_code == 200, resp.text
         assert "teaching" not in (resp.json().get("metadata") or {})
+
+    def test_unbound_standalone_directive_opens_review_without_writing(
+        self, chat_client, db_session, monkeypatch
+    ):
+        """The Cedar Lab hosted regression: unbound normal chat opening with
+        one standing directive must open the confirm-first review with
+        authorized employee choices — not documents lookup/model, and never a
+        write."""
+        import core.chat_teaching as ct
+
+        client, cr = chat_client
+        eligible = _make_agent(db_session, name="Practice Assistant")
+        decoy = _make_agent(
+            db_session, name="Chat Assistant",
+            workspace_id="other-workspace", tenant_id="other-tenant",
+        )
+        decoy.type = "personal"
+        db_session.commit()
+        cr.chat_orchestrator.process_chat_message = AsyncMock(
+            side_effect=AssertionError(
+                "a standalone directive must not route through documents/model"
+            )
+        )
+        monkeypatch.setattr(
+            ct, "teach_from_chat",
+            lambda *a, **k: (_ for _ in ()).throw(
+                AssertionError("a detected cue must never save")
+            ),
+        )
+
+        resp = _post(
+            client,
+            "Remember that fictional Cedar Lab training check CL-DRAFT-206 "
+            "uses two reviewer notes on the practice document.",
+        )
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        notice = body["metadata"]["teaching"]
+        assert notice["status"] == "suggested"
+        assert notice["agent"] is None
+        assert notice["lesson"] == (
+            "fictional Cedar Lab training check CL-DRAFT-206 uses two "
+            "reviewer notes on the practice document"
+        )
+        choice_ids = [a["id"] for a in notice["agents"]]
+        assert eligible.id in choice_ids
+        assert decoy.id not in choice_ids
+        db_session.refresh(eligible)
+        assert _log(eligible) == []
+
+    def test_mixed_request_keeps_normal_reply_and_attaches_suggestion(
+        self, chat_client, db_session
+    ):
+        client, cr = chat_client
+        eligible = _make_agent(db_session, name="Practice Assistant")
+        cr.chat_orchestrator.process_chat_message = AsyncMock(return_value={
+            "success": True, "message": "Here is the derivation.",
+            "session_id": "s-1", "data": {},
+        })
+
+        resp = _post(
+            client,
+            "Open PRICE VIPUL (6).xlsx and show the derivation. use the "
+            "above formula as a backup for figuring out the list price from "
+            "a dealer's used machine",
+        )
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["message"] == "Here is the derivation."
+        cr.chat_orchestrator.process_chat_message.assert_awaited_once()
+        notice = body["metadata"]["teaching"]
+        assert notice["status"] == "suggested"
+        assert notice["lesson"].startswith("use the above formula")
+        assert eligible.id in [a["id"] for a in notice["agents"]]
+        db_session.refresh(eligible)
+        assert _log(eligible) == []
 
 
 class TestTeachingPointHandleRoundTrip:
