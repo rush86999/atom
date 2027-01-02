@@ -572,6 +572,25 @@ def test_explicit_single_row_beyond_broad_cap_scopes_execution_frame(tmp_path):
     assert result["source"]["sheet"] == "Dake"
 
 
+def test_explicit_row_does_not_infer_predicate_from_equal_cell_values(tmp_path):
+    entry = _entry(tmp_path, pd.DataFrame([
+        {"Price": 202, "Weight": 202, "__sheet_row": 202},
+        {"Price": 303, "Weight": 303, "__sheet_row": 203},
+    ]), "Values", "values.xlsx")
+    result = select_named_dataset(
+        [entry], "List Price and Weight for row 202")
+    assert result["status"] == "complete"
+    assert [r["row"] for r in result["rows"]] == [202]
+    assert result["predicate"] is None
+
+    filtered = select_named_dataset(
+        [entry], "List Price and Weight for row 202 where Price = 202")
+    assert filtered["status"] == "complete"
+    assert [r["row"] for r in filtered["rows"]] == [202]
+    assert filtered["predicate"] == {
+        "column": "Price", "operator": "=", "value": 202}
+
+
 def test_bare_a1_code_matches_product_value_not_original_row(tmp_path):
     entry = _entry(tmp_path, pd.DataFrame([
         {"Product": "AX202", "Stage": "matched", "__sheet_row": 9},

@@ -664,7 +664,13 @@ def select_named_dataset(
     execution_df = df
     if explicit_row is not None and SHEET_ROW_COL in df.columns:
         execution_df = df[df[SHEET_ROW_COL] == explicit_row]
-    resolved = resolve_selection(columns, query, df=execution_df)
+    # An explicit row already scopes the frame; do not infer a value
+    # predicate from cell contents (e.g. "row 202" matching Price=202).
+    # Explicit comparisons such as "Price = 202" still resolve above.
+    resolved = resolve_selection(
+        columns, query,
+        df=execution_df if explicit_row is None else None,
+    )
     if not resolved.get("ok"):
         candidates = resolved.get("candidates") or []
         lines = ["SELECTION NEEDS A CLARIFICATION",
