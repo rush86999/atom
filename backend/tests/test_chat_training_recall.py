@@ -1428,3 +1428,53 @@ def test_recall_affirmative_strict_bound_with_read_only_instruction(
     assert result["metadata"]["revision"] == "1"
     assert "freight estimate" in result["message"].lower()
     assert "strictly below 500 lb" in result["message"]
+
+
+def test_recall_rejects_exclusion_far_before_bound_in_same_clause(
+        route_env, tmp_path, monkeypatch):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    message = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes not for any amount that is "
+        "under 500 lb?"
+    )
+    assert is_training_recall_request(message) is True
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert result["metadata"]["lesson_id"] is None
+    assert result["metadata"]["revision"] is None
+    assert "C2" not in result["message"]
+    assert "0.6" not in result["message"]
+    assert "CAD" not in result["message"]
+    assert "no changes were made" in result["message"].lower()
+
+
+def test_recall_bound_requires_complete_compatible_unit():
+    import core.chat_training_recall as recall_module
+
+    message = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes under 500 kg?"
+    )
+    _remaining, bound = recall_module._requested_bound(
+        message, recall_module._normalized_words(message))
+    assert bound is not None
+    assert recall_module._bound_matches(
+        {"maximum": "500", "unit": "kg/hour"}, bound) is False
+    assert recall_module._bound_matches(
+        {"maximum": "500", "unit": "kg"}, bound) is True
+    assert recall_module._bound_matches(
+        {"maximum": "500", "unit": "kilograms"}, bound) is True
+
+    compound = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes under 500 kg/hour?"
+    )
+    _remaining, rejected = recall_module._requested_bound(
+        compound, recall_module._normalized_words(compound))
+    assert rejected is recall_module._INVALID_BOUND

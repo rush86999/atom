@@ -161,6 +161,8 @@ _READ_ONLY_MODE_RE = re.compile(
     r"|\bwithout\s+(?:changing|editing|modifying|updating|writing|"
     r"touching|altering|applying)\b"
     r"(?:\s+(?:anything|any\s+\w+|the\s+\w+|it|this|that|them))?"
+    r"|\bwithout\s+(?:(?:any|a|an)\s+)?(?:changes?|edits?|writes?|"
+    r"modifications?|updates?)\b"
     r"|\b(?:keep|leave)\s+[\w\s'’-]{0,30}?\b"
     r"(?:read[\s-]*only|unchanged|as\s+is|alone|untouched)\b"
     r"|\bnothing\s+(?:changed|modified|updated|written)\b"
@@ -844,9 +846,9 @@ _INVALID_BOUND = object()
 
 # Negated or excluded comparators such as "not under 500 lb" or "no less than
 # 500 lb" express inclusive/lower limits, not an affirmative strict cutoff.
-# Check a short clause-local window before the phrase is stripped so leftover
-# negation words cannot disappear as filler.  Read-only instructions in the
-# surrounding message are removed from that window first.
+# Check the whole bound clause before the phrase is stripped so leftover
+# negation or exclusion words cannot disappear as filler.  Read-only
+# instructions in the surrounding clause are removed before that check.
 _BOUND_NEGATION_WORDS = frozenset({
     "not", "never", "no", "none", "nothing", "neither", "nor", "without",
     "cannot", "cant", "dont", "doesnt", "didnt", "isnt", "arent", "wasnt",
@@ -865,29 +867,47 @@ _BOUND_EXCLUSION_PAIRS = frozenset({
     ("free", "from"), ("but", "not"),
 })
 _BOUND_CLAUSE_BREAK_RE = re.compile(r"[.!?;,:]")
-_BOUND_CONTEXT_WORDS = 5
+_BOUND_COMPOUND_SEPARATOR_RE = re.compile(
+    r"(?:\s*/\s*[a-z]|[-–—]\s*[a-z])", re.IGNORECASE)
+_BOUND_FOLLOWING_TOKEN_RE = re.compile(r"\s*([a-z][a-z0-9]*)\b", re.IGNORECASE)
+_KNOWN_CANONICAL_UNITS = frozenset(
+    _UNIT_ALIASES.get(token, token) for token in _KNOWN_UNITS)
 
 
 def _bound_context_negated_or_excluded(
     text: str, *, leading: bool,
 ) -> bool:
     tokens = _normalized_words(text).split()
-    window = tokens[:_BOUND_CONTEXT_WORDS] if leading else tokens[
-        -_BOUND_CONTEXT_WORDS:]
-    for index, token in enumerate(window):
+    for index, token in enumerate(tokens):
         if token in _BOUND_NEGATION_WORDS:
             return True
         if (
             token == "t" and index > 0
-            and window[index - 1] in _BOUND_NEGATION_AUXILIARIES
+            and tokens[index - 1] in _BOUND_NEGATION_AUXILIARIES
         ):
             return True
         if (
-            index + 1 < len(window)
-            and (token, window[index + 1]) in _BOUND_EXCLUSION_PAIRS
+            index + 1 < len(tokens)
+            and (token, tokens[index + 1]) in _BOUND_EXCLUSION_PAIRS
         ):
             return True
     return False
+
+
+def _bound_unit_is_compound(qualifier_text: str, end: int) -> bool:
+    tail = qualifier_text[end:]
+    if _BOUND_COMPOUND_SEPARATOR_RE.match(tail):
+        return True
+    following_match = _BOUND_FOLLOWING_TOKEN_RE.match(tail)
+    if following_match is None:
+        return False
+    following = following_match.group(1).casefold()
+    if following == "per":
+        return True
+    canonical = _UNIT_ALIASES.get(following, following)
+    return (
+        following in _KNOWN_UNITS or canonical in _KNOWN_CANONICAL_UNITS
+    )
 
 
 def _bound_phrase_is_negated_or_excluded(
@@ -935,6 +955,8 @@ def _requested_bound(
     unit = _normalized_words(match.group(2))
     if not unit or " " in unit:
         return base_text, _INVALID_BOUND
+    if _bound_unit_is_compound(qualifier_text, match.end()):
+        return base_text, _INVALID_BOUND
     canonical_unit = _UNIT_ALIASES.get(unit, unit)
     return _remove_phrase(base_text, phrase), (number, canonical_unit)
 
@@ -949,7 +971,7 @@ def _bound_matches(candidate: Mapping[str, Any], bound: Any) -> bool:
         return False
     if not maximum.is_finite() or maximum != number:
         return False
-    return canonical_unit in _unit_canonical_tokens(candidate["unit"])
+    return _unit_canonical_tokens(candidate["unit"]) == {canonical_unit}
 
 
 def _unit_mismatch(candidate: Mapping[str, Any], normalized_text: str) -> bool:
