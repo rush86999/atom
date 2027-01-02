@@ -175,12 +175,16 @@ const TaskOptionsDisclosure = React.forwardRef<
     enabled: boolean;
     summary: React.ReactNode;
     children: React.ReactNode;
+    onToggle?: React.ReactEventHandler<HTMLDetailsElement>;
   }
->(function TaskOptionsDisclosure({ enabled, summary, children }, ref) {
+>(function TaskOptionsDisclosure({
+  enabled, summary, children, onToggle,
+}, ref) {
   if (!enabled) return <>{children}</>;
   return (
     <details
       ref={ref}
+      onToggle={onToggle}
       data-testid="assignment-chat-draft-options"
       className="min-w-0 rounded border border-slate-300 bg-white text-slate-900 dark:border-slate-600 dark:bg-slate-950/50 dark:text-slate-100"
     >
@@ -3261,6 +3265,7 @@ export function AssignmentPanel({
   const pendingQuoteSetupFocusRef = useRef<
     "price-list" | "service-rate" | null
   >(null);
+  const pendingQuoteSetupChecklistRef = useRef<HTMLElement | null>(null);
   const focusNewAssignmentSourceRef = useRef(false);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [measure, setMeasure] = useState("");
@@ -4156,8 +4161,14 @@ export function AssignmentPanel({
   const openTaskOptions = () => {
     if (taskOptionsRef.current) taskOptionsRef.current.open = true;
   };
+  const cancelPendingQuoteSetupChecklistFocus = () => {
+    if (!pendingQuoteSetupChecklistRef.current) return;
+    pendingQuoteSetupFocusRef.current = null;
+    pendingQuoteSetupChecklistRef.current = null;
+  };
   const requestQuoteSetupFocus = (kind: "price-list" | "service-rate") => {
     pendingQuoteSetupFocusRef.current = kind;
+    pendingQuoteSetupChecklistRef.current = null;
     setQuoteSetupFocusRequest((current) => current + 1);
   };
   const openCatalogQuoteSetup = () => {
@@ -4329,6 +4340,20 @@ export function AssignmentPanel({
   useEffect(() => {
     const kind = pendingQuoteSetupFocusRef.current;
     if (!kind) return;
+    const waitingChecklist = pendingQuoteSetupChecklistRef.current;
+    if (waitingChecklist) {
+      const checklist = sourceChecklistRef.current;
+      const activeElement = document.activeElement;
+      const checklistHasFocus = checklist !== null
+        && checklist === waitingChecklist
+        && (activeElement === checklist
+          || checklist.contains(activeElement));
+      if (!taskOptionsRef.current?.open || !checklistHasFocus) {
+        pendingQuoteSetupFocusRef.current = null;
+        pendingQuoteSetupChecklistRef.current = null;
+        return;
+      }
+    }
     let target: HTMLElement | null = null;
     let waitForSourceOptions = false;
     if (kind === "service-rate") {
@@ -4348,7 +4373,12 @@ export function AssignmentPanel({
       target = select && !select.disabled ? select : null;
     }
     if (!target) return;
-    if (!waitForSourceOptions) pendingQuoteSetupFocusRef.current = null;
+    if (waitForSourceOptions) {
+      pendingQuoteSetupChecklistRef.current = target;
+    } else {
+      pendingQuoteSetupFocusRef.current = null;
+      pendingQuoteSetupChecklistRef.current = null;
+    }
     target.focus();
     target.scrollIntoView?.({ block: "nearest" });
   }, [
@@ -5986,6 +6016,11 @@ export function AssignmentPanel({
         <TaskOptionsDisclosure
           enabled={initialChatDraft !== null}
           ref={taskOptionsRef}
+          onToggle={(event) => {
+            if (!event.currentTarget.open) {
+              cancelPendingQuoteSetupChecklistFocus();
+            }
+          }}
           summary={(
             <summary
               className="flex min-h-11 cursor-pointer flex-wrap items-center gap-2 rounded px-3 py-2 text-sm font-medium leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
@@ -6184,6 +6219,18 @@ export function AssignmentPanel({
             <div
               ref={sourceChecklistRef}
               tabIndex={-1}
+              onBlur={(event) => {
+                if (
+                  pendingQuoteSetupChecklistRef.current !== event.currentTarget
+                ) {
+                  return;
+                }
+                const nextFocus = event.relatedTarget as Node | null;
+                if (nextFocus && event.currentTarget.contains(nextFocus)) {
+                  return;
+                }
+                cancelPendingQuoteSetupChecklistFocus();
+              }}
               role="group"
               className="max-h-28 space-y-1 overflow-auto rounded border bg-white p-1 text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               data-testid="assignment-source-checklist"

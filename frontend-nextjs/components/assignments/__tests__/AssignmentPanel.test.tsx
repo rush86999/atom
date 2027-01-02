@@ -17737,6 +17737,121 @@ test("chat draft price-list shortcut without source options focuses the source c
   expect(apiClient.post).not.toHaveBeenCalled();
 });
 
+test("chat draft price-list shortcut leaves focus on the objective when sources arrive late", async () => {
+  let resolveSources!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock).mockReturnValueOnce(
+    new Promise<any[]>((resolve) => { resolveSources = resolve; }),
+  );
+  render(<AssignmentPanel chatDraft={{
+    objective: "Keep focus on the objective",
+    documentIds: [],
+  }} />);
+
+  const action = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  const objective = screen.getByTestId("assignment-objective-input");
+  fireEvent.click(action);
+  expect(checklist).toHaveFocus();
+
+  objective.focus();
+  expect(objective).toHaveFocus();
+
+  await act(async () => {
+    resolveSources([{
+      dataset_name: "matched-doc",
+      file_name: "price-list.xlsx",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "upload",
+      external_id: "doc-1-sheet",
+      source_version: "v1",
+      columns: ["Item", "Price"],
+    }]);
+  });
+  await screen.findByTestId("assignment-source-checkbox-price-list-xlsx");
+  expect(objective).toHaveFocus();
+  expect(checklist).not.toHaveFocus();
+});
+
+test("chat draft price-list shortcut does not focus checklist options after Task options closes while loading", async () => {
+  let resolveSources!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock).mockReturnValueOnce(
+    new Promise<any[]>((resolve) => { resolveSources = resolve; }),
+  );
+  render(<AssignmentPanel chatDraft={{
+    objective: "Close Task options before sources arrive",
+    documentIds: [],
+  }} />);
+
+  const action = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  const options = screen.getByTestId(
+    "assignment-chat-draft-options",
+  ) as HTMLDetailsElement;
+  fireEvent.click(action);
+  expect(options.open).toBe(true);
+  expect(checklist).toHaveFocus();
+
+  options.open = false;
+  fireEvent(options, new Event("toggle"));
+  await act(async () => {
+    resolveSources([{
+      dataset_name: "matched-doc",
+      file_name: "price-list.xlsx",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "upload",
+      external_id: "doc-1-sheet",
+      source_version: "v1",
+      columns: ["Item", "Price"],
+    }]);
+  });
+  const sourceOption = await screen.findByTestId(
+    "assignment-source-checkbox-price-list-xlsx",
+  );
+  expect(sourceOption).not.toHaveFocus();
+  expect(options.open).toBe(false);
+});
+
+test("chat draft price-list shortcut focuses loaded source options when the checklist is still waiting", async () => {
+  let resolveSources!: (rows: any[]) => void;
+  (listAssignmentSources as jest.Mock).mockReturnValueOnce(
+    new Promise<any[]>((resolve) => { resolveSources = resolve; }),
+  );
+  render(<AssignmentPanel chatDraft={{
+    objective: "Focus the source option after loading",
+    documentIds: [],
+  }} />);
+
+  const action = await screen.findByRole("button", {
+    name: "Set up price-list quote",
+  });
+  const checklist = await screen.findByTestId("assignment-source-checklist");
+  fireEvent.click(action);
+  expect(checklist).toHaveFocus();
+
+  await act(async () => {
+    resolveSources([{
+      dataset_name: "matched-doc",
+      file_name: "price-list.xlsx",
+      sheet: "Prices",
+      kind: "workbook",
+      source: "upload",
+      external_id: "doc-1-sheet",
+      source_version: "v1",
+      columns: ["Item", "Price"],
+    }]);
+  });
+  const sourceOption = await screen.findByTestId(
+    "assignment-source-checkbox-price-list-xlsx",
+  );
+  await waitFor(() => expect(sourceOption).toHaveFocus());
+});
+
 test("chat draft service-rate shortcut opens the source-free setup and switches away from a price-list quote", async () => {
   render(<AssignmentPanel chatDraft={{
     objective: "Prepare the requested summary",
