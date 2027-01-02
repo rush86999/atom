@@ -1007,11 +1007,12 @@ def truthful_search_narration(
     (verifier check 2)."""
     executed = _executed_tool_names(tool_block)
     if not executed:
+        # Receipt-derived one-sentence no-search fallback. It states the
+        # scoped truth without universal-absence phrasing, so it survives
+        # the absence guard with either a blank or a synthetic tool block.
         return (
-            "I couldn't search anything this turn — no connected system "
-            "was queried, so there are no results to report. Nothing in "
-            "your request was looked up, and nothing should be assumed "
-            "found or missing.")
+            "Nothing was searched this turn because no connected system "
+            "was queried.")
     docs = docs_receipt if isinstance(docs_receipt, dict) else None
     if docs and (docs.get("degraded") or docs.get("truncated")):
         return (

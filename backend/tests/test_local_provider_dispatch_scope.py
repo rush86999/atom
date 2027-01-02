@@ -1477,9 +1477,12 @@ class TestTruthfulToolRequest:
         assert "Zoho CRM integration" not in str(out.get("message")), (
             f"a search-claiming reply must not be delivered: "
             f"{str(out.get('message'))[:200]!r}")
-        assert "Nothing was searched this turn" in str(out.get("message")), (
-            f"the delivered message must be the truthful refusal: "
-            f"{str(out.get('message'))[:200]!r}")
+        _delivered = str(out.get("message"))
+        assert _delivered == (
+            "Nothing was searched this turn because no connected system "
+            "was queried."), (
+            f"the delivered message must be the exact receipt no-search "
+            f"fallback: {_delivered[:200]!r}")
 
 
 

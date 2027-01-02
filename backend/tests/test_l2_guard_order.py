@@ -187,3 +187,21 @@ def test_provider_failure_content_is_recognized_not_answered():
         "[Error: all providers failed for this request]")
     assert _is_llm_error_text(
         "No LLM provider is configured. Check your API key configuration.")
+
+
+def test_receipt_no_search_narration_survives_absence_guard():
+    """The zero-execution receipt fallback is one scoped sentence that
+    survives the absence guard with a blank or synthetic tool block."""
+    from core.absence_guard import uncovered_absence_claims
+    from core.chat_tool_planner import truthful_search_narration
+
+    text = truthful_search_narration(None)
+    assert text == (
+        "Nothing was searched this turn because no connected system "
+        "was queried.")
+    synthetic_block = (
+        "LIVE TOOL RESULTS (documents.grep, pattern='quarterly revenue') "
+        "— scan (0 match line(s))")
+    for tool_block in ("", synthetic_block):
+        assert uncovered_absence_claims(text, tool_block) == [], (
+            f"receipt fallback trips its own absence guard: {text!r}")
