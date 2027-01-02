@@ -161,6 +161,8 @@ _READ_ONLY_MODE_RE = re.compile(
     r"|\bwithout\s+(?:changing|editing|modifying|updating|writing|"
     r"touching|altering|applying)\b"
     r"(?:\s+(?:anything|any\s+\w+|the\s+\w+|it|this|that|them))?"
+    r"|\bwithout\s+(?:(?:any|a|an)\s+)?(?:changes?|edits?|writes?|"
+    r"modifications?|updates?)\b"
     r"|\b(?:keep|leave)\s+[\w\s'’-]{0,30}?\b"
     r"(?:read[\s-]*only|unchanged|as\s+is|alone|untouched)\b"
     r"|\bnothing\s+(?:changed|modified|updated|written)\b"
@@ -222,6 +224,28 @@ def _remove_phrase(normalized_text: str, phrase: str) -> str:
         return normalized_text
     expression = rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])"
     return " ".join(re.sub(expression, " ", normalized_text).split())
+
+
+def _mask_normalized_phrases(text: str, phrases: set[str]) -> str:
+    if not text or not phrases:
+        return text
+    masked = text
+    for phrase in sorted(phrases, key=len, reverse=True):
+        tokens = phrase.split()
+        if not tokens:
+            continue
+        expression = (
+            r"(?<![a-z0-9])"
+            + r"[^a-z0-9]+".join(re.escape(token) for token in tokens)
+            + r"(?![a-z0-9])"
+        )
+        masked = re.sub(
+            expression,
+            lambda match: " " * len(match.group(0)),
+            masked,
+            flags=re.IGNORECASE,
+        )
+    return masked
 
 
 def _literal_filename_pattern(filename: str) -> str:
@@ -824,6 +848,158 @@ _NEUTRAL_CONTEXT_WORDS = (
 )
 
 
+def _unit_canonical_tokens(unit: Any) -> set[str]:
+    tokens = set(_normalized_words(unit).split())
+    return {_UNIT_ALIASES.get(token, token) for token in tokens}
+
+
+# Explicit strict upper bounds that agree with a rule's "strictly below"
+# maximum.  Inclusive, lower or range limits are intentionally not parsed here
+# and remain unmatched, so they fail closed.
+_STRICT_UPPER_BOUND_RE = re.compile(
+    r"(?<![a-z0-9])(?:strictly[\s-]+)?"
+    r"(?:under|below|beneath|less[\s-]+than|fewer[\s-]+than|"
+    r"lower[\s-]+than|smaller[\s-]+than)\s+"
+    r"(?<![a-z0-9.+-])(\d+(?:\.\d+)?)"
+    r"[\s-]*([a-z][a-z0-9]*)",
+    re.IGNORECASE,
+)
+_INVALID_BOUND = object()
+
+# Negated or excluded comparators such as "not under 500 lb" or "no less than
+# 500 lb" express inclusive/lower limits, not an affirmative strict cutoff.
+# Check the whole bound clause before the phrase is stripped so leftover
+# negation or exclusion words cannot disappear as filler.  Read-only
+# instructions in the surrounding clause are removed before that check.
+_BOUND_NEGATION_WORDS = frozenset({
+    "not", "never", "no", "none", "nothing", "neither", "nor", "without",
+    "cannot", "cant", "dont", "doesnt", "didnt", "isnt", "arent", "wasnt",
+    "werent", "wont", "wouldnt", "shouldnt", "couldnt", "hasnt", "havent",
+    "hadnt", "mustnt", "neednt", "except", "excepting", "exception",
+    "exceptions", "excluding", "exclude", "excluded", "barring", "besides",
+})
+_BOUND_NEGATION_AUXILIARIES = frozenset({
+    "don", "doesn", "didn", "isn", "aren", "wasn", "weren", "won",
+    "wouldn", "shouldn", "couldn", "hasn", "haven", "hadn", "mustn",
+    "needn", "shan", "ain", "can",
+})
+_BOUND_EXCLUSION_PAIRS = frozenset({
+    ("other", "than"), ("rather", "than"), ("instead", "of"),
+    ("apart", "from"), ("aside", "from"), ("exclusive", "of"),
+    ("free", "from"), ("but", "not"),
+})
+_BOUND_CLAUSE_BREAK_RE = re.compile(r"[.!?;,:]")
+_BOUND_COMPOUND_SEPARATOR_RE = re.compile(
+    r"(?:\s*/\s*[a-z]|[-–—]\s*[a-z])", re.IGNORECASE)
+_BOUND_FOLLOWING_TOKEN_RE = re.compile(r"\s*([a-z][a-z0-9]*)\b", re.IGNORECASE)
+_KNOWN_CANONICAL_UNITS = frozenset(
+    _UNIT_ALIASES.get(token, token) for token in _KNOWN_UNITS)
+
+
+def _bound_context_negated_or_excluded(
+    text: str, *, leading: bool,
+) -> bool:
+    tokens = _normalized_words(text).split()
+    for index, token in enumerate(tokens):
+        if token in _BOUND_NEGATION_WORDS:
+            return True
+        if (
+            token == "t" and index > 0
+            and tokens[index - 1] in _BOUND_NEGATION_AUXILIARIES
+        ):
+            return True
+        if (
+            index + 1 < len(tokens)
+            and (token, tokens[index + 1]) in _BOUND_EXCLUSION_PAIRS
+        ):
+            return True
+    return False
+
+
+def _bound_unit_is_compound(qualifier_text: str, end: int) -> bool:
+    tail = qualifier_text[end:]
+    if _BOUND_COMPOUND_SEPARATOR_RE.match(tail):
+        return True
+    following_match = _BOUND_FOLLOWING_TOKEN_RE.match(tail)
+    if following_match is None:
+        return False
+    following = following_match.group(1).casefold()
+    if following == "per":
+        after_per = _normalized_words(
+            tail[following_match.end():]).split()
+        if not after_per:
+            return False
+        return after_per[0] not in _TASK_FILLER_WORDS
+    canonical = _UNIT_ALIASES.get(following, following)
+    return (
+        following in _KNOWN_UNITS or canonical in _KNOWN_CANONICAL_UNITS
+    )
+
+
+def _bound_phrase_is_negated_or_excluded(
+    qualifier_text: str, match: re.Match[str],
+) -> bool:
+    prefix = qualifier_text[:match.start()]
+    prefix_break = None
+    for found in _BOUND_CLAUSE_BREAK_RE.finditer(prefix):
+        prefix_break = found
+    if prefix_break is not None:
+        prefix = prefix[prefix_break.end():]
+    suffix = qualifier_text[match.end():]
+    suffix_break = _BOUND_CLAUSE_BREAK_RE.search(suffix)
+    if suffix_break is not None:
+        suffix = suffix[:suffix_break.start()]
+    prefix = _READ_ONLY_MODE_RE.sub(" ", prefix)
+    suffix = _READ_ONLY_MODE_RE.sub(" ", suffix)
+    return (
+        _bound_context_negated_or_excluded(prefix, leading=False)
+        or _bound_context_negated_or_excluded(suffix, leading=True)
+    )
+
+
+def _requested_bound(
+    qualifier_text: str, base_text: str,
+) -> tuple[str, object]:
+    matches: list[tuple[re.Match[str], str]] = []
+    for match in _STRICT_UPPER_BOUND_RE.finditer(qualifier_text):
+        phrase = _normalized_words(match.group(0))
+        if phrase and _contains_phrase(base_text, phrase):
+            matches.append((match, phrase))
+    if not matches:
+        return base_text, None
+    if len(matches) != 1:
+        return base_text, _INVALID_BOUND
+    match, phrase = matches[0]
+    if _bound_phrase_is_negated_or_excluded(qualifier_text, match):
+        return base_text, _INVALID_BOUND
+    try:
+        number = Decimal(match.group(1))
+    except InvalidOperation:
+        return base_text, _INVALID_BOUND
+    if not number.is_finite() or number <= 0:
+        return base_text, _INVALID_BOUND
+    unit = _normalized_words(match.group(2))
+    if not unit or " " in unit:
+        return base_text, _INVALID_BOUND
+    if _bound_unit_is_compound(qualifier_text, match.end()):
+        return base_text, _INVALID_BOUND
+    canonical_unit = _UNIT_ALIASES.get(unit, unit)
+    return _remove_phrase(base_text, phrase), (number, canonical_unit)
+
+
+def _bound_matches(candidate: Mapping[str, Any], bound: Any) -> bool:
+    if not isinstance(bound, tuple) or len(bound) != 2:
+        return False
+    number, canonical_unit = bound
+    try:
+        maximum = Decimal(candidate["maximum"])
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+    if not maximum.is_finite() or maximum != number:
+        return False
+    return _unit_canonical_tokens(candidate["unit"]) == {canonical_unit}
+
+
 def _unit_mismatch(candidate: Mapping[str, Any], normalized_text: str) -> bool:
     tokens = normalized_text.split()
     unit_tokens = set(_normalized_words(candidate["unit"]).split())
@@ -891,12 +1067,16 @@ def _candidate_matches(
     base_text: str,
     known_tasks: set[str],
     role_hints: set[str],
+    requested_bound: Any = None,
 ) -> bool:
     if candidate["sheet_norm"] not in matched_sheets:
         return False
     if candidate["category_norm"] not in matched_categories:
         return False
     if role_hints and candidate["role"] not in role_hints:
+        return False
+    if requested_bound is not None and not _bound_matches(
+            candidate, requested_bound):
         return False
     if (
         "estimate" in set(base_text.split())
@@ -1158,6 +1338,10 @@ def recall_training(
         base_text, known_categories)
     if not matched_categories:
         return None if generic_request else _clarify_subject(explicit_agent)
+    bound_text = _mask_normalized_phrases(qualifier_text, matched_sheets)
+    base_text, requested_bound = _requested_bound(bound_text, base_text)
+    if requested_bound is _INVALID_BOUND:
+        return None if generic_request else _unavailable(explicit_agent)
     role_hints = _role_hints(base_text)
     matched = [
         candidate for candidate in source_candidates
@@ -1168,6 +1352,7 @@ def recall_training(
             base_text=base_text,
             known_tasks=known_tasks,
             role_hints=role_hints,
+            requested_bound=requested_bound,
         )
     ]
     if not matched:

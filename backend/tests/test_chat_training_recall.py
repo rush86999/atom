@@ -1244,3 +1244,290 @@ def test_recall_untrusted_source_record_name_is_not_used(
     assert plain["metadata"]["status"] == STATUS_RECALLED
     assert plain["metadata"]["lesson_id"] == lesson_id
     assert "untrusted-rates.xlsx" not in plain["message"]
+
+
+@pytest.mark.parametrize("bound", [
+    "under 500 lb",
+    "below 500 lb",
+    "less than 500 lb",
+    "strictly under 500 lb",
+    "under 500 pounds",
+    "under 500 lb per approved training",
+])
+def test_recall_accepts_explicit_bound_matching_approved_maximum(
+        route_env, tmp_path, monkeypatch, bound):
+    _run_id, _record, agent_id, lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    message = (
+        "What freight estimate rule has my mentor approved for "
+        f"Shipping Rates machinery quotes {bound}?"
+    )
+    assert is_training_recall_request(message) is True
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_RECALLED
+    assert result["metadata"]["agent_id"] == agent_id
+    assert result["metadata"]["lesson_id"] == lesson_id
+    assert result["metadata"]["revision"] == "1"
+    assert "Shipping Rates" in result["message"]
+    assert "machinery" in result["message"]
+    assert "strictly below 500 lb" in result["message"]
+    assert "not a live workbook check" in result["message"].lower()
+
+
+@pytest.mark.parametrize("bound", [
+    "under 600 lb",
+    "under 499 lb",
+    "under 500 kg",
+    "under 500 lb per hour",
+    "under 500",
+    "under 500 lb and under 600 lb",
+    "at most 500 lb",
+    "up to 500 lb",
+    "500 lb or less",
+    "over 500 lb",
+    "above 500 lb",
+    "at least 500 lb",
+    "between 100 and 500 lb",
+])
+def test_recall_rejects_mismatched_or_ambiguous_explicit_bound(
+        route_env, tmp_path, monkeypatch, bound):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    message = (
+        "What freight estimate rule has my mentor approved for "
+        f"Shipping Rates machinery quotes {bound}?"
+    )
+    assert is_training_recall_request(message) is True
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert result["metadata"]["lesson_id"] is None
+    assert result["metadata"]["revision"] is None
+    assert "C2" not in result["message"]
+    assert "0.6" not in result["message"]
+    assert "CAD" not in result["message"]
+    assert "no changes were made" in result["message"].lower()
+
+
+def test_recall_explicit_bound_preserves_category_and_workspace_isolation(
+        route_env, tmp_path, monkeypatch):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    outsider = SimpleNamespace(
+        id="other-user", email="other@example.com",
+        tenant_id="other-tenant", workspace_id="other-workspace")
+
+    for user, message in (
+        (lead,
+         "What freight estimate rule has my mentor approved for "
+         "Shipping Rates parts quotes under 500 lb?"),
+        (outsider,
+         "What freight estimate rule has my mentor approved for "
+         "Shipping Rates machinery quotes under 500 lb?"),
+    ):
+        result = recall_training(
+            route_env["db"], user=user, agent_id=agent_id, message=message)
+        assert result is not None
+        assert result["metadata"]["status"] != STATUS_RECALLED
+        assert result["metadata"]["lesson_id"] is None
+        assert result["metadata"]["revision"] is None
+        assert "C2" not in result["message"]
+        assert "0.6" not in result["message"]
+        assert "CAD" not in result["message"]
+
+
+@pytest.mark.parametrize("bound", [
+    "not under 500 lb",
+    "never under 500 lb",
+    "not strictly under 500 lb",
+    "not below 500 lb",
+    "not less than 500 lb",
+    "no less than 500 lb",
+    "not lower than 500 lb",
+    "no fewer than 500 lb",
+    "except under 500 lb",
+    "excluding under 500 lb",
+    "other than under 500 lb",
+    "not not under 500 lb",
+    "not without under 500 lb",
+])
+def test_recall_rejects_negated_excluded_or_inclusive_bound(
+        route_env, tmp_path, monkeypatch, bound):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    message = (
+        "What freight estimate rule has my mentor approved for "
+        f"Shipping Rates machinery quotes {bound}?"
+    )
+    assert is_training_recall_request(message) is True
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert result["metadata"]["lesson_id"] is None
+    assert result["metadata"]["revision"] is None
+    assert "C2" not in result["message"]
+    assert "0.6" not in result["message"]
+    assert "CAD" not in result["message"]
+    assert "no changes were made" in result["message"].lower()
+
+
+def test_recall_rejects_negated_bound_with_read_only_instruction(
+        route_env, tmp_path, monkeypatch):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    message = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes not under 500 lb? "
+        "Read only, no changes."
+    )
+    assert is_training_recall_request(message) is True
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert result["metadata"]["lesson_id"] is None
+    assert result["metadata"]["revision"] is None
+    assert "C2" not in result["message"]
+    assert "0.6" not in result["message"]
+    assert "CAD" not in result["message"]
+    assert "no changes were made" in result["message"].lower()
+
+
+@pytest.mark.parametrize("message", [
+    "What freight estimate rule has my mentor approved for Shipping Rates "
+    "machinery quotes strictly under 500 lb? Read only, no changes.",
+    "What freight estimate rule has my mentor approved for Shipping Rates "
+    "machinery quotes below 500 lb, read only, no changes?",
+    "Read only, no changes. What freight estimate rule has my mentor approved "
+    "for Shipping Rates machinery quotes under 500 lb?",
+])
+def test_recall_affirmative_strict_bound_with_read_only_instruction(
+        route_env, tmp_path, monkeypatch, message):
+    _run_id, _record, agent_id, lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    assert is_training_recall_request(message) is True
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_RECALLED
+    assert result["metadata"]["agent_id"] == agent_id
+    assert result["metadata"]["lesson_id"] == lesson_id
+    assert result["metadata"]["revision"] == "1"
+    assert "freight estimate" in result["message"].lower()
+    assert "strictly below 500 lb" in result["message"]
+
+
+def test_recall_rejects_exclusion_far_before_bound_in_same_clause(
+        route_env, tmp_path, monkeypatch):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    lead = route_env["users"]["lead"]
+    message = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes not for any amount that is "
+        "under 500 lb?"
+    )
+    assert is_training_recall_request(message) is True
+
+    result = recall_training(
+        route_env["db"], user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert result["metadata"]["lesson_id"] is None
+    assert result["metadata"]["revision"] is None
+    assert "C2" not in result["message"]
+    assert "0.6" not in result["message"]
+    assert "CAD" not in result["message"]
+    assert "no changes were made" in result["message"].lower()
+
+
+def test_recall_bound_requires_complete_compatible_unit():
+    import core.chat_training_recall as recall_module
+
+    message = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes under 500 kg?"
+    )
+    _remaining, bound = recall_module._requested_bound(
+        message, recall_module._normalized_words(message))
+    assert bound is not None
+    assert recall_module._bound_matches(
+        {"maximum": "500", "unit": "kg/hour"}, bound) is False
+    assert recall_module._bound_matches(
+        {"maximum": "500", "unit": "kg"}, bound) is True
+    assert recall_module._bound_matches(
+        {"maximum": "500", "unit": "kilograms"}, bound) is True
+
+    compound = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes under 500 kg/hour?"
+    )
+    _remaining, rejected = recall_module._requested_bound(
+        compound, recall_module._normalized_words(compound))
+    assert rejected is recall_module._INVALID_BOUND
+
+    per_measurement = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes under 500 lb per hour?"
+    )
+    _remaining, rejected = recall_module._requested_bound(
+        per_measurement, recall_module._normalized_words(per_measurement))
+    assert rejected is recall_module._INVALID_BOUND
+
+    per_approval = (
+        "What freight estimate rule has my mentor approved for "
+        "Shipping Rates machinery quotes under 500 lb per approved training?"
+    )
+    _remaining, accepted = recall_module._requested_bound(
+        per_approval, recall_module._normalized_words(per_approval))
+    assert accepted == (recall_module.Decimal("500"), "lb")
+
+
+def test_recall_worksheet_name_with_negation_word_does_not_block_bound(
+        route_env, tmp_path, monkeypatch):
+    _run_id, _record, agent_id, _lesson_id = _approved_review(
+        route_env, tmp_path, monkeypatch)
+    _new_run_id, _new_record, lesson_id = _second_approved_review(
+        route_env, tmp_path, monkeypatch, agent_id,
+        filename="no-vat-rates.xlsx", sheet_title="No VAT Rates")
+    lead = route_env["users"]["lead"]
+    db = route_env["db"]
+    message = (
+        "What freight estimate rule has my mentor approved on the No VAT "
+        "Rates worksheet for machinery quotes under 500 lb?"
+    )
+    assert is_training_recall_request(message) is True
+    result = recall_training(
+        db, user=lead, agent_id=agent_id, message=message)
+    assert result is not None
+    assert result["metadata"]["status"] == STATUS_RECALLED
+    assert result["metadata"]["agent_id"] == agent_id
+    assert result["metadata"]["lesson_id"] == lesson_id
+    assert "No VAT Rates" in result["message"]
+    assert "strictly below 500 lb" in result["message"]
+
+    negated = (
+        "What freight estimate rule has my mentor approved on the No VAT "
+        "Rates worksheet for machinery quotes not under 500 lb?"
+    )
+    rejected = recall_training(
+        db, user=lead, agent_id=agent_id, message=negated)
+    assert rejected is not None
+    assert rejected["metadata"]["status"] == STATUS_UNAVAILABLE
+    assert rejected["metadata"]["lesson_id"] is None
+    assert "No VAT Rates" not in rejected["message"]
