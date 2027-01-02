@@ -74,8 +74,63 @@ createRoot(document.getElementById("root")!).render(
 );
 `;
 
+const composerFixtureSource = `
+import React, { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { ChatInput } from "./components/chat/ChatInput";
+
+function ComposerFixture() {
+  const [input, setInput] = useState("");
+  const [pendingImages, setPendingImages] = useState([]);
+  const [activeAttachments, setActiveAttachments] = useState([]);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100vh", overflow: "hidden" }}>
+      <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
+        <div
+          data-testid="chat-history-pane"
+          style={{ width: "15%", minWidth: 180, maxWidth: 280, flexShrink: 0, overflow: "hidden", borderRight: "1px solid #e5e7eb" }}
+        >
+          <div style={{ padding: 12, fontSize: 12 }}>Chat history</div>
+        </div>
+        <div
+          data-testid="chat-pane"
+          style={{ display: "flex", flex: 1, minWidth: 0, minHeight: 0, flexDirection: "column", justifyContent: "flex-end", paddingLeft: 16, paddingRight: 16 }}
+        >
+          <ChatInput
+            input={input}
+            setInput={setInput}
+            isProcessing={false}
+            isUploading={false}
+            activeAttachments={activeAttachments}
+            setActiveAttachments={setActiveAttachments}
+            handleSend={async () => {}}
+            pendingImages={pendingImages}
+            setPendingImages={setPendingImages}
+            handleStop={() => {}}
+            setIsVoiceModeOpen={() => {}}
+            uploadFile={async () => null}
+            toast={() => {}}
+            messagesCount={1}
+          />
+        </div>
+        <div
+          data-testid="agent-workspace-pane"
+          style={{ width: "45%", minWidth: 300, flexShrink: 0, borderLeft: "1px solid #e5e7eb" }}
+        >
+          <div style={{ padding: 12, fontSize: 12 }}>Workspace</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<ComposerFixture />);
+`;
+
 let css = "";
 let js = "";
+let composerCss = "";
+let composerJs = "";
 
 async function assertNotClippedHorizontally(locator: Locator) {
   const clipped = await locator.evaluate((el) => {
@@ -94,6 +149,67 @@ async function assertNotClippedHorizontally(locator: Locator) {
     return issues;
   });
   expect(clipped).toEqual([]);
+}
+
+async function assertComposerFits(locator: Locator, mode: "collapsed" | "expanded") {
+  const metrics = await locator.evaluate((element) => {
+    const composer = element as HTMLElement;
+    const row = composer.querySelector(".chat-composer-row") as HTMLElement;
+    const textarea = composer.querySelector("textarea") as HTMLTextAreaElement;
+    const rect = (node: Element) => {
+      const r = node.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    return {
+      expanded: row.classList.contains("chat-composer-row-expanded"),
+      composer: rect(composer),
+      composerClientWidth: composer.clientWidth,
+      composerScrollWidth: composer.scrollWidth,
+      row: rect(row),
+      rowClientWidth: row.clientWidth,
+      rowScrollWidth: row.scrollWidth,
+      textarea: { ...rect(textarea), label: "Message" },
+      buttons: Array.from(row.querySelectorAll("button")).map((button) => ({
+        ...rect(button),
+        label: button.getAttribute("aria-label") ?? button.textContent ?? "button",
+      })),
+    };
+  });
+
+  expect(metrics.expanded).toBe(mode === "expanded");
+  expect(metrics.buttons).toHaveLength(5);
+  expect(metrics.composerScrollWidth).toBeLessThanOrEqual(metrics.composerClientWidth + 1);
+  expect(metrics.rowScrollWidth).toBeLessThanOrEqual(metrics.rowClientWidth + 1);
+
+  for (const item of [metrics.row, metrics.textarea, ...metrics.buttons]) {
+    expect(item.left).toBeGreaterThanOrEqual(metrics.composer.left - 1);
+    expect(item.right).toBeLessThanOrEqual(metrics.composer.right + 1);
+  }
+  for (const item of [metrics.textarea, ...metrics.buttons]) {
+    expect(item.left).toBeGreaterThanOrEqual(metrics.row.left - 1);
+    expect(item.right).toBeLessThanOrEqual(metrics.row.right + 1);
+  }
+  for (const button of metrics.buttons) {
+    expect(button.label).toBeTruthy();
+    expect(button.width).toBeGreaterThanOrEqual(44 - 0.5);
+    expect(button.height).toBeGreaterThanOrEqual(44 - 0.5);
+  }
+
+  const controls = [metrics.textarea, ...metrics.buttons];
+  for (let i = 0; i < controls.length; i++) {
+    for (let j = i + 1; j < controls.length; j++) {
+      const a = controls[i];
+      const b = controls[j];
+      const overlaps =
+        a.left < b.right - 1 &&
+        a.right > b.left + 1 &&
+        a.top < b.bottom - 1 &&
+        a.bottom > b.top + 1;
+      if (overlaps) {
+        throw new Error(`${a.label} overlaps ${b.label}`);
+      }
+    }
+  }
 }
 
 async function scrollPaneTo(locator: Locator) {
@@ -147,6 +263,15 @@ async function loadFixture(page: Page, theme: "dark" | "light", viewport: { widt
   );
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: js });
+}
+
+async function loadComposerFixture(page: Page, viewport: { width: number; height: number }) {
+  await page.setViewportSize(viewport);
+  await page.setContent(
+    `<!doctype html><html class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div></body></html>`,
+  );
+  await page.addStyleTag({ content: composerCss });
+  await page.addScriptTag({ content: composerJs });
 }
 
 test.describe("chat pane markdown overflow", () => {
@@ -307,4 +432,93 @@ test.describe("chat pane markdown overflow", () => {
       });
     }
   }
+});
+
+test.describe("chat composer with both panels open at 820px", () => {
+  test.beforeAll(async () => {
+    composerCss = execFileSync(
+      process.execPath,
+      [
+        require.resolve("tailwindcss/lib/cli.js"),
+        "-i",
+        "styles/globals.css",
+        "--content",
+        "./components/{GlobalChat/ChatMessage,chat/MessageList,chat/ChatInput,canvas/ChatMarkdown,ui/*}.tsx",
+      ],
+      { cwd: root, encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+    );
+
+    const result = await build({
+      stdin: {
+        contents: composerFixtureSource,
+        loader: "tsx",
+        resolveDir: root,
+      },
+      bundle: true,
+      write: false,
+      platform: "browser",
+      format: "iife",
+      alias: {
+        "@": root,
+      },
+      define: {
+        "process.env": "{}",
+        "process.env.NODE_ENV": '"production"',
+        "process.env.NEXT_PUBLIC_API_URL": '""',
+      },
+      logLevel: "error",
+    });
+    composerJs = result.outputFiles?.[0]?.text ?? "";
+    if (!composerJs) throw new Error("esbuild produced no JavaScript output for the composer fixture");
+  });
+
+  test("wraps 44px controls in collapsed and expanded modes, keeps the draft and focus, and exposes accessible Send", async ({ page }) => {
+    await loadComposerFixture(page, { width: 820, height: 900 });
+
+    const composer = page.locator(".chat-composer");
+    const textarea = page.getByRole("textbox", { name: "Message" });
+    const send = page.getByRole("button", { name: "Send message" });
+
+    await expect(page.getByTestId("chat-history-pane")).toBeVisible();
+    await expect(page.getByTestId("agent-workspace-pane")).toBeVisible();
+    await expect(composer).toBeVisible();
+    await expect(textarea).toBeVisible();
+
+    // Both side panels leave the composer narrower than the 236px required by
+    // five 44px controls plus four 4px gaps on one line.
+    const rowWidth = await page
+      .locator(".chat-composer-row")
+      .evaluate((el) => el.getBoundingClientRect().width);
+    expect(rowWidth).toBeGreaterThan(0);
+    expect(rowWidth).toBeLessThan(236);
+
+    const draft = "Keep this draft through expand and collapse";
+    await textarea.fill(draft);
+    await expect(textarea).toBeFocused();
+    await expect(send).toBeVisible();
+    await expect(send).toBeEnabled();
+    await assertComposerFits(composer, "collapsed");
+
+    await page.getByRole("button", { name: "Expand message input" }).click();
+    await expect(page.getByRole("button", { name: "Collapse message input" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(textarea).toHaveValue(draft);
+    await expect(textarea).toBeFocused();
+    await expect(send).toBeVisible();
+    await expect(send).toBeEnabled();
+    await assertComposerFits(composer, "expanded");
+
+    await page.getByRole("button", { name: "Collapse message input" }).click();
+    await expect(page.getByRole("button", { name: "Expand message input" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(textarea).toHaveValue(draft);
+    await expect(textarea).toBeFocused();
+    await expect(send).toBeVisible();
+    await expect(send).toBeEnabled();
+    await assertComposerFits(composer, "collapsed");
+  });
 });

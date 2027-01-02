@@ -1,14 +1,14 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Send, StopCircle, Paperclip, Mic, X, Loader2, ImageIcon } from "lucide-react";
+import { Send, StopCircle, Paperclip, Mic, X, Loader2, ImageIcon, Maximize2, Minimize2 } from "lucide-react";
 import { AGENT_CHAT } from "@/src/lib/testIds";
 
 /**
  * The composer is a container so a narrow chat pane on desktop gets the same
- * two-row layout as a phone. Wide panes keep the original single row.
+ * two-row layout as a phone. Wide panes keep a single row.
  */
 const COMPOSER_LAYOUT_STYLES = `
   .chat-composer {
@@ -17,12 +17,12 @@ const COMPOSER_LAYOUT_STYLES = `
   }
   .chat-composer-row {
     display: grid;
-    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+    grid-template-columns: auto auto auto auto minmax(0, 1fr) auto;
     align-items: end;
     gap: 0.5rem;
   }
   .chat-composer-input {
-    grid-column: 4;
+    grid-column: 5;
     grid-row: 1;
     width: 100%;
     min-width: 0;
@@ -31,12 +31,13 @@ const COMPOSER_LAYOUT_STYLES = `
   .chat-composer-image { grid-column: 1; grid-row: 1; }
   .chat-composer-file { grid-column: 2; grid-row: 1; }
   .chat-composer-voice { grid-column: 3; grid-row: 1; }
-  .chat-composer-send { grid-column: 5; grid-row: 1; }
+  .chat-composer-expand { grid-column: 4; grid-row: 1; }
+  .chat-composer-send { grid-column: 6; grid-row: 1; }
   .chat-composer-action {
     min-height: 44px;
     min-width: 44px;
   }
-  @container chat-composer (max-width: 639px) {
+  @container chat-composer (max-width: 800px) {
     .chat-composer-row {
       grid-template-columns: repeat(3, 44px) minmax(0, 1fr) 44px;
       align-items: center;
@@ -49,11 +50,70 @@ const COMPOSER_LAYOUT_STYLES = `
     .chat-composer-image { grid-column: 1; grid-row: 2; }
     .chat-composer-file { grid-column: 2; grid-row: 2; }
     .chat-composer-voice { grid-column: 3; grid-row: 2; }
+    .chat-composer-expand { grid-column: 4; grid-row: 2; }
     .chat-composer-send { grid-column: 5; grid-row: 2; }
+  }
+  /* Expanded keeps the same textarea full width on its own row above the toolbar. */
+  .chat-composer-row-expanded {
+    grid-template-columns: repeat(4, 44px) minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .chat-composer-row-expanded .chat-composer-input {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .chat-composer-row-expanded .chat-composer-image { grid-column: 1; grid-row: 2; }
+  .chat-composer-row-expanded .chat-composer-file { grid-column: 2; grid-row: 2; }
+  .chat-composer-row-expanded .chat-composer-voice { grid-column: 3; grid-row: 2; }
+  .chat-composer-row-expanded .chat-composer-expand { grid-column: 4; grid-row: 2; }
+  .chat-composer-row-expanded .chat-composer-send { grid-column: 6; grid-row: 2; }
+  .chat-composer-input-expanded {
+    height: min(40vh, 400px);
+    height: min(40dvh, 400px);
+    max-height: min(40dvh, 400px);
+    overflow-y: auto;
+  }
+  /* Five 44px controls plus four 4px gaps need 236px, and the expanded grid
+     needs 240px. When the composer itself is narrower, wrap the toolbar so
+     controls never squeeze into tracks narrower than their touch targets. */
+  @container chat-composer (max-width: 240px) {
+    .chat-composer-row,
+    .chat-composer-row-expanded {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    .chat-composer-input,
+    .chat-composer-row-expanded .chat-composer-input {
+      flex: 0 0 100%;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+    .chat-composer-action,
+    .chat-composer-row-expanded .chat-composer-action {
+      flex: 0 0 auto;
+    }
+    .chat-composer-send,
+    .chat-composer-row-expanded .chat-composer-send {
+      margin-left: auto;
+    }
   }
 `;
 
 const TOUCH_TARGET_CLASSES = "h-11 w-11 min-h-[44px] min-w-[44px]";
+
+const resizeTextarea = (el: HTMLTextAreaElement, expanded: boolean) => {
+    if (expanded) {
+        // Expanded height comes from CSS so the field can scroll inside its bounds.
+        el.style.height = '';
+        return;
+    }
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+};
 
 interface ChatInputProps {
     input: string;
@@ -90,18 +150,71 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 }) => {
     // Auto-grow the composer to fit multi-line messages.
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const [isExpanded, setIsExpanded] = useState(false);
+    const isExpandedRef = useRef(isExpanded);
+    const pendingCaretRef = useRef<{ start: number; end: number } | null>(null);
+
+    useEffect(() => {
+        isExpandedRef.current = isExpanded;
+        const el = textareaRef.current;
+        if (!el) return;
+        resizeTextarea(el, isExpanded);
+    }, [input, isExpanded]);
+
     useEffect(() => {
         const el = textareaRef.current;
-        if (el) {
-            el.style.height = 'auto';
-            el.style.height = `${el.scrollHeight}px`;
+        if (!el) return;
+
+        // Sidebar toggles change the pane width without changing the draft, so
+        // watch the field's width as well as its value to re-wrap and re-measure.
+        let lastWidth = el.clientWidth;
+        const onWidthChange = (width: number) => {
+            if (width === lastWidth) return;
+            lastWidth = width;
+            resizeTextarea(el, isExpandedRef.current);
+        };
+
+        if (typeof ResizeObserver !== 'undefined') {
+            const observer = new ResizeObserver((entries) => {
+                onWidthChange(entries[0]?.contentRect?.width ?? el.clientWidth);
+            });
+            observer.observe(el);
+            return () => observer.disconnect();
         }
-    }, [input]);
+
+        const handleWindowResize = () => onWidthChange(el.clientWidth);
+        window.addEventListener('resize', handleWindowResize);
+        return () => window.removeEventListener('resize', handleWindowResize);
+    }, []);
+
+    // Returning from the toolbar toggle or Escape restores focus and the caret.
+    useEffect(() => {
+        const caret = pendingCaretRef.current;
+        const el = textareaRef.current;
+        if (!caret || !el) return;
+        pendingCaretRef.current = null;
+        el.focus({ preventScroll: true });
+        const end = Math.min(caret.end, el.value.length);
+        const start = Math.min(caret.start, end);
+        el.setSelectionRange(start, end);
+    }, [isExpanded]);
+
+    const setExpanded = (next: boolean) => {
+        const el = textareaRef.current;
+        if (el) {
+            pendingCaretRef.current = {
+                start: el.selectionStart ?? el.value.length,
+                end: el.selectionEnd ?? el.value.length,
+            };
+            if (next) el.style.height = '';
+        }
+        setIsExpanded(next);
+    };
 
     return (
         <div className="chat-composer p-4 border-t border-border bg-background">
             <style>{COMPOSER_LAYOUT_STYLES}</style>
-            <div className="max-w-3xl mx-auto flex flex-col gap-2 min-w-0">
+            <div className="flex w-full min-w-0 flex-col gap-2">
                 {isUploading && (
                     <div className="flex items-center gap-2 mb-2 p-2 bg-muted rounded-md animate-in fade-in">
                         <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
@@ -194,13 +307,18 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                     }}
                 />
 
-                <div className="chat-composer-row">
+                <div className={`chat-composer-row${isExpanded ? " chat-composer-row-expanded" : ""}`}>
                     <Textarea
                         ref={textareaRef}
                         rows={1}
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         onKeyDown={(e) => {
+                            if (e.key === "Escape" && isExpanded) {
+                                e.preventDefault();
+                                setExpanded(false);
+                                return;
+                            }
                             if (e.key === "Enter" && !e.shiftKey) {
                                 e.preventDefault();
                                 // While a reply is in flight the composer stays editable for
@@ -214,7 +332,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                         }}
                         placeholder="Type a message..."
                         aria-label="Message"
-                        className="chat-composer-input min-h-[48px] max-h-[160px] resize-none px-4 py-3 text-base"
+                        className={`chat-composer-input min-h-[48px] resize-none px-4 py-3 text-base ${isExpanded ? "chat-composer-input-expanded" : "max-h-[160px]"}`}
                         data-testid={AGENT_CHAT.INPUT}
                     />
                     <Button
@@ -251,6 +369,22 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                         onClick={() => setIsVoiceModeOpen(true)}
                     >
                         <Mic className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className={`chat-composer-action chat-composer-expand shrink-0 ${TOUCH_TARGET_CLASSES}`}
+                        aria-label={isExpanded ? "Collapse message input" : "Expand message input"}
+                        title={isExpanded ? "Collapse message input" : "Expand message input"}
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpanded(!isExpanded)}
+                    >
+                        {isExpanded ? (
+                            <Minimize2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                        ) : (
+                            <Maximize2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                        )}
                     </Button>
                     {isProcessing ? (
                         <Button
