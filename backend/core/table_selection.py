@@ -324,6 +324,49 @@ def resolve_selection(
             "reason": "", "candidates": []}
 
 
+_ROW_NUMBER_REF_RE = re.compile(
+    r"(?<![A-Za-z0-9])rows?\s+"
+    r"(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b",
+    re.IGNORECASE,
+)
+_SINGLE_ROW_REF_RE = re.compile(
+    r"row\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?(\d+)\b",
+    re.IGNORECASE,
+)
+
+
+def _explicit_single_sheet_row(message: str) -> Optional[int]:
+    """Return the one explicit original sheet row named by the ask, if any.
+
+    Only a literal singular "row N" wording selects a single execution row.
+    Bare A1-looking tokens (AX202, H202) are values/cells, not row selectors;
+    plural row references, ranges and coordinated row expressions keep their
+    prior broad-selection behavior.
+    """
+    text = str(message or "")
+    matches = list(_ROW_NUMBER_REF_RE.finditer(text))
+    if not matches:
+        return None
+    rows = set()
+    for match in matches:
+        token = match.group(0)
+        single = _SINGLE_ROW_REF_RE.fullmatch(token)
+        if not single:
+            return None
+        tail = text[match.end():]
+        if re.match(
+            r"\s*(?:[-–—/]|:|,|\bto\b|\bthrough\b|\bthru\b|\band\b|\bor\b|&)"
+            r"\s*(?:rows?\s+)?(?:#\s*)?\d+\b",
+            tail,
+            re.IGNORECASE,
+        ):
+            return None
+        rows.add(int(single.group(1)))
+    if len(rows) != 1:
+        return None
+    return next(iter(rows))
+
+
 def _quote_ident(name: str) -> str:
     return '"' + str(name).replace('"', '""') + '"'
 
@@ -352,10 +395,12 @@ def _select_sql(
 def select_rows(
     df: Any, columns: Sequence[str], predicate: Optional[Dict[str, Any]],
     *, max_rows: int = MAX_SELECT_ROWS,
+    source_row_count: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Execute a read-only selection and read values from the bound frame."""
     import duckdb
 
+    total_source_rows = len(df) if source_row_count is None else source_row_count
     unknown = [c for c in columns if c not in df.columns]
     if unknown:
         return {"status": "error", "reason": "unknown_columns",
@@ -429,8 +474,8 @@ def select_rows(
         "predicate": predicate,
         "rows": rows,
         "selected_count": len(rows),
-        "source_row_count": len(df),
-        "not_selected_count": max(len(df) - len(rows), 0),
+        "source_row_count": total_source_rows,
+        "not_selected_count": max(total_source_rows - len(rows), 0),
         "sql": sql,
     }
 
@@ -613,8 +658,13 @@ def select_named_dataset(
     import pandas as pd
 
     df = pd.read_parquet(entry["parquet_path"])
+    source_row_count = len(df)
     columns = [str(c) for c in df.columns if str(c) != SHEET_ROW_COL]
-    resolved = resolve_selection(columns, query, df=df)
+    explicit_row = _explicit_single_sheet_row(query)
+    execution_df = df
+    if explicit_row is not None and SHEET_ROW_COL in df.columns:
+        execution_df = df[df[SHEET_ROW_COL] == explicit_row]
+    resolved = resolve_selection(columns, query, df=execution_df)
     if not resolved.get("ok"):
         candidates = resolved.get("candidates") or []
         lines = ["SELECTION NEEDS A CLARIFICATION",
@@ -629,13 +679,14 @@ def select_named_dataset(
             "block": "\n".join(lines),
         }
     result = select_rows(
-        df, resolved["columns"], resolved["predicate"], max_rows=max_rows)
+        execution_df, resolved["columns"], resolved["predicate"],
+        max_rows=max_rows, source_row_count=source_row_count)
     source = {
         "file_name": entry.get("file_name") or file_name,
         "sheet": entry.get("entity_name"),
         "content_hash": entry.get("content_hash"),
         "resource_id": entry.get("content_hash"),
-        "source_row_count": len(df),
+        "source_row_count": source_row_count,
         "ingested_at": entry.get("ingested_at"),
         "source_modified_at": entry.get("source_modified_at"),
         "source": entry.get("source"),

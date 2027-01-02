@@ -545,3 +545,78 @@ def test_changed_teaching_is_not_reused(tmp_path):
     new = dict(old, teaching_revision="r2")
     assert same_contract_inputs(old, old) is True
     assert same_contract_inputs(old, new) is False
+
+
+def _wide_rows(count):
+    return pd.DataFrame([
+        {"Product": f"P-{row}", "Amount": row * 10, "__sheet_row": row}
+        for row in range(2, count + 2)
+    ])
+
+
+def test_explicit_single_row_beyond_broad_cap_scopes_execution_frame(tmp_path):
+    df = _wide_rows(201)
+    entry = _entry(tmp_path, df, "Dake", "synthetic.xlsx")
+    result = select_named_dataset(
+        [entry],
+        "List Product and Amount in synthetic.xlsx Dake row 202 H202 R202",
+    )
+    assert result["status"] == "complete"
+    assert result["selected_count"] == 1
+    assert [r["row"] for r in result["rows"]] == [202]
+    assert result["rows"][0]["cells"] == {"Product": "P-202", "Amount": 2020}
+    assert result["source_row_count"] == 201
+    assert result["not_selected_count"] == 200
+    assert result["source"]["source_row_count"] == 201
+    assert result["source"]["file_name"] == "synthetic.xlsx"
+    assert result["source"]["sheet"] == "Dake"
+
+
+def test_bare_a1_code_matches_product_value_not_original_row(tmp_path):
+    entry = _entry(tmp_path, pd.DataFrame([
+        {"Product": "AX202", "Stage": "matched", "__sheet_row": 9},
+        {"Product": "OTHER", "Stage": "other", "__sheet_row": 202},
+    ]), "Products", "products.xlsx")
+    for ask in (
+        "List Product and Stage for rows for AX202",
+        "List Product and Stage for row AX202",
+    ):
+        result = select_named_dataset([entry], ask)
+        assert result["status"] == "complete", ask
+        assert [r["row"] for r in result["rows"]] == [9], ask
+        assert result["rows"][0]["cells"] == {
+            "Product": "AX202", "Stage": "matched"}, ask
+        assert result["predicate"] == {
+            "column": "Product", "operator": "=", "value": "AX202"}, ask
+
+
+def test_broad_selection_retains_existing_cap(tmp_path):
+    entry = _entry(tmp_path, _wide_rows(201), "All", "all.xlsx")
+    result = select_named_dataset(
+        [entry], "List Product and Amount for all rows")
+    assert result["status"] == "error"
+    assert result["reason"] == "processing_limit"
+    assert result["detail"] == "more than 200 rows"
+
+    entry_200 = _entry(tmp_path, _wide_rows(200), "All200", "all200.xlsx")
+    result_200 = select_named_dataset(
+        [entry_200], "List Product and Amount for all rows")
+    assert result_200["status"] == "complete"
+    assert result_200["selected_count"] == 200
+
+
+def test_row_ranges_and_multiple_row_expressions_stay_broad(tmp_path):
+    entry = _entry(tmp_path, _wide_rows(5), "Ranges", "ranges.xlsx")
+    asks = (
+        "List Product and Amount for rows 3-5",
+        "List Product and Amount for row 3-5",
+        "List Product and Amount for rows 3 to 5",
+        "List Product and Amount for rows 3 and 4",
+        "List Product and Amount for row 3 and row 4",
+        "List Product and Amount for row 3, 4",
+    )
+    for ask in asks:
+        result = select_named_dataset([entry], ask)
+        assert result["status"] == "complete", ask
+        assert result["selected_count"] == 5, ask
+        assert [r["row"] for r in result["rows"]] == [2, 3, 4, 5, 6], ask
