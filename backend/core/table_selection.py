@@ -328,10 +328,19 @@ def resolve_selection(
             "reason": "", "candidates": []}
 
 
-_ROW_REF_NUMBER = r"(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
-_ROW_RANGE_CONNECTOR = (
-    r"(?:[-–—/]|:|,|\bto\b|\bthrough\b|\bthru\b|\buntil\b|"
-    r"\band\b|\bor\b|&)"
+_ROW_REF_NUMBER_TOKEN = r"(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+"
+_ROW_REF_NUMBER = rf"{_ROW_REF_NUMBER_TOKEN}(?!\d)"
+_ROW_RANGE_CONNECTOR_PATTERN = (
+    r"(?:[-–—/:]|\bto\b|\bthrough\b|\bthru\b|\buntil\b)"
+)
+_ROW_LIST_CONNECTOR_PATTERN = (
+    r"(?:,\s*(?:(?:and|or)\s+|&\s*)?|\band\b|\bor\b|&)"
+)
+_ROW_CONNECTOR = (
+    rf"(?:{_ROW_RANGE_CONNECTOR_PATTERN}|{_ROW_LIST_CONNECTOR_PATTERN})"
+)
+_ROW_CONTINUATION_PATTERN = (
+    rf"\s*{_ROW_CONNECTOR}\s*(?:rows?\s+)?{_ROW_REF_NUMBER}"
 )
 _ROW_NUMBER_REF_RE = re.compile(
     rf"(?<![A-Za-z0-9])rows?\s+{_ROW_REF_NUMBER}",
@@ -339,7 +348,7 @@ _ROW_NUMBER_REF_RE = re.compile(
 )
 _ROW_EXPRESSION_RE = re.compile(
     rf"(?<![A-Za-z0-9])rows?\s+{_ROW_REF_NUMBER}"
-    rf"(?:\s*{_ROW_RANGE_CONNECTOR}\s*(?:rows?\s+)?{_ROW_REF_NUMBER})*",
+    rf"(?:{_ROW_CONTINUATION_PATTERN})*",
     re.IGNORECASE,
 )
 _SINGLE_ROW_REF_RE = re.compile(
@@ -366,7 +375,7 @@ _OPEN_ENDED_ROW_RE = re.compile(
     r"|\b(?:after|before|above|below|past|beyond|up\s+to|until)\s+"
     r"rows?\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
     r"|\bfrom\s+rows?\s+(?:(?:number|no\.?)\s+)?(?:#\s*)?\d+\b"
-    rf"(?!\s*{_ROW_RANGE_CONNECTOR}\s*(?:rows?\s+)?{_ROW_REF_NUMBER}))",
+    rf"(?!{_ROW_CONTINUATION_PATTERN}))",
     re.IGNORECASE,
 )
 
@@ -392,14 +401,36 @@ def _unsupported_row_scope_reason(message: str) -> Optional[str]:
 
 
 _ROW_RANGE_CONNECTORS = {"-", "–", "—", ":", "to", "through", "thru", "until"}
-_ROW_LIST_CONNECTORS = {",", "/", "and", "or", "&"}
+_ROW_LIST_CONNECTORS = {",", "and", "or", "&"}
+_ROW_OXFORD_LIST_CONNECTOR_RE = re.compile(
+    r"^,\s*(?:(?:and|or)\b|&)?$", re.IGNORECASE,
+)
 _ROW_EXPRESSION_WORD_RE = re.compile(r"rows?\s+", re.IGNORECASE)
 _ROW_EXPRESSION_NUMBER_RE = re.compile(
     rf"(?P<number>{_ROW_REF_NUMBER})", re.IGNORECASE,
 )
 _ROW_EXPRESSION_CONNECTOR_RE = re.compile(
-    _ROW_RANGE_CONNECTOR, re.IGNORECASE,
+    _ROW_CONNECTOR, re.IGNORECASE,
 )
+_ROW_EXPRESSION_CONTINUATION_RE = re.compile(
+    _ROW_CONTINUATION_PATTERN, re.IGNORECASE,
+)
+_ROW_NUMERIC_CONTINUATION_RE = re.compile(
+    rf"\s*{_ROW_CONNECTOR}\s*(?:rows?\s+)?{_ROW_REF_NUMBER_TOKEN}",
+    re.IGNORECASE,
+)
+_ROW_TRUNCATED_NUMBER_RE = re.compile(r"^(?:[A-Za-z0-9_]|\.\d)")
+
+
+def _row_connector_kind(connector: str) -> Optional[str]:
+    token = str(connector or "").strip().lower()
+    if token in _ROW_RANGE_CONNECTORS:
+        return "range"
+    if token in _ROW_LIST_CONNECTORS:
+        return "list"
+    if _ROW_OXFORD_LIST_CONNECTOR_RE.fullmatch(token):
+        return "list"
+    return None
 
 
 def _parse_row_scope_expression(
@@ -427,7 +458,6 @@ def _parse_row_scope_expression(
             word = _ROW_EXPRESSION_WORD_RE.match(body, pos)
             if word:
                 pos = word.end()
-                continue
             match = _ROW_EXPRESSION_NUMBER_RE.match(body, pos)
             if not match:
                 return None
@@ -439,19 +469,22 @@ def _parse_row_scope_expression(
             match = _ROW_EXPRESSION_CONNECTOR_RE.match(body, pos)
             if not match:
                 return None
-            connectors.append(match.group(0).strip().lower())
+            kind = _row_connector_kind(match.group(0))
+            if kind is None:
+                return None
+            connectors.append(kind)
             pos = match.end()
             expect_number = True
     if not numbers or expect_number or len(connectors) != len(numbers) - 1:
         return None
     if len(numbers) == 1:
         return [(numbers[0], numbers[0])]
-    if len(numbers) == 2 and connectors[0] in _ROW_RANGE_CONNECTORS:
+    if len(numbers) == 2 and connectors[0] == "range":
         start, end = numbers
         if start > end:
             return None
         return [(start, end)]
-    if all(connector in _ROW_LIST_CONNECTORS for connector in connectors):
+    if all(connector == "list" for connector in connectors):
         return [(number, number) for number in numbers]
     return None
 
@@ -476,6 +509,13 @@ def _explicit_sheet_row_scope(
     for match in matches:
         parsed = _parse_row_scope_expression(match.group(0))
         if parsed is None:
+            return None, "ambiguous_row_scope"
+        tail = text[match.end():]
+        if (
+            _ROW_EXPRESSION_CONTINUATION_RE.match(tail)
+            or _ROW_NUMERIC_CONTINUATION_RE.match(tail)
+            or _ROW_TRUNCATED_NUMBER_RE.match(tail)
+        ):
             return None, "ambiguous_row_scope"
         scope.extend(parsed)
     return scope, None

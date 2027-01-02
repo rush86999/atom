@@ -631,6 +631,17 @@ def test_row_ranges_and_multiple_row_expressions_are_exact(tmp_path):
         ("List Product and Amount for row 3-5", [3, 4, 5]),
         ("List Product and Amount for rows 3 to 5", [3, 4, 5]),
         ("List Product and Amount for rows 3 and 4", [3, 4]),
+        ("List Product and Amount for rows 3, 4, and 5", [3, 4, 5]),
+        ("List Product and Amount for rows 3, 4 and 5", [3, 4, 5]),
+        ("List Product and Amount for rows 3, 4, or 5", [3, 4, 5]),
+        ("List Product and Amount for row 3, 4, and 5", [3, 4, 5]),
+        ("List Product and Amount for rows 3, row 4, and row 5", [3, 4, 5]),
+        ("List Product and Amount for row 3, row 4, and row 5", [3, 4, 5]),
+        ("List Product and Amount for rows 3, 4, and row 5", [3, 4, 5]),
+        ("List Product and Amount for rows 3, 4, and 5.", [3, 4, 5]),
+        ("List Product and Amount for rows 3, 4, and 5 in sheet 2",
+         [3, 4, 5]),
+        ("List Product and Amount for rows 3 and 4", [3, 4]),
         ("List Product and Amount for row 3 and row 4", [3, 4]),
         ("List Product and Amount for row 3, 4", [3, 4]),
         ("List Product and Amount from row 3:5", [3, 4, 5]),
@@ -708,6 +719,15 @@ def test_bounded_row_scope_intersects_separate_value_predicates(tmp_path):
         "column": "Amount", "operator": ">", "value": 30}
     assert [r["row"] for r in explicit["rows"]] == [4, 5]
 
+    oxford = select_named_dataset(
+        [wide],
+        "List Product and Amount for rows 3, 4, and 5 where Amount > 30",
+    )
+    assert oxford["status"] == "complete"
+    assert oxford["predicate"] == {
+        "column": "Amount", "operator": ">", "value": 30}
+    assert [r["row"] for r in oxford["rows"]] == [4, 5]
+
     scoped = _entry(tmp_path, pd.DataFrame([
         {"Product": "P-20", "Stage": "Open", "__sheet_row": 20},
         {"Product": "P-21", "Stage": "Closed", "__sheet_row": 21},
@@ -743,6 +763,11 @@ def test_ambiguous_mixed_row_ranges_and_lists_require_clarification(tmp_path):
         "List Product and Amount for rows 3-5, 8-10",
         "List Product and Amount for rows 3, 5 to 7",
         "List Product and Amount for rows 3-5 and 7",
+        "List Product and Amount for rows 3 to 5, and 8",
+        "List Product and Amount for rows 3, 4, and 5-6",
+        "List Product and Amount for rows 3, 4, and 5/6",
+        "List Product and Amount for rows 3, 4, and 5.5",
+        "List Product and Amount for rows 3, 4, and 5a",
     ):
         result = select_named_dataset([entry], ask)
         assert result["status"] == "clarification_required", ask
