@@ -267,27 +267,107 @@ def detect_teaching_cue(message: Any) -> Optional[str]:
     return lesson
 
 
+# A single-sentence rule that carries a SECOND request ("… and send the
+# invoice", "…; please open the document") is a mixed turn, not a standalone
+# standing directive. It keeps the normal request/doc/model path (the cue may
+# still ride along as a confirm-first suggestion).
+_MIXED_REQUEST_JOIN_RE = re.compile(
+    r"(?:[;]\s*|(?:,\s*|\s+)(?:and|then|but)\s+|"
+    r"[-\u2013\u2014]\s+|,\s*(?:please\s+)?|\s+please\s+)"
+    r"(?:also\s+)?(?:then\s+)?(?:please\s+)?"
+    r"(?:can\s+you|could\s+you|would\s+you|will\s+you|"
+    r"open|show|draft|create|send|find|look(?:\s+up)?|search|update|edit|"
+    r"delete|remove|add|write|summari[sz]e|explain|tell|check|review|"
+    r"read|fetch|load|inspect|analy[sz]e|compare|answer|reply|respond|"
+    r"print|display|download|upload|export|"
+    r"calculate|compute|generate|make|list|run|give|get)\b",
+    re.IGNORECASE,
+)
+
+
+def _guard_without_opener_comma(text: str) -> str:
+    """Drop the comma separating the teaching opener from its rule, if any.
+
+    "From now on, review the quote" and "Remember that, check the totals" use
+    that comma to introduce the rule itself — it is not a separator before a
+    second request. Later commas stay visible to the mixed-request guard.
+    """
+    opener = _TEACHING_CUE_RE.match(text)
+    if opener:
+        comma = opener.end()
+        if comma < len(text) and text[comma] == ",":
+            return text[:comma] + text[comma + 1:]
+    return text
+
+
+def detect_standalone_teaching_cue(message: Any) -> Optional[str]:
+    """The lesson text only when the whole message is ONE unambiguous
+    standing directive.
+
+    Stricter than :func:`detect_teaching_cue`: multi-sentence messages and
+    messages that join a second request to the rule are mixed turns and
+    return None so the ordinary lookup/model path is preserved. A standalone
+    directive can safely open the confirm-first review deterministically —
+    detection still never writes anything.
+    """
+    raw = str(message or "")
+    # Separate nonblank lines are separate turns/tasks: inspect the raw text
+    # BEFORE flattening whitespace merges them into one apparent sentence.
+    if len([line for line in raw.splitlines() if line.strip()]) > 1:
+        return None
+    text = " ".join(raw.split())
+    if not text:
+        return None
+    lesson = detect_teaching_cue(text)
+    if not lesson:
+        return None
+    stripped = text.rstrip()
+    # No sentence boundary before the end: the message is one sentence.
+    head = stripped[:-1] if stripped[-1] in ".!?" else stripped
+    if re.search(r"[.!?](?=\s|$)", head):
+        return None
+    if _MIXED_REQUEST_JOIN_RE.search(_guard_without_opener_comma(stripped)):
+        return None
+    return lesson
+
+
 # ---------------------------------------------------------------------------
 # Target agent
 # ---------------------------------------------------------------------------
 
 def list_teachable_agents(
-    db: Session, workspace_id: str = "default", limit: int = _AGENT_CHOICE_LIMIT
+    db: Session,
+    workspace_id: str = "default",
+    limit: int = _AGENT_CHOICE_LIMIT,
+    reader_scope: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Active agents the user can pick from when no agent is attached.
 
     Uses the same workspace-scoped registry read as ``GET /api/agents``
     (``AgentGovernanceService.list_agents``) so the chat list can never
-    surface an agent the Agent Control Center would hide. Ordered most
-    recently updated first. Fault-isolated → [] (the reply then just asks
-    for an agent without options).
+    surface an agent the Agent Control Center would hide. When the chat route
+    supplies the authoritative ``reader_scope`` from
+    ``core.agent_access.agent_reader_scope``, the picker uses that same
+    shared/Personal-Edition reader predicate instead. Ordered most recently
+    updated first. Fault-isolated → [] (the reply then just asks for an agent
+    without options).
     """
     try:
-        from core.agent_governance_service import AgentGovernanceService
+        if reader_scope is not None:
+            from core.agent_access import agent_reader_condition
+            from core.models import AgentRegistry
 
-        agents = AgentGovernanceService(
-            db, workspace_id=workspace_id or "default"
-        ).list_agents()
+            agents = (
+                db.query(AgentRegistry)
+                .filter(agent_reader_condition(reader_scope))
+                .all()
+            )
+        else:
+            from core.agent_governance_service import AgentGovernanceService
+
+            agents = AgentGovernanceService(
+                db, workspace_id=workspace_id or "default"
+            ).list_agents()
     except Exception as e:  # noqa: BLE001 — never block the chat turn
         logger.debug(f"teachable-agent list skipped: {e}")
         return []
@@ -641,14 +721,18 @@ def suggest_lesson(
     lesson: str,
     canvas_id: Optional[str] = None,
     workspace_id: str = "default",
+    reader_scope: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """A *detected* teaching cue as a confirm-first suggestion.
 
     Detected cues are never saved on their own (see the module docstring):
-    this builds the inline confirmation card. Returns None when there is no
-    agent to teach — with no target there is nothing to confirm, and the
-    suggestion would just be noise on an ordinary conversational turn.
-    Never raises.
+    this builds the inline confirmation card. With no attached target the
+    review opens with the workspace's AUTHORIZED eligible employees to pick
+    from — never a default/unscoped registry row. If there are no eligible
+    employees there is no card. ``reader_scope`` is the optional authoritative
+    scope from ``core.agent_access.agent_reader_scope(current_user)``;
+    omitting it preserves the legacy workspace-string caller behavior. Never
+    raises.
     """
     text = " ".join(str(lesson or "").split())
     if not text:
@@ -659,36 +743,49 @@ def suggest_lesson(
         AgentRegistry = None  # type: ignore
 
     if not agent_id:
-        # DESTINATION RESOLUTION (2026-09-30 turn-decision activation):
-        # a learning request with no attached agent was silently DROPPED
-        # (the contract's destination_candidates surfaced exactly this).
-        # Resolve a destination instead of dropping: the workspace's
-        # chat assistant is where conversational lessons belong. Kill
-        # switch: ATOM_TEACHING_DEFAULT_DESTINATION=off restores the
-        # drop. Gate is cheap (one registry read, already the next
-        # step) and fault-isolated.
+        # DESTINATION RESOLUTION (turn-decision activation): a detected cue
+        # with no attached agent opens the same confirm-first review and
+        # lets the human choose the recipient from agents they are already
+        # authorized to see. Never auto-pick a default/name-matched row.
+        # Kill switch: ATOM_TEACHING_DEFAULT_DESTINATION=off restores the
+        # original drop for deployments that want unbound cues ignored.
         import os as _os
 
         if _os.getenv("ATOM_TEACHING_DEFAULT_DESTINATION", "on").lower() in (
                 "off", "0", "false"):
             return None
         try:
-            _chat = db.query(AgentRegistry).filter(
-                AgentRegistry.type == "personal",
-                AgentRegistry.name == "Chat Assistant",
-            ).order_by(AgentRegistry.updated_at.desc()).first()
-            if _chat is None:
-                return None
-            agent_id = str(_chat.id)
+            choices = list_teachable_agents(
+                db, workspace_id=workspace_id, reader_scope=reader_scope
+            )
         except Exception as e:  # noqa: BLE001 — never block the turn
-            logger.debug(f"teaching destination resolve skipped: {e}")
+            logger.debug(f"teaching recipient choices skipped: {e}")
             return None
+        if not choices:
+            return None
+        return _notice(
+            "suggested",
+            lesson=text,
+            message=(
+                "Save this as a permanent lesson? Choose an authorized "
+                "employee below."
+            ),
+            agent=None,
+            agents=choices,
+            canvas_id=canvas_id,
+        )
     try:
-        from core.models import AgentRegistry
+        if reader_scope is not None:
+            from core.agent_access import scoped_agent_for_scope
 
-        agent = db.query(AgentRegistry).filter(
-            AgentRegistry.id == str(agent_id)
-        ).first()
+            agent = scoped_agent_for_scope(db, reader_scope, agent_id)
+        else:
+            from core.models import AgentRegistry
+
+            agent = db.query(AgentRegistry).filter(
+                AgentRegistry.id == str(agent_id),
+                AgentRegistry.workspace_id == workspace_id,
+            ).first()
     except Exception as e:  # noqa: BLE001
         logger.debug(f"lesson suggestion lookup skipped for {agent_id}: {e}")
         return None

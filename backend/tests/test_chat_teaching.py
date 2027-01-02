@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from core.chat_teaching import (
+    detect_standalone_teaching_cue,
     detect_teaching_cue,
     list_teachable_agents,
     parse_teach_command,
@@ -31,14 +32,22 @@ from core.chat_teaching import (
 from core.models import AgentRegistry
 
 
-def _make_agent(db_session, *, status="student", name="Learner", confidence=0.1):
+def _make_agent(
+    db_session,
+    *,
+    status="student",
+    name="Learner",
+    confidence=0.1,
+    workspace_id="default",
+    tenant_id="default",
+):
     agent = AgentRegistry(
         id=f"teach-{uuid.uuid4().hex[:8]}",
         name=name, category="Finance", description="t",
         module_path="core.generic_agent", class_name="GenericAgent",
         status=status, confidence_score=confidence, configuration={},
         capabilities=["send_email"],
-        workspace_id="default", tenant_id="default",
+        workspace_id=workspace_id, tenant_id=tenant_id,
     )
     db_session.add(agent)
     db_session.commit()
@@ -115,6 +124,36 @@ class TestDetectedTeachingCue:
 # ---------------------------------------------------------------------------
 # Service level (delivery + target resolution)
 # ---------------------------------------------------------------------------
+
+class TestStandaloneTeachingCue:
+    def test_simple_standalone_phrase_is_recognized(self):
+        assert detect_standalone_teaching_cue(
+            "Always CC the lead on quotes") == "Always CC the lead on quotes"
+        assert detect_standalone_teaching_cue(
+            "Always CC the lead on quotes\n") == "Always CC the lead on quotes"
+
+    @pytest.mark.parametrize("message", [
+        "Always CC the lead on quotes and read the attached policy",
+        "Always CC the lead on quotes; read the attached policy",
+        "Always CC the lead on quotes, read the attached policy",
+        "Always CC the lead on quotes\nRead the attached policy",
+        "Remember that our refund window is 30 days\n"
+        "Please find the invoice",
+    ])
+    def test_joined_task_or_separate_nonblank_lines_are_not_standalone(
+        self, message
+    ):
+        assert detect_standalone_teaching_cue(message) is None
+
+    @pytest.mark.parametrize("message", [
+        "From now on, route all quote questions to the lead",
+        "From now on, review all quote questions before sending",
+    ])
+    def test_opener_comma_introduces_the_rule_not_a_second_request(
+        self, message
+    ):
+        assert detect_standalone_teaching_cue(message) == message
+
 
 class TestTeachFromChat:
     def test_explicit_command_saves_a_permanent_lesson(self, db_session):
@@ -250,6 +289,83 @@ class TestLessonSuggestion:
     def test_no_suggestion_without_an_agent(self, db_session):
         # With no target there is nothing to confirm — the card would be noise.
         assert suggest_lesson(db_session, agent_id=None, lesson="Always CC") is None
+
+    def test_unbound_suggestion_offers_authorized_employees_not_default_row(
+        self, db_session
+    ):
+        """Unbound cues open the confirm-first review with real choices from
+        the caller's workspace — never a name-matched default registry row."""
+        eligible = _make_agent(db_session, name="Practice Assistant")
+        decoy = _make_agent(
+            db_session, name="Chat Assistant",
+            workspace_id="other-workspace", tenant_id="other-tenant",
+        )
+        decoy.type = "personal"
+        db_session.commit()
+
+        notice = suggest_lesson(
+            db_session,
+            agent_id=None,
+            lesson=(
+                "fictional Cedar Lab training check CL-DRAFT-206 uses two "
+                "reviewer notes on the practice document."
+            ),
+            workspace_id="default",
+        )
+
+        assert notice["status"] == "suggested"
+        assert notice["agent"] is None
+        choice_ids = [a["id"] for a in notice["agents"]]
+        assert eligible.id in choice_ids
+        assert decoy.id not in choice_ids
+        db_session.refresh(eligible)
+        assert _log(eligible) == []  # confirm-first: offering never writes
+
+    def test_reader_scope_restores_shared_agent_card_and_scopes_picker(
+        self, db_session
+    ):
+        from types import SimpleNamespace
+
+        from core.agent_access import agent_reader_scope
+
+        shared = _make_agent(
+            db_session, name="Shared Assistant",
+            workspace_id="default", tenant_id="default",
+        )
+        foreign = _make_agent(
+            db_session, name="Foreign Assistant",
+            workspace_id="other-workspace", tenant_id="other-tenant",
+        )
+        scope = agent_reader_scope(
+            SimpleNamespace(workspace_id="ws-1", tenant_id="t-1")
+        )
+
+        card = suggest_lesson(
+            db_session, agent_id=shared.id,
+            lesson="Always CC the lead on quotes",
+            workspace_id="ws-1", reader_scope=scope,
+        )
+        assert card["status"] == "suggested"
+        assert card["agent"]["id"] == shared.id
+        assert card["lesson"] == "Always CC the lead on quotes"
+        db_session.refresh(shared)
+        assert _log(shared) == []
+
+        assert suggest_lesson(
+            db_session, agent_id=foreign.id,
+            lesson="Always CC the lead on quotes",
+            workspace_id="ws-1", reader_scope=scope,
+        ) is None
+
+        picker = suggest_lesson(
+            db_session, agent_id=None,
+            lesson="Always CC the lead on quotes",
+            workspace_id="ws-1", reader_scope=scope,
+        )
+        assert picker["agent"] is None
+        choice_ids = [a["id"] for a in picker["agents"]]
+        assert shared.id in choice_ids
+        assert foreign.id not in choice_ids
 
 
 # ---------------------------------------------------------------------------
@@ -388,6 +504,157 @@ class TestDetectedCueOverChat:
 
         assert resp.status_code == 200, resp.text
         assert "teaching" not in (resp.json().get("metadata") or {})
+
+    def test_unbound_standalone_directive_opens_review_without_writing(
+        self, chat_client, db_session, monkeypatch
+    ):
+        """The Cedar Lab hosted regression: unbound normal chat opening with
+        one standing directive must open the confirm-first review with
+        authorized employee choices — not documents lookup/model, and never a
+        write."""
+        import core.chat_teaching as ct
+
+        client, cr = chat_client
+        eligible = _make_agent(db_session, name="Practice Assistant")
+        decoy = _make_agent(
+            db_session, name="Chat Assistant",
+            workspace_id="other-workspace", tenant_id="other-tenant",
+        )
+        decoy.type = "personal"
+        db_session.commit()
+        cr.chat_orchestrator.process_chat_message = AsyncMock(
+            side_effect=AssertionError(
+                "a standalone directive must not route through documents/model"
+            )
+        )
+        monkeypatch.setattr(
+            ct, "teach_from_chat",
+            lambda *a, **k: (_ for _ in ()).throw(
+                AssertionError("a detected cue must never save")
+            ),
+        )
+
+        resp = _post(
+            client,
+            "Remember that fictional Cedar Lab training check CL-DRAFT-206 "
+            "uses two reviewer notes on the practice document.",
+        )
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        notice = body["metadata"]["teaching"]
+        assert notice["status"] == "suggested"
+        assert notice["agent"] is None
+        assert notice["lesson"] == (
+            "fictional Cedar Lab training check CL-DRAFT-206 uses two "
+            "reviewer notes on the practice document"
+        )
+        choice_ids = [a["id"] for a in notice["agents"]]
+        assert eligible.id in choice_ids
+        assert decoy.id not in choice_ids
+        db_session.refresh(eligible)
+        assert _log(eligible) == []
+
+    def test_opener_comma_directive_opens_review_instead_of_running_request(
+        self, chat_client, db_session
+    ):
+        client, cr = chat_client
+        eligible = _make_agent(db_session, name="Practice Assistant")
+        cr.chat_orchestrator.process_chat_message = AsyncMock(
+            side_effect=AssertionError(
+                "an opener-comma directive must not route through documents/model"
+            )
+        )
+        message = "From now on, route all quote questions to the lead"
+
+        resp = _post(client, message)
+
+        assert resp.status_code == 200, resp.text
+        notice = resp.json()["metadata"]["teaching"]
+        assert notice["status"] == "suggested"
+        assert notice["lesson"] == message
+        assert eligible.id in [a["id"] for a in notice["agents"]]
+        db_session.refresh(eligible)
+        assert _log(eligible) == []
+
+    def test_mixed_request_keeps_normal_reply_and_attaches_suggestion(
+        self, chat_client, db_session
+    ):
+        client, cr = chat_client
+        eligible = _make_agent(db_session, name="Practice Assistant")
+        cr.chat_orchestrator.process_chat_message = AsyncMock(return_value={
+            "success": True, "message": "Here is the derivation.",
+            "session_id": "s-1", "data": {},
+        })
+
+        resp = _post(
+            client,
+            "Open PRICE VIPUL (6).xlsx and show the derivation. use the "
+            "above formula as a backup for figuring out the list price from "
+            "a dealer's used machine",
+        )
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["message"] == "Here is the derivation."
+        cr.chat_orchestrator.process_chat_message.assert_awaited_once()
+        notice = body["metadata"]["teaching"]
+        assert notice["status"] == "suggested"
+        assert notice["lesson"].startswith("use the above formula")
+        assert eligible.id in [a["id"] for a in notice["agents"]]
+        db_session.refresh(eligible)
+        assert _log(eligible) == []
+
+    @pytest.mark.parametrize("message", [
+        "Always CC the lead on quotes and read the attached policy",
+        "Always CC the lead on quotes\nRead the attached policy",
+    ])
+    def test_joined_or_multiline_directive_keeps_normal_reply(
+        self, chat_client, db_session, message
+    ):
+        client, cr = chat_client
+        eligible = _make_agent(db_session, name="Practice Assistant")
+        cr.chat_orchestrator.process_chat_message = AsyncMock(return_value={
+            "success": True, "message": "Here is the answer.",
+            "session_id": "s-1", "data": {},
+        })
+
+        resp = _post(client, message)
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["message"] == "Here is the answer."
+        cr.chat_orchestrator.process_chat_message.assert_awaited_once()
+        notice = body["metadata"]["teaching"]
+        assert notice["status"] == "suggested"
+        db_session.refresh(eligible)
+        assert _log(eligible) == []
+
+    def test_attached_shared_agent_gets_confirm_first_card(
+        self, chat_client, db_session
+    ):
+        client, cr = chat_client
+        shared = _make_agent(
+            db_session, name="Shared Assistant",
+            workspace_id=None, tenant_id=None,
+        )
+        cr.chat_orchestrator.process_chat_message = AsyncMock(return_value={
+            "success": True, "message": "Done.",
+            "session_id": "s-1", "data": {},
+        })
+
+        resp = _post(
+            client, "Always CC the lead on quotes", agent_id=shared.id,
+        )
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["message"] == "Done."
+        notice = body["metadata"]["teaching"]
+        assert notice["status"] == "suggested"
+        assert notice["agent"]["id"] == shared.id
+        db_session.refresh(shared)
+        assert _log(shared) == []
 
 
 class TestTeachingPointHandleRoundTrip:

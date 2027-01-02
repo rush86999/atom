@@ -403,6 +403,70 @@ async def _teach_command_response(
     )
 
 
+async def _teaching_suggestion_response(
+    *,
+    request: "ChatMessageRequest",
+    current_user: User,
+    active_user_id: str,
+    session_id: Optional[str],
+    context_with_agent: Dict[str, Any],
+    canvas_id: Optional[str],
+    agent_id: Optional[str],
+    notice: Dict[str, Any],
+) -> "ChatMessageResponse":
+    """Deterministic reply carrying a confirm-first teaching suggestion.
+
+    The detected cue is NEVER saved here: the notice goes straight to the
+    existing TeachingNotice review (``metadata.teaching``) using the same
+    session recording and canvas binding as /teach and training recall.
+    """
+    import uuid as _uuid
+
+    resolved_session_id = session_id or str(_uuid.uuid4())
+    try:
+        session = chat_orchestrator._get_or_create_session(
+            active_user_id, resolved_session_id, context_with_agent
+        )
+        chat_orchestrator._update_session(
+            session,
+            request.message,
+            {
+                "success": True,
+                "message": notice.get("message", ""),
+                "data": {"teaching": notice},
+            },
+            {"primary_intent": "teaching", "confidence": 1.0},
+        )
+    except Exception as record_err:  # noqa: BLE001
+        logger.debug(f"teaching-suggestion session record skipped: {record_err}")
+
+    try:
+        _bind_canvas_chat_session(
+            canvas_id=canvas_id,
+            canvas_type=(request.context or {}).get("canvas_type") or "generic",
+            user_id=active_user_id,
+            tenant_id=getattr(current_user, "tenant_id", None),
+            agent_id=agent_id,
+            session_id=resolved_session_id,
+            operation_id=request.request_id,
+        )
+    except Exception as bind_err:  # noqa: BLE001
+        logger.debug(f"teaching-suggestion canvas bind skipped: {bind_err}")
+
+    return ChatMessageResponse(
+        success=True,
+        message=notice.get("message", ""),
+        session_id=resolved_session_id,
+        intent="teaching",
+        confidence=1.0,
+        suggested_actions=[],
+        requires_confirmation=False,
+        next_steps=[],
+        timestamp=datetime.utcnow().isoformat(),
+        metadata={"teaching": notice},
+    )
+
+
 def _normalize_request_attachments(request: "ChatMessageRequest") -> None:
     """Fold top-level attachments into the canonical context.attachments shape."""
     attachments = getattr(request, "attachments", None)
@@ -3083,6 +3147,13 @@ async def send_chat_message(
             _teaching_workspace_id = (
                 getattr(current_user, "workspace_id", None) or "default"
             )
+            _teaching_reader_scope: Optional[Dict[str, Any]] = None
+            try:
+                from core.agent_access import agent_reader_scope
+
+                _teaching_reader_scope = agent_reader_scope(current_user)
+            except Exception as scope_err:  # noqa: BLE001 — legacy fallback
+                logger.debug(f"teaching reader scope skipped: {scope_err}")
 
             _teach_lesson: Optional[str] = None
             try:
@@ -3106,12 +3177,69 @@ async def send_chat_message(
                     lesson=_teach_lesson,
                 )
 
+            # Standalone standing directive: a text-only message whose WHOLE
+            # content is one unambiguous teaching rule must open the existing
+            # confirm-first review — not the document/lesson lookup or reply
+            # model. With no attached agent (unbound normal chat) this is a
+            # deterministic review carrying authorized eligible employees to
+            # choose from; nothing is saved until the human presses Save
+            # lesson. Mixed requests, questions, media and canvas turns keep
+            # their normal path below.
+            _standalone_lesson: Optional[str] = None
+            _teaching_suggestion: Optional[Dict[str, Any]] = None
+            try:
+                from core.chat_teaching import (
+                    detect_standalone_teaching_cue,
+                    suggest_lesson,
+                )
+
+                _standalone_lesson = detect_standalone_teaching_cue(
+                    request.message
+                )
+                if _standalone_lesson and not _request_has_media_or_attachments(
+                    request
+                ):
+                    _teaching_suggestion = suggest_lesson(
+                        db,
+                        agent_id=_effective_agent_id,
+                        lesson=_standalone_lesson,
+                        canvas_id=_teaching_canvas_id,
+                        workspace_id=_teaching_workspace_id,
+                        reader_scope=_teaching_reader_scope,
+                    )
+                    if (
+                        _teaching_suggestion
+                        and not _effective_agent_id
+                        and not _teaching_canvas_id
+                    ):
+                        _suggestion_response = await _teaching_suggestion_response(
+                            request=request,
+                            current_user=current_user,
+                            active_user_id=active_user_id,
+                            session_id=session_id,
+                            context_with_agent=context_with_agent,
+                            canvas_id=_teaching_canvas_id,
+                            agent_id=_effective_agent_id,
+                            notice=_teaching_suggestion,
+                        )
+                        _complete_transport_request(
+                            db, _treq, _suggestion_response
+                        )
+                        return _suggestion_response
+            except Exception as standalone_err:  # noqa: BLE001
+                logger.debug(
+                    f"standalone teaching detection skipped: {standalone_err}"
+                )
+
             # Approved-training recall: deterministic, read-only lookup. It is
             # unrelated unless the supplied lookup returns a result; on a match
             # it answers before suggestions/model. Image and attachment turns
             # always go to the model instead.
             _recall_notice: Optional[Dict[str, Any]] = None
-            if not _request_has_media_or_attachments(request):
+            if (
+                not _request_has_media_or_attachments(request)
+                and not _standalone_lesson
+            ):
                 try:
                     import core.chat_training_recall as _recall_service
                 except Exception as import_err:  # noqa: BLE001 — absent lookup is a no-op
@@ -3259,33 +3387,37 @@ async def send_chat_message(
                 return _recall_response
 
             # Detected cue → confirm-first suggestion attached to the reply.
-            _teaching_suggestion: Optional[Dict[str, Any]] = None
-            try:
-                from core.chat_teaching import (
-                    detect_mid_message_cue,
-                    detect_teaching_cue,
-                    suggest_lesson,
-                )
-
-                # Opening directive first; otherwise a directive that arrived
-                # MID-message ("…show the derivation. use the above formula as a
-                # backup for pricing a used machine"). The second channel exists
-                # because that is how instructions actually arrive while working,
-                # and without it the rule was neither stored nor even offered
-                # (live 2026-09-16). Still confirm-first — detection never writes.
-                _cue_lesson = detect_teaching_cue(request.message) or detect_mid_message_cue(
-                    request.message
-                )
-                if _cue_lesson:
-                    _teaching_suggestion = suggest_lesson(
-                        db,
-                        agent_id=_effective_agent_id,
-                        lesson=_cue_lesson,
-                        canvas_id=_teaching_canvas_id,
-                        workspace_id=_teaching_workspace_id,
+            if _teaching_suggestion is None:
+                try:
+                    from core.chat_teaching import (
+                        detect_mid_message_cue,
+                        detect_teaching_cue,
+                        suggest_lesson,
                     )
-            except Exception as cue_err:  # noqa: BLE001
-                logger.debug(f"teaching-cue detection skipped: {cue_err}")
+
+                    # Opening directive first; otherwise a directive that arrived
+                    # MID-message ("…show the derivation. use the above formula as a
+                    # backup for pricing a used machine"). The second channel exists
+                    # because that is how instructions actually arrive while working,
+                    # and without it the rule was neither stored nor even offered
+                    # (live 2026-09-16). Still confirm-first — detection never writes.
+                    if _standalone_lesson:
+                        _cue_lesson = _standalone_lesson
+                    else:
+                        _cue_lesson = detect_teaching_cue(
+                            request.message
+                        ) or detect_mid_message_cue(request.message)
+                    if _cue_lesson:
+                        _teaching_suggestion = suggest_lesson(
+                            db,
+                            agent_id=_effective_agent_id,
+                            lesson=_cue_lesson,
+                            canvas_id=_teaching_canvas_id,
+                            workspace_id=_teaching_workspace_id,
+                            reader_scope=_teaching_reader_scope,
+                        )
+                except Exception as cue_err:  # noqa: BLE001
+                    logger.debug(f"teaching-cue detection skipped: {cue_err}")
 
             # Chat vision: user-submitted images ride to the LLM as
             # image_payload (vision-capable model routing inside the handler).
