@@ -577,9 +577,12 @@ _TARGET_EVIDENCE_CAP = 128
 #: delivery durations excluded positionally; name targets merged
 #: identity-like; filename words never entities; 2026-12-10: v4 —
 #: comma-grouped numbers are one token in the single ordered target scan,
-#: never price fragments or subgroup duplicates). Persisted target lists
-#: stamped with an older version are RE-DERIVED, not replayed.
-TARGET_EXTRACTION_VERSION = 4
+#: never price fragments or subgroup duplicates; 2027-01-02: v5 — a
+#: leading prose quantity/article is not folded into a mined name target,
+#: while explicit/quoted identifiers and multiword names stay intact).
+#: Persisted target lists stamped with an older version are RE-DERIVED,
+#: not replayed.
+TARGET_EXTRACTION_VERSION = 5
 _CURRENCY_RE = re.compile(
     r"\b(?:CAD|USD|EUR|GBP|AUD|NZD|JPY|CHF|INR|MXN|BRL|ZAR)\b|"
     r"\[[$€£¥₹₩₽₺-][^\]]*\]",
@@ -648,6 +651,38 @@ def _is_value_position(
     if _DURATION_AFTER_RE.match(after):
         return True
     return False
+
+
+# Leading prose counts/articles are request syntax, not item identity
+# ("for one DAKE-TEST-A machinery item" names DAKE-TEST-A). Only lowercase
+# prose forms are stripped so a proper name beginning with "One ..." and an
+# explicit identifier supplied by the caller or quoted by the user survive.
+_INCIDENTAL_QUANTITY_WORDS = frozenset({
+    "a", "an", "zero", "one", "two", "three", "four", "five", "six",
+    "seven", "eight", "nine", "ten", "eleven", "twelve", "single",
+    "couple", "pair", "dozen", "several", "some", "any", "each",
+    "every", "another", "multiple", "few", "both",
+})
+
+
+def _strip_leading_quantity(text: str) -> str:
+    """Drop an incidental leading quantity/article from a mined phrase.
+
+    A phrase that is ONLY an identifier ("381", "one") is not erased: at
+    least one token must remain. Bare 1-2 digit counts are quantities;
+    3+ digit bare codes stay identifiers (the same rule as ``add`` below).
+    """
+    words = str(text or "").split()
+    while len(words) > 1:
+        head = words[0]
+        if (
+            head in _INCIDENTAL_QUANTITY_WORDS
+            or (head.isdigit() and len(head) < 3)
+        ):
+            words.pop(0)
+            continue
+        break
+    return " ".join(words)
 
 
 def extract_targets(
@@ -720,11 +755,25 @@ def extract_targets(
     # list). Same rule every other entity lane already applies: a digit
     # (model code), a hyphen (U-22), or a capitalized word (brand/product
     # name); lowercase prose fragments are never identifiers.
-    _named: List[str] = []
+    _named: List[tuple[str, bool]] = []
+    _quoted: List[str] = []
+
+    def _span_inside(spans: Sequence[tuple[int, int]], start: int, end: int) -> bool:
+        return any(s <= start and end <= e for s, e in spans)
+
     if True:
-        named_target = re.compile(
-            r"\b(?:for|of|does|do|is|are)\s+"
-            r"([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,3})"
+        # Clause patterns are scanned independently: the imperative Quote
+        # capture must not consume an existing for/of clause and hide the
+        # item it names ("Quote a price for PEXTO" -> PEXTO).
+        named_patterns = (
+            re.compile(
+                r"\b(?:for|of|does|do|is|are)\s+"
+                r"([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,3})"
+            ),
+            re.compile(
+                r"(?:^|(?<=[.!?\n])\s*)(?:[Pp]lease\s+)?[Qq]uote\s+"
+                r"([A-Za-z][A-Za-z0-9_-]*(?:\s+[A-Za-z][A-Za-z0-9_-]*){0,3})"
+            ),
         )
         quoted_target = re.compile(r"[\"']([^\"']{2,80})[\"']")
         ignored_words = {
@@ -756,12 +805,32 @@ def extract_targets(
             # contribute 'Stock'.
             value_text = _FILENAME_RE.sub(" ", str(text or ""))
             value_text = _FILE_DESIGNATOR_SPAN_RE.sub(" ", value_text)
-            for match in quoted_target.finditer(value_text):
-                _named.append(match.group(1))
-            for match in named_target.finditer(value_text):
+            quoted_matches = list(quoted_target.finditer(value_text))
+            quoted_spans = [
+                (match.start(1), match.end(1)) for match in quoted_matches
+            ]
+            for match in quoted_matches:
+                quoted = match.group(1)
+                _quoted.append(quoted)
+                _named.append((quoted, True))
+            for match in sorted(
+                (match for pattern in named_patterns
+                 for match in pattern.finditer(value_text)),
+                key=lambda match: match.start(),
+            ):
+                inside_quoted = _span_inside(
+                    quoted_spans, match.start(1), match.end(1))
                 words = match.group(1).split()
-                while words and words[0].lower() in ignored_words:
-                    words.pop(0)
+                while words:
+                    head = words[0]
+                    if (
+                        head.lower() in ignored_words
+                        or head in _INCIDENTAL_QUANTITY_WORDS
+                        or (head.isdigit() and len(head) < 3)
+                    ):
+                        words.pop(0)
+                        continue
+                    break
                 kept: List[str] = []
                 for word in words:
                     if word.lower() in ignored_words:
@@ -770,7 +839,7 @@ def extract_targets(
                         break
                     kept.append(word)
                 if kept:
-                    _named.append(" ".join(kept))
+                    _named.append((" ".join(kept), inside_quoted))
     # CAPITALIZED-PHRASE LANE (2026-09-24 reconfirmation): 'Manual
     # Flanger' — a 2+ word capitalized phrase not inside a filename and
     # not stopword-led — is an entity even mid-list and even when
@@ -788,17 +857,27 @@ def extract_targets(
     for source_text in _source_for_caps:
         raw_src = _FILENAME_TOKEN_RE.sub(" ", str(source_text or ""))
         raw_src = _FILE_DESIGNATOR_SPAN_RE.sub(" ", raw_src)
+        quoted_spans = [
+            (match.start(1), match.end(1))
+            for match in quoted_target.finditer(raw_src)
+        ]
         for match in _cap_phrase.finditer(raw_src):
             phrase = match.group(1).strip()
             words = phrase.split()
             if words[0] in _CAP_STOP:
                 continue
-            _named.append(phrase)
-    for name in _named:
+            _named.append((
+                phrase,
+                _span_inside(quoted_spans, match.start(1), match.end(1)),
+            ))
+    _quoted_canons = {_canonical(q) for q in _quoted}
+    for name, inside_quoted in _named:
         text = str(name or "").strip()
         canonical = _canonical(text)
         if not text or len(canonical) < 2 or canonical in seen:
             continue
+        if inside_quoted and canonical not in _quoted_canons:
+            continue  # a sub-phrase alias mined from inside a quoted entry
         if not (
             any(ch.isdigit() for ch in text)
             or "-" in text

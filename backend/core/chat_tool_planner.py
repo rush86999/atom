@@ -7279,7 +7279,18 @@ def _named_file_targets(
                     part, re.IGNORECASE)
                 if glued:
                     part = glued.group(1)
+                _part_text = part.strip()
+                _quoted_entry = bool(re.match(
+                    r"^([\"'])(?:(?!\1).)+\1[ .:;?!()\[\]]*$", _part_text))
                 cleaned = part.strip(" .:;?!()[]'\"")
+                if not _quoted_entry:
+                    try:
+                        from core.workbook_read_artifact import (
+                            _strip_leading_quantity,
+                        )
+                        cleaned = _strip_leading_quantity(cleaned)
+                    except Exception:
+                        pass
                 # Number-abbreviation honorific ("No. 381"): "no" is
                 # otherwise an ignored word, but a leading "No. "+digits
                 # unambiguously denotes a numbered item — keep the user's
