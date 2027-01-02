@@ -330,8 +330,13 @@ function RunSupportCheck({ appId }: { appId: string }) {
 export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId, canvasType, principal }: MiniAppHarnessProps) {
   const [collapsed, setCollapsed] = useState(true);
   const [source, setSource] = useState<string>("");
+  // The exact text last loaded from the server or confirmed saved. Comparing
+  // the editor against this local baseline tells us whether navigation would
+  // discard unsaved edits without needing another server read.
+  const [savedSource, setSavedSource] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saveInFlight, setSaveInFlight] = useState(false);
   const [running, setRunning] = useState(false);
   const [showAcceptance, setShowAcceptance] = useState(false);
   const [scaffolding, setScaffolding] = useState(false);
@@ -447,7 +452,9 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
       (data?.source_sha256 != null);
     const sourceSha256 =
       readBaseline?.source_sha256 ?? data?.source_sha256 ?? null;
-    setSource(data?.source ?? "");
+    const loadedSource = data?.source ?? "";
+    setSource(loadedSource);
+    setSavedSource(loadedSource);
     setBaseline({
       canvasId: target,
       sourcePresent,
@@ -462,6 +469,7 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
 
   const applyMissingLogic = useCallback((target: string) => {
     setSource("");
+    setSavedSource("");
     setBaseline({
       canvasId: target,
       sourcePresent: false,
@@ -841,6 +849,9 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
     notice?.scaffoldHostCanvasId === canvasId
       ? navigableSourceCanvasId(blueprintCanvasId, canvasId)
       : null;
+  const hasUnsavedChanges = source !== savedSource;
+  const saveInProgress = saving || saveInFlight;
+  const sourceCanvasNavigationBlocked = hasUnsavedChanges || saveInProgress;
 
   async function handleScaffold() {
     setScaffolding(true);
@@ -865,7 +876,10 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
       setBaseline(null);
       setAppId(res.app_id ?? null);
       setBlueprintCanvasId(res.canvas_id ?? null);
-      if (res.logic_source) setSource(res.logic_source);
+      if (res.logic_source) {
+        setSource(res.logic_source);
+        setSavedSource(res.logic_source);
+      }
       const sourceCanvasId = navigableSourceCanvasId(res.canvas_id, canvasId);
       const draftCreatedMessage =
         `Draft app "${appName.trim() || "Untitled Mini-App"}"` +
@@ -906,26 +920,35 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
     // (non-blueprint) canvas saves keep their ordinary no-baseline path.
     const blocked = blueprintWriteBlockMessage(target);
     if (blocked) throw new Error(blocked);
+    const sourceToSave = source;
     // A baseline-checked mutation must never be replayed automatically: a
     // 409 has to reach the editor with its unsaved text intact.
     const noRetry = { retry: false } as Record<string, unknown>;
-    const resp = await apiClient.put<LogicSaveResponse>(
-      `/api/canvas/${target}/logic`,
-      {
-        source,
-        language: "python",
-        agent_id: agentId,
-        // Only sends a baseline when this editor's read was for THIS target.
-        ...baselineFields(target),
-      },
-      noRetry as unknown as Parameters<typeof apiClient.put>[2]
-    );
-    if (targetRef.current === target) {
-      adoptSavedBaseline(target, resp.data?.data);
-      // Confirmed save: revision history must reload for this app.
-      setHistoryEpoch((epoch) => epoch + 1);
+    setSaveInFlight(true);
+    try {
+      const resp = await apiClient.put<LogicSaveResponse>(
+        `/api/canvas/${target}/logic`,
+        {
+          source: sourceToSave,
+          language: "python",
+          agent_id: agentId,
+          // Only sends a baseline when this editor's read was for THIS target.
+          ...baselineFields(target),
+        },
+        noRetry as unknown as Parameters<typeof apiClient.put>[2]
+      );
+      if (targetRef.current === target) {
+        adoptSavedBaseline(target, resp.data?.data);
+        // Only the exact source this request sent is now saved; edits made
+        // while the save was in flight remain unsaved.
+        setSavedSource(sourceToSave);
+        // Confirmed save: revision history must reload for this app.
+        setHistoryEpoch((epoch) => epoch + 1);
+      }
+      return resp.data?.data;
+    } finally {
+      setSaveInFlight(false);
     }
-    return resp.data?.data;
   }
 
   async function handleSave() {
@@ -942,7 +965,13 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
     setError(null);
     try {
       await saveDraft(targetCanvasId);
-      setNotice({ message: "Logic saved (checkpointed to the audit trail)." });
+      // Keep the scaffold's source-canvas link available after a save.
+      setNotice((current) => ({
+        message: "Logic saved (checkpointed to the audit trail).",
+        ...(current?.scaffoldHostCanvasId === canvasId
+          ? { scaffoldHostCanvasId: current.scaffoldHostCanvasId }
+          : {}),
+      }));
     } catch (e) {
       setError(saveFailureMessage(e));
     } finally {
@@ -1198,14 +1227,29 @@ export function MiniAppHarness({ canvasId, lastMessage, onSocketMessage, agentId
           {notice && (
             <div className="min-w-0 max-w-full px-2 py-1 text-sm leading-relaxed text-indigo-700 bg-indigo-50 dark:bg-indigo-900/30 dark:text-indigo-300 rounded">
               <div className="break-words text-sm">{notice.message}</div>
-              {scaffoldSourceCanvasId && (
-                <Link
-                  href={`/canvas/${encodeURIComponent(scaffoldSourceCanvasId)}`}
-                  className="mt-1 inline-flex min-h-[44px] min-w-0 max-w-full items-center whitespace-normal break-words rounded px-1 py-2 text-left font-semibold text-indigo-800 underline decoration-2 underline-offset-2 hover:text-indigo-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-100 dark:hover:text-white dark:focus-visible:ring-indigo-300"
-                >
-                  Open source canvas
-                </Link>
-              )}
+              {scaffoldSourceCanvasId &&
+                (sourceCanvasNavigationBlocked ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      className="mt-1 inline-flex min-h-[44px] min-w-0 max-w-full cursor-not-allowed items-center whitespace-normal break-words rounded px-1 py-2 text-left font-semibold text-indigo-800 underline decoration-2 underline-offset-2 opacity-60 dark:text-indigo-100"
+                    >
+                      Open source canvas
+                    </button>
+                    <p className="text-xs text-zinc-600 dark:text-zinc-300">
+                      Save changes before opening the source canvas.
+                    </p>
+                  </>
+                ) : (
+                  <Link
+                    href={`/canvas/${encodeURIComponent(scaffoldSourceCanvasId)}`}
+                    className="mt-1 inline-flex min-h-[44px] min-w-0 max-w-full items-center whitespace-normal break-words rounded px-1 py-2 text-left font-semibold text-indigo-800 underline decoration-2 underline-offset-2 hover:text-indigo-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-indigo-100 dark:hover:text-white dark:focus-visible:ring-indigo-300"
+                  >
+                    Open source canvas
+                  </Link>
+                ))}
             </div>
           )}
           {error && (
