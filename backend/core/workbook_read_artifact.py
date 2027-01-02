@@ -755,8 +755,12 @@ def extract_targets(
     # list). Same rule every other entity lane already applies: a digit
     # (model code), a hyphen (U-22), or a capitalized word (brand/product
     # name); lowercase prose fragments are never identifiers.
-    _named: List[str] = []
+    _named: List[tuple[str, bool]] = []
     _quoted: List[str] = []
+
+    def _span_inside(spans: Sequence[tuple[int, int]], start: int, end: int) -> bool:
+        return any(s <= start and end <= e for s, e in spans)
+
     if True:
         # Clause patterns are scanned independently: the imperative Quote
         # capture must not consume an existing for/of clause and hide the
@@ -801,15 +805,21 @@ def extract_targets(
             # contribute 'Stock'.
             value_text = _FILENAME_RE.sub(" ", str(text or ""))
             value_text = _FILE_DESIGNATOR_SPAN_RE.sub(" ", value_text)
-            for match in quoted_target.finditer(value_text):
+            quoted_matches = list(quoted_target.finditer(value_text))
+            quoted_spans = [
+                (match.start(1), match.end(1)) for match in quoted_matches
+            ]
+            for match in quoted_matches:
                 quoted = match.group(1)
                 _quoted.append(quoted)
-                _named.append(quoted)
+                _named.append((quoted, True))
             for match in sorted(
                 (match for pattern in named_patterns
                  for match in pattern.finditer(value_text)),
                 key=lambda match: match.start(),
             ):
+                inside_quoted = _span_inside(
+                    quoted_spans, match.start(1), match.end(1))
                 words = match.group(1).split()
                 while words:
                     head = words[0]
@@ -829,7 +839,7 @@ def extract_targets(
                         break
                     kept.append(word)
                 if kept:
-                    _named.append(" ".join(kept))
+                    _named.append((" ".join(kept), inside_quoted))
     # CAPITALIZED-PHRASE LANE (2026-09-24 reconfirmation): 'Manual
     # Flanger' — a 2+ word capitalized phrase not inside a filename and
     # not stopword-led — is an entity even mid-list and even when
@@ -847,25 +857,27 @@ def extract_targets(
     for source_text in _source_for_caps:
         raw_src = _FILENAME_TOKEN_RE.sub(" ", str(source_text or ""))
         raw_src = _FILE_DESIGNATOR_SPAN_RE.sub(" ", raw_src)
+        quoted_spans = [
+            (match.start(1), match.end(1))
+            for match in quoted_target.finditer(raw_src)
+        ]
         for match in _cap_phrase.finditer(raw_src):
             phrase = match.group(1).strip()
             words = phrase.split()
             if words[0] in _CAP_STOP:
                 continue
-            _named.append(phrase)
+            _named.append((
+                phrase,
+                _span_inside(quoted_spans, match.start(1), match.end(1)),
+            ))
     _quoted_canons = {_canonical(q) for q in _quoted}
-    for name in _named:
+    for name, inside_quoted in _named:
         text = str(name or "").strip()
         canonical = _canonical(text)
         if not text or len(canonical) < 2 or canonical in seen:
             continue
-        if canonical not in _quoted_canons and any(
-            re.search(
-                r"(?<![A-Za-z0-9])" + re.escape(text.lower())
-                + r"(?![A-Za-z0-9])", q.lower())
-            for q in _quoted
-        ):
-            continue  # a sub-phrase alias of an exact quoted entry
+        if inside_quoted and canonical not in _quoted_canons:
+            continue  # a sub-phrase alias mined from inside a quoted entry
         if not (
             any(ch.isdigit() for ch in text)
             or "-" in text

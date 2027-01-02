@@ -1462,3 +1462,16 @@ class TestIncidentalQuantityIsNotItemIdentity:
             {"message": "Quote a price for PEXTO", "history": []},
             lambda texts, max_tokens=64: [],
         ) == ["PEXTO"]
+
+    def test_separately_requested_subphrase_survives_quoted_name(self):
+        from core.workbook_read_artifact import extract_targets
+
+        query = ('find prices for "Acme Reagent Kit" and for Reagent Kit')
+        assert extract_targets(query) == ["Acme Reagent Kit", "Reagent Kit"]
+        assert planner._resolve_active_items(
+            "lab-prices.xlsx",
+            {"message": query, "history": []},
+            lambda texts, max_tokens=64: [],
+        ) == ["Acme Reagent Kit", "Reagent Kit"], (
+            "only sub-phrases mined from inside a quoted name are aliases; "
+            "a shorter product requested separately must remain a target")
